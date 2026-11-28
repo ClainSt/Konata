@@ -164,15 +164,57 @@ extension VideoPlaybackControllerWindowAndPersistence
     );
   }
 
-  /// 切换桌面全屏与窗口还原状态（一律委托宿主窗口控制端口执行）。
-  Future<void> toggleFullscreen() async {
-    if (_disposed || _closing) return;
-    final next = !_state.isFullscreen;
-    await env.hostWindow.setFullScreen(next);
-    if (!_disposed) {
-      _setState(_state.copyWith(isFullscreen: next));
+  /// 单一窗口切换车道：关闭请求优先，在途宿主操作必须先结束。
+  Future<void> _runWindowTransition(Future<void> Function() operation) async {
+    if (_disposed ||
+        _closing ||
+        _windowCloseRequest != null ||
+        _windowTransition != null ||
+        _windowSetup != null) {
+      return;
+    }
+    final transition = Completer<void>();
+    _windowTransition = transition;
+    try {
+      await operation();
+    } finally {
+      _windowTransition = null;
+      transition.complete();
     }
   }
+
+  /// 切换桌面全屏与窗口还原状态（一律委托宿主窗口控制端口执行）。
+  Future<void> toggleFullscreen() => _runWindowTransition(() async {
+    if (_state.layoutMiniMode != VideoMiniMode.stage) return;
+    try {
+      final next = !await env.hostWindow.isFullScreen();
+      if (_disposed || _closing || _windowCloseRequest != null) return;
+      await _setConfirmedFullscreen(next);
+      if (!_disposed && !_closing) {
+        _setState(_state.copyWith(isFullscreen: next));
+      }
+    } catch (error, stack) {
+      _logWindowFailure('video_fullscreen_failed', '全屏切换失败', error, stack);
+      if (_disposed || _closing) return;
+      try {
+        // 原生调用可能在改变窗口后才报错，重新读取实际状态而非猜测回滚结果。
+        final actual = await env.hostWindow.isFullScreen();
+        if (!_disposed && !_closing) {
+          _setState(_state.copyWith(isFullscreen: actual));
+        }
+      } catch (error, stack) {
+        _logWindowFailure(
+          'video_fullscreen_query_failed',
+          '读取全屏状态失败',
+          error,
+          stack,
+        );
+      }
+      if (!_disposed && !_closing) {
+        showTransientNotice('无法切换全屏，请重试', isError: true);
+      }
+    }
+  });
 
   /// 进入可拖拽悬浮小窗或桌面迷你窗口模式并保存画中画断点恢复快照。
   ///
@@ -182,84 +224,232 @@ extension VideoPlaybackControllerWindowAndPersistence
     double width = 360.0,
     double height = 202.5,
     bool desktopAlwaysOnTop = true,
-  }) async {
-    if (_disposed || _closing || _miniModeTransition || _state.isMiniPlayer) {
-      return;
-    }
-    _miniModeTransition = true;
+  }) => _runWindowTransition(() async {
+    if (_state.layoutMiniMode != VideoMiniMode.stage) return;
     final desktop =
         desktopAlwaysOnTop && env.platform == KonataPlatform.windows;
+    final previousSideSheetOpen = _state.sideSheetOpen;
     try {
       await persistPipRecoverySnapshot();
-      if (_disposed || _closing) return;
-      _setState(
-        _state.copyWith(
-          miniMode: desktop ? VideoMiniMode.desktop : VideoMiniMode.floating,
-          sideSheetOpen: false,
-        ),
-      );
+      if (_disposed || _closing || _windowCloseRequest != null) return;
       if (desktop) {
+        // 原生缩窗可能先于宿主调用返回，先切换小窗布局，避免全屏控制层挤入小视口。
+        _setState(
+          _state.copyWith(desktopMiniLayoutPending: true, sideSheetOpen: false),
+        );
         await env.hostWindow.enterDesktopMiniWindow(
           width: width,
           height: height,
         );
         if (_disposed || _closing) {
           await env.hostWindow.exitDesktopMiniWindow();
+        } else {
+          _setState(
+            _state.copyWith(
+              miniMode: VideoMiniMode.desktop,
+              desktopMiniLayoutPending: false,
+              isFullscreen: false,
+            ),
+          );
         }
       } else if (env.platform != KonataPlatform.windows) {
-        await env.hostWindow.setFullScreen(false);
-        await env.hostWindow.setPreferredLandscape(false);
-        if (!_disposed && !_closing) {
-          _setState(_state.copyWith(isFullscreen: false));
-        }
+        await _applyMobileWindow(stage: false, fullscreen: false);
       }
-    } catch (_) {
-      if (!_disposed && !_closing) {
-        _setState(_state.copyWith(miniMode: VideoMiniMode.stage));
-        showTransientNotice('无法进入小窗，请重试', isError: true);
-      }
-      await env.pipRecoveryStore.clear();
-    } finally {
-      _miniModeTransition = false;
-    }
-  }
-
-  /// 从悬浮小窗或桌面迷你窗回弹恢复至正常全屏播放舞台。
-  Future<void> exitMiniPlayerToStage({bool enterFullscreen = false}) async {
-    if (_disposed || _closing || _miniModeTransition || !_state.isMiniPlayer) {
-      return;
-    }
-    _miniModeTransition = true;
-    try {
-      if (env.platform == KonataPlatform.windows) {
-        if (_state.miniMode == VideoMiniMode.desktop) {
-          await env.hostWindow.exitDesktopMiniWindow();
-        }
-        if (enterFullscreen) await env.hostWindow.setFullScreen(true);
-      } else {
-        await env.hostWindow.setPreferredLandscape(true);
-        await env.hostWindow.setFullScreen(true);
-      }
-      await env.pipRecoveryStore.clear();
-      if (!_disposed && !_closing) {
+      if (!desktop && !_disposed && !_closing) {
         _setState(
           _state.copyWith(
-            miniMode: VideoMiniMode.stage,
+            miniMode: VideoMiniMode.floating,
+            sideSheetOpen: false,
             isFullscreen:
-                env.platform != KonataPlatform.windows ||
-                enterFullscreen ||
-                _state.isFullscreen,
+                env.platform == KonataPlatform.windows && _state.isFullscreen,
           ),
         );
       }
-    } catch (_) {
+    } catch (error, stack) {
+      _logWindowFailure('video_mini_enter_failed', '进入视频小窗失败', error, stack);
+      var restored = true;
+      var fullscreen = _state.isFullscreen;
+      if (desktop && _state.desktopMiniLayoutPending) {
+        try {
+          await env.hostWindow.exitDesktopMiniWindow();
+        } catch (error, stack) {
+          restored = false;
+          _logWindowFailure(
+            'video_mini_enter_recovery_failed',
+            '小窗进入失败后无法恢复窗口',
+            error,
+            stack,
+          );
+        }
+        try {
+          fullscreen = await env.hostWindow.isFullScreen();
+        } catch (error, stack) {
+          _logWindowFailure(
+            'video_fullscreen_query_failed',
+            '读取全屏状态失败',
+            error,
+            stack,
+          );
+        }
+      }
+      if (!_disposed && !_closing) {
+        if (desktop && _state.desktopMiniLayoutPending) {
+          _setState(
+            _state.copyWith(
+              desktopMiniLayoutPending: !restored,
+              sideSheetOpen: restored && previousSideSheetOpen,
+              isFullscreen: fullscreen,
+            ),
+          );
+        }
+        showTransientNotice(
+          restored ? '无法进入小窗，请重试' : '窗口恢复失败，请回弹或关闭重试',
+          isError: true,
+        );
+      }
+      if (restored) await env.pipRecoveryStore.clear();
+    }
+  });
+
+  /// 从悬浮小窗或桌面迷你窗回弹恢复至正常全屏播放舞台。
+  Future<void> exitMiniPlayerToStage({bool enterFullscreen = false}) =>
+      _runWindowTransition(
+        () => _restoreMiniPlayerStage(enterFullscreen: enterFullscreen),
+      );
+
+  Future<void> _restoreMiniPlayerStage({required bool enterFullscreen}) async {
+    if (_state.layoutMiniMode == VideoMiniMode.stage) return;
+    var restored = false;
+    var fullscreen = _state.isFullscreen;
+    try {
+      if (env.platform == KonataPlatform.windows) {
+        if (_state.layoutMiniMode == VideoMiniMode.desktop) {
+          await env.hostWindow.exitDesktopMiniWindow();
+        }
+      } else {
+        await _applyMobileWindow(stage: true, fullscreen: true);
+        fullscreen = true;
+      }
+      // 舞台已恢复，后续全屏或快照清理失败不能让界面退回小窗。
+      restored = true;
+      await _runWindowCleanup([
+        if (env.platform == KonataPlatform.windows && enterFullscreen)
+          () => _setConfirmedFullscreen(true),
+        () async {
+          fullscreen = await env.hostWindow.isFullScreen();
+        },
+        env.pipRecoveryStore.clear,
+      ]);
+    } catch (error, stack) {
+      _logWindowFailure('video_mini_exit_failed', '恢复视频舞台失败', error, stack);
       if (!_disposed && !_closing) {
         showTransientNotice('无法恢复播放器，请重试', isError: true);
       }
     } finally {
-      _miniModeTransition = false;
+      if (restored && !_disposed && !_closing) {
+        _setState(
+          _state.copyWith(
+            miniMode: VideoMiniMode.stage,
+            desktopMiniLayoutPending: false,
+            isFullscreen: fullscreen,
+          ),
+        );
+      }
     }
   }
+
+  /// 所有全屏请求共享宿主确认，不能把静默拒绝视作成功。
+  Future<void> _setConfirmedFullscreen(bool requested) async {
+    await env.hostWindow.setFullScreen(requested);
+    if (await env.hostWindow.isFullScreen() != requested) {
+      throw StateError('宿主未确认全屏切换');
+    }
+  }
+
+  /// 移动端方向与系统栏按同一意图切换；失败时恢复原会话窗口。
+  Future<void> _applyMobileWindow({
+    required bool stage,
+    required bool fullscreen,
+  }) async {
+    final previousStage = _windowLandscape;
+    final previousFullscreen = await env.hostWindow.isFullScreen();
+    try {
+      await env.hostWindow.setPreferredLandscape(stage);
+      _windowLandscape = stage;
+      await _setConfirmedFullscreen(fullscreen);
+    } catch (error, stack) {
+      try {
+        await _runWindowCleanup([
+          () async {
+            await env.hostWindow.setPreferredLandscape(previousStage);
+            _windowLandscape = previousStage;
+          },
+          () => _setConfirmedFullscreen(previousFullscreen),
+        ]);
+      } catch (_) {
+        // 各回滚步骤的失败已单独记录，保留首次操作异常。
+      }
+      Error.throwWithStackTrace(error, stack);
+    }
+  }
+
+  Future<void> _preparePlaybackWindow() async {
+    if (env.platform == KonataPlatform.windows) {
+      await env.hostWindow.setPreferredLandscape(true);
+      _windowLandscape = true;
+    } else {
+      await _applyMobileWindow(stage: true, fullscreen: true);
+    }
+    await env.hostWindow.setKeepScreenOn(true);
+  }
+
+  void _logWindowFailure(
+    String code,
+    String message,
+    Object error,
+    StackTrace stack,
+  ) {
+    env.diagnosticLog?.logError(
+      subsystem: DiagnosticSubsystem.playback,
+      code: code,
+      message: message,
+      error: error,
+      stackTrace: stack,
+    );
+  }
+
+  /// 清理阶段每项独立执行，首个异常不得阻断后续系统状态恢复。
+  Future<void> _runWindowCleanup(
+    List<Future<void> Function()> operations,
+  ) async {
+    Object? firstError;
+    StackTrace? firstStack;
+    for (final operation in operations) {
+      try {
+        await operation();
+      } catch (error, stack) {
+        firstError ??= error;
+        firstStack ??= stack;
+        _logWindowFailure(
+          'video_window_cleanup_failed',
+          '恢复播放窗口状态失败',
+          error,
+          stack,
+        );
+      }
+    }
+    if (firstError != null) Error.throwWithStackTrace(firstError, firstStack!);
+  }
+
+  Future<void> _restorePlaybackWindow() => _runWindowCleanup([
+    () => env.hostWindow.setKeepScreenOn(false),
+    if (env.platform != KonataPlatform.windows)
+      () => _setConfirmedFullscreen(false),
+    () async {
+      await env.hostWindow.setPreferredLandscape(false);
+      _windowLandscape = false;
+    },
+  ]);
 
   /// 写入当前进度的画中画可恢复快照。
   Future<void> persistPipRecoverySnapshot() async {
@@ -435,15 +625,39 @@ extension VideoPlaybackControllerWindowAndPersistence
   }
 
   /// 安全停止全部定时器、释放渲染表面与原生播放器会话（退出页面时调用）。
-  Future<void> closeSession() async {
-    if (_closing) return;
-    if (_miniModeTransition) throw StateError('窗口正在切换，请重试');
+  Future<void> closeSession() {
+    final pending = _windowCloseRequest;
+    if (pending != null) return pending.future;
+    if (_disposed || _closing) return Future<void>.value();
+    final request = Completer<void>();
+    _windowCloseRequest = request;
+    unawaited(_finishCloseRequest(request));
+    return request.future;
+  }
+
+  Future<void> _finishCloseRequest(Completer<void> request) async {
+    try {
+      final transition = _windowTransition;
+      if (transition != null) await transition.future;
+      if (!_disposed) await _closeSession();
+      request.complete();
+    } catch (error, stack) {
+      request.completeError(error, stack);
+    } finally {
+      _windowCloseRequest = null;
+    }
+  }
+
+  Future<void> _closeSession() async {
     // 先确认桌面窗口恢复成功，再销毁播放实例，失败时仍可重试。
-    if (_state.miniMode == VideoMiniMode.desktop) {
-      await exitMiniPlayerToStage();
-      if (_state.isMiniPlayer) throw StateError('窗口恢复失败，请重试');
+    if (_state.layoutMiniMode == VideoMiniMode.desktop) {
+      await _restoreMiniPlayerStage(enterFullscreen: false);
+      if (_state.layoutMiniMode != VideoMiniMode.stage) {
+        throw StateError('窗口恢复失败，请重试');
+      }
     }
     _closing = true;
+    ++_initEpoch;
     env.cloudSubsetCoordinator?.cancelAllCloudSubsetTasks();
     _cancelAllTimers();
     _currentSubtitleHudLiftPercent = 0.0;
@@ -461,12 +675,12 @@ extension VideoPlaybackControllerWindowAndPersistence
       ]);
     } finally {
       env.playbackEngine.resetSession();
-      await env.pipRecoveryStore.clear();
-      await env.hostWindow.setKeepScreenOn(false);
-      if (env.platform != KonataPlatform.windows) {
-        await env.hostWindow.setFullScreen(false);
-      }
-      await env.hostWindow.setPreferredLandscape(false);
+      final setup = _windowSetup;
+      await _runWindowCleanup([
+        if (setup != null) () => setup,
+        env.pipRecoveryStore.clear,
+        _restorePlaybackWindow,
+      ]);
     }
   }
 }

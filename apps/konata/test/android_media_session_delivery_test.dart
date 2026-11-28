@@ -30,7 +30,7 @@ void main() {
         failStop = false;
         throw PlatformException(code: 'stop_failed');
       }
-      return null;
+      return call.method == 'update' ? true : null;
     });
     final bytes = Uint8List.fromList([1, 2, 3]);
     Future<void> send() => adapter.syncSession(
@@ -62,6 +62,39 @@ void main() {
     );
   });
 
+  test('原生封面解码未确认时重发同键封面', () async {
+    const channel = MethodChannel('konata/test_media_artwork_ack');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final adapter = AndroidMediaSessionAdapter(
+      channel: channel,
+      isSupported: () => true,
+    );
+    addTearDown(adapter.dispose);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final bytes = Uint8List.fromList([1, 2, 3]);
+    var calls = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect((call.arguments as Map)['coverBytes'], bytes);
+      return ++calls > 1;
+    });
+    Future<void> send() => adapter.syncSession(
+      trackId: 'A',
+      title: 'A',
+      artist: '',
+      album: '',
+      durationSeconds: 60,
+      positionSeconds: 1,
+      isPlaying: true,
+      coverKey: 'art',
+      coverBytes: bytes,
+    );
+    await send();
+    await send();
+    await send();
+    expect(calls, 2);
+  });
+
   test('在途媒体更新完成后才执行停止与下一曲发布', () async {
     const channel = MethodChannel('konata/test_media_delivery_order');
     final messenger =
@@ -86,7 +119,7 @@ void main() {
       } else {
         calls.add(call.method);
       }
-      return null;
+      return call.method == 'update' ? true : null;
     });
     Future<void> send(String track) => adapter.syncSession(
       trackId: track,

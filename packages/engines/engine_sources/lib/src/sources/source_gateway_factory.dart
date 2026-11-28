@@ -13,6 +13,7 @@ class MediaSourceGatewayFactory implements MediaSourceGatewayFactoryPort {
     SourceCredentialStore? credentialStore,
     SecureStoragePort? secureStorage,
     this.webDavPool,
+    this.documentTreeGatewayBuilder,
     this.cloudDriveProviders = const [],
   }) : _credentialStore =
            credentialStore ??
@@ -24,6 +25,10 @@ class MediaSourceGatewayFactory implements MediaSourceGatewayFactoryPort {
 
   /// 可选跨网关共享的 WebDAV 连接池。
   final WebDavConnectionPool? webDavPool;
+
+  /// 系统授权目录由宿主实现，纯 Dart 网关不引入 Android 或 Flutter 依赖。
+  final Future<MediaSourceGateway> Function(Uri tree)?
+  documentTreeGatewayBuilder;
   final List<CloudDriveProviderContribution> cloudDriveProviders;
 
   /// 为指定 [source] 创建并初始化对应的 [MediaSourceGateway]。
@@ -37,6 +42,16 @@ class MediaSourceGatewayFactory implements MediaSourceGatewayFactoryPort {
     bool clearPassword = false,
   }) async {
     if (source.kind == MediaSourceKind.local) {
+      if (MediaSourceLocation.isDocumentTree(source.location)) {
+        final builder = documentTreeGatewayBuilder;
+        if (builder == null) {
+          throw const SourceAccessException(
+            SourceAccessProblemKind.permission,
+            '请在本机重新选择并授权本地目录',
+          );
+        }
+        return builder(Uri.parse(source.location));
+      }
       return LocalSourceGateway(rootPath: source.location);
     }
 
@@ -63,7 +78,7 @@ class MediaSourceGatewayFactory implements MediaSourceGatewayFactoryPort {
 
     switch (source.kind) {
       case MediaSourceKind.local:
-        return LocalSourceGateway(rootPath: source.location);
+        throw StateError('本地媒体源已完成分发');
       case MediaSourceKind.webdav:
         final usePool = passwordOverride == null && !clearPassword;
         return WebDavSourceGateway(

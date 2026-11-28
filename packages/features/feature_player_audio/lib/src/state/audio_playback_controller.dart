@@ -61,6 +61,8 @@ class AudioPlaybackController extends ChangeNotifier {
       owner: this,
       clientProvider: () => _client,
       prefsProvider: () => _effectiveAudiophilePrefs(_preferences.read()),
+      upstreamDspFiltersProvider: () =>
+          _buildUpstreamDspFilters(_preferences.read()),
       onTransientMuteAndPause: _handleSafetyCoordinatorTransientMute,
       sampleRateProvider: () {
         final sr = _snapshotNotifier.value.sampleRateHz;
@@ -131,7 +133,28 @@ class AudioPlaybackController extends ChangeNotifier {
   int _clientNativeInstanceId = 0;
 
   bool _disposed = false;
-  bool _desktopWindowTransition = false;
+  double _audioFocusGain = 1.0;
+
+  double get _effectiveVolume =>
+      _snapshotNotifier.value.volume * _audioFocusGain;
+
+  /// 系统焦点暂时闪避只影响原生增益，不改变用户音量、静音和便携配置。
+  void setAudioFocusDucked(bool ducked) {
+    if (_disposed) return;
+    final gain = ducked ? 0.3 : 1.0;
+    if (_audioFocusGain == gain) return;
+    _audioFocusGain = gain;
+    final client = _client;
+    if (client != null && !client.isDisposed && client.isInitialized) {
+      _microFadeDriver.cancel();
+      if (!_snapshotNotifier.value.isMuted) {
+        client.setPropertyDouble('volume', _effectiveVolume);
+      }
+    }
+  }
+
+  Completer<void>? _desktopWindowTransition;
+  Completer<void>? _closeOperation;
   bool _desktopRelayInProgress = false;
   bool _externalRelayActive = false;
   int _desktopRelayEpoch = 0;
@@ -198,6 +221,7 @@ class AudioPlaybackController extends ChangeNotifier {
     double? startPositionSeconds,
   }) async {
     if (_disposed) return;
+    if (_closeOperation != null) throw StateError('播放会话正在关闭');
     if (_desktopRelayInProgress) return;
     _desktopRelayEpoch++;
     if (_externalRelayActive) {
@@ -690,7 +714,7 @@ class AudioPlaybackController extends ChangeNotifier {
       final isMuted = _snapshotNotifier.value.isMuted;
       client.setPropertyFlag('mute', isMuted);
       if (!isMuted) {
-        client.setPropertyDouble('volume', clamped);
+        client.setPropertyDouble('volume', _effectiveVolume);
       }
     }
   }
@@ -705,7 +729,7 @@ class AudioPlaybackController extends ChangeNotifier {
       _microFadeDriver.cancel();
       client.setPropertyFlag('mute', nextMute);
       if (!nextMute) {
-        client.setPropertyDouble('volume', _snapshotNotifier.value.volume);
+        client.setPropertyDouble('volume', _effectiveVolume);
       }
     }
   }
@@ -760,33 +784,66 @@ class AudioPlaybackController extends ChangeNotifier {
   /// 切换桌面端置顶便携小窗形态（通过窗口抽象端口委托给宿主壳层）。
   Future<void> setDesktopMiniWindow(bool enabled) async {
     if (_disposed) throw StateError('播放会话已关闭');
-    if (_desktopWindowTransition) throw StateError('窗口正在切换，请重试');
-    if (_snapshotNotifier.value.isDesktopMiniWindow == enabled) return;
-    _desktopWindowTransition = true;
+    if (_closeOperation != null) throw StateError('播放会话正在关闭');
+    await _setDesktopMiniWindow(enabled);
+  }
+
+  Future<void> _setDesktopMiniWindow(bool enabled) async {
+    if (_desktopWindowTransition != null) throw StateError('窗口正在切换，请重试');
+    final snapshot = _snapshotNotifier.value;
+    if (enabled && snapshot.desktopMiniLayoutPending) {
+      throw StateError('请先恢复桌面窗口');
+    }
+    if (snapshot.layoutDesktopMiniWindow == enabled) return;
+    final transition = Completer<void>();
+    _desktopWindowTransition = transition;
     try {
-      // 先切换视图再缩放宿主，避免全尺寸播放舞台挤入小窗。
       if (enabled) {
         _updateSnapshot(
-          _snapshotNotifier.value.copyWith(isDesktopMiniWindow: true),
+          _snapshotNotifier.value.copyWith(desktopMiniLayoutPending: true),
         );
-        await _enterDesktopAudioMiniWindow(width: 72, height: 72);
+        try {
+          await _enterDesktopAudioMiniWindow(width: 72, height: 72);
+        } catch (error, stackTrace) {
+          _recordError(
+            code: 'desktop_audio_mini_enter_failed',
+            message: '进入桌面音频小窗失败',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          try {
+            await _windowPort.exitDesktopMiniWindow();
+            if (!_disposed) {
+              _updateSnapshot(
+                _snapshotNotifier.value.copyWith(
+                  desktopMiniLayoutPending: false,
+                ),
+              );
+            }
+          } catch (restoreError, restoreStack) {
+            _recordError(
+              code: 'desktop_audio_mini_restore_failed',
+              message: '桌面音频小窗恢复失败',
+              error: restoreError,
+              stackTrace: restoreStack,
+            );
+          }
+          Error.throwWithStackTrace(error, stackTrace);
+        }
       } else {
         await _windowPort.exitDesktopMiniWindow();
-        if (!_disposed) {
-          _updateSnapshot(
-            _snapshotNotifier.value.copyWith(isDesktopMiniWindow: false),
-          );
-        }
       }
-    } catch (_) {
       if (!_disposed) {
         _updateSnapshot(
-          _snapshotNotifier.value.copyWith(isDesktopMiniWindow: !enabled),
+          _snapshotNotifier.value.copyWith(
+            isDesktopMiniWindow: enabled,
+            desktopMiniLayoutPending: false,
+          ),
         );
       }
-      rethrow;
     } finally {
-      _desktopWindowTransition = false;
+      _desktopWindowTransition = null;
+      transition.complete();
     }
   }
 
@@ -810,16 +867,19 @@ class AudioPlaybackController extends ChangeNotifier {
   Future<DesktopMiniDockSide?> snapDesktopMiniWindow() async {
     final port = _windowPort;
     if (_disposed ||
-        _desktopWindowTransition ||
+        _closeOperation != null ||
+        _desktopWindowTransition != null ||
         !snapshot.isDesktopMiniWindow ||
         port is! DesktopMiniDockPort) {
       return null;
     }
-    _desktopWindowTransition = true;
+    final transition = Completer<void>();
+    _desktopWindowTransition = transition;
     try {
       return await (port as DesktopMiniDockPort).snapDesktopMiniWindow();
     } finally {
-      _desktopWindowTransition = false;
+      _desktopWindowTransition = null;
+      transition.complete();
     }
   }
 
@@ -829,15 +889,18 @@ class AudioPlaybackController extends ChangeNotifier {
     required double height,
   }) async {
     if (_disposed ||
-        _desktopWindowTransition ||
+        _closeOperation != null ||
+        _desktopWindowTransition != null ||
         !_snapshotNotifier.value.isDesktopMiniWindow) {
       throw StateError('桌面小窗当前无法调整尺寸');
     }
-    _desktopWindowTransition = true;
+    final transition = Completer<void>();
+    _desktopWindowTransition = transition;
     try {
       await _enterDesktopAudioMiniWindow(width: width, height: height);
     } finally {
-      _desktopWindowTransition = false;
+      _desktopWindowTransition = null;
+      transition.complete();
     }
   }
 
@@ -871,11 +934,32 @@ class AudioPlaybackController extends ChangeNotifier {
   }
 
   /// 彻底结束音频播放会话，重置叶子通知器并通知歌词端口清空当前活动曲目。
-  Future<void> stopAndClose() async {
+  Future<void> stopAndClose() {
+    if (_disposed) return Future<void>.value();
+    final active = _closeOperation;
+    if (active != null) return active.future;
+    final operation = Completer<void>();
+    _closeOperation = operation;
+    unawaited(_finishClose(operation));
+    return operation.future;
+  }
+
+  Future<void> _finishClose(Completer<void> operation) async {
+    try {
+      await _stopAndClose();
+      operation.complete();
+    } catch (error, stackTrace) {
+      operation.completeError(error, stackTrace);
+    } finally {
+      _closeOperation = null;
+    }
+  }
+
+  Future<void> _stopAndClose() async {
+    await _desktopWindowTransition?.future;
     if (_disposed) return;
-    if (_desktopWindowTransition) throw StateError('窗口正在切换，请重试');
-    if (_snapshotNotifier.value.isDesktopMiniWindow) {
-      await setDesktopMiniWindow(false);
+    if (_snapshotNotifier.value.layoutDesktopMiniWindow) {
+      await _setDesktopMiniWindow(false);
     }
     await _persistPlaybackHistory(force: true);
     _cueBoundaryTimer?.cancel();

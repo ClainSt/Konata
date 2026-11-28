@@ -22,6 +22,9 @@ class ScrapeCandidateFetcher {
 
   final TmdbService _tmdbService;
 
+  /// 未配置 TMDB 时仅执行其他已启用的元数据来源。
+  bool get isTmdbConfigured => _tmdbService.isConfigured;
+
   /// 可选 Bangumi 元数据服务。
   final BangumiService? bangumiService;
 
@@ -155,11 +158,7 @@ class ScrapeCandidateFetcher {
       final tv = details[0];
       final movie = details[1];
       if (tv == null || movie == null) return tv ?? movie;
-      return rules.chooseExplicitTypeCandidate(
-        folder,
-        tv: tv,
-        movie: movie,
-      );
+      return rules.chooseExplicitTypeCandidate(folder, tv: tv, movie: movie);
     } catch (error) {
       if (NetworkErrorSanitizer.isTransientNetworkError(error)) {
         onNetworkError?.call(error);
@@ -211,10 +210,7 @@ class ScrapeCandidateFetcher {
       final results = await Future.wait(
         terms.map((q) async {
           try {
-            return await bgm.searchSubjects(
-              q,
-              priority: requestPriority,
-            );
+            return await bgm.searchSubjects(q, priority: requestPriority);
           } catch (error) {
             failures++;
             developer.log(
@@ -365,10 +361,7 @@ class ScrapeCandidateFetcher {
 
       bool mergeHits(List<TmdbSearchResult> hits) {
         for (final h in hits) {
-          candidatesMap.putIfAbsent(
-            '${h.mediaType.name}:${h.tmdbId}',
-            () => h,
-          );
+          candidatesMap.putIfAbsent('${h.mediaType.name}:${h.tmdbId}', () => h);
         }
         // 仅统计动画/未标分类候选计入波次上限，防止通用中文词（如 `避难所`）返回大量真人片挤掉英文文件名查询。
         final animCount = candidatesMap.values
@@ -607,10 +600,9 @@ class ScrapeCandidateFetcher {
     }
     final ranked = [...hits.values]
       ..sort(
-        (a, b) => rules.scoreSearchHitPreview(
-          folder,
-          b,
-        ).compareTo(rules.scoreSearchHitPreview(folder, a)),
+        (a, b) => rules
+            .scoreSearchHitPreview(folder, b)
+            .compareTo(rules.scoreSearchHitPreview(folder, a)),
       );
     final recovered = await _fetchAllInOrder(
       ranked.take(3),
@@ -710,9 +702,7 @@ class ScrapeCandidateFetcher {
             hitMap.putIfAbsent(k, () => h);
           }
         }
-        final animCount = hitMap.values
-            .where(isYearCompatibleAnimation)
-            .length;
+        final animCount = hitMap.values.where(isYearCompatibleAnimation).length;
         return animCount >= 6;
       }
 
@@ -852,10 +842,7 @@ class ScrapeCandidateFetcher {
       final bgmLists = await Future.wait(
         limitedQueries.map((q) async {
           try {
-            return await bgm.searchSubjects(
-              q,
-              priority: requestPriority,
-            );
+            return await bgm.searchSubjects(q, priority: requestPriority);
           } catch (_) {
             return const <BangumiSubjectCandidate>[];
           }
@@ -869,10 +856,10 @@ class ScrapeCandidateFetcher {
         }
       }
       if (addedBgm.isNotEmpty) {
-        final prelim = rules.evaluateBangumiMatch(
-          rescuedFolder,
-          [...existingBangumi, ...addedBgm.values],
-        );
+        final prelim = rules.evaluateBangumiMatch(rescuedFolder, [
+          ...existingBangumi,
+          ...addedBgm.values,
+        ]);
         final topNewIds = prelim.topCandidates
             .map((e) => e.subject.id)
             .where(addedBgm.containsKey)
@@ -949,10 +936,9 @@ class ScrapeCandidateFetcher {
 
     final rankedHits = hitMap.values.toList(growable: false)
       ..sort(
-        (a, b) => rules.scoreSearchHitPreview(
-          rescuedFolder,
-          b,
-        ).compareTo(rules.scoreSearchHitPreview(rescuedFolder, a)),
+        (a, b) => rules
+            .scoreSearchHitPreview(rescuedFolder, b)
+            .compareTo(rules.scoreSearchHitPreview(rescuedFolder, a)),
       );
     final fetched = await _fetchAllInOrder(
       rankedHits.take(4),
@@ -1070,29 +1056,22 @@ class ScrapeCandidateFetcher {
       }
     }
     if (uniqueIds.isEmpty) return const [];
-    final fetched = await _fetchAllInOrder(
-      uniqueIds,
-      (id) async {
-        try {
-          return await bgm.getSubjectDetail(
-            id,
-            priority: requestPriority,
-          );
-        } catch (error, stackTrace) {
-          if (NetworkErrorSanitizer.isTransientNetworkError(error)) {
-            rethrow;
-          }
-          developer.log(
-            '离线反查直拉 Bangumi 条目详情失败（id=$id），准备回退关键词检索',
-            name: 'konata.scrape_candidate_fetcher',
-            error: error,
-            stackTrace: stackTrace,
-          );
-          return null;
+    final fetched = await _fetchAllInOrder(uniqueIds, (id) async {
+      try {
+        return await bgm.getSubjectDetail(id, priority: requestPriority);
+      } catch (error, stackTrace) {
+        if (NetworkErrorSanitizer.isTransientNetworkError(error)) {
+          rethrow;
         }
-      },
-      onNetworkError: onNetworkError,
-    );
+        developer.log(
+          '离线反查直拉 Bangumi 条目详情失败（id=$id），准备回退关键词检索',
+          name: 'konata.scrape_candidate_fetcher',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        return null;
+      }
+    }, onNetworkError: onNetworkError);
     return fetched.results;
   }
 

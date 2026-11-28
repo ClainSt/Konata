@@ -6,6 +6,7 @@ import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:engine_sources/engine_sources.dart';
 import 'package:flutter/widgets.dart';
+import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:path/path.dart' as p;
 
@@ -120,7 +121,7 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
       );
       return;
     }
-    if (src.kind != MediaSourceKind.local) return;
+    if (!MediaSourceLocation.usesDirectPath(src.kind, src.location)) return;
     final key = '${src.id}::${widget.variant.relativePath}';
     final cached = _localCoverCache[key];
     if (cached != null) {
@@ -214,7 +215,10 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 AnimatedContainer(
-                  duration: KonataTheme.motionFast,
+                  duration: KonataTheme.motionDuration(
+                    context,
+                    KonataTheme.motionFast,
+                  ),
                   curve: Curves.easeOutCubic,
                   decoration: BoxDecoration(
                     borderRadius: KonataTheme.borderRadiusCard,

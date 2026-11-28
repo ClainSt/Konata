@@ -139,9 +139,9 @@ extension _LocalStreamBridgeAlbumImpl on LocalStreamBridge {
       await unregisterSession(albumToken);
       return;
     }
-    for (final sub in album.audioSessionsByLowerName.values) {
-      sub.windowReader?.clear();
-    }
+    await Future.wait(
+      album.audioSessionsByLowerName.values.map((sub) => sub.revokeTransfers()),
+    );
     if (album.ownsGateway) {
       try {
         await album.gateway.close();

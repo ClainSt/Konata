@@ -81,8 +81,17 @@ final class FakePlaybackHostWindowPort implements PlaybackHostWindowPort {
   bool preferredLandscape = false;
   bool desktopMiniMode = false;
   bool failEnterMini = false;
+  bool failEnterMiniAfterApplied = false;
+  Completer<void>? enterMiniGate;
+  Completer<void>? enterMiniEntered;
   bool failExitMini = false;
+  bool failNextFullscreen = false;
+  bool rejectNextFullscreen = false;
+  bool failAfterFullscreenApplied = false;
+  Completer<void>? fullscreenEntered;
+  Completer<void>? fullscreenGate;
   bool _previousAlwaysOnTop = false;
+  bool _previousFullscreen = false;
   ({double width, double height})? lastMiniSize;
 
   @override
@@ -90,7 +99,24 @@ final class FakePlaybackHostWindowPort implements PlaybackHostWindowPort {
 
   @override
   Future<void> setFullScreen(bool enable) async {
+    if (enable && fullscreenGate != null) {
+      fullscreenEntered?.complete();
+      await fullscreenGate!.future;
+      fullscreenGate = null;
+    }
+    if (failNextFullscreen) {
+      failNextFullscreen = false;
+      throw StateError('系统栏切换失败');
+    }
+    if (rejectNextFullscreen) {
+      rejectNextFullscreen = false;
+      return;
+    }
     fullScreen = enable;
+    if (failAfterFullscreenApplied) {
+      failAfterFullscreenApplied = false;
+      throw StateError('系统栏已切换但返回异常');
+    }
   }
 
   @override
@@ -105,15 +131,22 @@ final class FakePlaybackHostWindowPort implements PlaybackHostWindowPort {
   }) async {
     if (failEnterMini) throw StateError('窗口切换失败');
     _previousAlwaysOnTop = alwaysOnTop;
+    _previousFullscreen = fullScreen;
+    fullScreen = false;
     alwaysOnTop = true;
     desktopMiniMode = true;
     lastMiniSize = (width: width, height: height);
+    enterMiniEntered?.complete();
+    await enterMiniGate?.future;
+    if (failEnterMiniAfterApplied) throw StateError('窗口已缩小但返回异常');
   }
 
   @override
   Future<void> exitDesktopMiniWindow() async {
+    if (!desktopMiniMode) return;
     if (failExitMini) throw StateError('窗口恢复失败');
     alwaysOnTop = _previousAlwaysOnTop;
+    fullScreen = _previousFullscreen;
     desktopMiniMode = false;
   }
 

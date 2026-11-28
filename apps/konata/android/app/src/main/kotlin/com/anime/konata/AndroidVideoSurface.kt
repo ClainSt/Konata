@@ -58,6 +58,17 @@ class AndroidUnderlaySurfaceHost(
     private var lastWidth = -1
     private var lastHeight = -1
     private var lastRadiusPx = -1f
+    // 同一圆角提供者跟随最新尺寸，缩放时不重复分配对象或追加布局后的任务。
+    private val roundedOutline = object : ViewOutlineProvider() {
+        override fun getOutline(target: View, outline: Outline) {
+            val w = if (target.width > 0) target.width else lastWidth
+            val h = if (target.height > 0) target.height else lastHeight
+            if (w > 0 && h > 0 && lastRadiusPx > 0.5f) {
+                outline.setRoundRect(0, 0, w, h, lastRadiusPx)
+            }
+        }
+    }
+    private var systemPip = false
     private var displays: DisplayManager? = null
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) = Unit
@@ -187,7 +198,46 @@ class AndroidUnderlaySurfaceHost(
         return created
     }
 
+    /// 进入系统画中画后由原生父容器直接驱动尺寸，避免 Flutter 往返布局延迟。
+    fun setSystemPip(active: Boolean) {
+        if (systemPip == active) return
+        systemPip = active
+        val view = surfaceView ?: return
+        lastLeft = Int.MIN_VALUE
+        lastTop = Int.MIN_VALUE
+        lastWidth = -1
+        lastHeight = -1
+        lastRadiusPx = -1f
+        if (active) fillPipViewport(view)
+    }
+
+    fun visibleVideoRect(): Rect? {
+        val view = surfaceView ?: return null
+        val rect = Rect()
+        return if (view.visibility == View.VISIBLE && view.getGlobalVisibleRect(rect)
+            && rect.width() > 0 && rect.height() > 0) rect else null
+    }
+
+    private fun fillPipViewport(view: SurfaceView) {
+        val lp = view.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (lp.width != ViewGroup.LayoutParams.MATCH_PARENT ||
+            lp.height != ViewGroup.LayoutParams.MATCH_PARENT ||
+            lp.leftMargin != 0 || lp.topMargin != 0) {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.leftMargin = 0
+            lp.topMargin = 0
+            view.layoutParams = lp
+        }
+        view.clipToOutline = false
+        view.outlineProvider = ViewOutlineProvider.BACKGROUND
+    }
+
     private fun applyRectFromArgs(view: SurfaceView, args: Map<*, *>) {
+        if (systemPip) {
+            fillPipViewport(view)
+            return
+        }
         val leftPx = (args["leftPx"] as? Number)?.toInt() ?: 0
         val topPx = (args["topPx"] as? Number)?.toInt() ?: 0
         val rightPx = (args["rightPx"] as? Number)?.toInt() ?: 0
@@ -213,32 +263,15 @@ class AndroidUnderlaySurfaceHost(
         }
 
         val radiusChanged = abs(radiusPx - lastRadiusPx) > 0.25f
-        if (radiusChanged || (sizeChanged && radiusPx > 0.5f)) {
+        if (radiusChanged) {
             lastRadiusPx = radiusPx
-            if (radiusPx > 0.5f) {
-                view.outlineProvider = object : ViewOutlineProvider() {
-                    override fun getOutline(target: View, outline: Outline) {
-                        val w = if (target.width > 0) target.width else lastWidth
-                        val h = if (target.height > 0) target.height else lastHeight
-                        if (w > 0 && h > 0) {
-                            outline.setRoundRect(0, 0, w, h, radiusPx)
-                        }
-                    }
-                }
-                view.clipToOutline = true
-            } else {
-                view.clipToOutline = false
-                view.outlineProvider = ViewOutlineProvider.BACKGROUND
-            }
+            val rounded = radiusPx > 0.5f
+            val provider = if (rounded) roundedOutline else ViewOutlineProvider.BACKGROUND
+            if (view.outlineProvider !== provider) view.outlineProvider = provider
+            if (view.clipToOutline != rounded) view.clipToOutline = rounded
             view.invalidateOutline()
-            if (radiusPx > 0.5f) {
-                view.post {
-                    if (!disposed) {
-                        view.invalidateOutline()
-                    }
-                }
-            }
         }
+        // 尺寸变化由 ensureAttachedToRoot 的布局监听统一更新轮廓。
     }
 
     private fun hideView() {

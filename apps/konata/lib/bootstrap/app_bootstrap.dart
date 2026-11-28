@@ -12,6 +12,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 
+import 'android_document_tree_gateway.dart';
 import 'diagnostics_runtime_bridge.dart';
 import 'feature_registry.dart';
 import 'host_storage_adapters.dart';
@@ -681,6 +682,9 @@ final class KonataBootstrapContext {
     final gatewayFactory = MediaSourceGatewayFactory(
       credentialStore: credentialStore,
       webDavPool: webDavPool,
+      documentTreeGatewayBuilder: platform == KonataPlatform.windows
+          ? null
+          : AndroidDocumentTreeGateway.open,
       cloudDriveProviders: [cloudDriveSessions.contribution],
     );
     final streamBridge = LocalStreamBridge(storageRoot: storageRoot);

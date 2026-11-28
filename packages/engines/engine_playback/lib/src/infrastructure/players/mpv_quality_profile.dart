@@ -417,7 +417,7 @@ class MpvQualityProfile {
       '${videoBuffer.backBytesMiB}MiB',
     );
     setter.setOption(client, 'cache-secs', '${config.cacheSecs}');
-    setter.setOption(client, 'cache-pause', 'no');
+    setter.setOption(client, 'cache-pause', isRemoteStream ? 'yes' : 'no');
     setter.setOption(client, 'cache-pause-initial', 'no');
     setter.setOption(client, 'cache-pause-wait', '0.25');
     setter.setOption(
@@ -731,7 +731,7 @@ class MpvQualityProfile {
     }
     setter.setOption(client, 'cache', 'yes');
     setter.setOption(client, 'cache-on-disk', 'no');
-    setter.setOption(client, 'cache-pause', 'no');
+    setter.setOption(client, 'cache-pause', isRemoteStream ? 'yes' : 'no');
     setter.setOption(client, 'cache-pause-initial', 'no');
     setter.setOption(client, 'cache-pause-wait', '0.25');
     final audioBuffer = resolveDemuxerBufferMiB(
@@ -805,6 +805,7 @@ class MpvQualityProfile {
     final setter = MpvSafePropertySetter(logStore: logStore);
     setter.setString(client, 'cache', 'yes');
     setter.setString(client, 'cache-on-disk', 'no');
+    setter.setBool(client, 'cache-pause', isRemoteStream);
     if (isAudio) {
       // 每次切曲前强制复位音视频与字幕流选择器及区间裁剪属性，防止跨曲目沿用旧轨道编号引发 -16 错误
       setter.setString(client, 'vid', 'no');

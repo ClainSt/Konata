@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
+import 'detail_motion_size.dart';
+
 /// 详情页简介无感内联展开/收起组件（无独立边框、胶囊或高亮底色）。
 class InlineExpandableSynopsis extends StatefulWidget {
   /// 创建无感内联展开/收起简介文本组件。
@@ -80,9 +82,7 @@ class _InlineExpandableSynopsisState extends State<InlineExpandableSynopsis> {
           return Text(
             trimmed,
             maxLines: _expanded ? null : widget.collapsedMaxLines,
-            overflow: _expanded
-                ? TextOverflow.visible
-                : TextOverflow.ellipsis,
+            overflow: _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
             style: bodyStyle,
           );
         }
@@ -155,9 +155,7 @@ class _InlineExpandableSynopsisState extends State<InlineExpandableSynopsis> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _toggle,
-            child: AnimatedSize(
-              duration: KonataTheme.motionNormal,
-              curve: Curves.easeOutCubic,
+            child: DetailMotionSize(
               alignment: Alignment.topLeft,
               child: content,
             ),

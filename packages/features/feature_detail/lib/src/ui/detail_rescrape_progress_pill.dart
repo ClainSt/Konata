@@ -23,8 +23,11 @@ class DetailRescrapeProgressPill extends StatelessWidget {
     final p = context.palette;
 
     return AnimatedSwitcher(
-      duration: KonataTheme.standardTransition,
-      switchInCurve: Curves.easeOutCubic,
+      duration: KonataTheme.motionDuration(
+        context,
+        KonataTheme.standardTransition,
+      ),
+      switchInCurve: KonataTheme.interactionCurve,
       switchOutCurve: Curves.easeInCubic,
       child: switch (state) {
         WorkRescrapeIdle() => const SizedBox.shrink(
@@ -69,11 +72,7 @@ class DetailRescrapeProgressPill extends StatelessWidget {
           key: const ValueKey<String>('rescrape-succeeded'),
           p: p,
           accentColor: p.success,
-          leading: Icon(
-            Icons.check_circle_rounded,
-            size: 15,
-            color: p.success,
-          ),
+          leading: Icon(Icons.check_circle_rounded, size: 15, color: p.success),
           text: message,
           onTap: onDismiss,
         ),
@@ -82,11 +81,7 @@ class DetailRescrapeProgressPill extends StatelessWidget {
           key: const ValueKey<String>('rescrape-failed'),
           p: p,
           accentColor: p.danger,
-          leading: Icon(
-            Icons.error_outline_rounded,
-            size: 15,
-            color: p.danger,
-          ),
+          leading: Icon(Icons.error_outline_rounded, size: 15, color: p.danger),
           text: errorMessage,
           onTap: onDismiss,
         ),
@@ -141,10 +136,7 @@ class DetailRescrapeProgressPill extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (trailing != null) ...[
-                    const SizedBox(width: 8),
-                    trailing,
-                  ],
+                  if (trailing != null) ...[const SizedBox(width: 8), trailing],
                 ],
               ),
               if (progressFraction != null) ...[

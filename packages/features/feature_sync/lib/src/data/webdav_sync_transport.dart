@@ -48,10 +48,16 @@ final class WebDavManifestSnapshot {
   /// 不允许降级为无条件写入。
   void requireWritable() {
     final tag = etag;
-    if (exists && (tag == null || !RegExp(r'^"[^"]*"$').hasMatch(tag))) {
-      throw const WebDavSyncException('服务器未提供强 ETag，无法安全更新同步清单');
-    }
+    if (exists) _requireStrongEtag(tag);
   }
+}
+
+/// 条件覆盖只接受强实体标记，连接探测与正式清单共用此规则。
+String _requireStrongEtag(String? tag) {
+  if (tag == null || !RegExp(r'^"[^"]*"$').hasMatch(tag)) {
+    throw const WebDavSyncException('服务器未提供强 ETag，无法安全更新同步清单');
+  }
+  return tag;
 }
 
 /// 远端分片下载与校验返回包。
@@ -162,6 +168,7 @@ final class WebDavSyncTransport {
     if (uploaded.statusCode < 200 || uploaded.statusCode >= 300) {
       throw _buildHttpException('服务器不允许写入同步目录', uploaded.statusCode);
     }
+    WebDavSyncException? probeFailure;
     try {
       final downloaded = await _sendWithAuth(
         config: config,
@@ -172,10 +179,9 @@ final class WebDavSyncTransport {
         throw _buildHttpException('无法读取同步测试文件', downloaded.statusCode);
       }
       _verifyProbeBody(downloaded, bytes);
-      final etag = _readCaseInsensitiveHeader(downloaded.headers, 'etag');
-      if (etag == null || !RegExp(r'^"[^"]*"$').hasMatch(etag)) {
-        throw const WebDavSyncException('服务器未提供强 ETag，无法安全更新同步清单');
-      }
+      final etag = _requireStrongEtag(
+        _readCaseInsensitiveHeader(downloaded.headers, 'etag'),
+      );
       final updatedBytes = utf8.encode(
         jsonEncode({'probe': token, 'revision': 2}),
       );
@@ -206,15 +212,27 @@ final class WebDavSyncTransport {
         throw _buildHttpException('无法读取更新后的同步测试文件', verified.statusCode);
       }
       _verifyProbeBody(verified, updatedBytes);
+    } on WebDavSyncException catch (error) {
+      probeFailure = error;
+      rethrow;
     } finally {
-      final deleted = await _sendWithAuth(
-        config: config,
-        method: 'DELETE',
-        uri: uri,
-      );
-      if ((deleted.statusCode < 200 || deleted.statusCode >= 300) &&
-          deleted.statusCode != 404) {
-        throw _buildHttpException('无法清理独立的同步测试文件', deleted.statusCode);
+      try {
+        final deleted = await _sendWithAuth(
+          config: config,
+          method: 'DELETE',
+          uri: uri,
+        );
+        if ((deleted.statusCode < 200 || deleted.statusCode >= 300) &&
+            deleted.statusCode != 404) {
+          throw _buildHttpException('无法清理独立的同步测试文件', deleted.statusCode);
+        }
+      } on WebDavSyncException catch (cleanupFailure) {
+        final primary = probeFailure;
+        if (primary == null) rethrow;
+        throw WebDavSyncException(
+          '${primary.message}；清理测试文件也失败：${cleanupFailure.message}',
+          statusCode: primary.statusCode,
+        );
       }
     }
   }

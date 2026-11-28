@@ -71,6 +71,11 @@ class VideoPlaybackController extends ChangeNotifier {
     Offset.zero,
   );
 
+  /// 同一播放会话内保持悬浮小窗的用户调整宽度，避免回弹全屏后丢失。
+  final ValueNotifier<double?> miniPlayerWidthNotifier = ValueNotifier<double?>(
+    null,
+  );
+
   VideoPlaybackState _state;
 
   /// 当前视频播放器结构化状态不可变快照。
@@ -95,7 +100,22 @@ class VideoPlaybackController extends ChangeNotifier {
 
   bool _disposed = false;
   bool _closing = false;
-  bool _miniModeTransition = false;
+  Completer<void>? _windowTransition;
+  Completer<void>? _windowCloseRequest;
+  bool _windowLandscape = false;
+  Future<void>? _windowSetup;
+  double _audioFocusGain = 1.0;
+
+  /// 系统焦点暂时闪避不写入偏好，也不会解除用户静音。
+  void setAudioFocusDucked(bool ducked) {
+    if (_disposed || _closing) return;
+    final gain = ducked ? 0.3 : 1.0;
+    if (_audioFocusGain == gain) return;
+    _audioFocusGain = gain;
+    _microFadeDriver.cancel();
+    _session?.setVolume(_state.volume * gain);
+  }
+
   Object? _hardwareViewportOwner;
   bool _hudVisible = true;
   bool _systemPipActive = false;
@@ -107,6 +127,7 @@ class VideoPlaybackController extends ChangeNotifier {
   bool canAutoEnterSystemPip({required bool stageExpanded}) =>
       env.preferencesStore.read().autoEnterPip &&
       (stageExpanded || systemPipActive) &&
+      _windowCloseRequest == null &&
       state.isPlaying &&
       state.hasFirstFrame &&
       !state.audioOnlyMode &&
@@ -164,9 +185,9 @@ class VideoPlaybackController extends ChangeNotifier {
 
   void _onShadersChanged() {
     if (_disposed || _closing) return;
-    _setState(
-      _state.copyWith(availableShaders: env.shaderDiscoveryService.state.files),
-    );
+    final files = env.shaderDiscoveryService.state.files;
+    if (listEquals(_state.availableShaders, files)) return;
+    _setState(_state.copyWith(availableShaders: files));
   }
 
   void _onPreferencesChanged(VideoPlaybackPreferences nextPrefs) {
@@ -195,7 +216,7 @@ class VideoPlaybackController extends ChangeNotifier {
     final normVol = (nextPrefs.volume.clamp(0.0, 1.0)) * 100.0;
     if ((normVol - _state.volume).abs() > 0.5 ||
         nextPrefs.isMuted != _state.isMuted) {
-      _session?.setVolume(normVol);
+      _session?.setVolume(normVol * _audioFocusGain);
       _session?.setMute(nextPrefs.isMuted);
       _setState(_state.copyWith(volume: normVol, isMuted: nextPrefs.isMuted));
     } else if (previous?.autoEnterPip != nextPrefs.autoEnterPip) {
@@ -205,9 +226,25 @@ class VideoPlaybackController extends ChangeNotifier {
 
   /// 初始化并装载指定作品或剧集的视频会话。
   Future<void> initialize(VideoLaunchRequest request) async {
-    if (_disposed) return;
+    if (_disposed || _closing || _windowCloseRequest != null) return;
     final epoch = ++_initEpoch;
-    _closing = false;
+    try {
+      await _initialize(request, epoch);
+    } catch (error, stack) {
+      _logWindowFailure('video_initialize_failed', '初始化播放会话失败', error, stack);
+      if (!_disposed && !_closing && epoch == _initEpoch) {
+        _setState(
+          _state.copyWith(
+            isInitializing: false,
+            isBuffering: false,
+            errorMessage: '无法初始化播放会话，请重试',
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _initialize(VideoLaunchRequest request, int epoch) async {
     _cancelAllTimers();
 
     _setState(
@@ -284,6 +321,8 @@ class VideoPlaybackController extends ChangeNotifier {
         : Duration.zero;
     bufferedNotifier.value = Duration.zero;
 
+    final initialFullscreen = await env.hostWindow.isFullScreen();
+    if (_disposed || epoch != _initEpoch) return;
     _setState(
       VideoPlaybackState(
         isInitializing: false,
@@ -300,7 +339,7 @@ class VideoPlaybackController extends ChangeNotifier {
         speed: qualityConfig.defaultSpeed,
         volume: volume100,
         isMuted: prefs.isMuted,
-        isFullscreen: await env.hostWindow.isFullScreen(),
+        isFullscreen: initialFullscreen,
         availableShaders: env.shaderDiscoveryService.state.files,
         trackMemory: CrossEpisodeTrackMemory(
           audioLang: prefs.preferredAudioLangs.firstOrNull,
@@ -319,20 +358,24 @@ class VideoPlaybackController extends ChangeNotifier {
       showTransientNotice(safetyDecision.reason!);
     }
 
-    await env.shaderDiscoveryService.refresh();
-    if (_disposed || epoch != _initEpoch) return;
+    // 着色器列表仅供设置面板展示，当前已选路径由 MPV 初始化独立核验。
+    // 发现新文件不阻塞窗口和媒体装载。
+    unawaited(env.shaderDiscoveryService.refresh());
 
-    await env.hostWindow.setPreferredLandscape(true);
+    final previousWindowSetup = _windowSetup;
+    if (previousWindowSetup != null) await previousWindowSetup;
+    if (_disposed || epoch != _initEpoch) return;
+    final setup = _preparePlaybackWindow();
+    _windowSetup = setup;
+    try {
+      await setup;
+    } finally {
+      if (identical(_windowSetup, setup)) _windowSetup = null;
+    }
+    if (_disposed || epoch != _initEpoch) return;
     if (env.platform != KonataPlatform.windows) {
-      await env.hostWindow.setFullScreen(true);
-      if (_disposed || epoch != _initEpoch) {
-        await env.hostWindow.setFullScreen(false);
-        return;
-      }
       _setState(_state.copyWith(isFullscreen: true));
     }
-    await env.hostWindow.setKeepScreenOn(true);
-    if (_disposed || epoch != _initEpoch) return;
 
     if (env.libMpvClientFactory == null &&
         Platform.environment.containsKey('FLUTTER_TEST')) {
@@ -430,10 +473,10 @@ class VideoPlaybackController extends ChangeNotifier {
       qualityConfig: qualityConfig,
       trackMemory: _state.trackMemory,
       trackPreferences: env.preferencesStore.read().trackPreferences,
-      initialVolume: volume100,
+      initialVolume: volume100 * _audioFocusGain,
     );
 
-    if (_disposed) return;
+    if (_disposed || _closing || !identical(_session, session)) return;
     if (_currentSubtitleHudLiftPercent > 0.0) {
       session.setSubtitleHudLiftPercent(_currentSubtitleHudLiftPercent);
     }
@@ -838,6 +881,7 @@ class VideoPlaybackController extends ChangeNotifier {
     durationNotifier.dispose();
     bufferedNotifier.dispose();
     miniPlayerOffsetNotifier.dispose();
+    miniPlayerWidthNotifier.dispose();
     super.dispose();
   }
 }

@@ -264,7 +264,11 @@ class DetailWideBackdropStage extends StatelessWidget {
           ),
           IgnorePointer(
             child: AnimatedContainer(
-              duration: KonataTheme.motionNormal,
+              duration: KonataTheme.motionDuration(
+                context,
+                KonataTheme.motionNormal,
+              ),
+              curve: KonataTheme.interactionCurve,
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.bottomCenter,
@@ -289,6 +293,16 @@ class DetailWideBackdropStage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 竖版原画及文字重叠区共用的尺寸策略。
+abstract final class DetailPortraitHeroGeometry {
+  static const double widePortraitWidth = 560;
+
+  static double heightFor(double width, double height) =>
+      width >= widePortraitWidth
+      ? (height * 0.46).clamp(300.0, 520.0)
+      : (height * 0.48).clamp(290.0, 420.0);
 }
 
 /// 手机纯竖屏与平板竖屏详情页顶部沉浸竖版原画组件。
@@ -341,10 +355,10 @@ class DetailPortraitHeroHeader extends StatelessWidget {
         : (work.bangumiPosterPath?.trim() ?? '');
     final baseCanvas = dissolveColor ?? p.canvas;
 
-    final isTabletPortrait = viewportWidth >= 560;
-    final heroHeight = isTabletPortrait
-        ? (viewportHeight * 0.46).clamp(300.0, 520.0)
-        : (viewportHeight * 0.48).clamp(290.0, 420.0);
+    final heroHeight = DetailPortraitHeroGeometry.heightFor(
+      viewportWidth,
+      viewportHeight,
+    );
 
     final bool hasPortraitBackdrop =
         showHeroBackdrop && portraitBackdrop.isNotEmpty;
@@ -359,88 +373,102 @@ class DetailPortraitHeroHeader extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           ColoredBox(color: baseCanvas),
-          if (hasPortraitBackdrop)
-            DetailManagedImage(
-              portraitBackdrop,
-              key: const ValueKey<String>('detail_portrait_hero_artwork'),
-              loader: imageLoader,
-              owner: work.id,
-              artwork: ManagedArtwork.poster,
-              imageSize: TmdbImageSize.original,
-              fit: BoxFit.cover,
-              alignment: const Alignment(0, -0.25),
-              errorBuilder: (_, _, _) => posterPath.isNotEmpty
-                  ? DetailManagedImage(
-                      posterPath,
-                      key: const ValueKey<String>(
-                        'detail_portrait_hero_poster_fallback',
+          ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) => LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: isPosterFallback
+                  ? const [0, 0.30, 0.50, 0.72, 0.96, 1]
+                  : const [0, 0.42, 0.66, 0.86, 0.96, 1],
+              colors: [
+                const Color(0xFFFFFFFF),
+                const Color(0xFFFFFFFF),
+                const Color(
+                  0xFFFFFFFF,
+                ).withValues(alpha: isPosterFallback ? 0.44 : 0.48),
+                const Color(
+                  0xFFFFFFFF,
+                ).withValues(alpha: isPosterFallback ? 0.06 : 0.10),
+                const Color(0x00FFFFFF),
+                const Color(0x00FFFFFF),
+              ],
+            ).createShader(bounds),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (hasPortraitBackdrop)
+                  DetailManagedImage(
+                    portraitBackdrop,
+                    key: const ValueKey<String>('detail_portrait_hero_artwork'),
+                    loader: imageLoader,
+                    owner: work.id,
+                    artwork: ManagedArtwork.poster,
+                    imageSize: TmdbImageSize.original,
+                    fit: BoxFit.cover,
+                    alignment: const Alignment(0, -0.25),
+                    errorBuilder: (_, _, _) => posterPath.isNotEmpty
+                        ? DetailManagedImage(
+                            posterPath,
+                            key: const ValueKey<String>(
+                              'detail_portrait_hero_poster_fallback',
+                            ),
+                            loader: imageLoader,
+                            owner: work.id,
+                            artwork: ManagedArtwork.poster,
+                            imageSize: TmdbImageSize.original,
+                            fit: BoxFit.cover,
+                            alignment:
+                                KonataSmartCoverFraming.defaultPosterAlignment,
+                            errorBuilder: (_, _, _) =>
+                                ColoredBox(color: baseCanvas),
+                          )
+                        : ColoredBox(color: baseCanvas),
+                  )
+                else if (isPosterFallback)
+                  DetailManagedImage(
+                    posterPath,
+                    key: const ValueKey<String>(
+                      'detail_portrait_hero_poster_fallback',
+                    ),
+                    loader: imageLoader,
+                    owner: work.id,
+                    artwork: ManagedArtwork.poster,
+                    imageSize: TmdbImageSize.original,
+                    fit: BoxFit.cover,
+                    alignment: KonataSmartCoverFraming.defaultPosterAlignment,
+                    errorBuilder: (_, _, _) => ColoredBox(color: baseCanvas),
+                  )
+                else
+                  DecoratedBox(
+                    key: const ValueKey<String>('detail_portrait_hero_neutral'),
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        center: const Alignment(0, -0.35),
+                        radius: 1.15,
+                        colors: [
+                          p.accent.withValues(alpha: p.isDark ? 0.16 : 0.10),
+                          baseCanvas,
+                        ],
                       ),
-                      loader: imageLoader,
-                      owner: work.id,
-                      artwork: ManagedArtwork.poster,
-                      imageSize: TmdbImageSize.original,
-                      fit: BoxFit.cover,
-                      alignment: KonataSmartCoverFraming.defaultPosterAlignment,
-                      errorBuilder: (_, _, _) => ColoredBox(color: baseCanvas),
-                    )
-                  : ColoredBox(color: baseCanvas),
-            )
-          else if (isPosterFallback)
-            DetailManagedImage(
-              posterPath,
-              key: const ValueKey<String>(
-                'detail_portrait_hero_poster_fallback',
-              ),
-              loader: imageLoader,
-              owner: work.id,
-              artwork: ManagedArtwork.poster,
-              imageSize: TmdbImageSize.original,
-              fit: BoxFit.cover,
-              alignment: KonataSmartCoverFraming.defaultPosterAlignment,
-              errorBuilder: (_, _, _) => ColoredBox(color: baseCanvas),
-            )
-          else
-            DecoratedBox(
-              key: const ValueKey<String>('detail_portrait_hero_neutral'),
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(0, -0.35),
-                  radius: 1.15,
-                  colors: [
-                    p.accent.withValues(alpha: p.isDark ? 0.16 : 0.10),
-                    baseCanvas,
-                  ],
-                ),
-              ),
+                    ),
+                  ),
+              ],
             ),
+          ),
           IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  stops: isPosterFallback
-                      ? const [0.0, 0.16, 0.30, 0.50, 0.72, 0.96, 1.0]
-                      : const [0.0, 0.16, 0.42, 0.66, 0.86, 0.96, 1.0],
-                  colors: isPosterFallback
-                      ? [
-                          KonataTheme.cinemaObsidian.withValues(alpha: 0.36),
-                          Colors.transparent,
-                          Colors.transparent,
-                          baseCanvas.withValues(alpha: 0.56),
-                          baseCanvas.withValues(alpha: 0.94),
-                          baseCanvas,
-                          baseCanvas,
-                        ]
-                      : [
-                          KonataTheme.cinemaObsidian.withValues(alpha: 0.34),
-                          Colors.transparent,
-                          Colors.transparent,
-                          baseCanvas.withValues(alpha: 0.52),
-                          baseCanvas.withValues(alpha: 0.90),
-                          baseCanvas,
-                          baseCanvas,
-                        ],
+                  stops: const [0, 0.16],
+                  colors: [
+                    KonataTheme.cinemaObsidian.withValues(
+                      alpha: isPosterFallback ? 0.36 : 0.34,
+                    ),
+                    const Color(0x00000000),
+                  ],
                 ),
               ),
             ),

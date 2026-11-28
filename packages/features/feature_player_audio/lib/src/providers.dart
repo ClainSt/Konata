@@ -29,6 +29,7 @@ class FeaturePlayerAudioDependencies {
     this.photosStorage,
     this.artworkCacheStore,
     this.posterLoader,
+    this.legacyCodePageDecoder,
     this.storageRoot,
     this.domainEventBus,
     this.desktopRelayGateway,
@@ -82,6 +83,9 @@ class FeaturePlayerAudioDependencies {
   /// 宿主按需提供受管作品海报字节，未注入时仅使用本地缓存。
   final Future<Uint8List?> Function(String path, String workId)? posterLoader;
 
+  /// 宿主提供的旧编码解码能力。
+  final LegacyCodePageDecoder? legacyCodePageDecoder;
+
   /// 便携路径根目录解析端口。
   final StorageRootPort? storageRoot;
 
@@ -131,13 +135,13 @@ final Provider<AudioPlaybackPreferences> audioPlaybackPrefsRepoProvider =
 
 /// 音频内嵌与专辑封面资源缓存 Provider。
 final Provider<AudioPlaybackAssets> audioPlaybackAssetsProvider =
-    Provider<AudioPlaybackAssets>(
-      (ref) => AudioPlaybackAssets(
-        posterLoader: ref
-            .watch(featurePlayerAudioDependenciesProvider)
-            .posterLoader,
-      ),
-    );
+    Provider<AudioPlaybackAssets>((ref) {
+      final deps = ref.watch(featurePlayerAudioDependenciesProvider);
+      return AudioPlaybackAssets(
+        posterLoader: deps.posterLoader,
+        legacyDecoder: deps.legacyCodePageDecoder,
+      );
+    });
 
 /// 音频流光色板聚簇缓存 Provider。
 final Provider<ArtworkPaletteCache> artworkPaletteCacheProvider =

@@ -103,6 +103,78 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('mini_player_close_button')));
       await tester.pumpAndSettle();
       expect(closed, isTrue);
+      // 静默态点击画面重新显示控件，按钮不再常驻遮挡视频。
+      await tester.pump(const Duration(seconds: 4));
+      expect(
+        find.byKey(const ValueKey('mini_player_play_pause_button')),
+        findsNothing,
+      );
+      await tester.tapAt(tester.getTopLeft(miniFinder) + const Offset(20, 20));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('mini_player_play_pause_button')),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+    testWidgets('双指连续无级缩放、严格等比并保持解码实例', (tester) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final controller = harness.createController(enablePeriodicTimers: false);
+      addTearDown(controller.dispose);
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      final offset = ValueNotifier<Offset>(const Offset(350, 180));
+      addTearDown(offset.dispose);
+      await tester.pumpWidget(
+        wrapVideoTestApp(
+          child: Stack(
+            children: [
+              VideoFloatingMiniPlayer(
+                controller: controller,
+                offsetNotifier: offset,
+                viewportSize: const Size(1280, 720),
+                width: 320,
+              ),
+            ],
+          ),
+        ),
+      );
+      final finder = find.byKey(const ValueKey('video_floating_mini_player'));
+      final gestureTree = tester.widget(finder);
+      final center = tester.getCenter(finder);
+      final a = await tester.startGesture(
+        center - const Offset(75, 20),
+        pointer: 1,
+      );
+      final b = await tester.startGesture(
+        center + const Offset(75, 20),
+        pointer: 2,
+      );
+      await a.moveBy(const Offset(-30, 0));
+      await b.moveBy(const Offset(30, 0));
+      await tester.pump();
+      final first = tester.getSize(finder);
+      await a.moveBy(const Offset(-35, 0));
+      await b.moveBy(const Offset(35, 0));
+      await tester.pump();
+      final second = tester.getSize(finder);
+      expect(
+        tester.widget(finder),
+        same(gestureTree),
+        reason: '连续几何更新不得重建手势子树',
+      );
+      expect(second.width, greaterThan(first.width));
+      expect(second.width, greaterThan(320));
+      expect(second.width / second.height, closeTo(16 / 9, .001));
+      await a.up();
+      await b.up();
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
     });
   });
 }

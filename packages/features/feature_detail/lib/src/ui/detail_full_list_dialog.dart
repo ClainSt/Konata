@@ -160,7 +160,9 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
     final safe = MediaQuery.paddingOf(context);
     final maxWidth = math.max(240.0, screen.width - safe.horizontal - 24);
     final maxHeight = math.max(200.0, screen.height - safe.vertical - 24);
-    final compact = screen.width < 600 || screen.height < 500;
+    final compact =
+        screen.width < KonataAdaptiveTokens.compactContentWidth ||
+        screen.height < KonataAdaptiveTokens.shortViewportHeight;
     final minWidth = math.min(620.0, maxWidth);
     final minHeight = math.min(480.0, maxHeight);
     final defaultWidth = compact
@@ -194,7 +196,9 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
       height: dialogHeight.toDouble(),
       title: '${b.work.title} · 完整列表',
       headerTrailing: SizedBox(
-        width: screen.width < 600 ? double.infinity : 260,
+        width: screen.width < KonataAdaptiveTokens.compactContentWidth
+            ? double.infinity
+            : 260,
         child: KonataSearchField(
           key: const ValueKey('detail_full_list_search'),
           onChanged: (value) {
@@ -214,7 +218,7 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
             externalTabs: externalTabs,
             scanCount: b.visibleScanCount,
             onDarkBackdrop: context.palette.isDark,
-            compact: screen.width < 600,
+            compact: screen.width < KonataAdaptiveTokens.compactContentWidth,
             subFilterChips: filters,
             activeSubFilterId: _filter,
             onSelectTab: (id) {

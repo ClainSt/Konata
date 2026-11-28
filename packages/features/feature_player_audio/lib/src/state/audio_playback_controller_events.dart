@@ -42,10 +42,6 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
       desktopDelegate: _desktopMpvDelegate,
       logStore: _logPort,
     );
-    client.setOptionString(
-      'demuxer-lavf-o',
-      MpvQualityProfile.remoteStreamLavfOptions,
-    );
 
     final initRc = client.initialize();
     if (initRc < 0) {

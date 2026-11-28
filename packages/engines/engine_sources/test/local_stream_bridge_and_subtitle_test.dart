@@ -44,6 +44,44 @@ class _InMemoryByteGateway implements ByteRangeReadableGateway {
   }
 }
 
+class _SuspendedByteGateway implements ByteRangeReadableGateway {
+  final started = Completer<void>();
+  final canceled = Completer<void>();
+  final bool emitFirst;
+  bool closed = false;
+  _SuspendedByteGateway({required this.emitFirst});
+
+  @override
+  Future<int?> probeFileLength(String relativePath) async => 2 * 1024 * 1024;
+
+  @override
+  Future<Stream<List<int>>> openByteRange(
+    String relativePath, {
+    required int start,
+    int? endInclusive,
+  }) async {
+    late StreamController<List<int>> controller;
+    controller = StreamController<List<int>>(
+      onListen: () {
+        if (emitFirst) controller.add(Uint8List(128));
+        started.complete();
+      },
+      onCancel: () {
+        expect(closed, isFalse, reason: '必须先取消读取才能关闭网关');
+        canceled.complete();
+        unawaited(controller.close());
+      },
+    );
+    return controller.stream;
+  }
+
+  @override
+  Future<void> close() async {
+    expect(canceled.isCompleted, isTrue);
+    closed = true;
+  }
+}
+
 class _RecordingByteGateway extends _InMemoryByteGateway {
   _RecordingByteGateway(super.files);
   final List<(int, int?)> ranges = <(int, int?)>[];
@@ -144,6 +182,52 @@ void main() {
         await tempRoot.delete(recursive: true);
       }
     });
+
+    for (final emitFirst in [false, true]) {
+      final stage = emitFirst ? '传输中' : '首包等待中';
+      test('注销会话先取消$stage的字节流', () async {
+        final gateway = _SuspendedByteGateway(emitFirst: emitFirst);
+        final reg = await bridge.registerSession(
+          gateway: gateway,
+          relativePath: 'test.mkv',
+          fileName: 'test.mkv',
+          knownLength: 2 * 1024 * 1024,
+          ownsGateway: true,
+        );
+        final client = HttpClient();
+        addTearDown(() => client.close(force: true));
+        final req = await client.getUrl(reg.url);
+        final pending = req.close();
+        await gateway.started.future;
+        if (emitFirst) {
+          final res = await pending;
+          final first = Completer<void>();
+          final ended = Completer<void>();
+          final sub = res.listen(
+            (_) {
+              if (!first.isCompleted) first.complete();
+            },
+            onError: (Object _) {
+              if (!ended.isCompleted) ended.complete();
+            },
+            onDone: () {
+              if (!ended.isCompleted) ended.complete();
+            },
+          );
+          await first.future;
+          await bridge.unregisterSession(reg.token);
+          await ended.future;
+          await sub.cancel();
+        } else {
+          await bridge.unregisterSession(reg.token);
+          final res = await pending;
+          expect(res.statusCode, HttpStatus.notFound);
+          await res.drain<void>();
+        }
+        expect(gateway.closed, isTrue);
+        expect(bridge.activeSessionCount, 0);
+      });
+    }
 
     test('回环流网桥支持完整 200 OK、206 精确字节区间、ETag/If-Range 校验与 416 越界防护', () async {
       final videoPayload = Uint8List.fromList(
@@ -421,6 +505,49 @@ void main() {
           .toList();
       expect(seek, payload.sublist(2 * mib, 2 * mib + 256));
       expect(gw.ranges.length, before);
+    });
+
+    test('大媒体跨首尾边界只保留元数据区，头尾热读不再相互驱逐', () async {
+      const mib = 1024 * 1024;
+      final payload = Uint8List(24 * mib);
+      payload[17] = 31;
+      payload[2 * mib - 1] = 79;
+      payload[22 * mib] = 123;
+      payload[payload.length - 1] = 211;
+      final gw = _RecordingByteGateway({'large.mkv': payload});
+      final reader = RemoteWindowReader(
+        gateway: gw,
+        relativePath: 'large.mkv',
+        totalLength: payload.length,
+      );
+      Future<int> readLength(int start, int end) async {
+        var length = 0;
+        await for (final chunk in reader.read(
+          start: start,
+          endInclusive: end,
+        )) {
+          length += chunk.length;
+        }
+        return length;
+      }
+
+      expect(await readLength(0, 5 * mib - 1), 5 * mib);
+      expect(reader.cachedBytes, 2 * mib);
+      expect(await readLength(20 * mib, 24 * mib - 1), 4 * mib);
+      expect(reader.cachedBytes, 4 * mib);
+      final requestCount = gw.ranges.length;
+      Future<int> byteAt(int offset) async =>
+          (await reader.read(start: offset, endInclusive: offset).single)
+              .single;
+      expect(await byteAt(17), 31);
+      expect(await byteAt(2 * mib - 1), 79);
+      expect(await byteAt(22 * mib), 123);
+      expect(await byteAt(payload.length - 1), 211);
+      expect(gw.ranges.length, requestCount);
+      // 非元数据区仍须向源端精确请求。
+      expect(await byteAt(3 * mib), 0);
+      expect(gw.ranges.last, (3 * mib, 3 * mib));
+      expect(reader.cachedBytes, 4 * mib);
     });
 
     test('RemoteWindowReader 断流续传核验强 ETag，起点错位时立即熔断', () async {

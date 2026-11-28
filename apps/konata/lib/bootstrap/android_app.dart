@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:konata_contracts/konata_contracts.dart';
+import 'package:konata_design_system/konata_design_system.dart';
 
 import 'android_platform_bridges.dart';
 import 'app_bootstrap.dart';
@@ -55,7 +56,7 @@ KonataPlatform _detectAndroidFormFactor() {
     return KonataPlatform.androidPhone;
   }
   final logicalSize = view.physicalSize / dpr;
-  return logicalSize.shortestSide >= 600
+  return logicalSize.shortestSide >= KonataAdaptiveTokens.tabletBreakpoint
       ? KonataPlatform.androidTablet
       : KonataPlatform.androidPhone;
 }

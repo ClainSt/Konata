@@ -458,7 +458,14 @@ final class AndroidMediaSessionAdapter implements AndroidMediaSessionPort {
     );
     if (payload == null) return;
     try {
-      await _channel.invokeMethod<void>('update', payload);
+      final artworkAccepted = await _channel.invokeMethod<bool>(
+        'update',
+        payload,
+      );
+      if (artworkAccepted != true) {
+        _syncFilter.invalidateCoverDelivery();
+        developer.log('系统媒体封面未确认送达', name: 'konata.media_session');
+      }
     } catch (error) {
       _syncFilter.invalidateDelivery();
       developer.log(
@@ -555,27 +562,27 @@ final class AndroidPlaybackWindowAdapter implements PlaybackHostWindowPort {
   final MethodChannel _channel;
   final bool Function() _isSupported;
 
-  bool _fullScreen = false;
+  bool _frameworkFullscreen = false;
 
   @override
-  Future<bool> isFullScreen() async => _fullScreen;
+  Future<bool> isFullScreen() async {
+    if (!_isSupported()) return _frameworkFullscreen;
+    // 原生沉浸策略与手势临时唤出的系统栏可见性不是同一状态。
+    final confirmed = await _channel.invokeMethod<bool>('isFullscreen');
+    if (confirmed == null) throw StateError('原生窗口未确认沉浸状态');
+    return confirmed;
+  }
 
   @override
   Future<void> setFullScreen(bool enable) async {
-    _fullScreen = enable;
     if (_isSupported()) {
-      try {
-        await _channel.invokeMethod<void>('fullscreen', enable);
-        return;
-      } on MissingPluginException {
-        // 测试或无原生通道环境自动回退至框架系统栏控制。
-      } on PlatformException {
-        // 忽略瞬态窗口状态异常并回退框架控制。
-      }
+      await _channel.invokeMethod<void>('fullscreen', enable);
+      return;
     }
     await SystemChrome.setEnabledSystemUIMode(
       enable ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
     );
+    _frameworkFullscreen = enable;
   }
 
   @override
@@ -604,14 +611,8 @@ final class AndroidPlaybackWindowAdapter implements PlaybackHostWindowPort {
   @override
   Future<void> setPreferredLandscape(bool landscape) async {
     if (_isSupported()) {
-      try {
-        await _channel.invokeMethod<void>('setLandscape', landscape);
-        return;
-      } on MissingPluginException {
-        // 测试或无原生通道环境自动回退框架方向控制。
-      } on PlatformException {
-        // 忽略瞬态方向切换异常并回退框架方向控制。
-      }
+      await _channel.invokeMethod<void>('setLandscape', landscape);
+      return;
     }
     await SystemChrome.setPreferredOrientations(
       landscape
@@ -644,7 +645,7 @@ final class AndroidAudioFocusAdapter implements AndroidAudioFocusPort {
   void Function()? _onGain;
 
   @override
-  Future<void> requestAudioFocus({
+  Future<bool> requestAudioFocus({
     void Function()? onLoss,
     void Function()? onDuck,
     void Function()? onGain,
@@ -652,10 +653,10 @@ final class AndroidAudioFocusAdapter implements AndroidAudioFocusPort {
     _onLoss = onLoss;
     _onDuck = onDuck;
     _onGain = onGain;
-    if (!_isSupported()) return;
+    if (!_isSupported()) return false;
     _ensureHandlerBound();
     try {
-      await _channel.invokeMethod<bool>('request');
+      return await _channel.invokeMethod<bool>('request') == true;
     } on MissingPluginException {
       // 无原生通道时静默忽略。
     } on PlatformException catch (error) {
@@ -665,6 +666,7 @@ final class AndroidAudioFocusAdapter implements AndroidAudioFocusPort {
         error: error,
       );
     }
+    return false;
   }
 
   @override
@@ -741,6 +743,8 @@ final class AndroidPipAdapter implements AndroidPipPort {
 
   bool _handlerBound = false;
   AndroidPipState? _lastSyncedState;
+  AndroidPipState? _desiredPipState;
+  Future<void>? _pipSyncTask;
   void Function(bool active)? _onPipModeChanged;
   void Function(String action)? _onRemoteAction;
   void Function()? _onPipDismissed;
@@ -795,19 +799,41 @@ final class AndroidPipAdapter implements AndroidPipPort {
   }
 
   @override
-  Future<void> syncState(AndroidPipState state) async {
-    if (!_isSupported() || _lastSyncedState == state) return;
-    _lastSyncedState = state;
+  Future<void> syncState(AndroidPipState state) {
+    if (!_isSupported()) return Future<void>.value();
+    _desiredPipState = state;
+    final pending = _pipSyncTask;
+    if (pending != null) return pending;
+    if (_lastSyncedState == state) return Future<void>.value();
+    final delivery = Completer<void>();
+    _pipSyncTask = delivery.future;
+    unawaited(_drainPipState(delivery));
+    return delivery.future;
+  }
+
+  /// 串行合并最新资格；失败后原生状态未知，不能继续沿用旧确认值。
+  Future<void> _drainPipState(Completer<void> delivery) async {
     try {
-      await _channel.invokeMethod<void>('syncState', state.toChannelMap());
-    } on MissingPluginException {
-      // 无原生通道时静默忽略。
-    } on PlatformException catch (error) {
-      developer.log(
-        '同步 Android 画中画状态失败',
-        name: 'konata.android_pip',
-        error: error,
-      );
+      while (_desiredPipState != null && _lastSyncedState != _desiredPipState) {
+        final next = _desiredPipState!;
+        try {
+          await _channel.invokeMethod<void>('syncState', next.toChannelMap());
+          _lastSyncedState = next;
+        } catch (error, stack) {
+          _lastSyncedState = null;
+          developer.log(
+            '同步 Android 画中画状态失败',
+            name: 'konata.android_pip',
+            error: error,
+            stackTrace: stack,
+          );
+          // 无新状态时等待下一次通知重试，不对持续故障自旋。
+          if (_desiredPipState == next) break;
+        }
+      }
+    } finally {
+      _pipSyncTask = null;
+      delivery.complete();
     }
   }
 

@@ -711,16 +711,31 @@ class D3D11TextureBridge::RenderSession
       SetWindowPos(dcomp_hwnd_, HWND_BOTTOM, left_px, top_px, w, h,
                    SWP_NOACTIVATE | SWP_SHOWWINDOW);
       const int radius_int = static_cast<int>(std::max(0.0f, corner_radius_px));
-      if (radius_int > 0) {
-        HRGN region = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius_int * 2,
-                                         radius_int * 2);
-        if (region != nullptr) {
-          if (!SetWindowRgn(dcomp_hwnd_, region, TRUE)) {
-            DeleteObject(region);
+      // 圆角裁剪是相对于子窗口的局部几何，纯移动时复用已有 HRGN。
+      // 只有成功应用后才记录，失败的几何在下一次更新时重试。
+      const bool region_changed =
+          viewport_region_hwnd_ != dcomp_hwnd_ ||
+          viewport_region_radius_ != radius_int ||
+          (radius_int > 0 &&
+           (viewport_region_width_ != w || viewport_region_height_ != h));
+      if (region_changed) {
+        bool applied = false;
+        if (radius_int > 0) {
+          HRGN region = CreateRoundRectRgn(0, 0, w + 1, h + 1,
+                                           radius_int * 2, radius_int * 2);
+          if (region != nullptr) {
+            applied = SetWindowRgn(dcomp_hwnd_, region, TRUE) != 0;
+            if (!applied) DeleteObject(region);
           }
+        } else {
+          applied = SetWindowRgn(dcomp_hwnd_, nullptr, TRUE) != 0;
         }
-      } else {
-        SetWindowRgn(dcomp_hwnd_, nullptr, TRUE);
+        if (applied) {
+          viewport_region_hwnd_ = dcomp_hwnd_;
+          viewport_region_radius_ = radius_int;
+          viewport_region_width_ = w;
+          viewport_region_height_ = h;
+        }
       }
       target_width_ = static_cast<size_t>(w);
       target_height_ = static_cast<size_t>(h);
@@ -1096,6 +1111,7 @@ class D3D11TextureBridge::RenderSession
                  SWP_NOACTIVATE | SWP_HIDEWINDOW);
 
     dcomp_hwnd_ = host_hwnd;
+    viewport_region_hwnd_ = nullptr;
     active_fbo_format_.store(DXGI_FORMAT_R10G10B10A2_UNORM,
                              std::memory_order_release);
     backend_mode_ = BackendMode::kGpuNextUnderlay;
@@ -1897,6 +1913,10 @@ class D3D11TextureBridge::RenderSession
 
   std::mutex dcomp_mutex_;
   HWND dcomp_hwnd_ = nullptr;
+  HWND viewport_region_hwnd_ = nullptr;
+  int viewport_region_width_ = 0;
+  int viewport_region_height_ = 0;
+  int viewport_region_radius_ = -1;
   Microsoft::WRL::ComPtr<IDCompositionDevice> dcomp_device_;
   Microsoft::WRL::ComPtr<IDCompositionTarget> dcomp_target_;
   Microsoft::WRL::ComPtr<IDCompositionVisual> dcomp_visual_;

@@ -191,7 +191,7 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
         );
         return KeyEventResult.handled;
       case LogicalKeyboardKey.escape:
-        if (widget.controller.snapshot.isDesktopMiniWindow) {
+        if (widget.controller.snapshot.layoutDesktopMiniWindow) {
           unawaited(_toggleDesktopMiniWindow(false));
           return KeyEventResult.handled;
         }
@@ -311,7 +311,7 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
         child: ValueListenableBuilder<AudioPlaybackSnapshot>(
           valueListenable: widget.controller.snapshotListenable,
           builder: (context, snap, _) {
-            if (snap.isDesktopMiniWindow) {
+            if (snap.layoutDesktopMiniWindow) {
               if (widget.desktopMiniHostedExternally) {
                 return const SizedBox.shrink();
               }
@@ -533,16 +533,16 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
               ],
               if (widget.desktopMiniWindowSupported) ...[
                 KonataCapsuleIconButton(
-                  icon: snap.isDesktopMiniWindow
+                  icon: snap.layoutDesktopMiniWindow
                       ? Icons.open_in_full_rounded
                       : Icons.picture_in_picture_alt_rounded,
-                  tooltip: snap.isDesktopMiniWindow ? '恢复窗口' : '桌面小窗',
+                  tooltip: snap.layoutDesktopMiniWindow ? '恢复窗口' : '桌面小窗',
                   color: Colors.white.withValues(alpha: 0.90),
-                  highlighted: snap.isDesktopMiniWindow,
+                  highlighted: snap.layoutDesktopMiniWindow,
                   size: 19,
                   fixedSize: 36.0,
                   onTap: () => unawaited(
-                    _toggleDesktopMiniWindow(!snap.isDesktopMiniWindow),
+                    _toggleDesktopMiniWindow(!snap.layoutDesktopMiniWindow),
                   ),
                 ),
                 const SizedBox(width: 8),

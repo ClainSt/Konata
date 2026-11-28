@@ -171,13 +171,13 @@ class WorkDetailWarmupService implements SubtitleDirectoryWarmupPort {
     for (final target in targets) {
       if (target.assetKind != AssetKind.video) continue;
       final source = sourcesById[target.sourceId];
-      if (source == null || source.kind == MediaSourceKind.local) continue;
+      if (source == null ||
+          MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
+        continue;
+      }
       final parentDir = SourcePathRules.parentDirOf(target.relativePath);
       final key = '${source.id.value}::$parentDir';
-      dirTargets.putIfAbsent(
-        key,
-        () => (source: source, parentDir: parentDir),
-      );
+      dirTargets.putIfAbsent(key, () => (source: source, parentDir: parentDir));
       // 详情页静默预热最多预热 2 个主目录，避免多版本跨源风暴。
       if (dirTargets.length >= 2) break;
     }
@@ -221,13 +221,10 @@ class WorkDetailWarmupService implements SubtitleDirectoryWarmupPort {
     final inflight = _inflight[dedupKey];
     if (inflight != null) return inflight;
 
-    final task = _runWarmup(
-      source,
-      dirRelativePath,
-      generation: gen,
-    ).whenComplete(() {
-      _inflight.remove(dedupKey);
-    });
+    final task = _runWarmup(source, dirRelativePath, generation: gen)
+        .whenComplete(() {
+          _inflight.remove(dedupKey);
+        });
     _inflight[dedupKey] = task;
     return task;
   }

@@ -28,6 +28,7 @@ import kotlin.math.roundToInt
 object KonataMediaSessionDispatcher {
     data class Snapshot(
         val active: Boolean = false,
+        val trackId: String = "",
         val title: String = "",
         val artist: String = "",
         val album: String = "",
@@ -50,12 +51,13 @@ object KonataMediaSessionDispatcher {
     fun currentCover(): Bitmap? = cachedCoverBitmap
 
     /// 接收来自 Dart 音频控制器的状态同步并启动或刷新系统媒体通知服务。
-    fun updateFromDart(context: Context, args: Map<*, *>) {
+    fun updateFromDart(context: Context, args: Map<*, *>): Boolean {
         val title = (args["title"] as? String)?.trim().orEmpty()
         if (title.isEmpty()) {
             stopFromDart(context)
-            return
+            return true
         }
+        val trackId = (args["trackId"] as? String).orEmpty()
         val artist = (args["artist"] as? String)?.trim().orEmpty()
         val album = (args["album"] as? String)?.trim().orEmpty()
         val durationMs = ((args["durationMs"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0L)
@@ -76,8 +78,11 @@ object KonataMediaSessionDispatcher {
             }
         }
 
+        val artworkAccepted = coverKey.isEmpty() ||
+            (cachedCoverKey == coverKey && cachedCoverBitmap != null)
         currentSnapshot = Snapshot(
             active = true,
+            trackId = trackId,
             title = title,
             artist = artist,
             album = album,
@@ -91,12 +96,12 @@ object KonataMediaSessionDispatcher {
         val running = liveService
         if (running != null) {
             running.refreshSessionAndNotification()
-            return
+            return artworkAccepted
         }
 
         // 未正式进入播放态前不提前启动前台媒体服务，避免远程源离线或秒败触发 Android 14+ 前台服务超时崩溃。
         if (!isPlaying) {
-            return
+            return artworkAccepted
         }
 
         val intent = Intent(context, KonataMediaPlaybackService::class.java)
@@ -108,6 +113,7 @@ object KonataMediaSessionDispatcher {
                 context.startService(intent)
             } catch (_: Exception) {}
         }
+        return artworkAccepted
     }
 
     /// 停止音频会话并移除系统通知栏媒体卡片。
@@ -189,8 +195,23 @@ class KonataMediaPlaybackService : Service() {
 
     private var mediaSession: MediaSession? = null
     private var foregroundStarted = false
-    private var lastMetadataSignature: String = ""
-    private var lastNotificationSignature: String = ""
+    private data class MetadataIdentity(
+        val trackId: String,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val durationMs: Long,
+        val coverKey: String,
+        val artworkAvailable: Boolean,
+    )
+
+    private data class NotificationIdentity(
+        val metadata: MetadataIdentity,
+        val isPlaying: Boolean,
+    )
+
+    private var lastMetadataSignature: MetadataIdentity? = null
+    private var lastNotificationSignature: NotificationIdentity? = null
     private val notificationManager by lazy {
         getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     }
@@ -306,10 +327,11 @@ class KonataMediaPlaybackService : Service() {
             return
         }
         val coverBitmap = KonataMediaSessionDispatcher.currentCover()
-        val metadataSig =
-            "${snap.title}|${snap.artist}|${snap.album}|${snap.durationMs}|${snap.coverKey}|${coverBitmap != null}"
+        val metadataSig = MetadataIdentity(
+            snap.trackId, snap.title, snap.artist, snap.album,
+            snap.durationMs, snap.coverKey, coverBitmap != null
+        )
         if (metadataSig != lastMetadataSignature) {
-            lastMetadataSignature = metadataSig
             val metaBuilder = MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, snap.title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, snap.artist)
@@ -323,6 +345,7 @@ class KonataMediaPlaybackService : Service() {
                 metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ART, coverBitmap)
             }
             session.setMetadata(metaBuilder.build())
+            lastMetadataSignature = metadataSig
         }
 
         val actions = PlaybackState.ACTION_PLAY or
@@ -358,7 +381,7 @@ class KonataMediaPlaybackService : Service() {
         }
 
         // 播放进度由 MediaSession 独立驱动，避免重复发布含封面的通知触发系统重新加载图片。
-        val notificationSig = "$metadataSig|${snap.isPlaying}"
+        val notificationSig = NotificationIdentity(metadataSig, snap.isPlaying)
         if (foregroundStarted && notificationSig == lastNotificationSignature) return
         val notification = buildMediaNotification(session, snap, coverBitmap)
         if (!foregroundStarted) {

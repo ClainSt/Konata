@@ -60,7 +60,7 @@ class DetailGearMenu extends StatelessWidget {
           isDanger: true,
         ),
       ],
-      minWidth: 156,
+      minWidth: 0,
     );
     if (picked is DetailBuiltInGearAction) {
       onBuiltInAction(picked);

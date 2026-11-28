@@ -74,10 +74,16 @@ class ScrapeMatchResolver {
       networkError ??= err;
     }
 
-    bool tmdbBlocked() => tmdbUnavailable || networkError != null;
+    bool tmdbBlocked() =>
+        !_fetcher.isTmdbConfigured || tmdbUnavailable || networkError != null;
 
     // 父系列目录上下文仅作为可选补充检索词；其瞬时网络波动不阻断后续主作品 TMDB 检索。
-    final parentCtx = await _fetcher.fetchParentCollectionContext(folder);
+    final parentCtx = tmdbBlocked()
+        ? (
+            extraQueries: const <String>[],
+            parentDetail: null as TmdbWorkDetail?,
+          )
+        : await _fetcher.fetchParentCollectionContext(folder);
     var bgmCandidates = await _fetcher.fetchBangumiCandidates(
       folder,
       extraQueries: parentCtx.extraQueries,
@@ -88,14 +94,10 @@ class ScrapeMatchResolver {
     // 仅拉取映射指向的 1~3 条 TMDB 轻量详情并执行完整复核；若确认高置信 autoBind 则直接短路跳过全部 TMDB 关键词检索，
     // 否则无缝回退常规全量检索并复用已拉取详情，保证准确率零妥协。
     final bgmBest = bgmEval.best;
-    final expectsMovie = rules.expectsStandaloneMovie(
-      folder,
-      bgmBest?.subject,
-    );
+    final expectsMovie = rules.expectsStandaloneMovie(folder, bgmBest?.subject);
     final preloadedMapped = <TmdbWorkDetail>[];
-    final orderedMappedTargets = (!tmdbBlocked() &&
-            bgmBest != null &&
-            bgmEval.tier == MatchTier.high)
+    final orderedMappedTargets =
+        (!tmdbBlocked() && bgmBest != null && bgmEval.tier == MatchTier.high)
         ? _orderedUniqueMappedTargets(bgmBest.subject)
         : const <({TmdbMediaType type, int id})>[];
 
@@ -340,10 +342,10 @@ class ScrapeMatchResolver {
       ..sort((a, b) {
         int typeRank(BangumiTmdbTarget t) =>
             (preferMovie
-                    ? t.type == TmdbMediaType.movie
-                    : t.type == TmdbMediaType.tv)
-                ? 0
-                : 1;
+                ? t.type == TmdbMediaType.movie
+                : t.type == TmdbMediaType.tv)
+            ? 0
+            : 1;
         final byType = typeRank(a).compareTo(typeRank(b));
         if (byType != 0) return byType;
         final aSeason = a.season != null && a.season! > 0 ? 0 : 1;

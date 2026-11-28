@@ -74,6 +74,9 @@ abstract final class KonataTheme {
   static const Duration panelSwitchDuration = Duration(milliseconds: 85);
   static const Duration navSliderDuration = Duration(milliseconds: 240);
   static const Duration tabSwitchDuration = Duration(milliseconds: 220);
+  static const double tabIncomingSlide = 10;
+  static const double tabOutgoingSlide = 8;
+  static const double tabScrimOpacity = 0.28;
   static const Duration settingsAutoSaveDebounce = Duration(milliseconds: 300);
   static const Duration searchInputDebounce = Duration(milliseconds: 150);
   static const Duration motionSnap = Duration(milliseconds: 70);
@@ -83,6 +86,17 @@ abstract final class KonataTheme {
   static const Duration motionMedium = Duration(milliseconds: 180);
   static const Duration motionNormal = Duration(milliseconds: 200);
   static const Duration motionEmphasis = Duration(milliseconds: 260);
+
+  /// 同源微交互与方向性页面转场均采用无超调的自然减速。
+  static const Curve interactionCurve = Curves.easeOutCubic;
+  static const Curve navigationCurve = Curves.easeOutQuart;
+
+  /// 尊重系统减少动态效果偏好；即时反馈仍保留颜色与选中状态。
+  static bool reduceMotion(BuildContext context) =>
+      MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+  static Duration motionDuration(BuildContext context, Duration normal) =>
+      reduceMotion(context) ? Duration.zero : normal;
   static const Duration tooltipWaitDuration = Duration(milliseconds: 350);
   static const Duration tooltipSlowWaitDuration = Duration(milliseconds: 450);
   static const Duration gesturePillFastFadeDelay = Duration(milliseconds: 520);

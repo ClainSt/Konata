@@ -17,6 +17,34 @@ void main() {
       await db.close();
     });
 
+    test('作品轻量失效通知与行序更新时间保持墓碑语义', () async {
+      var notifications = 0;
+      final sub = db.works.watchChanges().listen((_) => notifications++);
+      addTearDown(sub.cancel);
+      await Future<void>.delayed(Duration.zero);
+      expect(notifications, 1);
+      final first = WorkId('first');
+      final second = WorkId('second');
+      db.works.upsert(WorkRecord(id: first, title: 'Z', updatedAtMs: 10));
+      db.works.upsert(WorkRecord(id: second, title: 'A', updatedAtMs: 20));
+      await Future<void>.delayed(Duration.zero);
+      expect(notifications, 3);
+      expect(db.works.listOrderMetadata(), [
+        (id: first, updatedAtMs: 10),
+        (id: second, updatedAtMs: 20),
+      ]);
+      expect(db.works.listByUpdatedAt().map((r) => r.id), [second, first]);
+      db.works.softDelete(second, deletedAtMs: 30);
+      await Future<void>.delayed(Duration.zero);
+      expect(notifications, 4);
+      expect(db.works.listOrderMetadata(), [(id: first, updatedAtMs: 10)]);
+      expect(db.works.listByUpdatedAt().map((r) => r.id), [first]);
+      expect(db.works.listAllWithTombstones().map((r) => r.id), [
+        second,
+        first,
+      ]);
+    });
+
     test('MediaSourceDao 支持增删改、响应式监听与软删除墓碑', () async {
       final emitted = <int>[];
       final sub = db.mediaSources.watchAll().listen((rows) {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_video/feature_player_video.dart';
 import 'package:flutter/gestures.dart';
@@ -120,9 +122,21 @@ void main() {
         client.emitEvent(const MpvFileLoadedEvent());
       }
       await tester.pump();
+      final enterGate = Completer<void>();
+      harness.hostWindow.enterMiniGate = enterGate;
       await tester.tap(find.byKey(const ValueKey('video_mini_mode_button')));
       await tester.pump();
+      // 模拟原生窗口先缩小，异步宿主调用仍未返回。
       tester.view.physicalSize = const Size(360, 203);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(controller.state.miniMode, VideoMiniMode.stage);
+      expect(controller.state.layoutMiniMode, VideoMiniMode.desktop);
+      expect(
+        find.byKey(const ValueKey('video_desktop_mini_stage')),
+        findsOneWidget,
+      );
+      enterGate.complete();
       await tester.pump();
       expect(controller.state.miniMode, VideoMiniMode.desktop);
       expect(harness.hostWindow.desktopMiniMode, isTrue);
@@ -273,6 +287,39 @@ void main() {
         find.byKey(const ValueKey('mock_video_contrib_body')),
         findsOneWidget,
       );
+      final extensionTab = find.byKey(
+        const ValueKey('side_sheet_tab_contrib_mock_video_danmaku'),
+      );
+      final extensionAnimation = find.descendant(
+        of: extensionTab,
+        matching: find.byType(AnimatedContainer),
+      );
+      expect(
+        tester.widget<AnimatedContainer>(extensionAnimation).duration,
+        KonataTheme.motionFast,
+      );
+      final bounds = tester.getSize(extensionTab);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.pump();
+      await tester.tap(find.text('选集'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<AnimatedContainer>(extensionAnimation).duration,
+        Duration.zero,
+      );
+      await tester.tap(extensionTab);
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('mock_video_contrib_body')),
+        findsOneWidget,
+      );
+      expect(tester.getSize(extensionTab), bounds);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -884,10 +931,7 @@ void main() {
 
         if (entry.platform != KonataPlatform.windows) {
           expect(harness.hostWindow.preferredLandscape, isTrue);
-          expect(orientationCalls.last, <String>[
-            'DeviceOrientation.landscapeLeft',
-            'DeviceOrientation.landscapeRight',
-          ]);
+          expect(orientationCalls, isEmpty, reason: '页面不得重复控制系统方向');
 
           // 原生 PiP 回调先到或窗口先缩小时均只保留视频，不产生控制层溢出。
           final top = find.byKey(const ValueKey('embedded_video_top_bar'));
@@ -964,9 +1008,15 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
         if (entry.platform != KonataPlatform.windows) {
-          expect(harness.hostWindow.preferredLandscape, isFalse);
-          expect(orientationCalls.last, isEmpty);
+          expect(
+            harness.hostWindow.preferredLandscape,
+            isTrue,
+            reason: '路由卸载不应改变仍活跃的会话窗口',
+          );
         }
+        await controller.closeSession();
+        expect(harness.hostWindow.preferredLandscape, isFalse);
+        expect(orientationCalls, isEmpty);
 
         controller.dispose();
         await harness.dispose();

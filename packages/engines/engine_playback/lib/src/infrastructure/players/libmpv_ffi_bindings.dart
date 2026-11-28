@@ -56,6 +56,8 @@ abstract final class MpvEventId {
   static const int none = 0;
   static const int shutdown = 1;
   static const int logMessage = 2;
+  static const int getPropertyReply = 3;
+  static const int setPropertyReply = 4;
   static const int startFile = 6;
   static const int endFile = 7;
   static const int fileLoaded = 8;
@@ -395,7 +397,8 @@ typedef _MpvTerminateDestroyDart = void Function(Pointer<Void> ctx);
 typedef _MpvFreeNative = Void Function(Pointer<Void> data);
 typedef _MpvFreeDart = void Function(Pointer<Void> data);
 
-typedef _MpvFreeNodeContentsNative = Void Function(Pointer<_MpvNodeNative> node);
+typedef _MpvFreeNodeContentsNative =
+    Void Function(Pointer<_MpvNodeNative> node);
 typedef _MpvFreeNodeContentsDart = void Function(Pointer<_MpvNodeNative> node);
 
 typedef _MpvSetOptionStringNative =
@@ -417,6 +420,21 @@ typedef _MpvSetPropertyDart =
       int format,
       Pointer<Void> data,
     );
+
+/// libmpv 原生异步属性 API；完成值代表原生回复，而非仅成功入队。
+abstract interface class LibMpvAsyncProperties {
+  Future<int> setPropertyStringAsync(String name, String value);
+  Future<String?> getPropertyStringAsync(String name);
+}
+
+typedef _MpvSetPropertyAsyncNative =
+    Int32 Function(Pointer<Void>, Uint64, Pointer<Utf8>, Int32, Pointer<Void>);
+typedef _MpvSetPropertyAsyncDart =
+    int Function(Pointer<Void>, int, Pointer<Utf8>, int, Pointer<Void>);
+typedef _MpvGetPropertyAsyncNative =
+    Int32 Function(Pointer<Void>, Uint64, Pointer<Utf8>, Int32);
+typedef _MpvGetPropertyAsyncDart =
+    int Function(Pointer<Void>, int, Pointer<Utf8>, int);
 
 typedef _MpvSetPropertyStringNative =
     Int32 Function(Pointer<Void> ctx, Pointer<Utf8> name, Pointer<Utf8> data);
@@ -598,4 +616,3 @@ Uint8List encodeRgb0ToBmp(Uint8List rgb0, int width, int height) {
   }
   return bmp;
 }
-

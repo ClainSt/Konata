@@ -140,6 +140,30 @@ Future<List<int>> bytes(ValidatedByteRangeStream result) async =>
     (await result.stream.toList()).expand((chunk) => chunk).toList();
 
 void main() {
+  test('启播直链预热不下载字节，首个范围请求复用同一条直链', () async {
+    final protocol = _Protocol();
+    final client = _Client((_) => _partial());
+    final gateway = GuangYaGateway(
+      protocol: protocol,
+      rootId: 'root',
+      createHttpClient: () => client,
+    );
+    addTearDown(gateway.close);
+    await Future.wait([
+      gateway.warmupPlayback('sample.mkv'),
+      gateway.warmupPlayback('sample.mkv'),
+    ]);
+    expect(protocol.links, 1);
+    expect(client.requests, isEmpty);
+    expect(await bytes(await read(gateway)), [1, 2, 3, 4]);
+    expect(protocol.links, 1);
+    expect(client.requests.length, 1);
+    await expectLater(
+      gateway.warmupPlayback('../sample.mkv'),
+      throwsA(isA<SourceAccessException>()),
+    );
+  });
+
   test('大文件精确偏移与过期换链后相同字节范围', () async {
     final protocol = _Protocol();
     final client = _Client((req) {

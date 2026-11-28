@@ -380,12 +380,15 @@ class DetailPortraitStageLayout extends StatelessWidget {
     final p = context.palette;
     final work = bundle.work;
     final padH = math.max(16.0, safePad.left + 12);
-    final isCompactLayout = isPhone || viewport.width < 560;
-    final useBottomSheetSeries = isPhone || viewport.width < 600;
-    final isTabletPortrait = viewport.width >= 560;
-    final heroHeight = isTabletPortrait
-        ? (viewport.height * 0.46).clamp(300.0, 520.0)
-        : (viewport.height * 0.48).clamp(290.0, 420.0);
+    final isCompactLayout =
+        isPhone ||
+        viewport.width < DetailPortraitHeroGeometry.widePortraitWidth;
+    final useBottomSheetSeries =
+        isPhone || viewport.width < KonataAdaptiveTokens.compactContentWidth;
+    final heroHeight = DetailPortraitHeroGeometry.heightFor(
+      viewport.width,
+      viewport.height,
+    );
     final artworkClearance = math.max(safePad.top + 88.0, heroHeight * 0.62);
     final hasOverview =
         displayPreferences.showOverview &&

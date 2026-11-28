@@ -25,7 +25,8 @@ class FoobarBeefwebTracker {
   const FoobarBeefwebTracker._();
 
   /// 默认 `Beefweb` 本地回环地址。
-  static const String defaultBaseUrl = 'http://127.0.0.1:8880';
+  static const String defaultBaseUrl =
+      'http://${FoobarBeefwebConfig.loopbackHost}:${FoobarBeefwebConfig.defaultPort}';
 
   /// 检测给定可执行文件路径是否为 `foobar2000` 并返回组件安装与实时连通状态。
   static Future<FoobarComponentStatusSnapshot> inspectStatus({
@@ -114,8 +115,7 @@ class FoobarBeefwebTracker {
         baseUrl,
         FoobarBeefwebConfig.dedicatedPlaylistTitle,
       );
-      if (konataPlaylistId == null ||
-          snap.playlistId != konataPlaylistId) {
+      if (konataPlaylistId == null || snap.playlistId != konataPlaylistId) {
         return false;
       }
       await _BeefwebProtocol.postStop(client, baseUrl);

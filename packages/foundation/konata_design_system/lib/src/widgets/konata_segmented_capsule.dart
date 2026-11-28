@@ -219,8 +219,11 @@ class _KonataSegmentedCapsuleState<T> extends State<KonataSegmentedCapsule<T>> {
                   children: [
                     if (selectedIndex >= 0)
                       AnimatedPositioned(
-                        duration: KonataTheme.capsuleSlideDuration,
-                        curve: Curves.easeOutCubic,
+                        duration: KonataTheme.motionDuration(
+                          context,
+                          KonataTheme.capsuleSlideDuration,
+                        ),
+                        curve: KonataTheme.interactionCurve,
                         left: thumbLeft,
                         top: 0,
                         bottom: 0,
@@ -242,10 +245,13 @@ class _KonataSegmentedCapsuleState<T> extends State<KonataSegmentedCapsule<T>> {
               children: [
                 if (_thumbRect != null && selectedIndex >= 0)
                   AnimatedPositioned(
-                    duration: _hasAnimatedOnce
-                        ? KonataTheme.capsuleSlideDuration
-                        : Duration.zero,
-                    curve: Curves.easeOutCubic,
+                    duration: KonataTheme.motionDuration(
+                      context,
+                      _hasAnimatedOnce
+                          ? KonataTheme.capsuleSlideDuration
+                          : Duration.zero,
+                    ),
+                    curve: KonataTheme.interactionCurve,
                     left: _thumbRect!.left,
                     top: _thumbRect!.top,
                     width: _thumbRect!.width,
@@ -430,8 +436,11 @@ class _SegmentChip<T> extends StatelessWidget {
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
             child: TweenAnimationBuilder<double>(
-              duration: KonataTheme.standardTransition,
-              curve: Curves.easeOutCubic,
+              duration: KonataTheme.motionDuration(
+                context,
+                KonataTheme.standardTransition,
+              ),
+              curve: KonataTheme.interactionCurve,
               tween: Tween<double>(end: selected ? 1.0 : 0.0),
               builder: (context, t, _) {
                 final textColor =
@@ -539,6 +548,7 @@ class _KonataSmoothSectionSwitcherState
   late final AnimationController _ctrl;
   late final Animation<double> _opacity;
   late final Animation<Offset> _offset;
+  final _panelKey = GlobalKey();
 
   @override
   void initState() {
@@ -548,7 +558,7 @@ class _KonataSmoothSectionSwitcherState
       duration: KonataTheme.panelSwitchDuration,
       value: 1.0,
     );
-    final curved = CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic);
+    final curved = _ctrl.drive(CurveTween(curve: KonataTheme.interactionCurve));
     _opacity = curved;
     _offset = Tween<Offset>(
       begin: const Offset(0, 0.018),
@@ -560,7 +570,19 @@ class _KonataSmoothSectionSwitcherState
   void didUpdateWidget(covariant KonataSmoothSectionSwitcher oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.switchKey != oldWidget.switchKey) {
-      _ctrl.forward(from: 0.0);
+      if (KonataTheme.reduceMotion(context)) {
+        _ctrl.value = 1.0;
+      } else {
+        _ctrl.forward(from: 0.0);
+      }
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (KonataTheme.reduceMotion(context) && _ctrl.isAnimating) {
+      _ctrl.value = 1.0;
     }
   }
 
@@ -572,21 +594,24 @@ class _KonataSmoothSectionSwitcherState
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedSize(
-      duration: KonataTheme.capsuleSlideDuration,
-      curve: Curves.easeOutCubic,
-      alignment: widget.alignment,
-      clipBehavior: Clip.hardEdge,
-      child: FadeTransition(
-        opacity: _opacity,
-        child: SlideTransition(
-          position: _offset,
-          child: KeyedSubtree(
-            key: ValueKey<Object>(widget.switchKey),
-            child: widget.child,
-          ),
+    final panel = FadeTransition(
+      key: _panelKey,
+      opacity: _opacity,
+      child: SlideTransition(
+        position: _offset,
+        child: KeyedSubtree(
+          key: ValueKey<Object>(widget.switchKey),
+          child: widget.child,
         ),
       ),
+    );
+    if (KonataTheme.reduceMotion(context)) return panel;
+    return AnimatedSize(
+      duration: KonataTheme.capsuleSlideDuration,
+      curve: KonataTheme.interactionCurve,
+      alignment: widget.alignment,
+      clipBehavior: Clip.hardEdge,
+      child: panel,
     );
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
@@ -7,6 +9,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 import '../data/detail_cd_artwork.dart';
 import '../data/detail_display_preferences.dart';
 import '../state/detail_supplementary_view_data.dart';
+import 'detail_motion_size.dart';
 import 'detail_secondary_filter_bar.dart';
 import 'episode_drawer_card.dart';
 import 'supplementary_asset_cards.dart';
@@ -107,6 +110,50 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
   String _activeCdGroup = 'all';
 
   bool get _isExpanded => widget.expanded ?? _localExpanded;
+
+  static const double _filteredGap = 6;
+  static const double _plainGap = 8;
+  static const double _emptyRailHeight = 112;
+  double get _episodeCardWidth => widget.compact
+      ? EpisodeDrawerCard.compactWidth
+      : EpisodeDrawerCard.standardWidth;
+  double get _episodeRailHeight =>
+      _episodeCardWidth / EpisodeDrawerCard.thumbnailAspectRatio +
+      (widget.displayPreferences.showRawVideoFilename
+          ? (widget.compact ? 68.0 : 82.0)
+          : 46.0);
+  double get _cdCardWidth => widget.compact ? 132.0 : 148.0;
+  double get _cdRailHeight => _cdCardWidth + 62;
+
+  double _externalRailHeight(DetailTabContribution tab) {
+    final size = tab.inlineRailHeight ?? (compact: 230.0, standard: 242.0);
+    return widget.compact ? size.compact : size.standard;
+  }
+
+  /// 宽屏按所有可用分类的最大实际轨道高度预留，切换标签时主胶囊不移动。
+  double _wideRailHeight(
+    BuildContext context, {
+    required bool hasMain,
+    required bool hasExtras,
+    required bool hasCds,
+    required bool hasSeasonFilter,
+    required bool hasExtraFilter,
+    required bool hasCdFilter,
+    required List<DetailTabContribution> externalTabs,
+  }) {
+    double total(double content, bool filtered) =>
+        content +
+        (filtered
+            ? DetailSubFilterBar.heightFor(context) + _filteredGap
+            : _plainGap);
+    return <double>[
+      total(_emptyRailHeight, false),
+      if (hasMain) total(_episodeRailHeight, hasSeasonFilter),
+      if (hasExtras) total(_episodeRailHeight, hasExtraFilter),
+      if (hasCds) total(_cdRailHeight, hasCdFilter),
+      for (final tab in externalTabs) total(_externalRailHeight(tab), false),
+    ].reduce(math.max);
+  }
 
   @override
   void initState() {
@@ -245,6 +292,11 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
     final externalTabs = _visibleExternalTabs();
     final seasonGroups = DetailSupplementaryHelper.groupMainBySeason(mains);
     final multiSeason = seasonGroups.length > 1;
+    final extrasByKind = <ExtraKind, List<Episode>>{};
+    for (final episode in extras) {
+      final kind = DetailSupplementaryHelper.resolvedExtraKind(b, episode);
+      extrasByKind.putIfAbsent(kind, () => <Episode>[]).add(episode);
+    }
 
     final subFilters = <({String id, String label, int count})>[];
     String? activeSubId;
@@ -259,15 +311,10 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
       }
       activeSubId = _activeSeasonFilterId ?? 'all';
     } else if (_activeTabId == DetailDrawerTabIds.extras && extras.isNotEmpty) {
-      final byKind = <ExtraKind, List<Episode>>{};
-      for (final e in extras) {
-        final k = DetailSupplementaryHelper.resolvedExtraKind(b, e);
-        byKind.putIfAbsent(k, () => <Episode>[]).add(e);
-      }
-      if (byKind.length > 1) {
+      if (extrasByKind.length > 1) {
         subFilters.add((id: 'all', label: '全部特典', count: extras.length));
         for (final kind in SupplementarySubclassifier.extraKindDisplayOrder) {
-          final items = byKind[kind];
+          final items = extrasByKind[kind];
           if (items == null) continue;
           subFilters.add((
             id: kind.name,
@@ -326,16 +373,23 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
           compact: widget.compact,
           onSelectTab: _handleSelectTab,
         ),
-        AnimatedSize(
-          duration: KonataTheme.motionNormal,
-          curve: Curves.easeOutCubic,
+        DetailMotionSize(
           alignment: Alignment.topCenter,
           child: _isExpanded
               ? SizedBox(
                   key: const Key('detail_drawer_expanded_body'),
                   height: widget.inlineMode
                       ? null
-                      : (widget.compact ? 274 : 286),
+                      : _wideRailHeight(
+                          context,
+                          hasMain: mains.isNotEmpty,
+                          hasExtras: extras.isNotEmpty,
+                          hasCds: cds.isNotEmpty,
+                          hasSeasonFilter: multiSeason,
+                          hasExtraFilter: extrasByKind.length > 1,
+                          hasCdFilter: cdGroups.chips.isNotEmpty,
+                          externalTabs: externalTabs,
+                        ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -362,28 +416,18 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
                             });
                           },
                         ),
-                      SizedBox(height: subFilters.length > 1 ? 6 : 8),
-                      if (widget.inlineMode)
-                        _buildActiveContent(
-                          context,
-                          mains: mains,
-                          extras: extras,
-                          cds: visibleCds,
-                          multiSeason: multiSeason,
-                        )
-                      else
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.topCenter,
-                            child: _buildActiveContent(
-                              context,
-                              mains: mains,
-                              extras: extras,
-                              cds: visibleCds,
-                              multiSeason: multiSeason,
-                            ),
-                          ),
-                        ),
+                      SizedBox(
+                        height: subFilters.length > 1
+                            ? _filteredGap
+                            : _plainGap,
+                      ),
+                      _buildActiveContent(
+                        context,
+                        mains: mains,
+                        extras: extras,
+                        cds: visibleCds,
+                        multiSeason: multiSeason,
+                      ),
                     ],
                   ),
                 )
@@ -416,7 +460,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
       if (slotResult is Widget) {
         return SizedBox(
           key: ValueKey<String>('detail_external_tab_slot_${extTab.id}'),
-          height: widget.compact ? 230 : 242,
+          height: _externalRailHeight(extTab),
           child: slotResult,
         );
       }
@@ -479,12 +523,8 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
   }) {
     final b = widget.bundle;
     final showRawFileName = widget.displayPreferences.showRawVideoFilename;
-    final cardWidth = widget.compact
-        ? EpisodeDrawerCard.compactWidth
-        : EpisodeDrawerCard.standardWidth;
-    final cardHeight =
-        cardWidth / EpisodeDrawerCard.thumbnailAspectRatio +
-        (showRawFileName ? (widget.compact ? 68.0 : 82.0) : 46.0);
+    final cardWidth = _episodeCardWidth;
+    final cardHeight = _episodeRailHeight;
 
     return Listener(
       onPointerSignal: _handleTrackPointerSignal,
@@ -557,8 +597,8 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
       return _buildEmptyPlaceholder(context, '暂无音乐 CD 专辑');
     }
     final b = widget.bundle;
-    final cardWidth = widget.compact ? 132.0 : 148.0;
-    final cardHeight = cardWidth + 62.0;
+    final cardWidth = _cdCardWidth;
+    final cardHeight = _cdRailHeight;
 
     return Listener(
       onPointerSignal: _handleTrackPointerSignal,
@@ -594,7 +634,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
   Widget _buildEmptyPlaceholder(BuildContext context, String message) {
     final p = context.palette;
     return SizedBox(
-      height: 112,
+      height: _emptyRailHeight,
       child: Center(
         child: Text(
           message,

@@ -12,7 +12,25 @@ import 'dart:typed_data';
 abstract final class CompactWebpEncoder {
   static const int _maxTargetBytes = 32 * 1024;
   static const List<int> _codeLengthCodeOrder = <int>[
-    17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+    17,
+    18,
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    16,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
   ];
 
   /// 将紧致排列的 RGBA8888 像素编码为标准 `.webp` 字节流。
@@ -549,38 +567,26 @@ class _ColorBox {
       w += bin.count;
     }
     if (w <= 0) return (0, 0, 0);
-    return ((sr ~/ w).clamp(0, 255), (sg ~/ w).clamp(0, 255), (sb ~/ w).clamp(0, 255));
+    return (
+      (sr ~/ w).clamp(0, 255),
+      (sg ~/ w).clamp(0, 255),
+      (sb ~/ w).clamp(0, 255),
+    );
   }
 }
 
 class _LsbBitWriter {
-  final BytesBuilder _bytes = BytesBuilder(copy: false);
+  final BytesBuilder _bytes = BytesBuilder();
   int _acc = 0;
   int _bitPos = 0;
 
   void writeBits(int value, int bitCount) {
-    for (var i = 0; i < bitCount; i++) {
-      final bit = (value >> i) & 1;
-      _acc |= (bit << _bitPos);
-      _bitPos++;
-      if (_bitPos == 8) {
-        _bytes.addByte(_acc);
-        _acc = 0;
-        _bitPos = 0;
-      }
-    }
-  }
-
-  void writeMsbCode(int code, int codeLen) {
-    for (var i = codeLen - 1; i >= 0; i--) {
-      final bit = (code >> i) & 1;
-      _acc |= (bit << _bitPos);
-      _bitPos++;
-      if (_bitPos == 8) {
-        _bytes.addByte(_acc);
-        _acc = 0;
-        _bitPos = 0;
-      }
+    _acc |= (value & ((1 << bitCount) - 1)) << _bitPos;
+    _bitPos += bitCount;
+    while (_bitPos >= 8) {
+      _bytes.addByte(_acc & 0xFF);
+      _acc >>= 8;
+      _bitPos -= 8;
     }
   }
 
@@ -679,7 +685,7 @@ class _PrefixCode {
       alphabetSize: alphabetSize,
       maxBits: maxCodeBits,
     );
-    final codes = _assignCanonicalCodes(lengths);
+    final codes = _assignLsbCanonicalCodes(lengths);
     return _PrefixCode._(
       alphabetSize: alphabetSize,
       isSimple: false,
@@ -692,7 +698,7 @@ class _PrefixCode {
   void writeSymbol(_LsbBitWriter writer, int symbol) {
     final len = lengths[symbol];
     if (len <= 0) return;
-    writer.writeMsbCode(codes[symbol], len);
+    writer.writeBits(codes[symbol], len);
   }
 
   void writeToBitStream(_LsbBitWriter writer) {
@@ -749,15 +755,19 @@ class _PrefixCode {
       alphabetSize: 19,
       maxBits: 7,
     );
-    final clcCodes = _assignCanonicalCodes(clcLengths);
+    final clcCodes = _assignLsbCanonicalCodes(clcLengths);
 
     var numClc = 19;
-    while (numClc > 4 && clcLengths[CompactWebpEncoder._codeLengthCodeOrder[numClc - 1]] == 0) {
+    while (numClc > 4 &&
+        clcLengths[CompactWebpEncoder._codeLengthCodeOrder[numClc - 1]] == 0) {
       numClc--;
     }
     writer.writeBits(numClc - 4, 4);
     for (var i = 0; i < numClc; i++) {
-      writer.writeBits(clcLengths[CompactWebpEncoder._codeLengthCodeOrder[i]], 3);
+      writer.writeBits(
+        clcLengths[CompactWebpEncoder._codeLengthCodeOrder[i]],
+        3,
+      );
     }
 
     // use_max_symbol = 0 -> 覆盖全字母表长度
@@ -766,7 +776,7 @@ class _PrefixCode {
     for (final t in rleTokens) {
       final len = clcLengths[t.sym];
       if (len > 0) {
-        writer.writeMsbCode(clcCodes[t.sym], len);
+        writer.writeBits(clcCodes[t.sym], len);
       }
       if (t.extraBits > 0) {
         writer.writeBits(t.extraVal, t.extraBits);
@@ -909,7 +919,7 @@ class _PrefixCode {
     return lengths;
   }
 
-  static Int32List _assignCanonicalCodes(Int32List lengths) {
+  static Int32List _assignLsbCanonicalCodes(Int32List lengths) {
     var maxLen = 0;
     for (var i = 0; i < lengths.length; i++) {
       if (lengths[i] > maxLen) maxLen = lengths[i];
@@ -929,8 +939,14 @@ class _PrefixCode {
     for (var i = 0; i < lengths.length; i++) {
       final l = lengths[i];
       if (l > 0) {
-        codes[i] = nextCode[l];
-        nextCode[l]++;
+        // 将规范码的最高位优先顺序预反转，避免每个像素重复逐位写入。
+        var canonical = nextCode[l]++;
+        var reversed = 0;
+        for (var bit = 0; bit < l; bit++) {
+          reversed = (reversed << 1) | (canonical & 1);
+          canonical >>= 1;
+        }
+        codes[i] = reversed;
       }
     }
     return codes;

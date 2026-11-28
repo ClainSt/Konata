@@ -465,11 +465,18 @@ extension _ScanLightboxDialogViews on _ScanLightboxDialogState {
           return GestureDetector(
             onTap: () => unawaited(_selectIndex(idx)),
             child: AnimatedContainer(
-              duration: KonataTheme.motionFast,
+              duration: KonataTheme.motionDuration(
+                context,
+                KonataTheme.motionFast,
+              ),
               width: 58,
               height: 60,
               decoration: BoxDecoration(
                 color: KonataTheme.cinemaObsidian.withValues(alpha: 0.72),
+                borderRadius: KonataTheme.borderRadiusSm,
+              ),
+              padding: const EdgeInsets.all(0.9),
+              foregroundDecoration: BoxDecoration(
                 borderRadius: KonataTheme.borderRadiusSm,
                 border: Border.all(
                   color: isSelected
@@ -568,7 +575,10 @@ class _GlassPillTriggerState extends State<_GlassPillTrigger> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           child: AnimatedContainer(
-            duration: KonataTheme.motionFast,
+            duration: KonataTheme.motionDuration(
+              context,
+              KonataTheme.motionFast,
+            ),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
               color: _hovered

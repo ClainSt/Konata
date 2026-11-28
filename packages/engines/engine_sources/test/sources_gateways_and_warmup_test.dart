@@ -52,6 +52,51 @@ class _FakeGatewayFactory implements MediaSourceGatewayFactoryPort {
 }
 
 void main() {
+  test('授权目录仅由宿主网关读取，常规本地路径维持直达', () async {
+    const source = MediaSourceView(
+      id: SourceId.trusted('tree'),
+      kind: MediaSourceKind.local,
+      label: '目录',
+      location: 'content://fixture/tree/primary%3AAnime',
+    );
+    final gateway = _FakeWarmupGateway(const {});
+    final factory = MediaSourceGatewayFactory(
+      documentTreeGatewayBuilder: (tree) async {
+        expect(tree.toString(), source.location);
+        return gateway;
+      },
+    );
+    expect(await factory.create(source), same(gateway));
+    expect(
+      MediaSourceLocation.usesDirectPath(source.kind, source.location),
+      isFalse,
+    );
+    await expectLater(
+      MediaSourceGatewayFactory().create(source),
+      throwsA(
+        isA<SourceAccessException>().having(
+          (e) => e.kind,
+          'kind',
+          SourceAccessProblemKind.permission,
+        ),
+      ),
+    );
+    const direct = MediaSourceView(
+      id: SourceId.trusted('direct'),
+      kind: MediaSourceKind.local,
+      label: '目录',
+      location: r'D:\Anime',
+    );
+    expect(
+      MediaSourceLocation.usesDirectPath(direct.kind, direct.location),
+      isTrue,
+    );
+    final local = await factory.create(direct);
+    expect(local, isA<LocalSourceGateway>());
+    await local.close();
+    await gateway.close();
+  });
+
   group('SourceLocationValidator 地址校验与规范化', () {
     test('支持本地路径、WebDAV HTTP(S) 与 SMB 445 端口及防穿越校验', () {
       expect(
@@ -152,7 +197,9 @@ void main() {
       );
       expect(
         SourceAccessErrorClassifier.parseRetryAfterHeader(
-          const <String, String>{'retry-after': 'Tue, 24 Nov 2026 10:00:20 GMT'},
+          const <String, String>{
+            'retry-after': 'Tue, 24 Nov 2026 10:00:20 GMT',
+          },
           now: now,
         ),
         const Duration(seconds: 20),
@@ -181,9 +228,9 @@ void main() {
     setUp(() async {
       tempRoot = await Directory.systemTemp.createTemp('konata_local_gw_');
       Directory(p.join(tempRoot.path, 'Season 1')).createSync(recursive: true);
-      File(p.join(tempRoot.path, 'Season 1', 'ep01.mkv')).writeAsBytesSync(
-        <int>[1, 2, 3, 4, 5, 6, 7, 8],
-      );
+      File(
+        p.join(tempRoot.path, 'Season 1', 'ep01.mkv'),
+      ).writeAsBytesSync(<int>[1, 2, 3, 4, 5, 6, 7, 8]);
       File(p.join(tempRoot.path, 'tvshow.nfo')).writeAsStringSync('<tvshow/>');
       gateway = LocalSourceGateway(rootPath: tempRoot.path);
     });
@@ -197,7 +244,10 @@ void main() {
 
     test('列目录、防穿越、读取小文本、元数据探测与字节区间流读取均正常', () async {
       expect(await gateway.testConnection(), isNull);
-      expect(() => gateway.resolveAbsolutePath('../secret'), throwsArgumentError);
+      expect(
+        () => gateway.resolveAbsolutePath('../secret'),
+        throwsArgumentError,
+      );
 
       final rootEntries = await gateway.listDirectory('');
       expect(rootEntries, hasLength(2));
@@ -319,25 +369,26 @@ void main() {
   });
 
   group('AdaptiveScanController 与显式编号免读 NFO', () {
-    test('AdaptiveScanController 冷热切换、限流乘性降窗与 DirectoryScanner 跳过 NFO', () async {
-      final ctrl = AdaptiveScanController(DirectoryScanProfile.webdav);
-      expect(ctrl.currentConcurrency, 2);
-      for (var i = 0; i < 12; i++) {
-        ctrl.recordSuccess(const Duration(milliseconds: 10));
-      }
-      expect(ctrl.currentConcurrency, 3);
-      ctrl.recordRateLimit(retryAfter: const Duration(seconds: 5));
-      expect(ctrl.currentConcurrency, 1);
-      expect(ctrl.rateLimitHits, 1);
+    test(
+      'AdaptiveScanController 冷热切换、限流乘性降窗与 DirectoryScanner 跳过 NFO',
+      () async {
+        final ctrl = AdaptiveScanController(DirectoryScanProfile.webdav);
+        expect(ctrl.currentConcurrency, 2);
+        for (var i = 0; i < 12; i++) {
+          ctrl.recordSuccess(const Duration(milliseconds: 10));
+        }
+        expect(ctrl.currentConcurrency, 3);
+        ctrl.recordRateLimit(retryAfter: const Duration(seconds: 5));
+        expect(ctrl.currentConcurrency, 1);
+        expect(ctrl.rateLimitHits, 1);
 
-      var readNfoCalled = false;
-      final gw = _NfoCheckGateway(
-        onReadText: (_) => readNfoCalled = true,
-      );
-      final result = await const DirectoryScanner().scan(gw);
-      expect(readNfoCalled, isFalse);
-      expect(result.files.single.relativePath, 'Anime {tmdb-12345}/01.mkv');
-    });
+        var readNfoCalled = false;
+        final gw = _NfoCheckGateway(onReadText: (_) => readNfoCalled = true);
+        final result = await const DirectoryScanner().scan(gw);
+        expect(readNfoCalled, isFalse);
+        expect(result.files.single.relativePath, 'Anime {tmdb-12345}/01.mkv');
+      },
+    );
   });
 }
 

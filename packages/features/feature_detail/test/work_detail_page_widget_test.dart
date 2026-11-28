@@ -202,6 +202,57 @@ Future<void> _seedRichWork(DetailTestHarness harness) async {
 }
 
 void main() {
+  for (final light in [false, true]) {
+    testWidgets('详情管理菜单文字与图标的左右视觉留白对称：$light', (tester) async {
+      DetailBuiltInGearAction? selected;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: light ? KonataTheme.lightTheme() : KonataTheme.darkTheme(),
+          home: Align(
+            alignment: Alignment.topRight,
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: DetailGearMenu(
+                onBuiltInAction: (action) => selected = action,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('detail_gear_menu_button')));
+      await tester.pumpAndSettle();
+      final label = find.text('重新抓取数据');
+      final row = find.ancestor(of: label, matching: find.byType(Row)).first;
+      final icon = find.descendant(of: row, matching: find.byType(Icon));
+      final panel = find
+          .ancestor(of: label, matching: find.byType(ClipRRect))
+          .first;
+      final context = tester.element(label);
+      final text = tester.widget<Text>(label);
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text.data,
+          style: DefaultTextStyle.of(context).style.merge(text.style),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      final bounds = tester.getRect(panel);
+      final leading = tester.getRect(icon).left - bounds.left;
+      final trailing = bounds.right - tester.getRect(label).left - width;
+      expect(leading, greaterThan(0));
+      expect(trailing, closeTo(leading, 1.5), reason: '六字菜单项两侧留白相等');
+      await tester.tap(label);
+      await tester.pumpAndSettle();
+      expect(selected, DetailBuiltInGearAction.rescrape);
+      expect(label, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   group('WorkDetailPage 动态扩展挂载与交互路由', () {
     late DetailTestHarness harness;
     late WorkDetailController ctrl;

@@ -261,7 +261,7 @@ class CloudSubsetResult {
 /// 4. 响应正文必须先通过 `AssSemanticVerifier` 逐事件语义与零退化检验，再经 `.part -> rename` 原子入库。
 class FontInAssCloudClient {
   /// 官方默认 FontInAss 云端字幕字体子集化服务端点地址。
-  static const String defaultEndpointUrl = 'https://font.anibt.net/api/subset';
+  static const String defaultEndpointUrl = defaultFontSubsetEndpoint;
 
   /// 创建 FontInAss 云端子集化客户端。
   FontInAssCloudClient({

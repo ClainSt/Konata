@@ -6,6 +6,45 @@ import 'package:feature_library/feature_library.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('连续增删搜索约束与重复外部 ID 保持全部命中和原始顺序', () {
+    const items = [
+      Work(id: 'a', title: '轻音少女', tmdbId: 1, bangumiId: 2),
+      Work(id: 'b', title: '剧场版 轻音少女', tmdbId: 1, bangumiId: 2),
+      Work(id: 'c', title: '轻音', tmdbId: 3),
+      Work(id: 'd', title: '其他', originalTitle: '轻音少女'),
+    ];
+    final index = LibrarySearchIndex(
+      items: items,
+      workOf: (work) => work,
+      releaseGroupsOf: (_) => const ['VCB-Studio'],
+    );
+    for (final query in [
+      '轻',
+      '轻音',
+      '轻音少女',
+      '轻音少女 剧场版',
+      '轻音少女',
+      'tmdb:1',
+      'bgm:2',
+      'tmdb:3',
+      'group:VCB',
+      'group:VCB Studio',
+      'group:VCB',
+      '',
+      '轻音',
+      '剧场版',
+      '轻音少女',
+    ]) {
+      final reference = LibrarySearchMatcher.filterAndRank(
+        items: items,
+        workOf: (work) => work,
+        releaseGroupsOf: (_) => const ['VCB-Studio'],
+        rawQuery: query,
+      );
+      expect(index.search(query), reference, reason: query);
+    }
+  });
+
   test('5000 部作品连续搜索五轮基准及顺序保护', () {
     final items = List.generate(
       5000,

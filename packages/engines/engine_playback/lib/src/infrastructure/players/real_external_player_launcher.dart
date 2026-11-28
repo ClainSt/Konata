@@ -244,7 +244,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
     String? activeAlbumToken;
 
     try {
-      if (source.kind == MediaSourceKind.local) {
+      if (MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
         final cueSheet = request.parsedCueSheet;
         if (cueSheet != null && cueSheet.tracks.isNotEmpty) {
           final resolvedByTrack = <int, String>{};
@@ -591,7 +591,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
     String? activeSessionToken;
 
     try {
-      if (source.kind == MediaSourceKind.local) {
+      if (MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
         final absMediaPath = PlaybackSidecarHelpers.resolveLocalSafePath(
           source.location,
           variant.relativePath,

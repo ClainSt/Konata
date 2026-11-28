@@ -59,6 +59,32 @@ void main() {
     );
   }
 
+  test('系统闪避不写入音量偏好、不解除静音，恢复采用最新用户音量', () async {
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.playCdCollection(
+      work: makeTestWork(),
+      variants: [
+        makeTestCdVariant(id: 'v1', relativePath: 'CD/01. Track A.flac'),
+      ],
+      sources: [makeTestSource()],
+    );
+    final mpv = spawnedClients.single;
+    await controller.setVolume(40);
+    controller.setAudioFocusDucked(true);
+    expect(mpv.getPropertyDouble('volume'), 12);
+    expect(prefsRepo.read().defaultVolume, 40);
+    expect(controller.snapshot.volume, 40);
+    await controller.setVolume(20);
+    expect(mpv.getPropertyDouble('volume'), 6);
+    await controller.toggleMute();
+    controller.setAudioFocusDucked(false);
+    expect(mpv.getPropertyFlag('mute'), isTrue);
+    expect(prefsRepo.read().isMuted, isTrue);
+    await controller.toggleMute();
+    expect(mpv.getPropertyDouble('volume'), 20);
+  });
+
   test('独占直通默认强制开启 -12 dBFS 限幅链，仅经实证与会话二次解锁后才旁路且支持随时重锁', () async {
     prefsRepo.update(
       (p) => p.copyWith(
@@ -140,6 +166,18 @@ void main() {
     final mpv = spawnedClients.single;
     expect(mpv.getPropertyString('replaygain'), 'track');
     expect(mpv.getPropertyDouble('replaygain-preamp'), closeTo(4.5, 0.01));
+    final originalFilters = mpv.currentAf;
+    expect(originalFilters, contains('volume=4.5dB'));
+    await safetyCoordinator.reapplyAll(
+      prefsRepo.read().toAudiophilePreferences(),
+    );
+    expect(mpv.currentAf, originalFilters);
+    safetyCoordinator.handleExternalDeviceChanged('new-output');
+    expect(mpv.currentAf, originalFilters);
+    safetyCoordinator.handleExternalDeviceRemoved('unplugged');
+    expect(mpv.currentAf, originalFilters);
+    expect(mpv.getPropertyFlag('mute'), isTrue);
+    expect(mpv.getPropertyFlag('pause'), isTrue);
     expect(controller.snapshot.audiophilePlan.safetyLimiterEngaged, isTrue);
     expect(
       mpv.currentAf,

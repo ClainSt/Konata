@@ -261,7 +261,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
     Size viewport,
     EdgeInsets safe,
   ) {
-    if (widget.controller.snapshot.isDesktopMiniWindow) {
+    if (widget.controller.snapshot.layoutDesktopMiniWindow) {
       unawaited(_setDesktopVisualState(nextState));
       return;
     }
@@ -407,7 +407,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
               builder: (context, constraints) {
                 final viewport = constraints.biggest;
                 final safe = MediaQuery.paddingOf(context);
-                if (snap.isDesktopMiniWindow) {
+                if (snap.layoutDesktopMiniWindow) {
                   return Center(
                     key: const ValueKey('audio_desktop_mini_stage'),
                     child: FittedBox(
@@ -520,7 +520,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
   }
 
   Future<void> _expandToStage() async {
-    if (widget.controller.snapshot.isDesktopMiniWindow) {
+    if (widget.controller.snapshot.layoutDesktopMiniWindow) {
       if (!await _toggleDesktopMiniWindow(false)) return;
     }
     if (mounted) widget.onExpandFullStage?.call();
@@ -544,7 +544,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
     const discSize = KonataPlaybackTokens.floatingMiniAudioDiscSize;
     return GestureDetector(
       key: const ValueKey('mini_audio_disc_surface'),
-      onSecondaryTap: snap.isDesktopMiniWindow
+      onSecondaryTap: snap.layoutDesktopMiniWindow
           ? () =>
                 _setVisualState(FloatingMiniVisualState.tucked, viewport, safe)
           : null,
@@ -596,7 +596,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
   ) {
     final current = snap.currentItem;
     return TapRegion(
-      onTapOutside: snap.isDesktopMiniWindow
+      onTapOutside: snap.layoutDesktopMiniWindow
           ? null
           : (_) {
               if (_visualState == FloatingMiniVisualState.expanded &&
@@ -701,16 +701,16 @@ class _MiniAudioBarState extends State<MiniAudioBar>
                   if (widget.desktopMiniWindowSupported)
                     KonataCapsuleIconButton(
                       icon: Icons.picture_in_picture_alt_rounded,
-                      key: snap.isDesktopMiniWindow
+                      key: snap.layoutDesktopMiniWindow
                           ? const ValueKey('audio_desktop_mini_internal')
                           : null,
-                      tooltip: snap.isDesktopMiniWindow ? '应用内小窗' : '桌面小窗',
+                      tooltip: snap.layoutDesktopMiniWindow ? '应用内小窗' : '桌面小窗',
                       color: context.palette.textSecondary,
                       size: 15,
                       fixedSize: 24.0,
                       padding: EdgeInsets.zero,
                       onTap: () => unawaited(
-                        snap.isDesktopMiniWindow
+                        snap.layoutDesktopMiniWindow
                             ? _returnToInternal()
                             : _toggleDesktopMiniWindow(true),
                       ),

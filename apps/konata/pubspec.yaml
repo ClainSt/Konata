@@ -37,6 +37,7 @@ dependencies:
   window_manager: ^0.7.0
   nativeapi: 0.6.2
   file_picker: ^13.4.1
+  android_file_picker: ^2.2.1
   url_launcher: ^6.3.3
   flutter_secure_storage: ^11.2.0
   path_provider: ^2.1.6

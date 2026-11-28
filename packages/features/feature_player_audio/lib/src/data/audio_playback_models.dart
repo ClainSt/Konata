@@ -328,6 +328,7 @@ class AudioPlaybackSnapshot {
     this.availableAudioDevices = const [],
     this.expandedCuePaths = const {},
     this.isDesktopMiniWindow = false,
+    this.desktopMiniLayoutPending = false,
     this.audioTrackEndActionPending = false,
   });
 
@@ -397,8 +398,14 @@ class AudioPlaybackSnapshot {
   /// 已经展开为虚拟音轨的 `.cue` 清单标准化路径集合。
   final Set<String> expandedCuePaths;
 
-  /// 桌面端当前是否处于顶置小窗形态。
+  /// 宿主已确认的桌面小窗状态。
   final bool isDesktopMiniWindow;
+
+  /// 缩窗前预布局，或宿主恢复失败后保留恢复入口。
+  final bool desktopMiniLayoutPending;
+
+  bool get layoutDesktopMiniWindow =>
+      isDesktopMiniWindow || desktopMiniLayoutPending;
 
   /// 是否正在处理曲末自动切换动作。
   final bool audioTrackEndActionPending;
@@ -462,6 +469,7 @@ class AudioPlaybackSnapshot {
     List<MpvAudioDevice>? availableAudioDevices,
     Set<String>? expandedCuePaths,
     bool? isDesktopMiniWindow,
+    bool? desktopMiniLayoutPending,
     bool? audioTrackEndActionPending,
   }) {
     return AudioPlaybackSnapshot(
@@ -494,6 +502,8 @@ class AudioPlaybackSnapshot {
           availableAudioDevices ?? this.availableAudioDevices,
       expandedCuePaths: expandedCuePaths ?? this.expandedCuePaths,
       isDesktopMiniWindow: isDesktopMiniWindow ?? this.isDesktopMiniWindow,
+      desktopMiniLayoutPending:
+          desktopMiniLayoutPending ?? this.desktopMiniLayoutPending,
       audioTrackEndActionPending:
           audioTrackEndActionPending ?? this.audioTrackEndActionPending,
     );

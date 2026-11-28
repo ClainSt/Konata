@@ -334,7 +334,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
   void setVolume(double volume100) {
     final clamped = volume100.clamp(0.0, 100.0).toDouble();
     final muted = clamped <= 0.001 ? _state.isMuted : false;
-    _session?.setVolume(clamped);
+    _session?.setVolume(clamped * _audioFocusGain);
     if (muted != _state.isMuted) {
       _session?.setMute(muted);
     }

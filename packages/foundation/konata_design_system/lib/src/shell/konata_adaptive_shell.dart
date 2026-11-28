@@ -170,8 +170,11 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
                 ),
                 if (!widget.navigationHidden)
                   AnimatedPositioned.fromRect(
-                    duration: KonataTheme.motionMedium,
-                    curve: Curves.easeOutCubic,
+                    duration: KonataTheme.motionDuration(
+                      context,
+                      KonataTheme.motionMedium,
+                    ),
+                    curve: KonataTheme.interactionCurve,
                     rect: geometry.navigationRect,
                     child: RepaintBoundary(
                       child: CapsuleNavigation(

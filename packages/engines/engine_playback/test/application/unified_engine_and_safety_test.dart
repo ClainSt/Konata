@@ -179,6 +179,64 @@ void main() {
       coordinator.detachSession('video');
       expect(coordinator.deviceSafetyState.allowFullScaleBypass, isFalse);
     });
+    test('非活动会话预览不覆盖正在播放的独占安全计划', () async {
+      final coordinator = AudiophileSafetyCoordinator(
+        engine: UnifiedPlaybackEngine(),
+        isWindowsOverride: true,
+        isAndroidOverride: false,
+      );
+      addTearDown(coordinator.dispose);
+      final client = FakeLibMpvClient()..initialize();
+      addTearDown(client.dispose);
+      const active = AudiophileAudioPreferences(
+        qualityConfig: PlaybackQualityConfig(exclusiveAudioOutput: true),
+      );
+      const idle = AudiophileAudioPreferences();
+      AudioSafetyChainPlan? idlePlan;
+      coordinator.attachSession(
+        owner: 'playing',
+        clientProvider: () => client,
+        prefsProvider: () => active,
+        onTransientMuteAndPause: (_) {},
+      );
+      coordinator.attachSession(
+        owner: 'idle',
+        clientProvider: () => null,
+        prefsProvider: () => idle,
+        onTransientMuteAndPause: (_) {},
+        onPlanApplied: (plan) => idlePlan = plan,
+      );
+      coordinator.applyToClient(client, prefs: active);
+      client.setPropertyFlag('audio-exclusive', true);
+      client.setPropertyString('current-ao', 'wasapi');
+      expect(
+        (await coordinator.verifyActiveHardwareRoute(active)).verified,
+        isTrue,
+      );
+      expect(await coordinator.confirmSessionFullScaleUnlock(active), isTrue);
+      expect(
+        coordinator.activePlan.routeMode,
+        AudioOutputRouteMode.exclusiveAudioOutput,
+      );
+      expect(idlePlan?.routeMode, AudioOutputRouteMode.sharedResampled);
+      expect(
+        coordinator.compilePlan(idle).routeMode,
+        AudioOutputRouteMode.sharedResampled,
+      );
+      expect(coordinator.deviceSafetyState.allowFullScaleBypass, isTrue);
+      expect(
+        coordinator.activePlan.routeMode,
+        AudioOutputRouteMode.exclusiveAudioOutput,
+      );
+      await coordinator.reapplyAll(idle);
+      expect(coordinator.deviceSafetyState.allowFullScaleBypass, isTrue);
+      expect(
+        coordinator.activePlan.routeMode,
+        AudioOutputRouteMode.exclusiveAudioOutput,
+      );
+      expect(client.stringProps['af'], isEmpty);
+    });
+
     test('Android 无会话、过期核验及撤销失败均不能保留满幅解锁', () async {
       final engine = UnifiedPlaybackEngine();
       final route = FakeAndroidAudioRoutePort();

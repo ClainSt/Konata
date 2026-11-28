@@ -233,6 +233,14 @@ final class WindowsD3d11VideoBridge implements KonataVideoTextureBridge {
   }
 }
 
+typedef _DesktopNormalWindowSnapshot = ({
+  ui.Rect bounds,
+  native.Size minimumSize,
+  bool maximized,
+  bool fullscreen,
+  bool alwaysOnTop,
+});
+
 /// Windows 桌面端窗口全屏、置顶与迷你窗口几何切换适配器（支持主窗口完整边界保存与恢复）。
 final class WindowsPlaybackWindowAdapter
     implements
@@ -240,10 +248,14 @@ final class WindowsPlaybackWindowAdapter
         DesktopMiniDockPort,
         DesktopAudioMiniWindowPort {
   /// 创建桌面窗口播控适配器。
-  WindowsPlaybackWindowAdapter({WindowMaterialController? materialController})
-    : _materialController = materialController ?? WindowMaterialController();
+  WindowsPlaybackWindowAdapter({
+    WindowMaterialController? materialController,
+    wm.Window? Function()? windowLookup,
+  }) : _materialController = materialController ?? WindowMaterialController(),
+       _windowLookup = windowLookup ?? _lookupNativeWindow;
 
   final WindowMaterialController _materialController;
+  final wm.Window? Function() _windowLookup;
 
   static const _dockChannel = MethodChannel('konata/desktop_mini');
   DesktopMiniDockSide? _dockSide;
@@ -283,11 +295,8 @@ final class WindowsPlaybackWindowAdapter
 
   Future<void> _fitMiniWindow() =>
       _dockChannel.invokeMethod<void>('fit', _dockSide?.name ?? 'clamp');
-  ui.Rect? _savedNormalBounds;
+  _DesktopNormalWindowSnapshot? _normalWindow;
   ui.Offset? _lastMiniWindowOrigin;
-  bool _savedNormalMaximized = false;
-  bool _savedNormalFullScreen = false;
-  bool _savedNormalAlwaysOnTop = false;
   bool _inMiniWindow = false;
   ui.Size? _audioMiniContentSize;
 
@@ -347,7 +356,6 @@ final class WindowsPlaybackWindowAdapter
   Future<void> _setAudioMiniRegion(ui.Size? size) async {
     if (size == null && _audioMiniContentSize == null) return;
     final win = _currentWindow();
-    if (win == null) throw StateError('桌面窗口不可用');
     if (size == null) {
       if (!win.setShape(null)) throw StateError('无法清除音频小窗轮廓');
       win.hasShadow = _savedAudioShadow ?? true;
@@ -392,59 +400,58 @@ final class WindowsPlaybackWindowAdapter
     _audioMiniContentSize = size;
   }
 
-  wm.Window? _currentWindow() {
+  static wm.Window? _lookupNativeWindow() {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) {
       return null;
     }
-    try {
-      return wm.WindowManager.instance.getCurrent();
-    } catch (_) {
-      return null;
-    }
+    return wm.WindowManager.instance.getCurrent();
   }
+
+  wm.Window _currentWindow() =>
+      _windowLookup() ?? (throw StateError('桌面窗口不可用'));
 
   Future<void> _ensureNativeControlsHidden() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return;
     try {
       await Window.hideWindowControls();
-    } catch (_) {
-      // 窗口未就绪时忽略隐藏标题栏控制键异常。
+    } catch (error, stack) {
+      developer.log(
+        '隐藏原生标题栏控制键失败',
+        name: 'konata.windows_playback_window',
+        error: error,
+        stackTrace: stack,
+      );
+    }
+  }
+
+  void _setConfirmedFullscreen(wm.Window win, bool enable) {
+    if (win.isFullScreen == enable) return;
+    win.isFullScreen = enable;
+    if (win.isFullScreen != enable) {
+      throw StateError('原生窗口未确认全屏切换');
+    }
+  }
+
+  void _setConfirmedAlwaysOnTop(wm.Window win, bool enable) {
+    if (win.isAlwaysOnTop == enable) return;
+    win.isAlwaysOnTop = enable;
+    if (win.isAlwaysOnTop != enable) {
+      throw StateError('原生窗口未确认置顶切换');
     }
   }
 
   @override
-  Future<bool> isFullScreen() async {
-    final win = _currentWindow();
-    if (win == null) return false;
-    try {
-      return win.isFullScreen;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> isFullScreen() async => _currentWindow().isFullScreen;
 
   @override
   Future<void> setFullScreen(bool enable) async {
-    final win = _currentWindow();
-    if (win == null) return;
-    try {
-      win.isFullScreen = enable;
-      await _ensureNativeControlsHidden();
-    } catch (_) {
-      // 窗口未就绪时忽略全屏切换异常。
-    }
+    _setConfirmedFullscreen(_currentWindow(), enable);
+    await _ensureNativeControlsHidden();
   }
 
   @override
-  Future<void> setAlwaysOnTop(bool enable) async {
-    final win = _currentWindow();
-    if (win == null) return;
-    try {
-      win.isAlwaysOnTop = enable;
-    } catch (_) {
-      // 忽略置顶状态切换异常。
-    }
-  }
+  Future<void> setAlwaysOnTop(bool enable) async =>
+      _setConfirmedAlwaysOnTop(_currentWindow(), enable);
 
   @override
   Future<void> enterDesktopMiniWindow({
@@ -469,7 +476,10 @@ final class WindowsPlaybackWindowAdapter
     ui.Size? audioContentSize,
   }) async {
     final win = _currentWindow();
-    if (win == null) throw StateError('桌面窗口不可用');
+    if (!_inMiniWindow && _normalWindow != null) {
+      // 上次回滚未完成，必须先恢复原主窗口，不能用异常小窗覆盖快照。
+      await _recoverNormalWindow(win);
+    }
     if (_inMiniWindow) {
       final previous = win.bounds.toRect();
       final previousMinSize = win.minimumSize;
@@ -488,28 +498,49 @@ final class WindowsPlaybackWindowAdapter
           ),
         ).toNative();
         await _setAudioMiniRegion(audioContentSize);
+        await _setVideoMiniAspect(audioContentSize == null);
         // 区域更新后才吸附，确保原生计算使用新轮廓而非旧尺寸。
         await _fitMiniWindow();
       } catch (error, stack) {
-        win.minimumSize = previousMinSize;
-        win.bounds = wm.RectToNative(previous).toNative();
-        await _setAudioMiniRegion(previousAudioSize);
+        try {
+          await _runWindowRecovery([
+            () async {
+              win.minimumSize = previousMinSize;
+              win.bounds = wm.RectToNative(previous).toNative();
+            },
+            () => _setAudioMiniRegion(previousAudioSize),
+            () => _setVideoMiniAspect(previousAudioSize == null),
+          ]);
+        } catch (_) {
+          _inMiniWindow = false;
+        }
         Error.throwWithStackTrace(error, stack);
       }
       return;
     }
-    _savedNormalFullScreen = win.isFullScreen;
-    _savedNormalMaximized = win.isMaximized;
-    _savedNormalAlwaysOnTop = win.isAlwaysOnTop;
-    _savedNormalBounds = win.bounds.toRect();
+    final snapshot = (
+      bounds: win.bounds.toRect(),
+      minimumSize: win.minimumSize,
+      maximized: win.isMaximized,
+      fullscreen: win.isFullScreen,
+      alwaysOnTop: win.isAlwaysOnTop,
+    );
+    _normalWindow = snapshot;
     try {
-      if (_savedNormalFullScreen) win.isFullScreen = false;
-      if (_savedNormalMaximized) win.unmaximize();
+      _setConfirmedFullscreen(win, false);
+      if (snapshot.maximized) win.unmaximize();
       final normalBounds = win.bounds.toRect();
-      _savedNormalBounds =
-          normalBounds.width >= 600 && normalBounds.height >= 400
-          ? normalBounds
-          : KonataPlaybackTokens.desktopNormalWindowFallbackBounds;
+      _normalWindow = (
+        bounds:
+            normalBounds.width >= KonataAdaptiveTokens.desktopRestoreWidth &&
+                normalBounds.height >= KonataAdaptiveTokens.desktopRestoreHeight
+            ? normalBounds
+            : KonataPlaybackTokens.desktopNormalWindowFallbackBounds,
+        minimumSize: snapshot.minimumSize,
+        maximized: snapshot.maximized,
+        fullscreen: snapshot.fullscreen,
+        alwaysOnTop: snapshot.alwaysOnTop,
+      );
       final targetSize = ui.Size(width, height);
       final minSize =
           height < KonataPlaybackTokens.desktopAlwaysOnTopVideoMinSize.height
@@ -519,7 +550,7 @@ final class WindowsPlaybackWindowAdapter
           : KonataPlaybackTokens.desktopAlwaysOnTopVideoMinSize;
       win.minimumSize = wm.SizeToNative(minSize).toNative();
       win.setSize(wm.SizeToNative(targetSize).toNative(), false);
-      final saved = _savedNormalBounds!;
+      final saved = _normalWindow!.bounds;
       final desiredOrigin =
           _lastMiniWindowOrigin ??
           ui.Offset(
@@ -531,81 +562,103 @@ final class WindowsPlaybackWindowAdapter
                 KonataPlaybackTokens.desktopAlwaysOnTopMiniEdgeOffset),
           );
       win.position = wm.OffsetToNative(desiredOrigin).toNative();
-      win.isAlwaysOnTop = true;
+      _setConfirmedAlwaysOnTop(win, true);
       await _ensureNativeControlsHidden();
       await _setAudioMiniRegion(audioContentSize);
+      await _setVideoMiniAspect(audioContentSize == null);
       await _fitMiniWindow();
       _inMiniWindow = true;
     } catch (error, stack) {
       // 切换失败时恢复此前窗口属性；保留原始异常供调用方回滚界面状态。
       try {
-        await _setAudioMiniRegion(null);
-        _restoreNormalWindow(win);
-        _clearSavedNormalWindow();
-      } catch (rollbackError, rollbackStack) {
-        developer.log(
-          '小窗进入失败且窗口回滚失败',
-          name: 'konata.windows_playback_window',
-          error: rollbackError,
-          stackTrace: rollbackStack,
-        );
+        await _recoverNormalWindow(win);
+      } catch (_) {
+        // 原主窗口快照仍有效，后续退出或重新进入时继续恢复。
       }
       Error.throwWithStackTrace(error, stack);
     }
   }
 
-  void _restoreNormalWindow(wm.Window win) {
-    win.isAlwaysOnTop = _savedNormalAlwaysOnTop;
-    win.minimumSize = wm.SizeToNative(
-      KonataPlaybackTokens.desktopNormalWindowMinSize,
-    ).toNative();
-    win.bounds = wm.RectToNative(
-      _savedNormalBounds ??
-          KonataPlaybackTokens.desktopNormalWindowFallbackBounds,
-    ).toNative();
-    if (_savedNormalMaximized) win.maximize();
-    if (_savedNormalFullScreen) win.isFullScreen = true;
+  Future<void> _setVideoMiniAspect(bool enabled) => _dockChannel
+      .invokeMethod<void>(enabled ? 'setVideoSurface' : 'clearVideoSurface');
+
+  /// 窗口属性和原生表面分别恢复，某一项失败不阻断其余清理。
+  Future<void> _runWindowRecovery(
+    List<Future<void> Function()> operations,
+  ) async {
+    Object? firstError;
+    StackTrace? firstStack;
+    for (final operation in operations) {
+      try {
+        await operation();
+      } catch (error, stack) {
+        firstError ??= error;
+        firstStack ??= stack;
+        developer.log(
+          '桌面窗口恢复操作失败',
+          name: 'konata.windows_playback_window',
+          error: error,
+          stackTrace: stack,
+        );
+      }
+    }
+    if (firstError != null) Error.throwWithStackTrace(firstError, firstStack!);
   }
 
-  void _clearSavedNormalWindow() {
+  Future<void> _recoverNormalWindow(wm.Window win) async {
+    final snapshot = _normalWindow;
+    if (snapshot == null) return;
+    await _runWindowRecovery([
+      () => _setAudioMiniRegion(null),
+      () => _setVideoMiniAspect(false),
+      () async {
+        _setConfirmedAlwaysOnTop(win, snapshot.alwaysOnTop);
+      },
+      () async {
+        win.minimumSize = snapshot.minimumSize;
+        win.bounds = wm.RectToNative(snapshot.bounds).toNative();
+        if (snapshot.maximized && !win.isMaximized) win.maximize();
+        _setConfirmedFullscreen(win, snapshot.fullscreen);
+      },
+      _ensureNativeControlsHidden,
+    ]);
     _inMiniWindow = false;
     _dockSide = null;
-    _savedNormalBounds = null;
-    _savedNormalMaximized = false;
-    _savedNormalFullScreen = false;
-    _savedNormalAlwaysOnTop = false;
+    _normalWindow = null;
   }
 
   @override
   Future<void> exitDesktopMiniWindow() async {
-    if (!_inMiniWindow) return;
+    if (_normalWindow == null) return;
     final win = _currentWindow();
-    if (win == null) throw StateError('桌面窗口不可用');
+    if (!_inMiniWindow) {
+      await _recoverNormalWindow(win);
+      return;
+    }
     final miniBounds = win.bounds.toRect();
     final miniMinSize = win.minimumSize;
     final miniAudioSize = _audioMiniContentSize;
     try {
-      await _setAudioMiniRegion(null);
-      _restoreNormalWindow(win);
-      await _ensureNativeControlsHidden();
+      await _recoverNormalWindow(win);
       _lastMiniWindowOrigin = miniBounds.topLeft;
-      _clearSavedNormalWindow();
     } catch (error, stack) {
-      // 恢复主窗口失败时保留原快照和小窗形态，以便再次尝试。
+      // 只有小窗回滚完整成功，才仍将它视为已确认的小窗状态。
       try {
-        if (win.isFullScreen) win.isFullScreen = false;
-        if (win.isMaximized) win.unmaximize();
-        win.minimumSize = miniMinSize;
-        win.bounds = wm.RectToNative(miniBounds).toNative();
-        win.isAlwaysOnTop = true;
-        await _setAudioMiniRegion(miniAudioSize);
-      } catch (rollbackError, rollbackStack) {
-        developer.log(
-          '主窗口恢复失败且小窗回滚失败',
-          name: 'konata.windows_playback_window',
-          error: rollbackError,
-          stackTrace: rollbackStack,
-        );
+        await _runWindowRecovery([
+          () async {
+            _setConfirmedFullscreen(win, false);
+            if (win.isMaximized) win.unmaximize();
+            win.minimumSize = miniMinSize;
+            win.bounds = wm.RectToNative(miniBounds).toNative();
+          },
+          () async {
+            _setConfirmedAlwaysOnTop(win, true);
+          },
+          () => _setAudioMiniRegion(miniAudioSize),
+          () => _setVideoMiniAspect(miniAudioSize == null),
+        ]);
+      } catch (_) {
+        _inMiniWindow = false;
       }
       Error.throwWithStackTrace(error, stack);
     }

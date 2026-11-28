@@ -9,6 +9,21 @@ import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
 import 'konata_popover_option_tile.dart';
 
+/// 菜单测量与绘制共用几何参数。
+abstract final class _GlassMenuGeometry {
+  static const double outerPadding = 6;
+  static const double rowPadding = 10;
+  static const double iconSize = 18;
+  static const double iconGap = 8;
+  static const double screenMargin = 12;
+  static const double anchorGap = 8;
+  static const double desktopRowHeight = 36;
+  static double widthFor(double labelWidth, bool hasIcon) =>
+      labelWidth +
+      2 * (outerPadding + rowPadding) +
+      (hasIcon ? iconSize + iconGap : 0);
+}
+
 /// 全站统一毛玻璃弹出菜单项描述。
 @immutable
 class KonataGlassMenuItem<T> {
@@ -113,8 +128,9 @@ class _KonataGlassMenuOverlayState<T>
     final safe = media.viewPadding;
     final itemHeight = KonataAdaptiveTokens.isAndroid
         ? KonataAdaptiveTokens.touchTarget
-        : 36.0;
-    final estimatedHeight = widget.items.length * itemHeight + 12.0;
+        : _GlassMenuGeometry.desktopRowHeight;
+    final estimatedHeight =
+        widget.items.length * itemHeight + 2 * _GlassMenuGeometry.outerPadding;
     final labelStyle = KonataTheme.bodyLabelStyle(
       p,
       fontSize: KonataTheme.fontSizeBodySm,
@@ -129,7 +145,7 @@ class _KonataGlassMenuOverlayState<T>
       )..layout();
       contentWidth = math.max(
         contentWidth,
-        painter.width + 32 + (item.icon == null ? 0 : 26),
+        _GlassMenuGeometry.widthFor(painter.width, item.icon != null),
       );
       painter.dispose();
     }
@@ -138,13 +154,16 @@ class _KonataGlassMenuOverlayState<T>
         math.max(widget.minWidth, widget.anchorRect.width),
         contentWidth.ceilToDouble(),
       ),
-      math.max(160.0, viewport.width - safe.horizontal - 24.0),
+      math.max(
+        0.0,
+        viewport.width - safe.horizontal - 2 * _GlassMenuGeometry.screenMargin,
+      ),
     );
 
-    final minLeft = safe.left + 12.0;
+    final minLeft = safe.left + _GlassMenuGeometry.screenMargin;
     final maxLeft = math.max(
       minLeft,
-      viewport.width - safe.right - menuWidth - 12.0,
+      viewport.width - safe.right - menuWidth - _GlassMenuGeometry.screenMargin,
     );
     final preferredLeft = (widget.anchorRect.right - menuWidth).clamp(
       minLeft,
@@ -152,9 +171,10 @@ class _KonataGlassMenuOverlayState<T>
     );
 
     // 优先在锚点上下完整容纳菜单；空间不足时只缩短滚动视口。
-    const gap = 8.0;
-    final minTop = safe.top + 12.0;
-    final maxBottom = viewport.height - safe.bottom - 12.0;
+    const gap = _GlassMenuGeometry.anchorGap;
+    final minTop = safe.top + _GlassMenuGeometry.screenMargin;
+    final maxBottom =
+        viewport.height - safe.bottom - _GlassMenuGeometry.screenMargin;
     final spaceAbove = math.max(0.0, widget.anchorRect.top - gap - minTop);
     final spaceBelow = math.max(
       0.0,
@@ -210,8 +230,8 @@ class _KonataGlassMenuOverlayState<T>
                         },
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                            vertical: 6,
-                            horizontal: 6,
+                            vertical: _GlassMenuGeometry.outerPadding,
+                            horizontal: _GlassMenuGeometry.outerPadding,
                           ),
                           child: SingleChildScrollView(
                             child: Column(
@@ -279,13 +299,15 @@ class _KonataGlassMenuTile<T> extends StatelessWidget {
       onTap: () => Navigator.of(context).pop(item.value),
       borderRadius: KonataTheme.borderRadiusControl,
       margin: EdgeInsets.zero,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      padding: const EdgeInsets.symmetric(
+        horizontal: _GlassMenuGeometry.rowPadding,
+      ),
       minHeight: height,
       child: Row(
         children: [
           if (item.icon != null) ...[
-            Icon(item.icon, size: 18, color: fg),
-            const SizedBox(width: 8),
+            Icon(item.icon, size: _GlassMenuGeometry.iconSize, color: fg),
+            const SizedBox(width: _GlassMenuGeometry.iconGap),
           ],
           Expanded(
             child: Text(

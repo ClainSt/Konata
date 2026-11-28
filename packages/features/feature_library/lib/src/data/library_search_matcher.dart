@@ -99,21 +99,63 @@ final class LibrarySearchIndex<T> {
 
   final List<T> _items;
   final List<({T item, _SearchFields fields})> _entries;
+  late final Map<int, List<T>> _tmdbIndex = _buildIdIndex(
+    (work) => work.tmdbId,
+  );
+  late final Map<int, List<T>> _bgmIndex = _buildIdIndex(
+    (work) => work.bangumiId,
+  );
+
+  Map<int, List<T>> _buildIdIndex(int? Function(Work) idOf) {
+    final index = <int, List<T>>{};
+    for (final entry in _entries) {
+      final id = idOf(entry.fields.work);
+      if (id != null) (index[id] ??= <T>[]).add(entry.item);
+    }
+    return {
+      for (final entry in index.entries)
+        entry.key: List<T>.unmodifiable(entry.value),
+    };
+  }
+
+  _CompiledQuery? _lastQuery;
+  List<({T item, _SearchFields fields})>? _lastCandidates;
 
   /// 对同一快照重复搜索，不重新处理已归一化的作品字段。
   List<T> search(String rawQuery) {
     if (rawQuery.trim().isEmpty) return _items;
     final query = LibrarySearchMatcher._compile(rawQuery);
+    if (query.kind == _QueryKind.tmdb) {
+      return _tmdbIndex[query.id] ?? List<T>.empty(growable: false);
+    }
+    if (query.kind == _QueryKind.bgm) {
+      return _bgmIndex[query.id] ?? List<T>.empty(growable: false);
+    }
+    final previous = _lastQuery;
+    // 仅当新查询包含旧查询的全部约束时缩小候选；保留原始顺序，重新计算相关性。
+    final canRefine =
+        previous != null &&
+        previous.kind == query.kind &&
+        previous.terms.every(
+          (old) => query.terms.any((term) => term.contains(old)),
+        );
+    final candidates = canRefine ? _lastCandidates! : _entries;
+    final matched = <({T item, _SearchFields fields})>[];
     final buckets = List.generate(_MatchRank.values.length, (_) => <T>[]);
-    for (final entry in _entries) {
+    for (final entry in candidates) {
       final fields = entry.fields;
       final rank = query.rank(
         fields.work,
         fields.releaseGroups,
         prepared: fields,
       );
-      if (rank != null) buckets[rank.index].add(entry.item);
+      if (rank != null) {
+        buckets[rank.index].add(entry.item);
+        matched.add(entry);
+      }
     }
+    _lastQuery = query;
+    _lastCandidates = matched;
     return List<T>.unmodifiable(buckets.expand((bucket) => bucket));
   }
 }

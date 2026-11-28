@@ -36,7 +36,15 @@ abstract interface class AndroidMediaSessionPort {
 
 /// 纯 Dart Android 媒体会话去重与节流调度状态机，供平台实现层复用。
 class AndroidMediaSessionSyncFilter {
-  String _lastMetaSignature = '';
+  ({
+    String trackId,
+    String title,
+    String artist,
+    String album,
+    int durationBucket,
+    String coverKey,
+  })?
+  _lastMetaSignature;
   bool? _lastIsPlaying;
   String _lastSentCoverKey = '';
   int _lastSentPositionMs = -1;
@@ -74,8 +82,14 @@ class AndroidMediaSessionSyncFilter {
     final now = nowOverride ?? DateTime.now();
 
     final roundedDurationBucket = durationMs ~/ 500;
-    final metaSig =
-        '$trackId|$cleanTitle|$artist|$album|$roundedDurationBucket|$coverKey';
+    final metaSig = (
+      trackId: trackId,
+      title: cleanTitle,
+      artist: artist,
+      album: album,
+      durationBucket: roundedDurationBucket,
+      coverKey: coverKey,
+    );
     final coverNeedsPush =
         coverKey.isNotEmpty &&
         coverBytes != null &&
@@ -103,6 +117,7 @@ class AndroidMediaSessionSyncFilter {
     }
 
     final payload = <String, Object?>{
+      'trackId': trackId,
       'title': cleanTitle,
       'artist': artist,
       'album': album,
@@ -128,21 +143,26 @@ class AndroidMediaSessionSyncFilter {
   }
 
   /// 有已尝试发布的会话时，即使通道失败也需要通知原生停止。
-  bool get hasActiveSession => _sessionActive || _lastMetaSignature.isNotEmpty;
+  bool get hasActiveSession => _sessionActive || _lastMetaSignature != null;
 
   /// 通道未确认送达时使去重状态失效，下次同步重发完整封面和元数据。
   void invalidateDelivery() {
-    _lastMetaSignature = '';
+    _lastMetaSignature = null;
     _lastSentCoverKey = '';
     _lastSyncAt = null;
     lastBuiltPayload = null;
   }
 
+  /// 原生未解码封面时仅重置封面送达状态，保留已同步的播放状态。
+  void invalidateCoverDelivery() {
+    _lastSentCoverKey = '';
+  }
+
   /// 判断当前是否处于活跃会话且需要通知原生停止。
   bool markStopped() {
-    final wasActive = _sessionActive || _lastMetaSignature.isNotEmpty;
+    final wasActive = _sessionActive || _lastMetaSignature != null;
     _sessionActive = false;
-    _lastMetaSignature = '';
+    _lastMetaSignature = null;
     _lastIsPlaying = null;
     _lastSentCoverKey = '';
     _lastSentPositionMs = -1;

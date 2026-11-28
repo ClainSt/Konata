@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -58,6 +59,13 @@ class EmbeddedVideoLoadRequest {
   /// 与 [prewarmedStreamToken] 对应的本地回环播放 URL。
   final String? prewarmedMediaTarget;
 }
+
+typedef _PreparedVideoMedia = ({
+  String mediaTarget,
+  List<String> subtitlePaths,
+  List<String> audioTargets,
+  String? streamToken,
+});
 
 /// 原画截图模式（严格经 FFI 参数数组传递给 `screenshot-to-file`）。
 enum ScreenshotCaptureMode {
@@ -130,6 +138,15 @@ class EmbeddedMpvSession {
     SubtitleFontPoolManager? fontPoolManager,
   }) : _fontPoolManager =
            fontPoolManager ?? SubtitleFontPoolManager(storageRoot: storageRoot);
+
+  static final _surfaceProfileSamples = <Map<String, Object>>[];
+
+  /// 仅供启用 KONATA_PROFILE_SURFACE 的实机专项读取并清空有界时序样本。
+  static List<Map<String, Object>> drainAndroidSurfaceProfileSamples() {
+    final result = List<Map<String, Object>>.of(_surfaceProfileSamples);
+    _surfaceProfileSamples.clear();
+    return result;
+  }
 
   static const int _propTimePos = 201;
   static const int _propDuration = 202;
@@ -305,6 +322,7 @@ class EmbeddedMpvSession {
   StreamSubscription<AndroidSurfaceDescriptor?>? _androidSurfaceSub;
   AndroidVideoSurfacePort? _androidSurface;
   Future<void> _androidSurfaceSerial = Future<void>.value();
+  _QueuedAndroidResize? _pendingAndroidResize;
   bool _useAndroidSurfaceSession = false;
   int _boundAndroidWid = 0;
   int _boundAndroidWidth = 0;
@@ -412,6 +430,53 @@ class EmbeddedMpvSession {
     Future<AndroidVideoSurfacePort> Function()? androidSurfaceSupplier,
   }) async {
     if (_disposed) return;
+    final initialGeneration = _loadGeneration;
+    _PreparedVideoMedia? prepared;
+    var handedOff = false;
+    try {
+      // 媒体路径/字幕缓存/云端建联与 MPV 原生初始化相互独立。
+      // 两路都结束后才装载媒体；失败或提前关闭时仅清理本次准备的令牌。
+      await Future.wait<void>([
+        _prepareMediaAndSidecars(request).then((value) {
+          prepared = value;
+        }),
+        _initializeNativeForMedia(
+          request: request,
+          qualityConfig: qualityConfig,
+          trackMemory: trackMemory,
+          trackPreferences: trackPreferences,
+          initialVolume: initialVolume,
+          androidSurfaceSupplier: androidSurfaceSupplier,
+        ),
+      ]);
+      if (_disposed ||
+          _closingSilenced ||
+          initialGeneration != _loadGeneration) {
+        return;
+      }
+      handedOff = true;
+      await _loadMediaVariant(
+        request,
+        trackMemory: _trackMemory,
+        prepared: prepared,
+      );
+    } finally {
+      final token = prepared?.streamToken;
+      if (!handedOff && token != null) {
+        await _unregisterTokens([token]);
+      }
+    }
+  }
+
+  Future<void> _initializeNativeForMedia({
+    required EmbeddedVideoLoadRequest request,
+    required PlaybackQualityConfig qualityConfig,
+    CrossEpisodeTrackMemory trackMemory = const CrossEpisodeTrackMemory(),
+    TrackPreferences trackPreferences = const TrackPreferences(),
+    double initialVolume = 100.0,
+    Future<AndroidVideoSurfacePort> Function()? androidSurfaceSupplier,
+  }) async {
+    if (_disposed) return;
     _trackMemory = trackMemory;
     _trackPreferences = trackPreferences;
     _lastQualityConfig = qualityConfig;
@@ -422,7 +487,11 @@ class EmbeddedMpvSession {
     _useAndroidSurfaceSession = _isAndroid || effectiveSurfaceSupplier != null;
     final useDesktopSurface = _isWindows && !_useAndroidSurfaceSession;
     final isRemote =
-        request.source != null && request.source!.kind != MediaSourceKind.local;
+        request.source != null &&
+        !MediaSourceLocation.usesDirectPath(
+          request.source!.kind,
+          request.source!.location,
+        );
     _currentMediaIsRemote = isRemote;
 
     // 并行创建配置沙箱、着色器/ICC 缓存与作品截图目录，将启动期 4 次串行磁盘往返收敛为单次并发等待。
@@ -439,15 +508,19 @@ class EmbeddedMpvSession {
     _defaultSubFontsDir = p.join(mpvDir.path, 'fonts');
     _baselineSubFontsDir = _defaultSubFontsDir;
     _activeSubFontsDir = _defaultSubFontsDir;
-    final verifiedShaders = await MpvQualityProfile.filterExistingShaderPaths(
+    final shaderCheck = MpvQualityProfile.filterExistingShaderPaths(
       qualityConfig.activeShaderPaths,
     );
-    if (_isAndroid) {
-      await AndroidCjkFontHelper.preparePortableCjkFontSymlinks(
-        mpvDir,
-        isAndroidOverride: _isAndroid,
-      );
-    }
+    final (verifiedShaders, _) = await (
+      shaderCheck,
+      _isAndroid
+          ? AndroidCjkFontHelper.preparePortableCjkFontSymlinks(
+              mpvDir,
+              isAndroidOverride: _isAndroid,
+            )
+          : Future<void>.value(),
+    ).wait;
+    if (_disposed) return;
 
     final initResult = await _initializeMpvClientAndDesktopBackend(
       request: request,
@@ -541,8 +614,6 @@ class EmbeddedMpvSession {
         await _enqueueAndroidSurfaceUpdate(desc, sourceCtrl: ctrl);
       }
     }
-
-    await loadMediaVariant(request, trackMemory: _trackMemory);
   }
 
   /// 在现有渲染会话内热切换至目标分集/变体（零黑闪、保持 D3D11 共享纹理句柄）。
@@ -550,9 +621,24 @@ class EmbeddedMpvSession {
     EmbeddedVideoLoadRequest request, {
     CrossEpisodeTrackMemory? trackMemory,
     TrackPreferences? trackPreferences,
+  }) => _loadMediaVariant(
+    request,
+    trackMemory: trackMemory,
+    trackPreferences: trackPreferences,
+  );
+
+  Future<void> _loadMediaVariant(
+    EmbeddedVideoLoadRequest request, {
+    CrossEpisodeTrackMemory? trackMemory,
+    TrackPreferences? trackPreferences,
+    _PreparedVideoMedia? prepared,
   }) async {
     final client = _client;
-    if (_disposed || client == null || client.isDisposed) return;
+    if (_disposed || _closingSilenced || client == null || client.isDisposed) {
+      final token = prepared?.streamToken;
+      if (token != null) await _unregisterTokens([token]);
+      return;
+    }
 
     if (trackMemory != null) {
       _trackMemory = trackMemory;
@@ -576,119 +662,145 @@ class EmbeddedMpvSession {
         : 0.0;
     _totalDurationSeconds = 0.0;
 
-    final previousTokens = List<String>.from(_activeStreamTokens);
-    _activeStreamTokens.clear();
-
-    final resolved = await _prepareMediaAndSidecars(request);
-    if (_disposed || generation != _loadGeneration) {
-      await _unregisterTokens(_activeStreamTokens);
-      await _unregisterTokens(previousTokens);
-      return;
-    }
-
-    _currentMediaTarget = resolved.mediaTarget;
-    _pendingExternalSubtitles = resolved.subtitlePaths;
-    _pendingExternalAudioPaths = resolved.audioTargets;
-    _suppressBufferingUntil = null;
-
-    final isRemote =
-        request.source != null && request.source!.kind != MediaSourceKind.local;
-    _currentMediaIsRemote = isRemote;
-    // 本地媒体先执行零阻塞的同级 Fonts/ 原位直挂检测；若无原位目录，则与 loadfile 并行异步解包 Fonts.zip。
-    var asyncLocalFontZip = false;
-    if (!isRemote) {
-      final inPlaceDir = await _resolveLocalInPlaceFontsDir(
-        resolved.mediaTarget,
-      );
-      if (_disposed || generation != _loadGeneration) {
-        await _unregisterTokens(_activeStreamTokens);
-        await _unregisterTokens(previousTokens);
+    final resolved = prepared ?? await _prepareMediaAndSidecars(request);
+    var adopted = false;
+    try {
+      if (_disposed || _closingSilenced || generation != _loadGeneration) {
         return;
       }
-      final targetFontsDir = inPlaceDir ?? _defaultSubFontsDir;
-      if (targetFontsDir.isNotEmpty) {
-        applySubFontsDir(targetFontsDir);
-      }
-      asyncLocalFontZip = inPlaceDir == null;
-    } else if (_defaultSubFontsDir.isNotEmpty) {
-      applySubFontsDir(_defaultSubFontsDir);
-    }
 
-    MpvQualityProfile.applyRuntimeStreamProfile(
-      client,
-      isRemoteStream: isRemote,
-      isAudio: false,
-      config: _lastQualityConfig,
-      isAndroidOverride: _useAndroidSurfaceSession,
-      logStore: logStore,
-    );
-    if (isRemote) {
-      client.setPropertyInt64(
-        'demuxer-readahead-secs',
-        MpvQualityProfile.resolveDemuxerReadaheadSecs(
-          playbackSpeed: _currentSpeed,
-          isRemoteStream: true,
-          isAndroid: _useAndroidSurfaceSession,
-        ),
-      );
-    }
-    onApplyAudiophileSafetyChain?.call(client);
+      _currentMediaTarget = resolved.mediaTarget;
+      _pendingExternalSubtitles = resolved.subtitlePaths;
+      _pendingExternalAudioPaths = resolved.audioTargets;
+      _suppressBufferingUntil = null;
 
-    if (request.startSeconds > 0) {
-      final formattedStart =
-          request.startSeconds == request.startSeconds.roundToDouble()
-          ? request.startSeconds.toInt().toString()
-          : request.startSeconds.toStringAsFixed(3);
-      final startRc = client.setPropertyString('start', '+$formattedStart');
-      if (startRc < 0) {
-        client.setPropertyDouble('start', request.startSeconds);
-      }
-      _pendingInitialSeekSeconds = request.startSeconds;
-    } else {
-      client.setPropertyString('start', 'none');
-      _pendingInitialSeekSeconds = null;
-    }
-    if (_disposed || _closingSilenced || generation != _loadGeneration) return;
-    client.setPropertyDouble('sub-delay', 0.0);
-    client.setPropertyDouble('audio-delay', 0.0);
-    client.setPropertyString('vid', _videoTrackEnabled ? 'auto' : 'no');
-    _applyAspectModeToClient(client, _aspectMode);
-    if (onTriggerMicroFadeIn != null) {
-      client.setPropertyDouble('volume', 0.0);
-    }
-    client.setPropertyFlag('pause', !request.startPlaying);
-
-    final rc = client.commandAsync(0, [
-      'loadfile',
-      resolved.mediaTarget,
-      'replace',
-    ]);
-    await _unregisterTokens(previousTokens);
-    if (rc < 0) {
-      onFatalError?.call('视频装载失败: ${client.errorString(rc)}');
-      return;
-    }
-
-    if (asyncLocalFontZip) {
-      unawaited(
-        _extractLocalFontZipInBackground(
+      final isRemote =
+          request.source != null &&
+          !MediaSourceLocation.usesDirectPath(
+            request.source!.kind,
+            request.source!.location,
+          );
+      _currentMediaIsRemote = isRemote;
+      // 本地媒体先执行零阻塞的同级 Fonts/ 原位直挂检测；若无原位目录，则与 loadfile 并行异步解包 Fonts.zip。
+      var asyncLocalFontZip = false;
+      if (!isRemote) {
+        final inPlaceDir = await _resolveLocalInPlaceFontsDir(
           resolved.mediaTarget,
-          generation: generation,
-        ),
-      );
-    }
-
-    if (request.source != null &&
-        request.source!.kind != MediaSourceKind.local) {
-      if ((Platform.environment.containsKey('FLUTTER_TEST') ||
-          Platform.environment.containsKey('DART_TEST'))) {
-        unawaited(
-          _discoverAndAttachRemoteSidecars(request, generation: generation),
         );
-      } else {
-        // 优先让主视频流独占远程通道完成首帧建联，待 FileLoaded 后再异步补扫目录与下载外挂字幕。
-        _pendingRemoteSidecarJob = (request: request, generation: generation);
+        if (_disposed || _closingSilenced || generation != _loadGeneration) {
+          return;
+        }
+        final targetFontsDir = inPlaceDir ?? _defaultSubFontsDir;
+        if (targetFontsDir.isNotEmpty) {
+          applySubFontsDir(targetFontsDir);
+        }
+        asyncLocalFontZip = inPlaceDir == null;
+      } else if (_defaultSubFontsDir.isNotEmpty) {
+        applySubFontsDir(_defaultSubFontsDir);
       }
+
+      MpvQualityProfile.applyRuntimeStreamProfile(
+        client,
+        isRemoteStream: isRemote,
+        isAudio: false,
+        config: _lastQualityConfig,
+        isAndroidOverride: _useAndroidSurfaceSession,
+        logStore: logStore,
+      );
+      if (isRemote) {
+        client.setPropertyInt64(
+          'demuxer-readahead-secs',
+          MpvQualityProfile.resolveDemuxerReadaheadSecs(
+            playbackSpeed: _currentSpeed,
+            isRemoteStream: true,
+            isAndroid: _useAndroidSurfaceSession,
+          ),
+        );
+      }
+      onApplyAudiophileSafetyChain?.call(client);
+
+      if (request.startSeconds > 0) {
+        final formattedStart =
+            request.startSeconds == request.startSeconds.roundToDouble()
+            ? request.startSeconds.toInt().toString()
+            : request.startSeconds.toStringAsFixed(3);
+        final startRc = client.setPropertyString('start', '+$formattedStart');
+        if (startRc < 0) {
+          client.setPropertyDouble('start', request.startSeconds);
+        }
+        _pendingInitialSeekSeconds = request.startSeconds;
+      } else {
+        client.setPropertyString('start', 'none');
+        _pendingInitialSeekSeconds = null;
+      }
+      if (_disposed || _closingSilenced || generation != _loadGeneration) {
+        return;
+      }
+      client.setPropertyDouble('sub-delay', 0.0);
+      client.setPropertyDouble('audio-delay', 0.0);
+      client.setPropertyString('vid', _videoTrackEnabled ? 'auto' : 'no');
+      _applyAspectModeToClient(client, _aspectMode);
+      if (onTriggerMicroFadeIn != null) {
+        client.setPropertyDouble('volume', 0.0);
+      }
+      client.setPropertyFlag('pause', !request.startPlaying);
+
+      final previousTokens = List<String>.from(_activeStreamTokens);
+      _activeStreamTokens.clear();
+      final mainToken = resolved.streamToken;
+      if (mainToken != null) {
+        _activeStreamTokens.add(mainToken);
+        final displaced = onBindMainStreamLease?.call(mainToken);
+        if (displaced != null &&
+            displaced.isNotEmpty &&
+            displaced != mainToken &&
+            !previousTokens.contains(displaced)) {
+          previousTokens.add(displaced);
+        }
+        previousTokens.remove(mainToken);
+      }
+      adopted = true;
+      final rc = client.commandAsync(0, [
+        'loadfile',
+        resolved.mediaTarget,
+        'replace',
+      ]);
+      await _unregisterTokens(previousTokens);
+      if (_disposed || _closingSilenced || generation != _loadGeneration) {
+        return;
+      }
+      if (rc < 0) {
+        onFatalError?.call('视频装载失败: ${client.errorString(rc)}');
+        return;
+      }
+
+      if (asyncLocalFontZip) {
+        unawaited(
+          _extractLocalFontZipInBackground(
+            resolved.mediaTarget,
+            generation: generation,
+          ),
+        );
+      }
+
+      if (request.source != null &&
+          !MediaSourceLocation.usesDirectPath(
+            request.source!.kind,
+            request.source!.location,
+          )) {
+        if ((Platform.environment.containsKey('FLUTTER_TEST') ||
+            Platform.environment.containsKey('DART_TEST'))) {
+          unawaited(
+            _discoverAndAttachRemoteSidecars(request, generation: generation),
+          );
+        } else {
+          // 优先让主视频流独占远程通道完成首帧建联，待 FileLoaded 后再异步补扫目录与下载外挂字幕。
+          _pendingRemoteSidecarJob = (request: request, generation: generation);
+        }
+      }
+    } finally {
+      final token = resolved.streamToken;
+      if (!adopted && token != null) await _unregisterTokens([token]);
     }
   }
 

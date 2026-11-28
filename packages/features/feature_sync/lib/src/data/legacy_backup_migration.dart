@@ -6,6 +6,8 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
 
+import 'legacy_backup_validation.dart';
+import 'legacy_preferences_migration.dart';
 import 'library_catalog_sync_slice.dart';
 import 'playback_history_sync_slice.dart';
 import 'prefs_sync_slice.dart';
@@ -32,17 +34,17 @@ final class LegacyBackupMigration {
     List<PortablePrefEntry> localPrefs = const [],
     LegacyCueReader? readCue,
   }) async {
-    final root = _object(decoded, '信封');
+    final root = requireLegacyBackupObject(decoded, '信封');
     final version = root['formatVersion'];
     if (!isLegacy(root) || (version != 1 && version != 2) || version is! int) {
-      _fail('协议版本不支持');
+      failLegacyBackup('协议版本不支持');
     }
-    final payload = _object(root['payload'], '载荷');
+    final payload = requireLegacyBackupObject(root['payload'], '载荷');
     final expected = root['payloadSha256'];
     // 黄金源采用保留字段顺序的 JSON 摘要，不使用新版的键排序算法。
     if (expected !=
         sha256.convert(utf8.encode(jsonEncode(payload))).toString()) {
-      _fail('旧版 SHA-256 校验失败');
+      failLegacyBackup('旧版 SHA-256 校验失败');
     }
     _onlyKeys(payload, {
       'playbackEntries',
@@ -76,7 +78,7 @@ final class LegacyBackupMigration {
       }, '删除墓碑');
       final key = _string(row['entityKey'], '删除墓碑标识');
       final deletedAt = _integer(row['deletedAtMs'], '删除时间');
-      if (deletedAt == 0) _fail('删除时间无效');
+      if (deletedAt == 0) failLegacyBackup('删除时间无效');
       _string(row['deviceId'], '删除设备');
       switch (row['entityType']) {
         case 'playback':
@@ -85,17 +87,19 @@ final class LegacyBackupMigration {
           // 黄金源删除作品时按作品 ID 与全部身份键各写一条墓碑。
           final validPrefix =
               key.startsWith('work_id::') || key.startsWith('work_catalog::');
-          if (!validPrefix || key.endsWith('::')) _fail('作品删除墓碑标识无效');
+          if (!validPrefix || key.endsWith('::')) {
+            failLegacyBackup('作品删除墓碑标识无效');
+          }
           final previous = workTombstones[key] ?? 0;
           workTombstones[key] = deletedAt > previous ? deletedAt : previous;
         case 'work_override':
           if (!key.startsWith('work_override::') || key.endsWith('::')) {
-            _fail('整理状态删除墓碑标识无效');
+            failLegacyBackup('整理状态删除墓碑标识无效');
           }
           final previous = overrideTombstones[key] ?? 0;
           overrideTombstones[key] = deletedAt > previous ? deletedAt : previous;
         default:
-          _fail('未知类型的旧版墓碑尚不能安全转换');
+          failLegacyBackup('未知类型的旧版墓碑尚不能安全转换');
       }
     }
     // 与黄金源合并引擎一致：晚于整理状态的墓碑使该整理状态失效。
@@ -104,12 +108,12 @@ final class LegacyBackupMigration {
         if (!_isOverrideSuppressed(row, overrideTombstones)) row,
     ];
     var playbacks = _rows(payload['playbackEntries'], '播放记录');
-    final prefs = _object(payload['preferences'], '偏好');
+    final prefs = requireLegacyBackupObject(payload['preferences'], '偏好');
     _onlyKeys(prefs, {'updatedAtMs', 'values'}, '偏好');
-    final values = _object(prefs['values'], '偏好值');
+    final values = requireLegacyBackupObject(prefs['values'], '偏好值');
     if (values.isNotEmpty) {
       add(PrefsSyncSlice.id, {
-        'entries': _convertPreferences(
+        'entries': LegacyPreferencesMigration.convert(
           values,
           localPrefs,
           _integer(prefs['updatedAtMs'], '偏好时间'),
@@ -122,7 +126,7 @@ final class LegacyBackupMigration {
     var deletedAliases = <String>{};
     if (version == 2) {
       catalog = _convertCatalog(
-        _object(payload['libraryCatalog'], '完整目录'),
+        requireLegacyBackupObject(payload['libraryCatalog'], '完整目录'),
         device,
       );
       _applyWorkTombstones(catalog, workTombstones);
@@ -131,10 +135,12 @@ final class LegacyBackupMigration {
       deletedAliases = _deletedWorkAliases(catalog);
       add(LibraryCatalogSyncSlice.id, catalog);
     } else {
-      if (payload.containsKey('libraryCatalog')) _fail('v1 信封不应含完整目录');
-      if (overrides.isNotEmpty) _fail('v1 整理状态缺少完整目录，尚不能安全转换');
+      if (payload.containsKey('libraryCatalog')) {
+        failLegacyBackup('v1 信封不应含完整目录');
+      }
+      if (overrides.isNotEmpty) failLegacyBackup('v1 整理状态缺少完整目录，尚不能安全转换');
       if (workTombstones.isNotEmpty || overrideTombstones.isNotEmpty) {
-        _fail('v1 作品或整理状态墓碑缺少完整目录，尚不能安全转换');
+        failLegacyBackup('v1 作品或整理状态墓碑缺少完整目录，尚不能安全转换');
       }
       catalog = localCatalog;
     }
@@ -162,7 +168,7 @@ final class LegacyBackupMigration {
         ),
       });
     }
-    if (slices.isEmpty) _fail('旧文件没有可恢复的有效数据');
+    if (slices.isEmpty) failLegacyBackup('旧文件没有可恢复的有效数据');
     return KonataBackupArchive.create(
       exportedAtMs: exportedAt,
       deviceId: device,
@@ -171,454 +177,6 @@ final class LegacyBackupMigration {
       appVersion: _string(root['appVersion'], '应用版本', allowEmpty: true),
       slicePayloads: slices,
     );
-  }
-
-  /// 将旧版扁平偏好按实际命名空间合并；未出现的字段不得覆盖新版设置。
-  static List<Map<String, Object?>> _convertPreferences(
-    Map<String, Object?> values,
-    List<PortablePrefEntry> localPrefs,
-    int updatedAtMs,
-    String device,
-  ) {
-    const appearance = {
-      'konata_v2_theme_mode': 'themeMode',
-      'konata_v2_window_material': 'windowMaterial',
-      'konata_v2_ambient_canvas_enabled': 'ambientBackdropEnabled',
-    };
-    const detail = {
-      'konata.detail.show_title_text': 'showTitleText',
-      'konata.detail.show_title_logo': 'showTitleLogo',
-      'konata.detail.show_overview': 'showOverview',
-      'konata.detail.show_raw_video_filename': 'showRawVideoFilename',
-      'konata.detail.show_cd_tab': 'showCdTab',
-      'konata.detail.show_scan_tab': 'showScanTab',
-    };
-    const network = {
-      'konata_v2_tmdb_backup_api': 'tmdbBackupApiBase',
-      'konata_v2_tmdb_backup_image': 'tmdbBackupImageBase',
-      'konata_v2_bangumi_backup_api': 'bangumiBackupApiBase',
-      'konata_v2_bangumi_backup_image': 'bangumiBackupImageBase',
-      'konata_v2_fanart_backup_api': 'fanartBackupApiBase',
-      'konata_v2_fanart_backup_image': 'fanartBackupImageBase',
-      'konata_v2_proxy_mode': 'proxyMode',
-      'konata_v2_proxy_url': 'proxyUrl',
-    };
-    const playbackKey = 'konata.playback.preferences.v1';
-    for (final entry in values.entries) {
-      final key = entry.key;
-      final value = entry.value;
-      if (key == playbackKey) {
-        if (value is! String) _fail('旧播放偏好必须是 JSON 字符串');
-        continue;
-      }
-      if (!appearance.containsKey(key) &&
-          !detail.containsKey(key) &&
-          !network.containsKey(key)) {
-        _fail('旧偏好含未映射项目：$key');
-      }
-      final valid = switch (key) {
-        'konata_v2_theme_mode' => {'dark', 'light', 'system'}.contains(value),
-        'konata_v2_window_material' => {
-          'acrylic',
-          'mica',
-          'tabbed',
-        }.contains(value),
-        'konata_v2_proxy_mode' => ProxyMode.values.any(
-          (mode) => mode.name == value,
-        ),
-        _ =>
-          network.containsKey(key)
-              ? value is String &&
-                    _safeLegacyNetworkUrl(
-                          value,
-                          proxy: key == 'konata_v2_proxy_url',
-                        ) !=
-                        null
-              : value is bool,
-      };
-      if (!valid) _fail('旧偏好字段类型或值不合法：$key');
-    }
-
-    final entries = <Map<String, Object?>>[];
-    void addDomain(
-      String namespace,
-      Map<String, String> mapping,
-      Map<String, Object?> defaults,
-    ) {
-      final imported = <String, Object?>{
-        for (final key in mapping.keys)
-          if (values.containsKey(key)) mapping[key]!: values[key],
-      };
-      if (imported.isEmpty) return;
-      final previous = localPrefs
-          .where((entry) => entry.namespace == namespace)
-          .firstOrNull;
-      if (previous != null && previous.schemaVersion != 1) {
-        _fail('新版偏好结构版本未知，无法安全迁移 $namespace');
-      }
-      final merged = <String, Object?>{
-        ...defaults,
-        ...?previous?.payload,
-        ...imported,
-      };
-      if (namespace == 'feature_detail.display' &&
-          (imported.containsKey('showTitleText') ||
-              imported.containsKey('showTitleLogo'))) {
-        // 新版标题模式互斥；两项同时出现时沿用详情页解码的徽标优先规则。
-        final bool logo;
-        if (imported.containsKey('showTitleLogo') &&
-            imported.containsKey('showTitleText')) {
-          logo =
-              imported['showTitleLogo'] != false ||
-              imported['showTitleText'] == false;
-        } else if (imported.containsKey('showTitleLogo')) {
-          logo = imported['showTitleLogo'] == true;
-        } else {
-          logo = imported['showTitleText'] != true;
-        }
-        merged['showTitleLogo'] = logo;
-        merged['showTitleText'] = !logo;
-      }
-      if (namespace == 'feature_settings.network') {
-        for (final key in imported.keys) {
-          if (key == 'proxyMode') continue;
-          final normalized = _safeLegacyNetworkUrl(
-            imported[key] as String,
-            proxy: key == 'proxyUrl',
-          )!;
-          final retired = switch (key) {
-            'bangumiBackupApiBase' =>
-              KonataNetworkConfig.retiredBangumiBackupApiBases,
-            'bangumiBackupImageBase' =>
-              KonataNetworkConfig.retiredBangumiBackupImageBases,
-            _ => const <String>{},
-          };
-          merged[key] =
-              retired.contains(normalized.replaceAll(RegExp(r'/+$'), ''))
-              ? (key == 'bangumiBackupApiBase'
-                    ? KonataNetworkConfig.defaultBangumiBackupApiBase
-                    : KonataNetworkConfig.defaultBangumiBackupImageBase)
-              : normalized;
-        }
-        if (merged['proxyMode'] == 'custom' &&
-            (merged['proxyUrl'] is! String ||
-                (_safeLegacyNetworkUrl(
-                          merged['proxyUrl'] as String,
-                          proxy: true,
-                        ) ??
-                        '')
-                    .isEmpty)) {
-          _fail('旧版自定义代理缺少有效地址');
-        }
-      }
-      // 禁止把本机敏感或不可移植字段带入迁移后的归档，也不能静默丢弃它们。
-      if (SyncSanitizer.canonicalJsonEncode(
-            PrefsSyncSlice.sanitizePayloadMap(merged),
-          ) !=
-          SyncSanitizer.canonicalJsonEncode(merged)) {
-        _fail('目标偏好含不可移植字段，无法安全合并 $namespace');
-      }
-      entries.add({
-        'namespace': namespace,
-        'schemaVersion': 1,
-        'payload': merged,
-        'updatedAtMs': updatedAtMs,
-        'sourceDeviceId': device,
-      });
-    }
-
-    addDomain('feature_settings.appearance', appearance, {
-      'themeMode': 'dark',
-      'windowMaterial': 'acrylic',
-      'ambientBackdropEnabled': false,
-    });
-    addDomain('feature_detail.display', detail, {
-      'showTitleText': false,
-      'showTitleLogo': true,
-      'showOverview': true,
-      'showRawVideoFilename': true,
-      'showCdTab': true,
-      'showScanTab': true,
-    });
-    addDomain('feature_settings.network', network, {
-      'tmdbBackupApiBase': '',
-      'tmdbBackupImageBase': '',
-      'bangumiBackupApiBase': '',
-      'bangumiBackupImageBase': '',
-      'fanartBackupApiBase': '',
-      'fanartBackupImageBase': '',
-      'proxyMode': 'system',
-      'proxyUrl': '',
-    });
-    final rawPlayback = values[playbackKey];
-    if (rawPlayback is String) {
-      entries.addAll(
-        _convertPlaybackPreferences(
-          rawPlayback,
-          localPrefs,
-          updatedAtMs,
-          device,
-        ),
-      );
-    }
-    return entries;
-  }
-
-  /// 旧播放 JSON 只迁移已验证的跨设备语义，本机权限及设备选择不导入。
-  static List<Map<String, Object?>> _convertPlaybackPreferences(
-    String raw,
-    List<PortablePrefEntry> localPrefs,
-    int updatedAtMs,
-    String device,
-  ) {
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(raw);
-    } on FormatException {
-      _fail('旧播放偏好 JSON 损坏');
-    }
-    final old = _object(decoded, '旧播放偏好');
-    final video = <String, Object?>{};
-    final audio = <String, Object?>{};
-    final lyrics = <String, Object?>{};
-    final quality = <String, Object?>{};
-    const boolVideo = {
-      'autoNextEpisode': 'autoPlayNextEpisode',
-      'autoSkipChapter': 'autoSkipChapters',
-      'autoEnterPip': 'autoEnterPip',
-    };
-    const boolLyrics = {
-      'lyricSourceNeteaseEnabled': 'neteaseEnabled',
-      'lyricSourceAmllEnabled': 'amllEnabled',
-      'lyricSourceLrclibEnabled': 'lrclibEnabled',
-      'showLyricRomaji': 'showRomaji',
-    };
-    const ignoredBool = {
-      'promptChapterSkip',
-      'videoFloatingMiniEnabled',
-      'bitstreamPassthrough',
-      'androidBitPerfectUsb',
-      'skipFoobarBeefwebPrompt',
-      'qqLyricDisclaimerAccepted',
-      'exclusiveAudioOutput',
-    };
-    const ignoredString = {
-      'preferredRelayKindKey',
-      'audioDevice',
-      'outputPipelineMode',
-    };
-    for (final entry in old.entries) {
-      final key = entry.key;
-      final value = entry.value;
-      void require(bool valid) {
-        if (!valid) _fail('旧播放偏好字段类型或值不合法：$key');
-      }
-
-      if (boolVideo.containsKey(key)) {
-        require(value is bool);
-        video[boolVideo[key]!] = value;
-      } else if (boolLyrics.containsKey(key)) {
-        require(value is bool);
-        lyrics[boolLyrics[key]!] = value;
-      } else if (ignoredBool.contains(key)) {
-        require(value is bool);
-      } else if (ignoredString.contains(key)) {
-        require(value is String);
-      } else {
-        switch (key) {
-          case 'defaultVideoEngine':
-          case 'defaultAudioEngine':
-            require({'builtinLibmpv', 'desktopRelay'}.contains(value));
-            if (key == 'defaultVideoEngine') {
-              video['preferredEngine'] = value;
-            } else {
-              audio['preferredAudioEngine'] = value;
-            }
-          case 'audioFloatingMiniEnabled':
-            require(value is bool);
-            audio[key] = value;
-          case 'defaultVolume':
-            require(
-              value is num && value.isFinite && value >= 0 && value <= 100,
-            );
-            audio[key] = (value as num).toDouble();
-            video['volume'] = value / 100;
-          case 'cloudSubsetEnabled':
-            require(value is bool);
-            // 旧开关不代表本机同意向目标服务发送字幕。
-            video['enableCloudSubset'] = false;
-          case 'cloudSubsetEndpoint':
-            require(
-              value is String &&
-                  _safeLegacyNetworkUrl(value, proxy: false) != null,
-            );
-            final endpoint = _safeLegacyNetworkUrl(
-              value as String,
-              proxy: false,
-            )!;
-            video['fontInAssEndpoint'] = endpoint.isEmpty
-                ? 'https://font.anibt.net/api/subset'
-                : endpoint;
-            video['enableCloudSubset'] = false;
-          case 'lyricSourceQqEnabled':
-            require(value is bool);
-            // 允许关闭，但不得将旧免责声明当成本机的新授权。
-            if (value == false) lyrics['qqEnabled'] = false;
-          case 'lyricWiredOffsetMillis':
-          case 'lyricBluetoothOffsetMillis':
-            require(value is int && value >= -5000 && value <= 5000);
-            lyrics[key == 'lyricWiredOffsetMillis'
-                    ? 'wiredOffsetMillis'
-                    : 'bluetoothOffsetMillis'] =
-                value;
-          case 'hardwareDecode':
-          case 'debandEnabled':
-          case 'keepPitch':
-            require(value is bool);
-            quality[key] = value;
-            if (key == 'keepPitch') audio[key] = value;
-          case 'preset':
-            require(
-              {
-                'highFidelity',
-                'standard',
-                'lightweight',
-                'softwareFallback',
-              }.contains(value),
-            );
-            quality[key] = value;
-          case 'demuxerMaxBytesMiB':
-          case 'demuxerMaxBackBytesMiB':
-          case 'cacheSecs':
-          case 'subFontSize':
-          case 'subBottomMargin':
-            final (min, max) = switch (key) {
-              'demuxerMaxBytesMiB' => (4, 512),
-              'demuxerMaxBackBytesMiB' => (2, 256),
-              'cacheSecs' => (10, 600),
-              'subFontSize' => (12, 140),
-              _ => (0, 200),
-            };
-            require(value is int && value >= min && value <= max);
-            quality[key] = value;
-          case 'audioResamplerPrecision':
-            require(value is int && value >= 16 && value <= 33);
-            // 新版音频只接受四种精度，超出共同范围时保留本机默认。
-            if ({20, 24, 28, 32}.contains(value)) {
-              quality[key] = value;
-              audio[key] = value;
-            }
-          case 'defaultSpeed':
-            require(
-              value is num && value.isFinite && value >= 0.25 && value <= 4,
-            );
-            quality[key] = value;
-          case 'subFontName':
-            require(
-              value is String && !SyncSanitizer.isUnsafePrefStringValue(value),
-            );
-            quality[key] = value;
-          case 'subOverrideMode':
-            require({'preserveAss', 'scaleOnly', 'forceStyle'}.contains(value));
-            quality[key] = value;
-          case 'subColorHex':
-            require(
-              value is String &&
-                  RegExp(
-                    r'^#?[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$',
-                  ).hasMatch(value),
-            );
-            quality[key] = value;
-          case 'activeShaderPaths':
-            require(value is List && value.every((item) => item is String));
-          case 'foobarBeefwebPort':
-            require(value is int && value >= 1 && value <= 65535);
-          case 'outputPipelineSchemaVersion':
-            require(value is int && value >= 1 && value <= 2);
-          default:
-            _fail('旧播放偏好含未映射项目：$key');
-        }
-      }
-    }
-    final result = <Map<String, Object?>>[];
-    void merge(String namespace, int schema, Map<String, Object?> imported) {
-      if (imported.isEmpty &&
-          (namespace != 'playback_video' || quality.isEmpty)) {
-        return;
-      }
-      final previous = localPrefs
-          .where((entry) => entry.namespace == namespace)
-          .firstOrNull;
-      if (previous != null &&
-          (previous.schemaVersion < 1 || previous.schemaVersion > schema)) {
-        _fail('新版播放偏好结构版本未知：$namespace');
-      }
-      final merged = <String, Object?>{...?previous?.payload, ...imported};
-      if (namespace == 'playback_video') {
-        final currentQuality = merged['qualityConfig'];
-        if (currentQuality != null && currentQuality is! Map) {
-          _fail('本机视频画质配置结构无效');
-        }
-        final combined = <String, Object?>{
-          if (currentQuality is Map) ..._object(currentQuality, '本机画质配置'),
-          ...quality,
-        };
-        // 默认空着色器列表无需进入便携归档；非空本机路径则拒绝以免被清除。
-        if (combined['activeShaderPaths'] is List &&
-            (combined['activeShaderPaths'] as List).isEmpty) {
-          combined.remove('activeShaderPaths');
-        }
-        if (combined.isNotEmpty) merged['qualityConfig'] = combined;
-      }
-      if (SyncSanitizer.canonicalJsonEncode(
-            PrefsSyncSlice.sanitizePayloadMap(merged),
-          ) !=
-          SyncSanitizer.canonicalJsonEncode(merged)) {
-        _fail('本机播放偏好含不可移植字段，无法安全合并 $namespace');
-      }
-      result.add({
-        'namespace': namespace,
-        'schemaVersion': schema,
-        'payload': merged,
-        'updatedAtMs': updatedAtMs,
-        'sourceDeviceId': device,
-      });
-    }
-
-    merge('playback_video', 2, video);
-    merge('playback_audio', 1, audio);
-    merge('lyrics', 1, lyrics);
-    return result;
-  }
-
-  /// 仅迁移非敏感地址；不接受认证信息、查询参数、片段或本地文件。
-  static String? _safeLegacyNetworkUrl(String raw, {required bool proxy}) {
-    final value = raw.trim();
-    if (value.isEmpty) return '';
-    if (SyncSanitizer.isUnsafePrefStringValue(value) ||
-        RegExp(r'[\x00-\x20\x7f\\]').hasMatch(value)) {
-      return null;
-    }
-    final candidate = proxy && !value.contains('://') ? 'http://$value' : value;
-    final uri = Uri.tryParse(candidate);
-    if (uri == null ||
-        !uri.hasAuthority ||
-        uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty ||
-        uri.authority.contains('@') ||
-        uri.hasQuery ||
-        uri.hasFragment) {
-      return null;
-    }
-    final schemes = proxy
-        ? {'http', 'https', 'socks', 'socks5'}
-        : {'http', 'https'};
-    if (!schemes.contains(uri.scheme.toLowerCase())) return null;
-    if (uri.hasPort && (uri.port <= 0 || uri.port > 65535)) return null;
-    if (proxy && (!uri.hasPort || (uri.path.isNotEmpty && uri.path != '/'))) {
-      return null;
-    }
-    return candidate;
   }
 
   static const _catalogKeys = [
@@ -650,7 +208,7 @@ final class LegacyBackupMigration {
         sources.add(row);
         continue;
       }
-      if (matches.length != 1) _fail('媒体源身份不唯一，需人工复核');
+      if (matches.length != 1) failLegacyBackup('媒体源身份不唯一，需人工复核');
       final candidate = SyncLibrarySourceItem.tryFromJson(matches.single)!;
       final uri = Uri.tryParse(candidate.location);
       if (candidate.isDeleted ||
@@ -662,7 +220,7 @@ final class LegacyBackupMigration {
                   uri.userInfo.isNotEmpty ||
                   uri.hasQuery ||
                   uri.hasFragment))) {
-        _fail('媒体源地址、账号或删除状态冲突，需人工复核');
+        failLegacyBackup('媒体源地址、账号或删除状态冲突，需人工复核');
       }
       sourceRemap[source.id] = candidate.id;
       // 保留本机源标识、标签、时间及安全存储关联，不用旧备份改写连接。
@@ -789,13 +347,13 @@ final class LegacyBackupMigration {
           for (final identity in builder(row)) ...?indexes[key]![identity],
         };
         if (identities.length > 1) {
-          _fail('非空目标目录 $key 存在多个候选身份，需人工复核');
+          failLegacyBackup('非空目标目录 $key 存在多个候选身份，需人工复核');
         }
         final match = identities.isEmpty ? null : byId[identities.single];
         if (match != null) {
           if (match['id'] != row['id']) {
             if (match['deletedAtMs'] != null || row['deletedAtMs'] != null) {
-              _fail('不同主键的已删除目录实体不能自动对齐');
+              failLegacyBackup('不同主键的已删除目录实体不能自动对齐');
             }
             if (key == 'works') {
               final localStrong = workKeys(
@@ -806,7 +364,7 @@ final class LegacyBackupMigration {
               ).where(_strongWorkIdentity).toSet();
               if (!remoteStrong.any(localStrong.contains) ||
                   !remoteStrong.every(localStrong.contains)) {
-                _fail('作品缺少一致的强身份，需人工复核');
+                failLegacyBackup('作品缺少一致的强身份，需人工复核');
               }
             }
             row['id'] = match['id'];
@@ -815,13 +373,13 @@ final class LegacyBackupMigration {
           if ((key == 'works' && match['seriesId'] != row['seriesId']) ||
               (key == 'variants' && match['episodeId'] != row['episodeId']) ||
               !sameEntity(match, row)) {
-            _fail('非空目标目录 $key 存在实体差异，需人工复核');
+            failLegacyBackup('非空目标目录 $key 存在实体差异，需人工复核');
           }
           if (key == 'works') matchedWorkIds.add(match['id']);
         }
         final target = match ?? row;
         if (!claimedIds.add(target['id'])) {
-          _fail('多个旧目录实体指向同一目标 $key');
+          failLegacyBackup('多个旧目录实体指向同一目标 $key');
         }
         switch (key) {
           case 'seriesGroups':
@@ -841,7 +399,7 @@ final class LegacyBackupMigration {
               matchedWorkIds.contains(row['workId']) &&
               !claimedIds.contains(row['id']),
         )) {
-          _fail('已有作品包含未对齐的分集或媒体版本，需人工复核');
+          failLegacyBackup('已有作品包含未对齐的分集或媒体版本，需人工复核');
         }
       }
       incoming[key] = merged;
@@ -870,7 +428,7 @@ final class LegacyBackupMigration {
       ids[key] = <String>{};
       for (final row in _rows(raw[key], key)) {
         final item = <String, Object?>{...row};
-        if (item.containsKey('deletedAtMs')) _fail('目录中存在未支持的删除标记');
+        if (item.containsKey('deletedAtMs')) failLegacyBackup('目录中存在未支持的删除标记');
         item.putIfAbsent('sourceDeviceId', () => device);
         item.putIfAbsent('updatedAtMs', () => 0);
         Map<String, Object?>? normalized;
@@ -878,74 +436,76 @@ final class LegacyBackupMigration {
           case 'mediaSources':
             final source = SyncLibrarySourceItem.tryFromJson(item);
             if (source == null || source.kind == MediaSourceKind.cloudDrive) {
-              _fail('媒体源类型或地址不能转换');
+              failLegacyBackup('媒体源类型或地址不能转换');
             }
             final checked = SourceLocationValidator.validate(
               source.kind,
               source.location,
             );
-            if (!checked.isValid) _fail('媒体源地址无效');
+            if (!checked.isValid) failLegacyBackup('媒体源地址无效');
             if (source.kind != MediaSourceKind.local) {
               final uri = Uri.tryParse(source.location);
               if (uri == null ||
                   uri.userInfo.isNotEmpty ||
                   uri.hasQuery ||
                   uri.hasFragment) {
-                _fail('媒体源地址含凭据或额外参数');
+                failLegacyBackup('媒体源地址含凭据或额外参数');
               }
             }
-            if (!locations.add(source.normalizedLocationKey)) _fail('媒体源地址重复');
+            if (!locations.add(source.normalizedLocationKey)) {
+              failLegacyBackup('媒体源地址重复');
+            }
             normalized = source.toJson();
           case 'seriesGroups':
             final group = SyncLibrarySeriesItem.tryFromJson(item);
-            if (group == null) _fail('系列标识无效');
+            if (group == null) failLegacyBackup('系列标识无效');
             final title = SyncSanitizer.normalizeTitleKey(group.title);
             if (title.isEmpty ||
                 !seriesTitles.add(title) ||
                 (group.tmdbCollectionId != null &&
                     !collections.add(group.tmdbCollectionId))) {
-              _fail('系列标识或标题重复');
+              failLegacyBackup('系列标识或标题重复');
             }
             normalized = group.toJson();
           case 'works':
             for (final field in ['isHidden', 'keepHidden']) {
-              if (item.remove(field) == true) _fail('旧作品存在已移除的隐藏语义');
+              if (item.remove(field) == true) failLegacyBackup('旧作品存在已移除的隐藏语义');
             }
             for (final slot in ['poster', 'backdrop', 'logo']) {
               final path = item.remove('${slot}Path');
               final locked = item.remove('${slot}Locked') ?? false;
-              if (locked is! bool) _fail('艺术图锁定状态无效');
+              if (locked is! bool) failLegacyBackup('艺术图锁定状态无效');
               if (path != null) {
                 item['${slot}Ref'] = _artwork(path, locked);
               } else if (locked) {
-                _fail('艺术图锁定缺少可移植引用');
+                failLegacyBackup('艺术图锁定缺少可移植引用');
               }
             }
             final work = SyncLibraryWorkItem.tryFromJson(item);
             if (work == null ||
                 work.title.trim().isEmpty ||
                 work.canonicalWorkKey.isEmpty) {
-              _fail('作品身份无效');
+              failLegacyBackup('作品身份无效');
             }
             if (work.seriesId != null &&
                 !ids['seriesGroups']!.contains(work.seriesId)) {
-              _fail('作品关联的系列不存在');
+              failLegacyBackup('作品关联的系列不存在');
             }
             for (final alias in work.allWorkKeys.toSet()) {
-              if (!aliases.add(alias)) _fail('多个作品共享同一身份，需人工复核');
+              if (!aliases.add(alias)) failLegacyBackup('多个作品共享同一身份，需人工复核');
             }
             normalized = work.toJson();
           case 'episodes':
             final episode = SyncLibraryEpisodeItem.tryFromJson(item);
             if (episode == null || !ids['works']!.contains(episode.workId)) {
-              _fail('分集所属作品不存在');
+              failLegacyBackup('分集所属作品不存在');
             }
             final slot =
                 episode.category == EpisodeCategory.main &&
                     episode.episodeNumber != null
                 ? '${episode.workId}::main::${episode.seasonNumber}::${episode.episodeNumber}::${episode.episodeNumberEnd}'
                 : '${episode.workId}::${episode.category.name}::${episode.extraType?.name}::${episode.episodeNumber}::${SyncSanitizer.normalizeTitleKey(episode.title ?? '')}';
-            if (!slots.add(slot)) _fail('逻辑分集重复');
+            if (!slots.add(slot)) failLegacyBackup('逻辑分集重复');
             episodeOwners[episode.id] = episode.workId;
             normalized = episode.toJson();
           case 'variants':
@@ -963,41 +523,43 @@ final class LegacyBackupMigration {
                 !ids['mediaSources']!.contains(variant.sourceId) ||
                 (variant.episodeId != null &&
                     episodeOwners[variant.episodeId] != variant.workId)) {
-              _fail('媒体版本的作品、分集或媒体源关联无效');
+              failLegacyBackup('媒体版本的作品、分集或媒体源关联无效');
             }
             if (variant.fileName.isEmpty ||
                 variant.fileSize < 0 ||
                 !paths.add('${variant.sourceId}::${relative.toLowerCase()}')) {
-              _fail('媒体版本路径或大小无效，或存在重复路径');
+              failLegacyBackup('媒体版本路径或大小无效，或存在重复路径');
             }
             normalized = variant.toJson();
           case 'ignoredFolders':
             final source = _string(item['sourceId'], '忽略目录媒体源');
-            if (!ids['mediaSources']!.contains(source)) _fail('忽略目录所属媒体源不存在');
+            if (!ids['mediaSources']!.contains(source)) {
+              failLegacyBackup('忽略目录所属媒体源不存在');
+            }
             final relative = _relative(item['relativePath']);
             item['relativePath'] = relative;
             item['id'] = '$source::$relative';
             final folder = SyncLibraryIgnoredFolderItem.tryFromJson(item);
-            if (folder == null) _fail('忽略目录无效');
+            if (folder == null) failLegacyBackup('忽略目录无效');
             normalized = folder.toJson();
           default:
-            _fail('未知目录分类');
+            failLegacyBackup('未知目录分类');
         }
         // 利用新版强类型序列化验证字段是否真正保留，避免默认值吞掉未知数据。
         for (final entry in item.entries) {
           if (SyncSanitizer.canonicalJsonEncode(normalized[entry.key]) !=
               SyncSanitizer.canonicalJsonEncode(entry.value)) {
-            _fail('目录 $key 中字段 ${entry.key} 无法无损转换');
+            failLegacyBackup('目录 $key 中字段 ${entry.key} 无法无损转换');
           }
         }
         final id = _string(normalized['id'], '目录标识');
-        if (!ids[key]!.add(id)) _fail('目录 $key 存在重复主键');
+        if (!ids[key]!.add(id)) failLegacyBackup('目录 $key 存在重复主键');
         converted.add(normalized);
       }
       result[key] = converted;
     }
     if (_catalogKeys.every((k) => _rows(result[k], k).isEmpty)) {
-      _fail('v2 完整目录为空');
+      failLegacyBackup('v2 完整目录为空');
     }
     return result;
   }
@@ -1032,7 +594,7 @@ final class LegacyBackupMigration {
         }
       }
     }
-    if (source == null) _fail('艺术图来源不明确或为本机路径');
+    if (source == null) failLegacyBackup('艺术图来源不明确或为本机路径');
     return RemoteArtworkRef(
       source: source,
       uri: path,
@@ -1050,7 +612,7 @@ final class LegacyBackupMigration {
       final matched = works
           .where((w) => w['canonicalWorkKey'] == row['canonicalWorkKey'])
           .toList();
-      if (matched.length != 1) _fail('整理状态无法唯一关联完整目录');
+      if (matched.length != 1) failLegacyBackup('整理状态无法唯一关联完整目录');
       final work = matched.single;
       // 黄金源只把整理状态应用到现存作品，已删除作品的整理状态不再生效。
       if (work['deletedAtMs'] != null) continue;
@@ -1077,7 +639,7 @@ final class LegacyBackupMigration {
         }
         if (SyncSanitizer.canonicalJsonEncode(existing) !=
             SyncSanitizer.canonicalJsonEncode(entry.value)) {
-          _fail('整理状态字段 $key 与完整目录不一致');
+          failLegacyBackup('整理状态字段 $key 与完整目录不一致');
         }
       }
     }
@@ -1123,7 +685,7 @@ final class LegacyBackupMigration {
       }
     }
     if (matchedKeys.length != workTombstones.length) {
-      _fail('作品删除墓碑缺少对应目录实体，无法保留删除身份');
+      failLegacyBackup('作品删除墓碑缺少对应目录实体，无法保留删除身份');
     }
     for (final key in ['episodes', 'variants']) {
       for (final row in catalog[key]! as List<Map<String, Object?>>) {
@@ -1199,7 +761,7 @@ final class LegacyBackupMigration {
         'sourceDeviceId',
       }, '播放记录');
       final isAudio = row['isAudio'];
-      if (isAudio is! bool) _fail('播放媒体类型无效');
+      if (isAudio is! bool) failLegacyBackup('播放媒体类型无效');
       final primary = _string(row['canonicalWorkKey'], '播放作品身份');
       final rawSecondary = row['secondaryWorkKeys'] == null
           ? <Object?>[]
@@ -1214,7 +776,7 @@ final class LegacyBackupMigration {
             (w['secondaryWorkKeys'] is List &&
                 (w['secondaryWorkKeys']! as List).any(aliases.contains));
       }).toList();
-      if (matches.length != 1) _fail('播放记录无法唯一关联作品');
+      if (matches.length != 1) failLegacyBackup('播放记录无法唯一关联作品');
       final work = matches.single;
       final season = _integer(row['seasonNumber'], '季号');
       final number = row['episodeNumber'] == null
@@ -1254,7 +816,7 @@ final class LegacyBackupMigration {
             )
             .toList();
         if (eps.length != 1 || eps.single['category'] != 'main') {
-          _fail('播放记录无法唯一关联正片分集');
+          failLegacyBackup('播放记录无法唯一关联正片分集');
         }
         final ep = eps.single;
         final candidates = workVariants
@@ -1262,7 +824,7 @@ final class LegacyBackupMigration {
             .toList();
         if (candidates.length != 1 ||
             candidates.single['assetKind'] != 'video') {
-          _fail('播放记录无法唯一关联物理视频版本');
+          failLegacyBackup('播放记录无法唯一关联物理视频版本');
         }
         variant = candidates.single;
         epId = _string(ep['id'], '分集标识');
@@ -1273,11 +835,11 @@ final class LegacyBackupMigration {
             (s) => s['id'] == variant['sourceId'] && s['deletedAtMs'] == null,
           )
           .toList();
-      if (srcs.length != 1) _fail('播放记录媒体源不存在');
+      if (srcs.length != 1) failLegacyBackup('播放记录媒体源不存在');
       final kind = MediaSourceKind.values
           .where((k) => k.name == srcs.single['kind'])
           .singleOrNull;
-      if (kind == null) _fail('播放来源无效');
+      if (kind == null) failLegacyBackup('播放来源无效');
       final legacyKey = SyncSanitizer.buildPlaybackKey(
         canonicalWorkKey: primary,
         seasonNumber: season,
@@ -1286,12 +848,12 @@ final class LegacyBackupMigration {
         audioTrackHint: isAudio ? title : null,
       );
       if (legacyKey != row['playbackKey'] || !keys.add(legacyKey)) {
-        _fail('旧播放逻辑键无效或重复');
+        failLegacyBackup('旧播放逻辑键无效或重复');
       }
-      if (!targets.add(id)) _fail('多个旧播放记录指向同一播放条目');
+      if (!targets.add(id)) failLegacyBackup('多个旧播放记录指向同一播放条目');
       final pos = _integer(row['positionSeconds'], '播放位置');
       final duration = _integer(row['durationSeconds'], '播放时长');
-      if (row['isCompleted'] is! bool) _fail('播放完成状态无效');
+      if (row['isCompleted'] is! bool) failLegacyBackup('播放完成状态无效');
       result.add(
         SyncPlaybackHistoryItem(
           id: id,
@@ -1337,7 +899,7 @@ final class LegacyBackupMigration {
     LegacyCueReader? readCue,
   ) async {
     final titleKey = SyncSanitizer.normalizeTitleKey(title);
-    if (titleKey.isEmpty) _fail('旧音频缺少可用于匹配的曲名');
+    if (titleKey.isEmpty) failLegacyBackup('旧音频缺少可用于匹配的曲名');
     final matches = <({Map<String, Object?> variant, int? track})>[];
     final referencedIds = <Object?>{};
     for (final variant in workVariants) {
@@ -1352,14 +914,14 @@ final class LegacyBackupMigration {
             trusted['sourceId'] != variant['sourceId'] ||
             trusted['workId'] != variant['workId'] ||
             trusted['relativePath'] != variant['relativePath']) {
-          _fail('旧音频所属作品含 CUE，归档无法区分普通曲目与分轨；请先索引本机清单');
+          failLegacyBackup('旧音频所属作品含 CUE，归档无法区分普通曲目与分轨；请先索引本机清单');
         }
         var tracks = cueCache[cueId];
         if (tracks == null) {
-          if (cueCache.length >= 64) _fail('旧音频 CUE 核验超出单次上限');
+          if (cueCache.length >= 64) failLegacyBackup('旧音频 CUE 核验超出单次上限');
           tracks = await readCue(cueId);
           if (tracks == null || tracks.isEmpty || tracks.length > 99) {
-            _fail('本机 CUE 清单无法安全读取');
+            failLegacyBackup('本机 CUE 清单无法安全读取');
           }
           cueCache[cueId] = tracks;
         }
@@ -1379,7 +941,7 @@ final class LegacyBackupMigration {
               ref.contains(':') ||
               ref.contains('\x00') ||
               ref.split('/').contains('..')) {
-            _fail('本机 CUE 分轨编号或文件引用不合法');
+            failLegacyBackup('本机 CUE 分轨编号或文件引用不合法');
           }
           final expected = p.posix.normalize(p.posix.join(dir, ref));
           final physical = workVariants
@@ -1396,7 +958,7 @@ final class LegacyBackupMigration {
                     ),
               )
               .toList();
-          if (physical.length != 1) _fail('本机 CUE 母轨无法唯一关联索引文件');
+          if (physical.length != 1) failLegacyBackup('本机 CUE 母轨无法唯一关联索引文件');
           referencedIds.add(physical.single['id']);
           if (number == track.number &&
               SyncSanitizer.normalizeTitleKey(track.title) == titleKey) {
@@ -1415,13 +977,13 @@ final class LegacyBackupMigration {
       (match) =>
           match.track == null && referencedIds.contains(match.variant['id']),
     )) {
-      _fail('旧音频同时指向整轨文件与 CUE，无法安全区分');
+      failLegacyBackup('旧音频同时指向整轨文件与 CUE，无法安全区分');
     }
     if (matches.length != 1 ||
         !KonataMediaExtensions.isPlayableAudioFile(
           matches.single.variant['fileName']! as String,
         )) {
-      _fail('旧音频无法按曲名唯一关联可播放文件');
+      failLegacyBackup('旧音频无法按曲名唯一关联可播放文件');
     }
     return matches.single;
   }
@@ -1457,14 +1019,14 @@ final class LegacyBackupMigration {
         'deletedAtMs',
         'deviceId',
       }, '删除墓碑');
-      if (row['entityType'] != 'playback') _fail('作品或其他旧版墓碑尚不能安全转换');
+      if (row['entityType'] != 'playback') failLegacyBackup('作品或其他旧版墓碑尚不能安全转换');
       final key = _string(row['entityKey'], '删除墓碑标识');
       final deletedAt = _integer(row['deletedAtMs'], '删除时间');
-      if (deletedAt == 0) _fail('删除时间无效');
+      if (deletedAt == 0) failLegacyBackup('删除时间无效');
       final source = _string(row['deviceId'], '删除设备');
       final audio = audioByLegacyKey[key];
       if (audio != null) {
-        if (!seen.add(audio.id)) _fail('多个旧删除墓碑指向同一音频条目');
+        if (!seen.add(audio.id)) failLegacyBackup('多个旧删除墓碑指向同一音频条目');
         if (audio.effectiveTimestampMs <= deletedAt) {
           byId[audio.id] = audio.copyWith(
             updatedAtMs: deletedAt,
@@ -1477,7 +1039,7 @@ final class LegacyBackupMigration {
       final parsed = RegExp(
         r'^playback::(.+)::s([0-9]+)::(e[0-9]+|feature)$',
       ).firstMatch(key);
-      if (parsed == null) _fail('旧删除墓碑无法唯一关联播放条目');
+      if (parsed == null) failLegacyBackup('旧删除墓碑无法唯一关联播放条目');
       // 作品已按墓碑删除时，其播放墓碑没有可作用的现存条目。
       if (deletedAliases.contains(parsed.group(1))) continue;
       final number = parsed.group(3)!;
@@ -1505,7 +1067,7 @@ final class LegacyBackupMigration {
         null,
       );
       final candidate = SyncPlaybackHistoryItem.tryFromJson(converted.single)!;
-      if (!seen.add(candidate.id)) _fail('多个旧删除墓碑指向同一物理分集');
+      if (!seen.add(candidate.id)) failLegacyBackup('多个旧删除墓碑指向同一物理分集');
       final record = byId[candidate.id];
       if (record != null && record.effectiveTimestampMs > deletedAt) continue;
       byId[candidate.id] = (record ?? candidate).copyWith(
@@ -1525,34 +1087,30 @@ final class LegacyBackupMigration {
     if (decoded.startsWith('/') ||
         decoded.contains(':') ||
         decoded.split('/').any((s) => s.isEmpty || s == '.' || s == '..')) {
-      _fail('媒体相对路径不安全');
+      failLegacyBackup('媒体相对路径不安全');
     }
     return path;
   }
 
-  static Map<String, Object?> _object(Object? value, String name) {
-    if (value is! Map) _fail('$name 结构无效');
-    return SyncSanitizer.coerceStringKeyMap(value);
-  }
-
   static List<Object?> _list(Object? value, String name) {
-    if (value is! List) _fail('$name 结构无效');
+    if (value is! List) failLegacyBackup('$name 结构无效');
     return List<Object?>.of(value);
   }
 
   static List<Map<String, Object?>> _rows(Object? value, String name) => [
-    for (final item in _list(value, name)) _object(item, name),
+    for (final item in _list(value, name))
+      requireLegacyBackupObject(item, name),
   ];
 
   static String _string(Object? value, String name, {bool allowEmpty = false}) {
     if (value is! String || (!allowEmpty && value.trim().isEmpty)) {
-      _fail('$name 无效');
+      failLegacyBackup('$name 无效');
     }
     return value;
   }
 
   static int _integer(Object? value, String name) {
-    if (value is! int || value < 0) _fail('$name 无效');
+    if (value is! int || value < 0) failLegacyBackup('$name 无效');
     return value;
   }
 
@@ -1561,9 +1119,6 @@ final class LegacyBackupMigration {
     Set<String> allowed,
     String name,
   ) {
-    if (!map.keys.every(allowed.contains)) _fail('$name 包含尚未映射的字段');
+    if (!map.keys.every(allowed.contains)) failLegacyBackup('$name 包含尚未映射的字段');
   }
-
-  static Never _fail(String message) =>
-      throw FormatException('旧版 Konata v1/v2 备份：$message；未导入任何数据');
 }

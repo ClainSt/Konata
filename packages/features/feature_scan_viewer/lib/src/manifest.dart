@@ -11,6 +11,9 @@ abstract final class ScanViewerAvailability {
   /// 扫图详情页扩展标签稳定标识。
   static const String detailTabId = 'scan_viewer';
 
+  /// 扫图轨道需同时容纳分卷筛选条、画册封面及文件信息。
+  static const inlineRailHeight = (compact: 230.0, standard: 242.0);
+
   /// 判断指定作品（含同系列 `seriesShared` 资源）是否存在可展示的扫图资产。
   static bool hasScansForWork(KonataDatabaseBundle databases, WorkId workId) {
     return ScanGalleryRepository.hasScansForWork(databases, workId);
@@ -76,6 +79,7 @@ const FeatureManifest featureScanViewerManifest = FeatureManifest(
       kind: DetailTabKind.scan,
       order: 40,
       viewBuilder: _buildScanViewerTabSlot,
+      inlineRailHeight: ScanViewerAvailability.inlineRailHeight,
     ),
   ],
 );
@@ -95,6 +99,7 @@ FeatureManifest createFeatureScanViewerManifest({
         kind: DetailTabKind.scan,
         order: 40,
         viewBuilder: _buildScanViewerTabSlot,
+        inlineRailHeight: ScanViewerAvailability.inlineRailHeight,
         isVisibleForWork: (workId) =>
             ScanViewerAvailability.hasScansForWork(databases, workId),
       ),

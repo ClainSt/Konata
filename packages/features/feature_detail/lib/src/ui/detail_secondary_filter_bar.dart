@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
+import 'detail_motion_size.dart';
+
 /// 详情页底部抽屉内置稳定标签标识常量。
 abstract final class DetailDrawerTabIds {
   /// 正片选集标签页标识。
@@ -162,9 +164,7 @@ class DetailSecondaryFilterBar extends StatelessWidget {
                               onTap: () => onSelectTab(options[i].id),
                             ),
                           ],
-                          AnimatedSize(
-                            duration: KonataTheme.motionNormal,
-                            curve: Curves.easeOutCubic,
+                          DetailMotionSize(
                             alignment: Alignment.centerLeft,
                             child: showFullListReveal
                                 ? Row(
@@ -217,6 +217,12 @@ class DetailSecondaryFilterBar extends StatelessWidget {
 
 /// 独立的二级分类筛选条，可置于固定高度的轨道内容区内。
 class DetailSubFilterBar extends StatelessWidget {
+  static const double topInset = 6;
+
+  /// 外部轨道布局与实际筛选条使用同一尺寸。
+  static double heightFor(BuildContext context) =>
+      topInset + KonataSecondaryFilterBar.heightFor(context);
+
   /// 创建横向二级筛选条。
   const DetailSubFilterBar({
     super.key,
@@ -240,7 +246,7 @@ class DetailSubFilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 6),
+    padding: const EdgeInsets.only(top: topInset),
     child: KonataSecondaryFilterBar<String>(
       items: [
         for (final chip in chips)
@@ -307,7 +313,11 @@ class _TabSegmentButtonState extends State<_TabSegmentButton> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: KonataTheme.motionMicro,
+          duration: KonataTheme.motionDuration(
+            context,
+            KonataTheme.motionMicro,
+          ),
+          curve: KonataTheme.interactionCurve,
           padding: EdgeInsets.symmetric(
             horizontal: widget.compact ? 11 : 14,
             vertical: widget.compact ? 6.5 : 7.5,
@@ -376,7 +386,11 @@ class _CapsuleFullListButtonState extends State<_CapsuleFullListButton> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           child: AnimatedContainer(
-            duration: KonataTheme.motionMicro,
+            duration: KonataTheme.motionDuration(
+              context,
+              KonataTheme.motionMicro,
+            ),
+            curve: KonataTheme.interactionCurve,
             padding: EdgeInsets.symmetric(
               horizontal: widget.compact ? 9 : 10,
               vertical: widget.compact ? 6.5 : 7.5,

@@ -53,8 +53,7 @@ class LibraryController extends ChangeNotifier {
   final int Function() _nowMs;
   final StorageScrapeRepository _repository;
 
-  StreamSubscription<List<WorkRecord>>? _visibleSub;
-  StreamSubscription<List<WorkRecord>>? _reviewSub;
+  StreamSubscription<void>? _worksSub;
   StreamSubscription<LibraryWorkChangedEvent>? _workEventSub;
   StreamSubscription<MediaSourceChangedEvent>? _sourceEventSub;
 
@@ -71,6 +70,8 @@ class LibraryController extends ChangeNotifier {
   List<WorkLibraryItem> _filteredSortedItems = const <WorkLibraryItem>[];
   LibrarySearchIndex<WorkLibraryItem>? _searchIndex;
   List<Work> _reviewWorks = const <Work>[];
+  List<int>? _cachedYears;
+  List<String>? _cachedReleaseGroups;
   List<MediaSource> _sources = const <MediaSource>[];
   Map<String, int> _insertionOrder = const <String, int>{};
   Map<String, int> _updatedAtByWorkId = const <String, int>{};
@@ -101,21 +102,23 @@ class LibraryController extends ChangeNotifier {
 
   /// 全部可用发行年份（倒序去重）。
   List<int> get availableYears {
+    if (_cachedYears case final cached?) return cached;
     final years = <int>{
       for (final item in _allVisibleItems)
         if (item.work.year != null && item.work.year! > 0) item.work.year!,
     }.toList(growable: false);
     years.sort((a, b) => b.compareTo(a));
-    return List<int>.unmodifiable(years);
+    return _cachedYears = List<int>.unmodifiable(years);
   }
 
   /// 全部可用压制组 / 字幕组标签（按自然拼音排序）。
   List<String> get availableReleaseGroups {
+    if (_cachedReleaseGroups case final cached?) return cached;
     final groups = <String>{
       for (final item in _allVisibleItems) ...item.releaseGroups,
     }.toList(growable: false);
     groups.sort(ChinesePinyinCollator.compareNames);
-    return List<String>.unmodifiable(groups);
+    return _cachedReleaseGroups = List<String>.unmodifiable(groups);
   }
 
   /// 在桌面端非播放期且海报墙规模受控时启用有限离屏保活以优化滚动复用帧率。
@@ -125,11 +128,8 @@ class LibraryController extends ChangeNotifier {
 
   /// 开始监听本地数据库与领域事件总线，并立即执行首轮数据加载。
   void startWatching() {
-    _visibleSub ??= databases.library.works.watchVisible().listen(
+    _worksSub ??= databases.library.works.watchChanges().listen(
       (_) => unawaited(reload()),
-    );
-    _reviewSub ??= databases.library.works.watchNeedsReview().listen(
-      (_) => unawaited(_reloadReview()),
     );
     _workEventSub ??= eventBus.on<LibraryWorkChangedEvent>().listen(
       (_) => unawaited(reload()),
@@ -174,11 +174,10 @@ class LibraryController extends ChangeNotifier {
       final allVariants = results[1] as List<MediaVariant>;
       final allEpisodes = results[2] as List<Episode>;
       final sources = results[3] as List<MediaSource>;
-      final visibleRecords = databases.library.works.listVisible();
-      final insertionIds = databases.library.works
-          .listVisibleIdsInInsertionOrder();
+      final orderMetadata = databases.library.works.listOrderMetadata();
       _insertionOrder = {
-        for (var i = 0; i < insertionIds.length; i++) insertionIds[i].value: i,
+        for (var i = 0; i < orderMetadata.length; i++)
+          orderMetadata[i].id.value: i,
       };
       if (!ReleaseGroups.isLoaded &&
           allVariants.any((variant) => variant.assetKind == AssetKind.video)) {
@@ -228,7 +227,7 @@ class LibraryController extends ChangeNotifier {
         if (_disposed) return;
       }
       _updatedAtByWorkId = <String, int>{
-        for (final rec in visibleRecords) rec.id.value: rec.updatedAtMs,
+        for (final rec in orderMetadata) rec.id.value: rec.updatedAtMs,
       };
       _sources = List<MediaSource>.unmodifiable(sources);
       _reviewWorks = _sortWorksByTitle(
@@ -238,6 +237,8 @@ class LibraryController extends ChangeNotifier {
         ),
       );
       _allVisibleItems = annotateCrossSourceBadges(rawWall);
+      _cachedYears = null;
+      _cachedReleaseGroups = null;
       _isLoading = false;
       _recomputeDisplayedItems();
       if (!_disposed) {
@@ -256,27 +257,6 @@ class LibraryController extends ChangeNotifier {
       if (!_disposed) {
         notifyListeners();
       }
-    }
-  }
-
-  Future<void> _reloadReview() async {
-    if (_disposed) return;
-    try {
-      final allWorks = await _repository.getAllWorks();
-      if (_disposed) return;
-      if (!ChinesePinyinCollator.isLoaded && _hasPinyinTitles(allWorks)) {
-        await ChinesePinyinCollator.prepare();
-        if (_disposed) return;
-      }
-      _reviewWorks = _sortWorksByTitle(
-        allWorks.where(
-          (w) =>
-              !w.isManualLocked && w.scrapeStatus == ScrapeStatus.needsReview,
-        ),
-      );
-      notifyListeners();
-    } catch (_) {
-      // 局部刷新失败时由完整 reload 兜底。
     }
   }
 
@@ -485,12 +465,14 @@ class LibraryController extends ChangeNotifier {
     final sourceIds = <String>[];
     final seenSources = <String>{};
     final epVariantCounts = <String, int>{};
+    var videoCount = 0;
 
     for (final v in variants) {
       if (seenSources.add(v.sourceId)) {
         sourceIds.add(v.sourceId);
       }
       if (v.assetKind != AssetKind.video) continue;
+      videoCount++;
 
       final epId = v.episodeId;
       if (epId != null && epId.isNotEmpty) {
@@ -513,9 +495,6 @@ class LibraryController extends ChangeNotifier {
 
     final mainEpisodes = episodes
         .where((e) => e.category == EpisodeCategory.main)
-        .length;
-    final videoCount = variants
-        .where((v) => v.assetKind == AssetKind.video)
         .length;
     final episodeCount = mainEpisodes > 0 ? mainEpisodes : videoCount;
     var maxEpVariants = 1;
@@ -552,8 +531,7 @@ class LibraryController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    unawaited(_visibleSub?.cancel());
-    unawaited(_reviewSub?.cancel());
+    unawaited(_worksSub?.cancel());
     unawaited(_workEventSub?.cancel());
     unawaited(_sourceEventSub?.cancel());
     super.dispose();

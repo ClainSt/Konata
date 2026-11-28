@@ -1,6 +1,15 @@
 import '../ports/read_query_ports.dart';
 import '../value_objects/domain_enums.dart';
 
+/// 文件系统直达路径与系统授权目录是同一种本地媒体源，但读取能力不同。
+abstract final class MediaSourceLocation {
+  static bool isDocumentTree(String location) =>
+      Uri.tryParse(location)?.scheme == 'content';
+
+  static bool usesDirectPath(MediaSourceKind kind, String location) =>
+      kind == MediaSourceKind.local && !isDocumentTree(location);
+}
+
 /// 远程或本地目录项强类型描述。
 class RemoteEntry {
   /// 创建目录项实例。
@@ -195,6 +204,11 @@ abstract interface class RenewableUpstream {
   String? get strongValidator;
   Future<RenewableLink> current();
   Future<RenewableLink> renew();
+}
+
+/// 可选启播准备能力：提前解析媒体读取会话，不下载媒体数据、不绕过鉴权或路径检查。
+abstract interface class PlaybackConnectionWarmupGateway {
+  Future<void> warmupPlayback(String relativePath);
 }
 
 /// 云盘网关标识；扫描调度按严格串行处理。

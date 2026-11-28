@@ -269,14 +269,12 @@ final detailWorkActionsServiceProvider = Provider<DetailWorkActionsService>((
   final deps = ref.watch(featureDetailDependenciesProvider);
   return DetailWorkActionsService(
     repository: ref.watch(detailLibraryRepositoryProvider),
-    databases: deps.databases,
     photosStorage: deps.photosStorage,
     domainEventBus: deps.domainEventBus,
     tmdbService: ref.watch(detailTmdbServiceProvider),
     bangumiService: ref.watch(detailBangumiServiceProvider),
     scrapePipeline: ref.watch(detailScrapePipelineProvider),
     mappingIndexProvider: deps.mappingIndexProvider,
-    sourceDeviceId: deps.sourceDeviceId,
   );
 });
 

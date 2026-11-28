@@ -380,6 +380,15 @@ class _CountingSeriesRepo implements LibraryRepository {
   int getAllSeriesGroupsCalls = 0;
 
   @override
+  Set<String>? deleteWorkRelations(
+    String workId, {
+    required bool ignoreFolderOnRescan,
+  }) => _inner.deleteWorkRelations(
+    workId,
+    ignoreFolderOnRescan: ignoreFolderOnRescan,
+  );
+
+  @override
   WorkRelationMergePlan applyWorkMerge({
     required String sourceWorkId,
     required String targetWorkId,

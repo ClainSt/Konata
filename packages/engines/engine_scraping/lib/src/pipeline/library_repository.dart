@@ -110,6 +110,13 @@ abstract interface class LibraryRepository {
     List<String> scopedRoots = const [],
   });
 
+  /// 在同一资料库事务内提交忽略目录和作品及子关系墓碑。
+  /// 作品不存在或已经移除时返回 null，否则返回新增忽略目录的媒体源集合。
+  Set<String>? deleteWorkRelations(
+    String workId, {
+    required bool ignoreFolderOnRescan,
+  });
+
   /// 在同一同步事务内生成并提交作品关系迁移计划。
   WorkRelationMergePlan applyWorkMerge({
     required String sourceWorkId,

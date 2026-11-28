@@ -645,12 +645,12 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   /// 从媒体库移除当前作品记录（不删除源文件）。
-  Future<void> deleteWorkFromLibrary({bool addToIgnoreList = false}) async {
-    await _actionsService.deleteWorkFromLibrary(
-      workId.value,
-      addToIgnoreList: addToIgnoreList,
-    );
-  }
+  Future<WorkRemovalResult> deleteWorkFromLibrary({
+    bool addToIgnoreList = false,
+  }) => _actionsService.deleteWorkFromLibrary(
+    workId.value,
+    addToIgnoreList: addToIgnoreList,
+  );
 
   /// 单集标记使用实际归属作品，兼容跨季共享特典。
   Future<PlaybackRecord> markEpisodeWatched(Episode episode) async {

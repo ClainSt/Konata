@@ -50,18 +50,15 @@ final class DetailWorkActionsService {
   /// 创建详情页写操作协调服务。
   DetailWorkActionsService({
     required this._repository,
-    required this._databases,
     required this._photosStorage,
     required this._domainEventBus,
     required this._tmdbService,
     required this._bangumiService,
     required this._scrapePipeline,
     this.mappingIndexProvider,
-    this.sourceDeviceId = '',
   });
 
   final LibraryRepository _repository;
-  final KonataDatabaseBundle _databases;
   final PhotosStorage _photosStorage;
   final DomainEventBus _domainEventBus;
   final TmdbService _tmdbService;
@@ -70,9 +67,6 @@ final class DetailWorkActionsService {
 
   /// 可选离线映射索引提供器。
   final Future<BangumiTmdbIndex?> Function()? mappingIndexProvider;
-
-  /// 同步墓碑来源设备标识。
-  final String sourceDeviceId;
 
   void _publishWorkChanged(String workId, String reason) {
     final cleanId = workId.trim();
@@ -540,42 +534,17 @@ final class DetailWorkActionsService {
   }
 
   /// 仅从媒体库数据库移除作品记录，可选写入忽略目录名单，绝不删除物理源文件。
-  Future<void> deleteWorkFromLibrary(
+  Future<WorkRemovalResult> deleteWorkFromLibrary(
     String workId, {
     bool addToIgnoreList = false,
-  }) async {
-    final id = WorkId.trusted(workId);
-    final library = _databases.library;
-    if (library.works.findById(id) == null) return;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final ignoredPairs = <(String, String)>{};
-    if (addToIgnoreList) {
-      for (final variant in await _repository.getVariantsByWork(workId)) {
-        final folder = deriveFolderPath(variant.relativePath);
-        if (folder.isNotEmpty) ignoredPairs.add((variant.sourceId, folder));
-      }
-      for (final (source, folder) in ignoredPairs) {
-        await _repository.addIgnoredFolder(source, folder);
-      }
-    }
-    library.works.softDelete(
-      id,
-      deletedAtMs: now,
-      sourceDeviceId: sourceDeviceId,
-    );
-    await _repository.clearScrapeCandidates(workId);
-    await _photosStorage.deleteWorkPhotos(workId);
-    for (final source in ignoredPairs.map((pair) => pair.$1).toSet()) {
-      _domainEventBus.publish(
-        MediaSourceChangedEvent(
-          sourceId: SourceId.trusted(source),
-          reason: 'ignored_folder_added',
-          occurredAtMs: now,
-        ),
-      );
-    }
-    _publishWorkChanged(workId, 'deleted');
-  }
+  }) => WorkRemovalService.remove(
+    repository: _repository,
+    deleteWorkPhotos: _photosStorage.deleteWorkPhotos,
+    eventBus: _domainEventBus,
+    workId: workId,
+    ignoreFolderOnRescan: addToIgnoreList,
+    occurredAtMs: DateTime.now().millisecondsSinceEpoch,
+  );
 
   /// 标记单个真实视频分集，保留已有版本与播放时长，不创建虚构媒体记录。
   Future<PlaybackRecord> markEpisodeWatched(

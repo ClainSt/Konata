@@ -450,12 +450,38 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
       workTitle: work.title,
     );
     if (result != null && result.confirmed && mounted) {
-      await controller.deleteWorkFromLibrary(
-        addToIgnoreList: result.addToIgnore,
-      );
-      if (mounted) {
-        await _handleBack(controller);
+      final WorkRemovalResult outcome;
+      try {
+        outcome = await controller.deleteWorkFromLibrary(
+          addToIgnoreList: result.addToIgnore,
+        );
+      } catch (_) {
+        if (mounted) {
+          showKonataToast(context, '移除失败，作品索引未变更。', isError: true);
+        }
+        return;
       }
+      if (!mounted) return;
+      if (!outcome.followUpComplete) {
+        await showKonataGlassDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) => KonataGlassDialog(
+            title: '作品索引已移除',
+            actions: [
+              KonataPillButton.primary(
+                label: '完成',
+                onPressed: () => Navigator.of(dialogContext).pop(),
+              ),
+            ],
+            child: Text(
+              '原始媒体文件未受影响。部分本地缓存清理未完成，请勿重复移除。',
+              style: KonataTheme.bodyLabelStyle(dialogContext.palette),
+            ),
+          ),
+        );
+      }
+      if (mounted) await _handleBack(controller);
     }
   }
 

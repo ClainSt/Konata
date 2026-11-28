@@ -134,8 +134,18 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
   Future<void> _deleteSource(MediaSource source) async {
     final confirmed = await showDeleteSourceDialog(context, source: source);
     if (!mounted || !confirmed) return;
-    await ref.read(sourcesControllerProvider).deleteSource(source.id);
+    final result = await ref
+        .read(sourcesControllerProvider)
+        .deleteSource(source.id);
     if (!mounted) return;
+    if (!result.cleanupComplete) {
+      showKonataToast(
+        context,
+        '媒体源已移除，原始媒体文件未受影响。部分独立存储清理未完成，请查看日志。',
+        isError: true,
+      );
+      return;
+    }
     showKonataToast(context, '已移除媒体源「${source.label}」（原始媒体文件未受影响）');
   }
 

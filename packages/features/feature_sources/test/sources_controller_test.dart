@@ -63,6 +63,15 @@ class _FakeGatewayFactory implements MediaSourceGatewayFactoryPort {
   }
 }
 
+class _FailingDeleteCredentialStore extends SourceCredentialStore {
+  const _FailingDeleteCredentialStore({required super.storage});
+
+  @override
+  Future<void> deletePassword(String sourceId) async {
+    throw StateError('synthetic-sensitive-error-value');
+  }
+}
+
 void main() {
   late KonataDatabaseBundle db;
   late InMemorySecureStorage secureStorage;
@@ -611,6 +620,87 @@ void main() {
     expect(original.readAsBytesSync(), [1, 2, 3]);
   });
 
+  test('关系提交后凭据清理异常不能阻断缓存清理及领域通知', () async {
+    final repo = StorageScrapeRepository(db);
+    await repo.upsertMediaSource(
+      const MediaSource(
+        id: 'source_cleanup',
+        kind: MediaSourceKind.local,
+        label: '隔离测试',
+        location: 'isolated-source',
+      ),
+    );
+    await repo.upsertWork(const Work(id: 'work_cleanup', title: '隔离作品'));
+    await repo.upsertMediaVariant(
+      const MediaVariant(
+        id: 'variant_cleanup',
+        sourceId: 'source_cleanup',
+        workId: 'work_cleanup',
+        relativePath: 'file.mkv',
+        fileName: 'file.mkv',
+        fileSize: 3,
+      ),
+    );
+    await repo.saveScrapeCandidates('work_cleanup', const [
+      ScrapeCandidateSummary(
+        workId: 'work_cleanup',
+        tmdbId: 101,
+        mediaType: TmdbMediaType.tv,
+        title: '隔离候选',
+        score: 0.92,
+        rank: 1,
+        reasons: ['title_exact'],
+      ),
+    ]);
+    final failingStore = _FailingDeleteCredentialStore(storage: secureStorage);
+    await failingStore.savePassword('source_cleanup', 'isolated-credential');
+    SourceScopePrefs.writeLastScannedAtMs(prefs, 'source_cleanup', 1000);
+    final log = DiagnosticLogStore();
+    final controller = SourcesController(
+      databases: db,
+      credentialStore: failingStore,
+      gatewayFactory: _FakeGatewayFactory((_, _, _) => _FakeGateway()),
+      eventBus: eventBus,
+      scopedPrefs: prefs,
+      diagnosticLog: log,
+      nowMs: () => 5000,
+    );
+    addTearDown(controller.dispose);
+    final sourceEvents = <MediaSourceChangedEvent>[];
+    final workEvents = <LibraryWorkChangedEvent>[];
+    final sourceSub = eventBus.on<MediaSourceChangedEvent>().listen(
+      sourceEvents.add,
+    );
+    final workSub = eventBus.on<LibraryWorkChangedEvent>().listen(
+      workEvents.add,
+    );
+    addTearDown(sourceSub.cancel);
+    addTearDown(workSub.cancel);
+
+    final result = await controller.deleteSource('source_cleanup');
+    expect(result.cleanupComplete, isFalse);
+    expect(result.failedCleanupSteps, {SourceDeletionCleanupStep.credentials});
+    await Future<void>.delayed(Duration.zero);
+    expect(await controller.listSources(), isEmpty);
+    expect(await repo.getAllWorks(), isEmpty);
+    expect(await repo.getScrapeCandidates('work_cleanup'), isEmpty);
+    expect(SourceScopePrefs.readLastScannedAt(prefs, 'source_cleanup'), isNull);
+    expect(
+      await failingStore.readPassword('source_cleanup'),
+      'isolated-credential',
+    );
+    expect(sourceEvents.map((e) => e.reason), ['deleted']);
+    expect(workEvents.map((e) => e.reason), ['source_deleted']);
+    expect(
+      log.snapshotEvents().map((e) => e.code),
+      contains('source_delete_cleanup_failed'),
+    );
+    expect(
+      await log.buildJsonBundle(),
+      isNot(contains('synthetic-sensitive-error-value')),
+    );
+  });
+
   test('移除媒体源写入软删除墓碑与清凭据，严禁删除物理媒体文件', () async {
     final tempDir = Directory.systemTemp.createTempSync('konata_src_ro_');
     addTearDown(() {
@@ -712,7 +802,9 @@ void main() {
     expect(physicalFile.readAsStringSync(), 'keep-user-media-safe');
     db.library.engine.execute('DROP TRIGGER reject_source_work');
 
-    await controller.deleteSource(source.id);
+    final result = await controller.deleteSource(source.id);
+    expect(result.cleanupComplete, isTrue);
+    expect(result.failedCleanupSteps, isEmpty);
     await Future<void>.delayed(Duration.zero);
     expect(await credentialStore.readPassword(source.id), isNull);
     expect(

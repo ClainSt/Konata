@@ -67,6 +67,32 @@ class SourceActionResult {
   final String? errorMessage;
 }
 
+/// 媒体源关系已提交后，独立存储中未完成的清理步骤。
+enum SourceDeletionCleanupStep {
+  /// 扫描配置。
+  metadata,
+
+  /// 安全存储凭据。
+  credentials,
+
+  /// 已移除作品的刮削候选。
+  scrapeCandidates,
+}
+
+/// 库内删除已提交的结果，不将后置清理失败伪装成事务回滚。
+@immutable
+class SourceDeletionResult {
+  /// 保存未完成的清理步骤；关系事务未提交时不会产生该结果。
+  SourceDeletionResult(Set<SourceDeletionCleanupStep> failedCleanupSteps)
+    : failedCleanupSteps = Set.unmodifiable(failedCleanupSteps);
+
+  /// 尚未完成的独立清理步骤。
+  final Set<SourceDeletionCleanupStep> failedCleanupSteps;
+
+  /// 全部独立清理是否成功。
+  bool get cleanupComplete => failedCleanupSteps.isEmpty;
+}
+
 /// 媒体源连通性测试结果。
 @immutable
 class SourceTestResult {
@@ -555,14 +581,45 @@ GROUP BY mv.${MediaVariantsSchema.colSourceId};
   }
 
   /// 软删除媒体源及其关联索引与安全凭据（绝不触碰或删除物理媒体文件）。
-  Future<void> deleteSource(String sourceId) async {
+  Future<SourceDeletionResult> deleteSource(String sourceId) async {
     final now = _nowMs();
     final deletedWorkIds = _repository.deleteSourceRelations(sourceId);
-    // 关系提交成功后才清理独立的用户配置、安全凭据及刮削缓存。
-    SourceScopePrefs.removeSourceMetadata(scopedPrefs, sourceId);
-    await credentialStore.deletePassword(sourceId);
+    final failedSteps = <SourceDeletionCleanupStep>{};
+
+    // 关系提交后各存储独立清理，一个失败不得阻断其他步骤及变更通知。
+    Future<void> attempt(
+      SourceDeletionCleanupStep step,
+      FutureOr<void> Function() cleanup,
+    ) async {
+      try {
+        await cleanup();
+      } catch (error) {
+        failedSteps.add(step);
+        diagnosticLog?.logEvent(
+          subsystem: DiagnosticSubsystem.source,
+          code: 'source_delete_cleanup_failed',
+          message: '媒体源索引已移除，独立存储清理未完成',
+          severity: DiagnosticSeverity.warn,
+          source: 'SourcesController.deleteSource',
+          // 不记录安全存储异常原文、凭据或媒体路径。
+          context: {'step': step.name, 'errorType': error.runtimeType.toString()},
+        );
+      }
+    }
+
+    await attempt(
+      SourceDeletionCleanupStep.metadata,
+      () => SourceScopePrefs.removeSourceMetadata(scopedPrefs, sourceId),
+    );
+    await attempt(
+      SourceDeletionCleanupStep.credentials,
+      () => credentialStore.deletePassword(sourceId),
+    );
     for (final workId in deletedWorkIds) {
-      await _repository.clearScrapeCandidates(workId);
+      await attempt(
+        SourceDeletionCleanupStep.scrapeCandidates,
+        () => _repository.clearScrapeCandidates(workId),
+      );
     }
 
     eventBus.publish(
@@ -582,6 +639,7 @@ GROUP BY mv.${MediaVariantsSchema.colSourceId};
       );
     }
     notifyListeners();
+    return SourceDeletionResult(failedSteps);
   }
 
   /// 对目录名执行本地自然数段与大小写折叠排序，供目录选择器稳定排列子目录。

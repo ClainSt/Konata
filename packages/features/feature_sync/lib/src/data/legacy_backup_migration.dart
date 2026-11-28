@@ -33,6 +33,7 @@ final class LegacyBackupMigration {
     required Map<String, Object?> localCatalog,
     List<PortablePrefEntry> localPrefs = const [],
     LegacyCueReader? readCue,
+    List<LegacyPreferenceMigrationContribution> preferenceMigrations = const [],
   }) async {
     final root = requireLegacyBackupObject(decoded, '信封');
     final version = root['formatVersion'];
@@ -118,6 +119,7 @@ final class LegacyBackupMigration {
           localPrefs,
           _integer(prefs['updatedAtMs'], '偏好时间'),
           device,
+          contributions: preferenceMigrations,
         ),
       });
     }

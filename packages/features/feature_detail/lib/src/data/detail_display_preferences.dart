@@ -125,6 +125,70 @@ class DetailDisplayPreferences {
         decode: decodeJson,
       );
 
+  static const _legacyKeys = <String, String>{
+    'konata.detail.show_title_text': _keyShowTitleText,
+    'konata.detail.show_title_logo': _keyShowTitleLogo,
+    'konata.detail.show_overview': _keyShowOverview,
+    'konata.detail.show_raw_video_filename': _keyShowRawVideoFilename,
+    'konata.detail.show_cd_tab': _keyShowCdTab,
+    'konata.detail.show_scan_tab': _keyShowScanTab,
+  };
+
+  /// 旧版详情展示字段由详情模块认领，保持旧字段缺省语义。
+  static final legacyPreferenceMigration =
+      LegacyPreferenceMigrationContribution(
+        namespace: prefsSlice.namespace,
+        schemaVersion: prefsSlice.schemaVersion,
+        syncPolicy: prefsSlice.syncPolicy,
+        section: LegacyPreferenceSection.flat,
+        keys: _legacyKeys.keys.toSet(),
+        migrate: _migrateLegacyPreferences,
+      );
+
+  static Map<String, Object?>? _migrateLegacyPreferences(
+    Map<String, Object?> values,
+    Map<String, Object?>? previous,
+    int? previousSchemaVersion,
+  ) {
+    final imported = <String, Object?>{};
+    for (final entry in _legacyKeys.entries) {
+      if (!values.containsKey(entry.key)) continue;
+      final value = values[entry.key];
+      if (value is! bool) {
+        throw FormatException('旧偏好字段类型或值不合法：${entry.key}');
+      }
+      imported[entry.value] = value;
+    }
+    if (imported.isEmpty) return null;
+    if (previousSchemaVersion != null &&
+        previousSchemaVersion != prefsSlice.schemaVersion) {
+      throw FormatException('新版偏好结构版本未知，无法安全迁移 ${prefsSlice.namespace}');
+    }
+    final defaults = encodeJson(prefsSlice.defaultValue);
+    final merged = <String, Object?>{
+      for (final key in _legacyKeys.values) key: defaults[key],
+      ...?previous,
+      ...imported,
+    };
+    if (imported.containsKey(_keyShowTitleText) ||
+        imported.containsKey(_keyShowTitleLogo)) {
+      final bool logo;
+      if (imported.containsKey(_keyShowTitleLogo) &&
+          imported.containsKey(_keyShowTitleText)) {
+        logo =
+            imported[_keyShowTitleLogo] != false ||
+            imported[_keyShowTitleText] == false;
+      } else if (imported.containsKey(_keyShowTitleLogo)) {
+        logo = imported[_keyShowTitleLogo] == true;
+      } else {
+        logo = imported[_keyShowTitleText] != true;
+      }
+      merged[_keyShowTitleLogo] = logo;
+      merged[_keyShowTitleText] = !logo;
+    }
+    return merged;
+  }
+
   /// 序列化为 `ScopedPrefsStore` 兼容字典载荷（完整保留 10 个共享键与未知扩展字段）。
   static Map<String, Object?> encodeJson(DetailDisplayPreferences value) =>
       <String, Object?>{

@@ -49,6 +49,7 @@ final class KonataBackupService {
     this._eventBus,
     this._diagnosticLog,
     this.readLegacyCue,
+    this.legacyPreferenceMigrations = const [],
   }) : _databases = databases,
        _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch),
        _slices = _buildOrderedSlices(
@@ -65,6 +66,7 @@ final class KonataBackupService {
   final DomainEventBus? _eventBus;
   final DiagnosticLogPort? _diagnosticLog;
   final LegacyCueReader? readLegacyCue;
+  final List<LegacyPreferenceMigrationContribution> legacyPreferenceMigrations;
   final List<SyncSliceContributor<Object?>> _slices;
 
   /// 已注册的全部同步切片列表（内置切片在前，外部热插拔切片按注入顺序紧随其后）。
@@ -197,6 +199,7 @@ final class KonataBackupService {
           _databases.userState,
         ).exportPortableEntries(),
         readCue: readLegacyCue,
+        preferenceMigrations: legacyPreferenceMigrations,
       );
       return (archive, (decoded as Map)['formatVersion'] as int);
     } on FormatException {

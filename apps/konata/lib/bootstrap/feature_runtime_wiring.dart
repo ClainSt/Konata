@@ -669,6 +669,11 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
           eventBus: wiring.domainEventBus,
           diagnosticLog: wiring.diagnosticLog,
           extraSlices: externalSyncSlices,
+          legacyPreferenceMigrations: [
+            for (final manifest in registry.manifests)
+              if (manifest.isSupportedOn(platform))
+                ...manifest.legacyPreferenceMigrations,
+          ],
           connectionPool: wiring.webDavPool,
           readLegacyCue: (id) =>
               readIndexedLegacyCue(wiring.databases, wiring.gatewayFactory, id),

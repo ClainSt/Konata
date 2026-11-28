@@ -112,121 +112,68 @@ void _addLegacyAudio(Map<String, Object?> payload) {
 }
 
 void main() {
-  test('旧版部分外观和完整详情偏好迁移保留新版专有字段', () async {
+  test('未认领旧字段及不安全迁移贡献整份拒绝', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
     _seedV1(db);
-    const detail = TypedPrefsSlice<Map<String, Object?>>(
-      namespace: 'feature_detail.display',
-      schemaVersion: 1,
-      syncPolicy: SyncPolicy.portable,
-      defaultValue: {},
-      encode: _encode,
-      decode: _decode,
-    );
-    final prefs = ScopedPrefsStore(db.userState);
-    prefs.write(_appearance, {
-      'themeMode': 'dark',
-      'windowMaterial': 'mica',
-      'ambientBackdropEnabled': true,
-    }, updatedAtMs: 100);
-    prefs.write(detail, {
-      'showMainHeroBackdrop': false,
-      'showEpisodeStillThumbnails': false,
-      'autoSilentWarmup': false,
-      'futureSafeFlag': 7,
-    }, updatedAtMs: 100);
     final bytes = await _mutate(1, (p) {
       p['preferences'] = {
         'updatedAtMs': 1700000000000,
-        'values': {
-          'konata_v2_theme_mode': 'light',
-          'konata.detail.show_title_text': true,
-          'konata.detail.show_title_logo': false,
-          'konata.detail.show_overview': false,
-          'konata.detail.show_raw_video_filename': false,
-          'konata.detail.show_cd_tab': false,
-          'konata.detail.show_scan_tab': true,
-        },
+        'values': {'legacy.sample': true},
       };
     });
-    final service = _service(db);
-    final before = prefs.read(detail);
-    final preview = await service.previewRestore(bytes);
-    expect(preview.legacyFormatVersion, 1);
-    expect(prefs.read(detail), before);
-    await service.restoreFromArchiveBytes(bytes);
-    expect(prefs.read(_appearance), {
-      'themeMode': 'light',
-      'windowMaterial': 'mica',
-      'ambientBackdropEnabled': true,
-    });
-    final expected = {
-      'showTitleText': true,
-      'showTitleLogo': false,
-      'showOverview': false,
-      'showRawVideoFilename': false,
-      'showCdTab': false,
-      'showScanTab': true,
-      'showMainHeroBackdrop': false,
-      'showEpisodeStillThumbnails': false,
-      'autoSilentWarmup': false,
-      'futureSafeFlag': 7,
-    };
-    expect(prefs.read(detail), expected);
-    await service.restoreFromArchiveBytes(bytes);
-    expect(prefs.read(detail), expected);
-    expect(db.userState.playbackRecords.listAllWithTombstones(), hasLength(1));
-  });
-
-  test('旧版偏好尊重新版较新时间，非法值与不可移植字段整份拒绝', () async {
-    final db = KonataDatabaseBundle.openInMemory();
-    addTearDown(db.close);
-    _seedV1(db);
-    const detail = TypedPrefsSlice<Map<String, Object?>>(
-      namespace: 'feature_detail.display',
-      schemaVersion: 1,
-      syncPolicy: SyncPolicy.portable,
-      defaultValue: {},
-      encode: _encode,
-      decode: _decode,
-    );
     final prefs = ScopedPrefsStore(db.userState);
-    final service = _service(db);
-    final bytes = await _mutate(1, (p) {
-      p['preferences'] = {
-        'updatedAtMs': 1700000000000,
-        'values': {'konata.detail.show_title_logo': false},
-      };
-    });
-    prefs.write(detail, {
-      'showTitleLogo': true,
-      'showTitleText': false,
-      'showOverview': false,
-    }, updatedAtMs: 1800000000000);
-    await service.restoreFromArchiveBytes(bytes);
-    expect(prefs.read(detail), {
-      'showTitleLogo': true,
-      'showTitleText': false,
-      'showOverview': false,
-    });
-    final invalid = await _mutate(1, (p) {
-      p['preferences'] = {
-        'updatedAtMs': 1800000000001,
-        'values': {'konata.detail.show_cd_tab': 'false'},
-      };
-    });
-    await expectLater(service.previewRestore(invalid), throwsFormatException);
-    prefs.write(detail, {
-      'showTitleLogo': true,
-      'localPath': 'D:/private',
-    }, updatedAtMs: 100);
-    final before = prefs.read(detail);
-    await expectLater(
-      service.restoreFromArchiveBytes(bytes),
-      throwsFormatException,
+    LegacyPreferenceMigrationContribution contribution({
+      String namespace = 'sample.display',
+      SyncPolicy policy = SyncPolicy.portable,
+      Map<String, Object?>? payload = const {'visible': true},
+    }) => LegacyPreferenceMigrationContribution(
+      namespace: namespace,
+      schemaVersion: 1,
+      syncPolicy: policy,
+      section: LegacyPreferenceSection.flat,
+      keys: const {'legacy.sample'},
+      migrate: (_, _, _) => payload,
     );
-    expect(prefs.read(detail), before);
+    final cases = <List<LegacyPreferenceMigrationContribution>>[
+      [],
+      [contribution(), contribution()],
+      [contribution(namespace: 'sync_webdav')],
+      [contribution(policy: SyncPolicy.deviceLocal)],
+      [
+        contribution(payload: {'localPath': 'D:/private'}),
+      ],
+    ];
+    for (final contributions in cases) {
+      final service = KonataBackupService(
+        databases: db,
+        scopedPrefs: prefs,
+        deviceStore: SyncDeviceStore(db.userState.syncMeta),
+        legacyPreferenceMigrations: contributions,
+      );
+      await expectLater(
+        service.restoreFromArchiveBytes(bytes),
+        throwsFormatException,
+      );
+      expect(prefs.exportPortableEntries(), isEmpty);
+      expect(db.userState.playbackRecords.listAllWithTombstones(), isEmpty);
+    }
+    final service = KonataBackupService(
+      databases: db,
+      scopedPrefs: prefs,
+      deviceStore: SyncDeviceStore(db.userState.syncMeta),
+      legacyPreferenceMigrations: [
+        contribution(),
+        contribution(namespace: 'sample.other'),
+      ],
+    );
+    await service.restoreFromArchiveBytes(bytes);
+    final migrated = prefs.exportPortableEntries();
+    expect(
+      migrated.map((entry) => entry.namespace),
+      containsAll(['sample.display', 'sample.other']),
+    );
+    expect(migrated.every((entry) => entry.payload['visible'] == true), isTrue);
   });
 
   test('八项旧网络设置迁移，迁址默认值更新且自定义地址保留', () async {

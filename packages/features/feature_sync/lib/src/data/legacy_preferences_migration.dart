@@ -14,20 +14,13 @@ abstract final class LegacyPreferencesMigration {
     Map<String, Object?> values,
     List<PortablePrefEntry> localPrefs,
     int updatedAtMs,
-    String device,
-  ) {
+    String device, {
+    List<LegacyPreferenceMigrationContribution> contributions = const [],
+  }) {
     const appearance = {
       'konata_v2_theme_mode': 'themeMode',
       'konata_v2_window_material': 'windowMaterial',
       'konata_v2_ambient_canvas_enabled': 'ambientBackdropEnabled',
-    };
-    const detail = {
-      'konata.detail.show_title_text': 'showTitleText',
-      'konata.detail.show_title_logo': 'showTitleLogo',
-      'konata.detail.show_overview': 'showOverview',
-      'konata.detail.show_raw_video_filename': 'showRawVideoFilename',
-      'konata.detail.show_cd_tab': 'showCdTab',
-      'konata.detail.show_scan_tab': 'showScanTab',
     };
     const network = {
       'konata_v2_tmdb_backup_api': 'tmdbBackupApiBase',
@@ -40,6 +33,30 @@ abstract final class LegacyPreferencesMigration {
       'konata_v2_proxy_url': 'proxyUrl',
     };
     const playbackKey = 'konata.playback.preferences.v1';
+    final flatContributions = contributions
+        .where((item) => item.section == LegacyPreferenceSection.flat)
+        .toList();
+    final namespaces = {
+      'feature_settings.appearance',
+      'feature_settings.network',
+    };
+    final claimedKeys = <String>{
+      ...appearance.keys,
+      ...network.keys,
+      playbackKey,
+    };
+    for (final item in flatContributions) {
+      if (item.schemaVersion < 1 ||
+          !const PrefsSyncSlice.unbound().isNamespaceAllowed(item.namespace) ||
+          !namespaces.add(item.namespace) ||
+          item.keys.isEmpty ||
+          item.keys.any(claimedKeys.contains)) {
+        failLegacyBackup('旧偏好迁移声明冲突或不合法：${item.namespace}');
+      }
+    }
+    final contributedKeys = {
+      for (final item in flatContributions) ...item.keys,
+    };
     for (final entry in values.entries) {
       final key = entry.key;
       final value = entry.value;
@@ -47,9 +64,8 @@ abstract final class LegacyPreferencesMigration {
         if (value is! String) failLegacyBackup('旧播放偏好必须是 JSON 字符串');
         continue;
       }
-      if (!appearance.containsKey(key) &&
-          !detail.containsKey(key) &&
-          !network.containsKey(key)) {
+      if (contributedKeys.contains(key)) continue;
+      if (!appearance.containsKey(key) && !network.containsKey(key)) {
         failLegacyBackup('旧偏好含未映射项目：$key');
       }
       final valid = switch (key) {
@@ -97,24 +113,6 @@ abstract final class LegacyPreferencesMigration {
         ...?previous?.payload,
         ...imported,
       };
-      if (namespace == 'feature_detail.display' &&
-          (imported.containsKey('showTitleText') ||
-              imported.containsKey('showTitleLogo'))) {
-        // 新版标题模式互斥；两项同时出现时沿用详情页解码的徽标优先规则。
-        final bool logo;
-        if (imported.containsKey('showTitleLogo') &&
-            imported.containsKey('showTitleText')) {
-          logo =
-              imported['showTitleLogo'] != false ||
-              imported['showTitleText'] == false;
-        } else if (imported.containsKey('showTitleLogo')) {
-          logo = imported['showTitleLogo'] == true;
-        } else {
-          logo = imported['showTitleText'] != true;
-        }
-        merged['showTitleLogo'] = logo;
-        merged['showTitleText'] = !logo;
-      }
       if (namespace == 'feature_settings.network') {
         for (final key in imported.keys) {
           if (key == 'proxyMode') continue;
@@ -168,14 +166,36 @@ abstract final class LegacyPreferencesMigration {
       'windowMaterial': 'acrylic',
       'ambientBackdropEnabled': false,
     });
-    addDomain('feature_detail.display', detail, {
-      'showTitleText': false,
-      'showTitleLogo': true,
-      'showOverview': true,
-      'showRawVideoFilename': true,
-      'showCdTab': true,
-      'showScanTab': true,
-    });
+    for (final item in flatContributions) {
+      final owned = <String, Object?>{
+        for (final key in item.keys)
+          if (values.containsKey(key)) key: values[key],
+      };
+      if (owned.isEmpty) continue;
+      final previous = localPrefs
+          .where((entry) => entry.namespace == item.namespace)
+          .firstOrNull;
+      final merged = item.migrate(
+        owned,
+        previous?.payload,
+        previous?.schemaVersion,
+      );
+      if (merged == null) continue;
+      if (item.syncPolicy != SyncPolicy.portable ||
+          SyncSanitizer.canonicalJsonEncode(
+                PrefsSyncSlice.sanitizePayloadMap(merged),
+              ) !=
+              SyncSanitizer.canonicalJsonEncode(merged)) {
+        failLegacyBackup('目标偏好含不可移植字段，无法安全合并 ${item.namespace}');
+      }
+      entries.add({
+        'namespace': item.namespace,
+        'schemaVersion': item.schemaVersion,
+        'payload': merged,
+        'updatedAtMs': updatedAtMs,
+        'sourceDeviceId': device,
+      });
+    }
     addDomain('feature_settings.network', network, {
       'tmdbBackupApiBase': '',
       'tmdbBackupImageBase': '',

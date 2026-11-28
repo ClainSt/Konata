@@ -136,209 +136,201 @@ class WorkManagementController {
     if (sourceWorkId == targetWorkId) {
       throw ArgumentError('源作品与目标作品不能相同');
     }
-    final sourceWork = await _repository.findWorkById(sourceWorkId);
-    final targetWork = await _repository.findWorkById(targetWorkId);
-    if (sourceWork == null || targetWork == null) {
-      throw StateError('待合并的作品或目标作品不存在');
-    }
+    final applied = _repository.applyWorkMerge(
+      sourceWorkId: sourceWorkId,
+      targetWorkId: targetWorkId,
+      plan: (snapshot) {
+        final sourceWork = snapshot.source;
+        final targetWork = snapshot.target;
+        final sourceEpisodes = snapshot.sourceEpisodes;
+        final sourceVariants = snapshot.sourceVariants;
+        final targetEpisodes = snapshot.targetEpisodes;
+        final selectedIdSet = onlyVariantIds?.toSet();
+        final variantsToMove = selectedIdSet == null
+            ? sourceVariants
+            : sourceVariants
+                  .where((variant) => selectedIdSet.contains(variant.id))
+                  .toList(growable: false);
+        if (variantsToMove.isEmpty) {
+          throw StateError('未选中任何可迁移的视频文件');
+        }
 
-    final now = _nowMs();
-    final sourceEpisodes = await _repository.getEpisodesByWork(sourceWorkId);
-    final sourceVariants = await _repository.getVariantsByWork(sourceWorkId);
-    final targetEpisodes = await _repository.getEpisodesByWork(targetWorkId);
-    final selectedIdSet = onlyVariantIds?.toSet();
-    final variantsToMove = selectedIdSet == null
-        ? sourceVariants
-        : sourceVariants
-              .where((variant) => selectedIdSet.contains(variant.id))
-              .toList(growable: false);
-    if (variantsToMove.isEmpty) {
-      throw StateError('未选中任何可迁移的视频文件');
-    }
+        final remainingVariants = selectedIdSet == null
+            ? const <MediaVariant>[]
+            : sourceVariants
+                  .where((variant) => !selectedIdSet.contains(variant.id))
+                  .toList(growable: false);
+        final moveAllSource = remainingVariants.isEmpty;
 
-    final remainingVariants = selectedIdSet == null
-        ? const <MediaVariant>[]
-        : sourceVariants
-              .where((variant) => !selectedIdSet.contains(variant.id))
-              .toList(growable: false);
-    final moveAllSource = remainingVariants.isEmpty;
+        final targetEpBySlot = <String, Episode>{
+          for (final ep in targetEpisodes) _episodeSlotKey(ep): ep,
+        };
+        final sourceEpById = <String, Episode>{
+          for (final ep in sourceEpisodes) ep.id: ep,
+        };
+        final referencedEpIds = <String>{
+          for (final v in variantsToMove)
+            if (v.episodeId != null) v.episodeId!,
+        };
+        final episodesToMigrate = moveAllSource
+            ? sourceEpisodes
+            : sourceEpisodes
+                  .where((ep) => referencedEpIds.contains(ep.id))
+                  .toList(growable: false);
 
-    final targetEpBySlot = <String, Episode>{
-      for (final ep in targetEpisodes) _episodeSlotKey(ep): ep,
-    };
-    final sourceEpById = <String, Episode>{
-      for (final ep in sourceEpisodes) ep.id: ep,
-    };
-    final referencedEpIds = <String>{
-      for (final v in variantsToMove)
-        if (v.episodeId != null) v.episodeId!,
-    };
-    final episodesToMigrate = moveAllSource
-        ? sourceEpisodes
-        : sourceEpisodes
-              .where((ep) => referencedEpIds.contains(ep.id))
-              .toList(growable: false);
+        final plannedEpisodes = <Episode>[];
+        final remappedEpisodeIds = <String, String>{};
+        for (final srcEp in episodesToMigrate) {
+          final adjustedCategory = switch (categoryMode) {
+            MergeVideoCategoryMode.preserve => srcEp.category,
+            MergeVideoCategoryMode.asExtra => EpisodeCategory.extra,
+            MergeVideoCategoryMode.asMain => EpisodeCategory.main,
+          };
+          final adjustedExtraType = switch (categoryMode) {
+            MergeVideoCategoryMode.preserve => srcEp.extraType,
+            MergeVideoCategoryMode.asExtra => srcEp.extraType ?? ExtraKind.sp,
+            MergeVideoCategoryMode.asMain => null,
+          };
+          final adjustedSeason = switch (categoryMode) {
+            MergeVideoCategoryMode.preserve => srcEp.seasonNumber,
+            MergeVideoCategoryMode.asExtra => 0,
+            MergeVideoCategoryMode.asMain => targetWork.matchedSeason ?? 1,
+          };
+          final adjustedTemplate = Episode(
+            id: srcEp.id,
+            workId: targetWorkId,
+            seasonNumber: adjustedSeason,
+            episodeNumber: srcEp.episodeNumber,
+            episodeNumberEnd: srcEp.episodeNumberEnd,
+            category: adjustedCategory,
+            extraType: adjustedExtraType,
+            title: srcEp.title,
+            overview: srcEp.overview,
+            stillPath: srcEp.stillPath,
+          );
+          final slotKey = _episodeSlotKey(adjustedTemplate);
+          final existingTarget = targetEpBySlot[slotKey];
+          if (existingTarget != null) {
+            remappedEpisodeIds[srcEp.id] = existingTarget.id;
+          } else {
+            final newEpId = ScrapeWorkPersister.deterministicId(
+              '$targetWorkId::merged::$slotKey',
+            );
+            final copied = Episode(
+              id: newEpId,
+              workId: targetWorkId,
+              seasonNumber: adjustedSeason,
+              episodeNumber: srcEp.episodeNumber,
+              episodeNumberEnd: srcEp.episodeNumberEnd,
+              category: adjustedCategory,
+              extraType: adjustedExtraType,
+              title: srcEp.title,
+              overview: srcEp.overview,
+              stillPath: srcEp.stillPath,
+            );
+            plannedEpisodes.add(copied);
+            targetEpBySlot[slotKey] = copied;
+            remappedEpisodeIds[srcEp.id] = newEpId;
+          }
+        }
 
-    var movedEpisodes = 0;
-    final remappedEpisodeIds = <String, String>{};
-    for (final srcEp in episodesToMigrate) {
-      final adjustedCategory = switch (categoryMode) {
-        MergeVideoCategoryMode.preserve => srcEp.category,
-        MergeVideoCategoryMode.asExtra => EpisodeCategory.extra,
-        MergeVideoCategoryMode.asMain => EpisodeCategory.main,
-      };
-      final adjustedExtraType = switch (categoryMode) {
-        MergeVideoCategoryMode.preserve => srcEp.extraType,
-        MergeVideoCategoryMode.asExtra => srcEp.extraType ?? ExtraKind.sp,
-        MergeVideoCategoryMode.asMain => null,
-      };
-      final adjustedSeason = switch (categoryMode) {
-        MergeVideoCategoryMode.preserve => srcEp.seasonNumber,
-        MergeVideoCategoryMode.asExtra => 0,
-        MergeVideoCategoryMode.asMain => targetWork.matchedSeason ?? 1,
-      };
-      final adjustedTemplate = Episode(
-        id: srcEp.id,
-        workId: targetWorkId,
-        seasonNumber: adjustedSeason,
-        episodeNumber: srcEp.episodeNumber,
-        episodeNumberEnd: srcEp.episodeNumberEnd,
-        category: adjustedCategory,
-        extraType: adjustedExtraType,
-        title: srcEp.title,
-        overview: srcEp.overview,
-        stillPath: srcEp.stillPath,
-      );
-      final slotKey = _episodeSlotKey(adjustedTemplate);
-      final existingTarget = targetEpBySlot[slotKey];
-      if (existingTarget != null) {
-        remappedEpisodeIds[srcEp.id] = existingTarget.id;
-      } else {
-        final newEpId = ScrapeWorkPersister.deterministicId(
-          '$targetWorkId::merged::$slotKey',
+        final plannedVariants = <MediaVariant>[];
+        for (final variant in variantsToMove) {
+          final oldEpId = variant.episodeId;
+          var newEpId = oldEpId != null
+              ? (remappedEpisodeIds[oldEpId] ??
+                    (sourceEpById.containsKey(oldEpId) ? null : oldEpId))
+              : null;
+          if (newEpId == null &&
+              categoryMode != MergeVideoCategoryMode.preserve) {
+            final forcedCat = categoryMode == MergeVideoCategoryMode.asExtra
+                ? EpisodeCategory.extra
+                : EpisodeCategory.main;
+            final forcedSeason = forcedCat == EpisodeCategory.extra
+                ? 0
+                : (targetWork.matchedSeason ?? 1);
+            final forcedEp = Episode(
+              id: ScrapeWorkPersister.deterministicId(
+                '$targetWorkId::merged_var::${variant.id}',
+              ),
+              workId: targetWorkId,
+              seasonNumber: forcedSeason,
+              episodeNumber: forcedCat == EpisodeCategory.extra
+                  ? null
+                  : (plannedVariants.length + 1),
+              category: forcedCat,
+              extraType: forcedCat == EpisodeCategory.extra
+                  ? ExtraKind.sp
+                  : null,
+              title: variant.fileName,
+            );
+            plannedEpisodes.add(forcedEp);
+            newEpId = forcedEp.id;
+          }
+          plannedVariants.add(
+            variant.copyWith(
+              workId: targetWorkId,
+              episodeId: newEpId,
+              clearEpisodeId: newEpId == null,
+              workLocked: true,
+            ),
+          );
+        }
+
+        final enrichedTarget = targetWork.copyWith(
+          originalTitle:
+              (targetWork.originalTitle == null ||
+                  targetWork.originalTitle!.trim().isEmpty)
+              ? sourceWork.originalTitle
+              : targetWork.originalTitle,
+          overview:
+              (targetWork.overview == null ||
+                  targetWork.overview!.trim().isEmpty)
+              ? sourceWork.overview
+              : targetWork.overview,
+          posterPath:
+              (targetWork.posterPath == null ||
+                  targetWork.posterPath!.trim().isEmpty)
+              ? sourceWork.posterPath
+              : targetWork.posterPath,
+          backdropPath:
+              (targetWork.backdropPath == null ||
+                  targetWork.backdropPath!.trim().isEmpty)
+              ? sourceWork.backdropPath
+              : targetWork.backdropPath,
+          bangumiId: targetWork.bangumiId ?? sourceWork.bangumiId,
+          bangumiScore: targetWork.bangumiScore ?? sourceWork.bangumiScore,
+          isManualLocked: true,
+          scrapeStatus: ScrapeStatus.matched,
+          clearReviewReason: true,
         );
-        final copied = Episode(
-          id: newEpId,
-          workId: targetWorkId,
-          seasonNumber: adjustedSeason,
-          episodeNumber: srcEp.episodeNumber,
-          episodeNumberEnd: srcEp.episodeNumberEnd,
-          category: adjustedCategory,
-          extraType: adjustedExtraType,
-          title: srcEp.title,
-          overview: srcEp.overview,
-          stillPath: srcEp.stillPath,
+        final keptEpIds = <String>{
+          for (final v in remainingVariants)
+            if (v.episodeId != null) v.episodeId!,
+        };
+        return (
+          target: enrichedTarget,
+          episodes: plannedEpisodes,
+          variants: plannedVariants,
+          retiredEpisodeIds: [
+            for (final ep in sourceEpisodes)
+              if (moveAllSource || !keptEpIds.contains(ep.id)) ep.id,
+          ],
+          retireSource: moveAllSource,
         );
-        await _repository.upsertEpisode(copied);
-        targetEpBySlot[slotKey] = copied;
-        remappedEpisodeIds[srcEp.id] = newEpId;
-        movedEpisodes++;
-      }
-    }
-
-    var movedVariants = 0;
-    for (final variant in variantsToMove) {
-      final oldEpId = variant.episodeId;
-      var newEpId = oldEpId != null
-          ? (remappedEpisodeIds[oldEpId] ??
-                (sourceEpById.containsKey(oldEpId) ? null : oldEpId))
-          : null;
-      if (newEpId == null && categoryMode != MergeVideoCategoryMode.preserve) {
-        final forcedCat = categoryMode == MergeVideoCategoryMode.asExtra
-            ? EpisodeCategory.extra
-            : EpisodeCategory.main;
-        final forcedSeason = forcedCat == EpisodeCategory.extra
-            ? 0
-            : (targetWork.matchedSeason ?? 1);
-        final forcedEp = Episode(
-          id: ScrapeWorkPersister.deterministicId(
-            '$targetWorkId::merged_var::${variant.id}',
-          ),
-          workId: targetWorkId,
-          seasonNumber: forcedSeason,
-          episodeNumber: forcedCat == EpisodeCategory.extra
-              ? null
-              : (movedVariants + 1),
-          category: forcedCat,
-          extraType: forcedCat == EpisodeCategory.extra ? ExtraKind.sp : null,
-          title: variant.fileName,
-        );
-        await _repository.upsertEpisode(forcedEp);
-        newEpId = forcedEp.id;
-        movedEpisodes++;
-      }
-      await _repository.upsertMediaVariant(
-        variant.copyWith(
-          workId: targetWorkId,
-          episodeId: newEpId,
-          clearEpisodeId: newEpId == null,
-          workLocked: true,
-        ),
-      );
-      movedVariants++;
-    }
-
-    final enrichedTarget = targetWork.copyWith(
-      originalTitle:
-          (targetWork.originalTitle == null ||
-              targetWork.originalTitle!.trim().isEmpty)
-          ? sourceWork.originalTitle
-          : targetWork.originalTitle,
-      overview:
-          (targetWork.overview == null || targetWork.overview!.trim().isEmpty)
-          ? sourceWork.overview
-          : targetWork.overview,
-      posterPath:
-          (targetWork.posterPath == null ||
-              targetWork.posterPath!.trim().isEmpty)
-          ? sourceWork.posterPath
-          : targetWork.posterPath,
-      backdropPath:
-          (targetWork.backdropPath == null ||
-              targetWork.backdropPath!.trim().isEmpty)
-          ? sourceWork.backdropPath
-          : targetWork.backdropPath,
-      bangumiId: targetWork.bangumiId ?? sourceWork.bangumiId,
-      bangumiScore: targetWork.bangumiScore ?? sourceWork.bangumiScore,
-      isManualLocked: true,
-      scrapeStatus: ScrapeStatus.matched,
-      clearReviewReason: true,
+      },
     );
-    await _repository.upsertWork(enrichedTarget);
-
+    final enrichedTarget = applied.target;
+    final movedVariants = applied.variants.length;
+    final movedEpisodes = applied.episodes.length;
+    final moveAllSource = applied.retireSource;
     if (moveAllSource) {
-      for (final srcEp in sourceEpisodes) {
-        databases.library.episodes.softDelete(
-          EpisodeId.trusted(srcEp.id),
-          deletedAtMs: now,
-          sourceDeviceId: sourceDeviceId,
-        );
-      }
-      databases.library.works.softDelete(
-        WorkId.trusted(sourceWorkId),
-        deletedAtMs: now,
-        sourceDeviceId: sourceDeviceId,
-      );
       await _repository.clearScrapeCandidates(sourceWorkId);
       await photosStorage.mergeWorkPhotos(
         sourceWorkId: sourceWorkId,
         targetWorkId: targetWorkId,
         targetTitle: enrichedTarget.title,
       );
-    } else {
-      final keptEpIds = <String>{
-        for (final v in remainingVariants)
-          if (v.episodeId != null) v.episodeId!,
-      };
-      for (final srcEp in sourceEpisodes) {
-        if (!keptEpIds.contains(srcEp.id)) {
-          databases.library.episodes.softDelete(
-            EpisodeId.trusted(srcEp.id),
-            deletedAtMs: now,
-            sourceDeviceId: sourceDeviceId,
-          );
-        }
-      }
     }
 
     var seriesReconciliationFailed = false;

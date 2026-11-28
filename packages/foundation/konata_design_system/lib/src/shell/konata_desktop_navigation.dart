@@ -29,7 +29,7 @@ class KonataDesktopNavigation extends StatefulWidget {
 class _KonataDesktopNavigationState extends State<KonataDesktopNavigation> {
   static const _height = 36.0;
   static const _gap = 4.0;
-  static const _iconSize = 18.0;
+  static const _iconSize = KonataNavigationGlyph.desktopSize;
   static const _iconGap = 7.0;
   static const _horizontalPadding = 12.0;
 
@@ -155,12 +155,13 @@ class _KonataDesktopNavigationState extends State<KonataDesktopNavigation> {
                       child: Row(
                         children: [
                           Transform.scale(
-                            scale: lerpDouble(.92, 1, weight)!,
+                            scale: lerpDouble(.96, 1, weight)!,
                             child: KonataNavigationGlyph(
                               id: widget.items[i].id,
                               fallback: widget.items[i].icon,
+                              selected: selected == i,
                               color: p.textPrimary.withValues(
-                                alpha: lerpDouble(.55, 1, weight)!,
+                                alpha: lerpDouble(.80, 1, weight)!,
                               ),
                               size: _iconSize,
                             ),

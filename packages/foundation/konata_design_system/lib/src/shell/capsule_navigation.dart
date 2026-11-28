@@ -204,16 +204,17 @@ class _CapsuleNavigationState extends State<CapsuleNavigation>
                         builder: (context, _) {
                           final weight = _weight(i);
                           return Transform.scale(
-                            scale: lerpDouble(.92, 1, weight)!,
+                            scale: lerpDouble(.96, 1, weight)!,
                             child: KonataNavigationGlyph(
                               id: widget.items[i].id,
                               fallback: widget.items[i].icon,
+                              selected: _selected == i,
                               color: p.textPrimary.withValues(
-                                alpha: lerpDouble(.55, 1, weight)!,
+                                alpha: lerpDouble(.80, 1, weight)!,
                               ),
                               size: vertical
-                                  ? KonataAdaptiveTokens.tabletNavIconSize
-                                  : KonataAdaptiveTokens.iconSize,
+                                  ? KonataNavigationGlyph.tabletSize
+                                  : KonataNavigationGlyph.phoneSize,
                             ),
                           );
                         },

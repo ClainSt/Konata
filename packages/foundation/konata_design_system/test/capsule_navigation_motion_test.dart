@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
@@ -28,6 +30,121 @@ Widget _host({
 );
 
 void main() {
+  testWidgets('播放记录分针走满一圈，时针从三点走到四点', (tester) async {
+    Future<void> show(int index, {bool reduce = false}) => tester.pumpWidget(
+      _host(index: index, vertical: false, reduce: reduce, onSelected: (_) {}),
+    );
+    final art = find.byKey(const ValueKey('nav_glyph_art_history'));
+    Future<List<int>> pixels() async {
+      final painter = tester.widget<CustomPaint>(art).painter!;
+      final result = await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        painter.paint(Canvas(recorder), const Size(240, 240));
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(240, 240);
+        final data = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        image.dispose();
+        picture.dispose();
+        int alpha(int x, int y) => data.getUint8((y * 240 + x) * 4 + 3);
+        return [
+          alpha(120, 62),
+          alpha(160, 120),
+          alpha(120, 178),
+          alpha(78, 120),
+          alpha(154, 140),
+          alpha(120, 35),
+        ];
+      });
+      return result!;
+    }
+
+    await show(0);
+    await tester.pumpAndSettle();
+    await show(2);
+    final start = await pixels();
+    expect(start[0], greaterThan(100));
+    expect(start[1], greaterThan(100));
+    expect(start[4], 0);
+    await tester.pump(const Duration(milliseconds: 240));
+    final middle = await pixels();
+    expect(middle[2], greaterThan(100));
+    expect(middle[0], 0);
+    expect(middle[5], greaterThan(100));
+    await tester.pumpAndSettle();
+    final end = await pixels();
+    expect(end[0], greaterThan(100));
+    expect(end[4], greaterThan(100));
+    expect(end[1], 0);
+    expect(end[5], greaterThan(100));
+    await show(0, reduce: true);
+    await show(2, reduce: true);
+    expect(await pixels(), end);
+    await tester.pumpAndSettle();
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
+  for (final vertical in [false, true]) {
+    testWidgets('四个主导航使用独立图形动效且触控槽稳定：$vertical', (tester) async {
+      Future<void> show(int index, {bool reduce = false}) => tester.pumpWidget(
+        _host(
+          index: index,
+          vertical: vertical,
+          reduce: reduce,
+          onSelected: (_) {},
+        ),
+      );
+      await show(3);
+      await tester.pumpAndSettle();
+      final ids = ['library', 'sources', 'history', 'settings'];
+      final slots = [for (final id in ids) tester.getRect(_target(id))];
+      for (var i = 0; i < ids.length; i++) {
+        final art = find.byKey(ValueKey('nav_glyph_art_${ids[i]}'));
+        await show(i);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(art, findsOneWidget);
+        expect(
+          tester.getSize(art).width,
+          greaterThanOrEqualTo(vertical ? 34 : 30),
+        );
+        final moving = tester.widget<CustomPaint>(art);
+        final painter = moving.painter ?? moving.foregroundPainter!;
+        await tester.pump(const Duration(milliseconds: 100));
+        final changed = tester.widget<CustomPaint>(art);
+        expect(
+          (changed.painter ?? changed.foregroundPainter!).shouldRepaint(
+            painter,
+          ),
+          isTrue,
+        );
+        await tester.pumpAndSettle();
+        final idle = tester.widget<CustomPaint>(art);
+        final idlePainter = idle.painter ?? idle.foregroundPainter!;
+        await tester.pump(const Duration(milliseconds: 100));
+        final later = tester.widget<CustomPaint>(art);
+        expect(
+          (later.painter ?? later.foregroundPainter!).shouldRepaint(
+            idlePainter,
+          ),
+          isFalse,
+        );
+        expect([for (final id in ids) tester.getRect(_target(id))], slots);
+        expect(tester.binding.transientCallbackCount, 0);
+      }
+      await show(1);
+      await tester.pump(const Duration(milliseconds: 80));
+      await show(1, reduce: true);
+      await tester.pumpAndSettle();
+      expect(tester.binding.transientCallbackCount, 0);
+      expect(
+        tester.getCenter(_selection),
+        tester.getCenter(_target('sources')),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final vertical in [false, true]) {
     testWidgets('导航选中背景只改变绘制位置而不更新布局槽：$vertical', (tester) async {
       Future<void> show(int next) => tester.pumpWidget(

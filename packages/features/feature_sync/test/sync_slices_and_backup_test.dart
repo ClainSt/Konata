@@ -1434,6 +1434,124 @@ void main() {
       }
     }
 
+    for (final scenario in ['交叉命中', '历史墓碑遮蔽', '删除归属歧义', '派生标识碰撞']) {
+      test('目录物理身份匹配：$scenario', () async {
+        const source = SourceId.trusted('source');
+        const otherSource = SourceId.trusted('other-source');
+        const work = WorkId.trusted('work');
+        const incomingId = VariantId.trusted('incoming');
+        const activeId = VariantId.trusted('active');
+        const historicalId = VariantId.trusted('z-historical');
+        for (final db in [dbA.library, dbB.library]) {
+          db.mediaSources.upsert(
+            const MediaSourceRecord(
+              id: source,
+              kind: MediaSourceKind.local,
+              label: '隔离来源',
+              location: 'D:/readonly',
+            ),
+          );
+          db.mediaSources.upsert(
+            const MediaSourceRecord(
+              id: otherSource,
+              kind: MediaSourceKind.local,
+              label: '其他隔离来源',
+              location: 'D:/readonly-other',
+            ),
+          );
+          db.works.upsert(const WorkRecord(id: work, title: '作品'));
+        }
+        dbA.library.mediaVariants.upsert(
+          MediaVariantRecord(
+            id: incomingId,
+            workId: work,
+            sourceId: source,
+            relativePath: 'A/01.mkv',
+            fileName: '01.mkv',
+            fileSize: 100,
+            updatedAtMs: 4000,
+            deletedAtMs: scenario == '删除归属歧义' ? 4000 : null,
+            sourceDeviceId: 'dev-a',
+          ),
+        );
+        if (scenario == '交叉命中' || scenario == '派生标识碰撞') {
+          dbB.library.mediaVariants.upsert(
+            MediaVariantRecord(
+              id: incomingId,
+              workId: work,
+              sourceId: scenario == '交叉命中' ? source : otherSource,
+              relativePath: 'B/02.mkv',
+              fileName: '02.mkv',
+              fileSize: 100,
+              updatedAtMs: 1000,
+            ),
+          );
+        }
+        dbB.library.mediaVariants.upsert(
+          MediaVariantRecord(
+            id: scenario == '派生标识碰撞'
+                ? const VariantId.trusted('source::incoming')
+                : activeId,
+            workId: work,
+            sourceId: source,
+            relativePath: scenario == '派生标识碰撞' ? 'C/03.mkv' : 'A/01.mkv',
+            fileName: scenario == '派生标识碰撞' ? '03.mkv' : '01.mkv',
+            fileSize: 100,
+            updatedAtMs: 1000,
+          ),
+        );
+        if (scenario == '历史墓碑遮蔽' || scenario == '删除归属歧义') {
+          dbB.library.mediaVariants.upsert(
+            const MediaVariantRecord(
+              id: historicalId,
+              workId: work,
+              sourceId: source,
+              relativePath: 'A/01.mkv',
+              fileName: '01.mkv',
+              fileSize: 100,
+              updatedAtMs: 2000,
+              deletedAtMs: 2000,
+            ),
+          );
+        }
+        final remote = await sliceA.exportSlice(localDeviceId: 'dev-a');
+        final local = await sliceB.exportSlice(localDeviceId: 'dev-b');
+        if (scenario != '历史墓碑遮蔽') {
+          expect(
+            () => sliceB.planMerge(local: local, remote: remote),
+            throwsFormatException,
+          );
+          expect(
+            (await sliceB.exportSlice(localDeviceId: 'dev-b')).data,
+            local.data,
+          );
+          return;
+        }
+        final plan = sliceB.planMerge(local: local, remote: remote);
+        dbB.library.engine.runTransaction((tx) {
+          sliceB.applyMergePlan(
+            DatabaseBundleSyncTransactionContext(
+              localDeviceId: 'dev-b',
+              appliedAtMs: 5000,
+              libraryTx: tx,
+            ),
+            plan,
+          );
+        });
+        expect(
+          dbB.library.mediaVariants.listBySource(source).map((v) => v.id),
+          [activeId],
+        );
+        expect(dbB.library.mediaVariants.findById(activeId)?.updatedAtMs, 4000);
+        expect(
+          dbB.library.mediaVariants
+              .findById(historicalId, includeDeleted: true)
+              ?.deletedAtMs,
+          2000,
+        );
+      });
+    }
+
     test('旧端仅发送作品墓碑时收敛本机子关系并保持同系列其他作品', () async {
       const work = WorkId.trusted('deleted-parent');
       const sibling = WorkId.trusted('kept-parent');

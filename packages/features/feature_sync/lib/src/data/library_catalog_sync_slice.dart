@@ -370,10 +370,14 @@ final class LibraryCatalogSyncSlice
     final localVarById = <String, SyncLibraryVariantItem>{
       for (final v in localCatalog.variants) v.id: v,
     };
-    final localVarByPath = <String, SyncLibraryVariantItem>{
-      for (final v in localCatalog.variants)
-        '${v.sourceId}::${v.normalizedRelativePath.toLowerCase()}': v,
-    };
+    final localVarIdsByPath = <(String, String), Set<String>>{};
+    (String, String) variantPathKey(SyncLibraryVariantItem variant) =>
+        (variant.sourceId, variant.normalizedRelativePath.toLowerCase());
+    for (final variant in localCatalog.variants) {
+      localVarIdsByPath
+          .putIfAbsent(variantPathKey(variant), () => {})
+          .add(variant.id);
+    }
     final variantsToUpsert = <SyncLibraryVariantItem>[];
 
     for (final v in remoteCatalog.variants) {
@@ -389,21 +393,48 @@ final class LibraryCatalogSyncSlice
         clearEpisodeId: targetEpId == null,
         sourceId: targetSourceId,
       );
-      final pathKey =
-          '$targetSourceId::${incoming.normalizedRelativePath.toLowerCase()}';
+      final pathKey = variantPathKey(incoming);
       final existingById = localVarById[incoming.id];
-      final matched =
-          (existingById != null && existingById.sourceId == targetSourceId)
+      final exact = existingById?.sourceId == targetSourceId
           ? existingById
-          : localVarByPath[pathKey];
+          : null;
+      final pathCandidates = [
+        for (final id in localVarIdsByPath[pathKey] ?? const <String>{})
+          localVarById[id]!,
+      ];
+      final activeCandidates = pathCandidates
+          .where(
+            (candidate) =>
+                !candidate.isDeleted &&
+                localWorkById[candidate.workId]?.isDeleted != true,
+          )
+          .toList(growable: false);
+      final SyncLibraryVariantItem? matched;
+      if (exact != null) {
+        if (!incoming.isDeleted &&
+            activeCandidates.any((candidate) => candidate.id != exact.id)) {
+          throw const FormatException('变体标识与活跃物理路径交叉冲突');
+        }
+        matched = exact;
+      } else if (pathCandidates.length <= 1) {
+        matched = pathCandidates.firstOrNull;
+      } else if (!incoming.isDeleted && activeCandidates.length == 1) {
+        // 无精确标识时，活跃更新优先对齐唯一活跃文件；墓碑歧义不得猜测。
+        matched = activeCandidates.single;
+      } else {
+        throw const FormatException('物理路径对应多个历史身份，无法安全合并');
+      }
 
       if (matched == null) {
         final safeId = localVarById.containsKey(incoming.id)
             ? '$targetSourceId::${incoming.id}'
             : incoming.id;
+        if (localVarById.containsKey(safeId)) {
+          throw const FormatException('变体派生标识已被其他物理文件占用');
+        }
         final created = incoming.copyWith(id: safeId);
         localVarById[safeId] = created;
-        localVarByPath[pathKey] = created;
+        localVarIdsByPath.putIfAbsent(pathKey, () => {}).add(safeId);
         if (!created.isDeleted && !droppedRemoteWorkIds.contains(v.workId)) {
           insertCount++;
         } else {

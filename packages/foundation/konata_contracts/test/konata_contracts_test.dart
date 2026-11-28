@@ -242,6 +242,53 @@ void main() {
   });
 
   group('7 大声明式扩展点与 FeatureManifest 平台过滤', () {
+    test('同步扩展点保留所属模块的旧偏好迁移声明', () {
+      final migration = LegacyPreferenceMigrationContribution(
+        namespace: 'demo.display',
+        schemaVersion: 2,
+        syncPolicy: SyncPolicy.portable,
+        section: LegacyPreferenceSection.flat,
+        keys: const {'legacy.show'},
+        migrate: (values, previous, previousSchemaVersion) {
+          if (values['legacy.show'] is! bool) {
+            throw const FormatException('旧显示设置类型不合法');
+          }
+          if (previousSchemaVersion != null && previousSchemaVersion > 2) {
+            throw const FormatException('未来偏好版本');
+          }
+          return {...?previous, 'show': values['legacy.show']};
+        },
+      );
+      final manifest = FeatureManifest(
+        id: 'demo',
+        displayName: '演示模块',
+        legacyPreferenceMigrations: [migration],
+      );
+      final registered = manifest.legacyPreferenceMigrations.single;
+      expect(registered.namespace, 'demo.display');
+      expect(registered.schemaVersion, 2);
+      expect(registered.syncPolicy, SyncPolicy.portable);
+      expect(registered.section, LegacyPreferenceSection.flat);
+      expect(registered.keys, {'legacy.show'});
+      final previous = <String, Object?>{'futureField': 7};
+      expect(registered.migrate({'legacy.show': false}, previous, 1), {
+        'futureField': 7,
+        'show': false,
+      });
+      expect(previous, {'futureField': 7});
+      expect(
+        () => registered.migrate({'legacy.show': 1}, null, null),
+        throwsFormatException,
+      );
+      expect(
+        const FeatureManifest(
+          id: 'other',
+          displayName: '其他模块',
+        ).legacyPreferenceMigrations,
+        isEmpty,
+      );
+    });
+
     test('平台过滤与 SyncSliceContributor 合并契约运转正常', () async {
       final slice = _FakeSliceContributor();
       final tracker = _FakeTrackerProvider();

@@ -505,6 +505,47 @@ abstract interface class SyncSliceContributor<TPlan> {
   );
 }
 
+/// 旧备份偏好字段所属协议区段。
+enum LegacyPreferenceSection {
+  /// 旧备份顶层偏好字典。
+  flat,
+
+  /// 旧版播放偏好 JSON 字典。
+  playback,
+}
+
+/// 同步扩展点下由偏好所属模块声明的旧版迁移能力。
+final class LegacyPreferenceMigrationContribution {
+  const LegacyPreferenceMigrationContribution({
+    required this.namespace,
+    required this.schemaVersion,
+    required this.syncPolicy,
+    required this.section,
+    required this.keys,
+    required this.migrate,
+  });
+
+  /// 目标类型化偏好切片的命名空间和结构版本。
+  final String namespace;
+  final int schemaVersion;
+
+  /// 目标切片的同步策略，迁移不得产生仅本机生效的设置。
+  final SyncPolicy syncPolicy;
+
+  /// 本模块认领的旧字段；多个模块可共同认领确有共享语义的字段。
+  final LegacyPreferenceSection section;
+  final Set<String> keys;
+
+  /// 纯函数校验并转换已认领字段，保留未涉及的目标配置。
+  /// 仅校验而不导入时返回空值；不合法输入须抛出格式异常。
+  final Map<String, Object?>? Function(
+    Map<String, Object?> values,
+    Map<String, Object?>? previous,
+    int? previousSchemaVersion,
+  )
+  migrate;
+}
+
 /// 按无凭据虚拟地址协议注册可拔插的只读云盘驱动。
 final class CloudDriveProviderContribution {
   const CloudDriveProviderContribution({
@@ -533,6 +574,8 @@ final class FeatureManifest {
     this.playerSidePanels = const <PlayerSidePanelContribution>[],
     this.dataProviders = const <DataProviderContribution>[],
     this.syncSlices = const <SyncSliceContributor<Object?>>[],
+    this.legacyPreferenceMigrations =
+        const <LegacyPreferenceMigrationContribution>[],
     this.cloudDriveProviders = const <CloudDriveProviderContribution>[],
   });
 
@@ -565,6 +608,9 @@ final class FeatureManifest {
 
   /// 注册的同步与备份切片贡献者列表。
   final List<SyncSliceContributor<Object?>> syncSlices;
+
+  /// 同步扩展点下所属模块声明的旧偏好迁移贡献。
+  final List<LegacyPreferenceMigrationContribution> legacyPreferenceMigrations;
 
   /// 可选只读云盘驱动贡献。
   final List<CloudDriveProviderContribution> cloudDriveProviders;

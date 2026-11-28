@@ -414,15 +414,27 @@ final class LibraryCatalogSyncSlice
           matched.remoteFileId != incoming.remoteFileId) {
         throw const FormatException('远端文件标识冲突，拒绝合并');
       }
-      // 已移除作品的旧关联墓碑不能覆盖本机已归入其他作品的有效文件。
-      if (incoming.isDeleted &&
-          !matched.isDeleted &&
-          matched.workId != incoming.workId &&
-          droppedRemoteWorkIds.contains(v.workId)) {
-        skippedCount++;
-        continue;
+      // 已移除作品的旧关联不能覆盖仍有效的新归属，双向合并采用同一规则。
+      bool? preferRemoteRelation;
+      if (matched.workId != incoming.workId) {
+        final localParent = localWorkById[matched.workId];
+        final remoteParent = localWorkById[incoming.workId];
+        if (localParent?.isDeleted == true &&
+            remoteParent?.isDeleted == false &&
+            !incoming.isDeleted) {
+          preferRemoteRelation = true;
+        } else if (remoteParent?.isDeleted == true &&
+            localParent?.isDeleted == false &&
+            !matched.isDeleted) {
+          preferRemoteRelation = false;
+        }
       }
-      final merged = _mergeVariant(matched, incoming, localEpById);
+      final merged = _mergeVariant(
+        matched,
+        incoming,
+        localEpById,
+        preferRemoteRelation: preferRemoteRelation,
+      );
       if (_variantChanged(matched, merged)) {
         if (!matched.isDeleted && merged.isDeleted) {
           deleteCount++;
@@ -915,15 +927,19 @@ final class LibraryCatalogSyncSlice
   static SyncLibraryVariantItem _mergeVariant(
     SyncLibraryVariantItem local,
     SyncLibraryVariantItem remote,
-    Map<String, SyncLibraryEpisodeItem> episodes,
-  ) {
-    if (local.isDeleted || remote.isDeleted) {
-      if (remote.effectiveTimestampMs > local.effectiveTimestampMs) {
+    Map<String, SyncLibraryEpisodeItem> episodes, {
+    bool? preferRemoteRelation,
+  }) {
+    if (local.isDeleted || remote.isDeleted || preferRemoteRelation != null) {
+      final useRemote =
+          preferRemoteRelation ??
+          (_compareVariantDeletionVersion(remote, local, episodes) > 0);
+      if (useRemote) {
         return SyncLibraryVariantItem(
           id: local.id,
           canonicalKey: remote.canonicalKey ?? local.canonicalKey,
-          workId: local.workId,
-          episodeId: local.episodeId,
+          workId: remote.workId,
+          episodeId: remote.episodeId,
           sourceId: local.sourceId,
           relativePath: local.relativePath,
           fileName: local.fileName,
@@ -937,10 +953,10 @@ final class LibraryCatalogSyncSlice
           resolution: local.resolution,
           audioCodec: local.audioCodec,
           externalSubtitles: local.externalSubtitles,
-          mappingLocked: local.mappingLocked,
-          workLocked: local.workLocked,
-          assetScope: local.assetScope,
-          scopeLocked: local.scopeLocked,
+          mappingLocked: remote.mappingLocked,
+          workLocked: remote.workLocked,
+          assetScope: remote.assetScope,
+          scopeLocked: remote.scopeLocked,
           updatedAtMs: remote.updatedAtMs,
           sourceDeviceId: remote.sourceDeviceId,
           deletedAtMs: remote.deletedAtMs,
@@ -985,6 +1001,28 @@ final class LibraryCatalogSyncSlice
       updatedAtMs: relation.updatedAtMs,
       sourceDeviceId: relation.sourceDeviceId,
     );
+  }
+
+  /// 删除与恢复取完整关系版本，同时间删除优先，防止过期快照复活文件。
+  static int _compareVariantDeletionVersion(
+    SyncLibraryVariantItem a,
+    SyncLibraryVariantItem b,
+    Map<String, SyncLibraryEpisodeItem> episodes,
+  ) {
+    final timeOrder = a.effectiveTimestampMs.compareTo(b.effectiveTimestampMs);
+    if (timeOrder != 0) return timeOrder;
+    if (a.isDeleted != b.isDeleted) return a.isDeleted ? 1 : -1;
+    final versionOrder = _compareVariantRelationVersion(a, b);
+    if (versionOrder != 0) return versionOrder;
+    final deletionOrder = (a.deletedAtMs ?? 0).compareTo(b.deletedAtMs ?? 0);
+    if (deletionOrder != 0) return deletionOrder;
+    final updateOrder = a.updatedAtMs.compareTo(b.updatedAtMs);
+    if (updateOrder != 0) return updateOrder;
+    if (a.workLocked != b.workLocked) return a.workLocked ? 1 : -1;
+    final mappingOrder = _compareSameWorkMapping(a, b, episodes);
+    if (mappingOrder != 0) return mappingOrder;
+    if (a.scopeLocked != b.scopeLocked) return a.scopeLocked ? 1 : -1;
+    return a.assetScope.name.compareTo(b.assetScope.name);
   }
 
   static int _compareSameWorkMapping(
@@ -1136,10 +1174,8 @@ final class LibraryCatalogSyncSlice
         a.assetScope != b.assetScope ||
         a.scopeLocked != b.scopeLocked ||
         a.deletedAtMs != b.deletedAtMs ||
-        (!a.isDeleted &&
-            !b.isDeleted &&
-            (a.updatedAtMs != b.updatedAtMs ||
-                a.sourceDeviceId != b.sourceDeviceId))) {
+        a.updatedAtMs != b.updatedAtMs ||
+        a.sourceDeviceId != b.sourceDeviceId) {
       return true;
     }
     if (a.externalSubtitles.length != b.externalSubtitles.length) return true;

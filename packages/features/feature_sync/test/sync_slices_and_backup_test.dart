@@ -964,6 +964,233 @@ void main() {
       });
     }
 
+    for (final scenario in [
+      (
+        label: '较新活跃记录恢复实际归属',
+        aDeleted: true,
+        bDeleted: false,
+        aTime: 2000,
+        bTime: 3000,
+        parentDeleted: false,
+        winnerB: true,
+      ),
+      (
+        label: '较新独立墓碑阻止复活',
+        aDeleted: true,
+        bDeleted: false,
+        aTime: 3000,
+        bTime: 2000,
+        parentDeleted: false,
+        winnerB: false,
+      ),
+      (
+        label: '同时间墓碑优先于活跃记录',
+        aDeleted: true,
+        bDeleted: false,
+        aTime: 2000,
+        bTime: 2000,
+        parentDeleted: false,
+        winnerB: false,
+      ),
+      (
+        label: '双墓碑较新关系优先',
+        aDeleted: true,
+        bDeleted: true,
+        aTime: 2000,
+        bTime: 3000,
+        parentDeleted: false,
+        winnerB: true,
+      ),
+      (
+        label: '双墓碑同时间按设备裁决',
+        aDeleted: true,
+        bDeleted: true,
+        aTime: 2000,
+        bTime: 2000,
+        parentDeleted: false,
+        winnerB: true,
+      ),
+      (
+        label: '旧作品墓碑不覆盖已迁走文件',
+        aDeleted: true,
+        bDeleted: false,
+        aTime: 3000,
+        bTime: 1500,
+        parentDeleted: true,
+        winnerB: true,
+      ),
+      (
+        label: '旧作品遗留活跃关系不覆盖已迁走文件',
+        aDeleted: false,
+        bDeleted: false,
+        aTime: 3000,
+        bTime: 1500,
+        parentDeleted: true,
+        winnerB: true,
+      ),
+    ]) {
+      test('变体墓碑双向收敛：${scenario.label}', () async {
+        const oldWork = WorkId.trusted('old-owner');
+        const newWork = WorkId.trusted('new-owner');
+        const oldEpisode = EpisodeId.trusted('old-episode');
+        const newEpisode = EpisodeId.trusted('new-episode');
+        const source = SourceId.trusted('same-source');
+        const variant = VariantId.trusted('same-file');
+        for (final db in [dbA.library, dbB.library]) {
+          db.mediaSources.upsert(
+            const MediaSourceRecord(
+              id: source,
+              kind: MediaSourceKind.local,
+              label: '隔离来源',
+              location: 'D:/readonly',
+            ),
+          );
+          db.works.upsert(
+            const WorkRecord(id: oldWork, title: '旧作品', updatedAtMs: 1000),
+          );
+          db.works.upsert(
+            const WorkRecord(id: newWork, title: '新作品', updatedAtMs: 1000),
+          );
+          db.episodes.upsert(
+            const EpisodeRecord(
+              id: oldEpisode,
+              workId: oldWork,
+              seasonNumber: 1,
+              episodeNumber: 1,
+              updatedAtMs: 1000,
+            ),
+          );
+          db.episodes.upsert(
+            const EpisodeRecord(
+              id: newEpisode,
+              workId: newWork,
+              seasonNumber: 1,
+              episodeNumber: 2,
+              updatedAtMs: 1000,
+            ),
+          );
+        }
+        if (scenario.parentDeleted) {
+          dbA.library.works.softDelete(
+            oldWork,
+            deletedAtMs: 3000,
+            sourceDeviceId: 'dev-a',
+          );
+        }
+        for (final (db, work, episode, deleted, time, device) in [
+          (
+            dbA.library,
+            oldWork,
+            oldEpisode,
+            scenario.aDeleted,
+            scenario.aTime,
+            'dev-a',
+          ),
+          (
+            dbB.library,
+            newWork,
+            newEpisode,
+            scenario.bDeleted,
+            scenario.bTime,
+            'dev-b',
+          ),
+        ]) {
+          db.mediaVariants.upsert(
+            MediaVariantRecord(
+              id: variant,
+              workId: work,
+              episodeId: episode,
+              sourceId: source,
+              relativePath: 'A/01.mkv',
+              fileName: '01.mkv',
+              fileSize: 100,
+              remoteFileId: 'stable-file',
+              mappingLocked: device == 'dev-b',
+              workLocked: true,
+              updatedAtMs: time,
+              sourceDeviceId: device,
+              deletedAtMs: deleted ? time : null,
+            ),
+          );
+        }
+        final a = await sliceA.exportSlice(localDeviceId: 'dev-a');
+        final b = await sliceB.exportSlice(localDeviceId: 'dev-b');
+        final planA = sliceA.planMerge(local: a, remote: b);
+        final planB = sliceB.planMerge(local: b, remote: a);
+        dbA.library.engine.runTransaction((tx) {
+          sliceA.applyMergePlan(
+            DatabaseBundleSyncTransactionContext(
+              localDeviceId: 'dev-a',
+              appliedAtMs: 5000,
+              libraryTx: tx,
+            ),
+            planA,
+          );
+        });
+        dbB.library.engine.runTransaction((tx) {
+          sliceB.applyMergePlan(
+            DatabaseBundleSyncTransactionContext(
+              localDeviceId: 'dev-b',
+              appliedAtMs: 5000,
+              libraryTx: tx,
+            ),
+            planB,
+          );
+        });
+        final winnerDeleted = scenario.winnerB
+            ? scenario.bDeleted
+            : scenario.aDeleted;
+        final winnerTime = scenario.winnerB ? scenario.bTime : scenario.aTime;
+        for (final db in [dbA.library, dbB.library]) {
+          final merged = db.mediaVariants.findById(
+            variant,
+            includeDeleted: true,
+          )!;
+          expect(merged.workId, scenario.winnerB ? newWork : oldWork);
+          expect(merged.episodeId, scenario.winnerB ? newEpisode : oldEpisode);
+          expect(merged.mappingLocked, scenario.winnerB);
+          expect(merged.workLocked, isTrue);
+          expect(merged.updatedAtMs, winnerTime);
+          expect(merged.sourceDeviceId, scenario.winnerB ? 'dev-b' : 'dev-a');
+          expect(merged.deletedAtMs, winnerDeleted ? winnerTime : null);
+          expect(merged.sourceId, source);
+          expect(merged.remoteFileId, 'stable-file');
+          expect(merged.relativePath, 'A/01.mkv');
+          if (!winnerDeleted) {
+            expect(db.works.findById(merged.workId), isNotNull);
+            expect(
+              db.episodes.findById(merged.episodeId!)?.workId,
+              merged.workId,
+            );
+          }
+          if (scenario.parentDeleted) {
+            expect(db.works.findById(oldWork), isNull);
+            expect(db.episodes.findById(oldEpisode), isNull);
+          }
+        }
+        final afterA = await sliceA.exportSlice(localDeviceId: 'dev-a');
+        final afterB = await sliceB.exportSlice(localDeviceId: 'dev-b');
+        expect(
+          sliceA.planMerge(local: afterA, remote: afterB).hasChanges,
+          isFalse,
+        );
+        expect(
+          sliceB.planMerge(local: afterB, remote: afterA).hasChanges,
+          isFalse,
+        );
+        for (final stale in [a, b]) {
+          expect(
+            sliceA.planMerge(local: afterA, remote: stale).hasChanges,
+            isFalse,
+          );
+          expect(
+            sliceB.planMerge(local: afterB, remote: stale).hasChanges,
+            isFalse,
+          );
+        }
+      });
+    }
+
     test('旧端仅发送作品墓碑时收敛本机子关系并保持同系列其他作品', () async {
       const work = WorkId.trusted('deleted-parent');
       const sibling = WorkId.trusted('kept-parent');

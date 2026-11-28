@@ -7,7 +7,7 @@ Konata 跨设备协同同步与本地 `.konata` 备份还原独立特性包。
 1. **统一同步切片引擎（`SyncSliceContributor`）**
    - `PrefsSyncSlice`（`prefs_slice`）：过滤敏感凭据与本机路径，保护本机专用配置。详情显示声明按字段合并。显式编辑优先于无字段版本的旧快照，同一字段以时间、设备标识裁决，其他偏好继续按命名空间合并。
    - `PlaybackHistorySyncSlice`（`playback_history_slice`）：基于 `PlaybackRecordDao.listAllWithTombstones()` 执行跨数据源聚类、完播态单调合并、最大观看进度保留及软删除墓碑裁决。
-   - `LibraryCatalogSyncSlice`（`library_catalog_slice`）：基于 `WorkDao` 与媒体库完整表集同步作品、合集编组、标签、人工锁定态与忽略目录，严格遵守 `ArtworkRef.localCustom -> null` 序列化铁律。同一物理变体发生跨作品归属冲突时，人工归属锁优先，同锁态按有效时间、设备标识及作品标识确定性裁决；作品归属、分集引用（包括未绑定状态）、映射锁与归属版本取自胜方，避免跨作品误挂和旧快照反转归属。同一作品内的分集映射冲突以人工映射锁优先，未锁定的空映射不覆盖有效分集；同优先级按版本、设备及分集语义槽位确定性裁决，并同步胜方版本，显式锁定的空映射保持原值。
+   - `LibraryCatalogSyncSlice`（`library_catalog_slice`）：基于 `WorkDao` 与媒体库完整表集同步作品、合集编组、标签、人工锁定态与忽略目录，严格遵守 `ArtworkRef.localCustom -> null` 序列化铁律。同一物理变体发生跨作品归属冲突时，人工归属锁优先，同锁态按有效时间、设备标识及作品标识确定性裁决；作品归属、分集引用（包括未绑定状态）、映射锁与归属版本取自胜方，避免跨作品误挂和旧快照反转归属。同一作品内的分集映射冲突以人工映射锁优先，未锁定的空映射不覆盖有效分集；同优先级按版本、设备及分集语义槽位确定性裁决，并同步胜方版本，显式锁定的空映射保持原值。变体删除及恢复以有效版本裁决，同时间删除优先，胜方的关系和锁定态成组应用；父作品墓碑不得覆盖已经迁入其他有效作品的文件，双向同步均按最终父作品状态保护新归属。
    - 外部切片热插拔：通过 `FeatureSyncDependencies.extraSlices` 动态接入其他业务模块切片，零跨包导入。
 2. **本地 `.konata` 备份与干跑预览恢复（`KonataBackupService`）**
    - 按勾选切片打包为带 `schemaVersion`、`deviceId`、`SHA-256` 校验和与切片清单的自描述压缩归档；

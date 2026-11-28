@@ -1191,6 +1191,158 @@ void main() {
       });
     }
 
+    for (final overwrite in [false, true]) {
+      for (final invalid in ['跨作品分集', '缺失分集', '已删除分集']) {
+        test('目录预览拒绝$invalid（覆盖恢复：$overwrite）', () async {
+          const work = WorkId.trusted('work-a');
+          const otherWork = WorkId.trusted('work-b');
+          const episode = EpisodeId.trusted('episode-a');
+          const otherEpisode = EpisodeId.trusted('episode-b');
+          const source = SourceId.trusted('source');
+          const variant = VariantId.trusted('variant');
+          dbA.library.mediaSources.upsert(
+            const MediaSourceRecord(
+              id: source,
+              kind: MediaSourceKind.local,
+              label: '隔离来源',
+              location: 'D:/readonly',
+            ),
+          );
+          for (final id in [work, otherWork]) {
+            dbA.library.works.upsert(WorkRecord(id: id, title: id.value));
+          }
+          dbA.library.episodes.upsert(
+            const EpisodeRecord(
+              id: episode,
+              workId: work,
+              seasonNumber: 1,
+              episodeNumber: 1,
+            ),
+          );
+          dbA.library.episodes.upsert(
+            const EpisodeRecord(
+              id: otherEpisode,
+              workId: otherWork,
+              seasonNumber: 1,
+              episodeNumber: 1,
+            ),
+          );
+          dbA.library.mediaVariants.upsert(
+            const MediaVariantRecord(
+              id: variant,
+              workId: work,
+              episodeId: episode,
+              sourceId: source,
+              relativePath: 'A/01.mkv',
+              fileName: '01.mkv',
+              fileSize: 100,
+              updatedAtMs: 2000,
+            ),
+          );
+          dbB.library.works.upsert(
+            const WorkRecord(id: WorkId.trusted('local-kept'), title: '本机作品'),
+          );
+          final remote = await sliceA.exportSlice(localDeviceId: 'dev-a');
+          final local = await sliceB.exportSlice(localDeviceId: 'dev-b');
+          final bad = SyncSlicePayload(
+            sliceId: remote.sliceId,
+            schemaVersion: remote.schemaVersion,
+            exportedAtMs: remote.exportedAtMs,
+            sourceDeviceId: remote.sourceDeviceId,
+            data: {
+              ...remote.data,
+              'variants': [
+                for (final raw in remote.data['variants'] as List)
+                  {
+                    ...SyncSanitizer.coerceStringKeyMap(raw),
+                    'episodeId': switch (invalid) {
+                      '跨作品分集' => 'episode-b',
+                      '缺失分集' => 'missing-episode',
+                      _ => 'episode-a',
+                    },
+                  },
+              ],
+              if (invalid == '已删除分集')
+                'episodes': [
+                  for (final raw in remote.data['episodes'] as List)
+                    {
+                      ...SyncSanitizer.coerceStringKeyMap(raw),
+                      if (SyncSanitizer.coerceStringKeyMap(raw)['id'] ==
+                          'episode-a') ...{
+                        'updatedAtMs': 3000,
+                        'deletedAtMs': 3000,
+                      },
+                    },
+                ],
+            },
+          );
+          expect(
+            () => overwrite
+                ? sliceB.planOverwrite(local: local, remote: bad)
+                : sliceB.planMerge(local: local, remote: bad),
+            throwsFormatException,
+          );
+          expect(
+            (await sliceB.exportSlice(localDeviceId: 'dev-b')).data,
+            local.data,
+          );
+        });
+      }
+    }
+
+    test('两份合法目录合并后不得产生指向分集墓碑的活跃变体', () async {
+      const work = WorkId.trusted('work');
+      const episode = EpisodeId.trusted('episode');
+      const source = SourceId.trusted('source');
+      for (final db in [dbA.library, dbB.library]) {
+        db.mediaSources.upsert(
+          const MediaSourceRecord(
+            id: source,
+            kind: MediaSourceKind.local,
+            label: '隔离来源',
+            location: 'D:/readonly',
+          ),
+        );
+        db.works.upsert(const WorkRecord(id: work, title: '作品'));
+        db.episodes.upsert(
+          const EpisodeRecord(
+            id: episode,
+            workId: work,
+            seasonNumber: 1,
+            episodeNumber: 1,
+            updatedAtMs: 1000,
+          ),
+        );
+      }
+      dbB.library.mediaVariants.upsert(
+        const MediaVariantRecord(
+          id: VariantId.trusted('variant'),
+          workId: work,
+          episodeId: episode,
+          sourceId: source,
+          relativePath: 'A/01.mkv',
+          fileName: '01.mkv',
+          fileSize: 100,
+          updatedAtMs: 2000,
+        ),
+      );
+      dbA.library.episodes.softDelete(
+        episode,
+        deletedAtMs: 3000,
+        sourceDeviceId: 'dev-a',
+      );
+      final remote = await sliceA.exportSlice(localDeviceId: 'dev-a');
+      final local = await sliceB.exportSlice(localDeviceId: 'dev-b');
+      expect(
+        () => sliceB.planMerge(local: local, remote: remote),
+        throwsFormatException,
+      );
+      expect(
+        (await sliceB.exportSlice(localDeviceId: 'dev-b')).data,
+        local.data,
+      );
+    });
+
     test('旧端仅发送作品墓碑时收敛本机子关系并保持同系列其他作品', () async {
       const work = WorkId.trusted('deleted-parent');
       const sibling = WorkId.trusted('kept-parent');

@@ -128,6 +128,7 @@ final class LibraryCatalogSyncSlice
   }) {
     final localCatalog = _parseCatalog(local.data);
     final remoteCatalog = _parseCatalog(remote.data);
+    _validateCatalogEpisodeRelations(remoteCatalog);
 
     var insertCount = 0;
     var updateCount = 0;
@@ -490,6 +491,12 @@ final class LibraryCatalogSyncSlice
       }
     }
 
+    _validateVariantEpisodeRelations(
+      localVarById.values,
+      localEpById,
+      localWorkById,
+    );
+
     // 用合并后的最终归属计算父墓碑级联；预览与实际写入采用同一批作品。
     final reconcileWorkIds = <String>{};
     final activeLocalEpisodes = <String>{
@@ -556,6 +563,7 @@ final class LibraryCatalogSyncSlice
   }) {
     final localCatalog = _parseCatalog(local.data);
     final remoteCatalog = _parseCatalog(remote.data);
+    _validateCatalogEpisodeRelations(remoteCatalog);
 
     final localSourceById = <String, SyncLibrarySourceItem>{
       for (final s in localCatalog.sources) s.id: s,
@@ -681,6 +689,38 @@ final class LibraryCatalogSyncSlice
     }
     applyLibraryCatalogTransaction(db, handle, tx, data);
     return SyncApplyCompletion.completed;
+  }
+
+  static void _validateCatalogEpisodeRelations(_ParsedCatalog catalog) {
+    _validateVariantEpisodeRelations(
+      catalog.variants,
+      {for (final ep in catalog.episodes) ep.id: ep},
+      {for (final work in catalog.works) work.id: work},
+    );
+  }
+
+  static void _validateVariantEpisodeRelations(
+    Iterable<SyncLibraryVariantItem> variants,
+    Map<String, SyncLibraryEpisodeItem> episodes,
+    Map<String, SyncLibraryWorkItem> works,
+  ) {
+    for (final variant in variants) {
+      // 已删除的关系由墓碑保留；父作品墓碑的遗留子项随后统一收敛。
+      if (variant.isDeleted || works[variant.workId]?.isDeleted == true) {
+        continue;
+      }
+      if (!works.containsKey(variant.workId)) {
+        throw const FormatException('目录变体引用了不存在的作品');
+      }
+      final episodeId = variant.episodeId;
+      if (episodeId == null || episodeId.isEmpty) continue;
+      final episode = episodes[episodeId];
+      if (episode == null ||
+          episode.isDeleted ||
+          episode.workId != variant.workId) {
+        throw const FormatException('目录变体引用了无效或非所属作品分集');
+      }
+    }
   }
 
   static _ParsedCatalog _parseCatalog(Map<String, Object?> data) {

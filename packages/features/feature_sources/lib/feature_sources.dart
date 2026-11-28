@@ -32,6 +32,8 @@ export 'src/state/source_scrape_controller.dart'
 export 'src/state/sources_controller.dart'
     show
         SourceActionResult,
+        SourceDeletionCleanupStep,
+        SourceDeletionResult,
         SourceDirectoryBrowseSession,
         SourceLibraryStats,
         SourceTestResult,

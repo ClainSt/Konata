@@ -18,13 +18,39 @@ Future<T?> showKonataGlassDialog<T>({
   bool barrierDismissible = true,
 }) {
   final isDark = Theme.of(context).brightness == Brightness.dark;
-  return showDialog<T>(
-    context: context,
-    barrierDismissible: barrierDismissible,
-    barrierColor: KonataTheme.glassDialogBarrier(isDark),
-    animationStyle: KonataOverlayStyle.animationStyle(context),
-    builder: builder,
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final style = KonataOverlayStyle.animationStyle(context);
+  return navigator.push<T>(
+    _KonataGlassDialogRoute<T>(
+      context: context,
+      builder: builder,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+      barrierDismissible: barrierDismissible,
+      barrierColor: KonataTheme.glassDialogBarrier(isDark),
+      animationStyle: style,
+      exitDuration: style.reverseDuration ?? KonataOverlayStyle.exitDuration,
+      traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
+    ),
   );
+}
+
+/// 保留标准弹窗路由的焦点、安全区和主题捕获，明确双向时长契约。
+final class _KonataGlassDialogRoute<T> extends DialogRoute<T> {
+  _KonataGlassDialogRoute({
+    required super.context,
+    required super.builder,
+    required super.themes,
+    required super.barrierDismissible,
+    required super.barrierColor,
+    required super.animationStyle,
+    required super.traversalEdgeBehavior,
+    required this.exitDuration,
+  });
+
+  final Duration exitDuration;
+
+  @override
+  Duration get reverseTransitionDuration => exitDuration;
 }
 
 /// 全站统一毛玻璃底部抽屉呼出入口（供窄屏折叠动作、筛选排序与播放队列共用，支持顶部横条跟手下拉与模态侧滑返回）。

@@ -5,7 +5,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 void main() {
   for (final reduced in [false, true]) {
     testWidgets('公共弹窗实际进退时长与遮罩行为：$reduced', (tester) async {
-      var results = <bool?>[];
+      final results = <bool?>[];
       var dismissible = false;
       final rootKey = GlobalKey<NavigatorState>();
       final nestedKey = GlobalKey<NavigatorState>();

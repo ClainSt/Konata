@@ -84,29 +84,17 @@ class WorkManagementController {
   ///
   /// 若 [ignoreFolderOnRescan] 为 `true`，同步将其所有版本所在目录加入媒体源忽略目录清单，
   /// 防止后续增量扫描再次将已删除目录自动刮入库。
-  Future<void> deleteWork(
+  Future<WorkRemovalResult> deleteWork(
     String workId, {
     bool ignoreFolderOnRescan = false,
-  }) async {
-    final now = _nowMs();
-    final ignoredSources = _repository.deleteWorkRelations(
-      workId,
-      ignoreFolderOnRescan: ignoreFolderOnRescan,
-    );
-    await _repository.clearScrapeCandidates(workId);
-    await photosStorage.deleteWorkPhotos(workId);
-
-    for (final sourceId in ignoredSources) {
-      eventBus.publish(
-        MediaSourceChangedEvent(
-          sourceId: SourceId.trusted(sourceId),
-          reason: 'ignored_folder_added',
-          occurredAtMs: now,
-        ),
-      );
-    }
-    _publishWorkChanged(workId, 'deleted');
-  }
+  }) => WorkRemovalService.remove(
+    repository: _repository,
+    deleteWorkPhotos: photosStorage.deleteWorkPhotos,
+    eventBus: eventBus,
+    workId: workId,
+    ignoreFolderOnRescan: ignoreFolderOnRescan,
+    occurredAtMs: _nowMs(),
+  );
 
   /// 将源作品 [sourceWorkId] 下全部物理文件与分集合并至 [targetWorkId] 并写入归属锁。
   ///

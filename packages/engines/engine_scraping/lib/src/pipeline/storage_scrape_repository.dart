@@ -347,12 +347,14 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
   }
 
   /// 忽略目录与作品及子关系墓碑必须一起提交，避免删除失败后仍被跳过扫描。
-  Set<String> deleteWorkRelations(
+  @override
+  Set<String>? deleteWorkRelations(
     String workId, {
     required bool ignoreFolderOnRescan,
   }) {
     _requireSynchronousRelationEdit();
     return _lib.engine.runTransaction((tx) {
+      if (_readWork(workId) == null) return null;
       final now = _nowMs();
       final ignoredPairs = <(String, String)>{};
       if (ignoreFolderOnRescan) {

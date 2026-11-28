@@ -287,13 +287,30 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       case 'delete':
         final confirm = await showDeleteWorkDialog(context, work: work);
         if (!mounted || confirm == null) return;
-        await mgmt.deleteWork(
-          work.id,
-          ignoreFolderOnRescan: confirm.ignoreFolderOnRescan,
-        );
+        final WorkRemovalResult outcome;
+        try {
+          outcome = await mgmt.deleteWork(
+            work.id,
+            ignoreFolderOnRescan: confirm.ignoreFolderOnRescan,
+          );
+        } catch (_) {
+          if (mounted) {
+            showKonataToast(context, '移除失败，作品索引未变更。', isError: true);
+          }
+          return;
+        }
         await libraryController.reload();
         if (!mounted) return;
-        showKonataToast(context, '已从媒体库移除「${work.title}」（磁盘源文件已保留）');
+        if (!outcome.removed) return;
+        if (!outcome.followUpComplete) {
+          showKonataToast(
+            context,
+            '作品索引已移除，原始媒体文件未受影响。部分本地缓存清理未完成。',
+            isError: true,
+          );
+        } else {
+          showKonataToast(context, '已从媒体库移除「${work.title}」（磁盘源文件已保留）');
+        }
     }
   }
 

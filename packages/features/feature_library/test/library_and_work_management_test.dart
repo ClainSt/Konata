@@ -507,6 +507,92 @@ void main() {
     expect(videoFile.readAsStringSync(), 'do-not-delete-user-media');
   });
 
+  for (final fault in ['cache', 'photos', 'both']) {
+    test('媒体库移除独立清理失败不阻断事件：$fault', () async {
+      final cacheFails = fault != 'photos';
+      final photosFail = fault != 'cache';
+      final repo = StorageScrapeRepository(db);
+      await repo.upsertWork(const Work(id: 'w_cleanup', title: '测试清理'));
+      await repo.saveScrapeCandidates('w_cleanup', const [
+        ScrapeCandidateSummary(
+          workId: 'w_cleanup',
+          tmdbId: 100,
+          mediaType: TmdbMediaType.tv,
+          title: '测试清理',
+          score: .95,
+          rank: 1,
+          reasons: ['title_exact'],
+        ),
+      ]);
+      await photos.writeArtwork(
+        workId: 'w_cleanup',
+        subfolder: PhotoSubfolder.posters,
+        cacheKey: 'poster.jpg',
+        bytes: Uint8List.fromList([1, 2, 3]),
+        title: '测试清理',
+      );
+      var evictionCalls = 0;
+      final managedPhotos = PhotosStorage(
+        storageRoot: storageRoot,
+        onEvictImageFile: (_) async {
+          evictionCalls++;
+          if (photosFail) throw StateError('注入受管图片清理失败');
+        },
+      );
+      final mgmt = WorkManagementController(
+        databases: db,
+        storageRoot: storageRoot,
+        scopedPrefs: prefs,
+        eventBus: eventBus,
+        httpClient: _FakeHttpClient(),
+        photosStorage: managedPhotos,
+        nowMs: () => 99999,
+      );
+      final events = <LibraryWorkChangedEvent>[];
+      final sub = eventBus.on<LibraryWorkChangedEvent>().listen(events.add);
+      addTearDown(sub.cancel);
+      if (cacheFails) {
+        db.cache.engine.execute("""
+          CREATE TRIGGER reject_library_cache BEFORE DELETE ON scrape_candidates
+          WHEN OLD.work_id = 'w_cleanup'
+          BEGIN SELECT RAISE(ABORT, '注入候选清理失败'); END;
+        """);
+      }
+      final result = await mgmt.deleteWork('w_cleanup');
+      expect(result.removed, isTrue);
+      expect(result.followUpComplete, isFalse);
+      expect(result.followUpFailures, {
+        if (cacheFails) WorkRemovalFollowUp.scrapeCandidates,
+        if (photosFail) WorkRemovalFollowUp.photos,
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(await repo.findWorkById('w_cleanup'), isNull);
+      expect(
+        await repo.getScrapeCandidates('w_cleanup'),
+        hasLength(cacheFails ? 1 : 0),
+      );
+      expect(
+        await photos.readArtwork(
+          workId: 'w_cleanup',
+          subfolder: PhotoSubfolder.posters,
+          cacheKey: 'poster.jpg',
+          title: '测试清理',
+        ),
+        photosFail ? isNotNull : isNull,
+      );
+      expect(events.map((event) => event.reason), ['deleted']);
+      expect(evictionCalls, 1);
+      final repeated = await mgmt.deleteWork(
+        'w_cleanup',
+        ignoreFolderOnRescan: true,
+      );
+      expect(repeated.removed, isFalse);
+      await Future<void>.delayed(Duration.zero);
+      expect(events, hasLength(1));
+      expect(evictionCalls, 1);
+    });
+  }
+
   test('作品合并途中写入失败时所有关系和锁定状态原子回滚', () async {
     final repo = StorageScrapeRepository(db, nowMs: () => 100);
     await repo.upsertMediaSource(

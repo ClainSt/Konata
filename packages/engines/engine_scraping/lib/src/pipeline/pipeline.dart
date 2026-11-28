@@ -20,3 +20,4 @@ export 'series_auto_linker.dart';
 export 'storage_scrape_repository.dart';
 export 'work_artwork_storage.dart';
 export 'work_directory_sync_service.dart';
+export 'work_removal_service.dart';

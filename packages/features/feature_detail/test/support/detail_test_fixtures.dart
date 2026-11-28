@@ -914,7 +914,6 @@ final class DetailTestHarness {
     );
     final actionsService = DetailWorkActionsService(
       repository: repository,
-      databases: databases,
       photosStorage: photosStorage,
       domainEventBus: domainEventBus,
       tmdbService: tmdb,

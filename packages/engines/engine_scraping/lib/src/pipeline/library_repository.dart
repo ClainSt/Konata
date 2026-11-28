@@ -6,6 +6,25 @@ import '../models/series_group.dart';
 import '../models/tmdb_models.dart';
 import '../models/work.dart';
 
+/// 同一资料库事务内读取的原作品与目标作品快照。
+typedef WorkMergeSnapshot = ({
+  Work source,
+  Work target,
+  List<Episode> sourceEpisodes,
+  List<MediaVariant> sourceVariants,
+  List<Episode> targetEpisodes,
+  List<MediaVariant> targetVariants,
+});
+
+/// 迁移计划仅描述资料库关系，不包含跨库或文件操作。
+typedef WorkRelationMergePlan = ({
+  Work target,
+  List<Episode> episodes,
+  List<MediaVariant> variants,
+  List<String> retiredEpisodeIds,
+  bool retireSource,
+});
+
 /// 媒体库核心持久化仓储抽象接口（纯 Dart 领域端口，隔离具体 SQLite DAO 实现）。
 abstract interface class LibraryRepository {
   /// 新增或更新媒体源元数据。
@@ -89,6 +108,22 @@ abstract interface class LibraryRepository {
     required Set<String> activeWorkIds,
     required Set<String> activeVariantIds,
     List<String> scopedRoots = const [],
+  });
+
+  /// 在同一同步事务内生成并提交作品关系迁移计划。
+  WorkRelationMergePlan applyWorkMerge({
+    required String sourceWorkId,
+    required String targetWorkId,
+    required WorkRelationMergePlan Function(WorkMergeSnapshot) plan,
+  });
+
+  /// 资料库归属提交后，在独立用户库事务内迁移对应版本的历史。
+  /// 返回 false 表示仍有无法映射的历史保留在原作品，不能静默删除。
+  bool migrateWorkPlaybackHistory({
+    required String sourceWorkId,
+    required String targetWorkId,
+    required Map<String, Episode?> movedVariantEpisodes,
+    required bool sourceRetired,
   });
 
   /// 写入或刷新单集播放历史与精确到秒的观看进度。

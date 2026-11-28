@@ -119,6 +119,9 @@ class HybridMatchRequest {
   final Map<String, ({int season, int episode})>? customSlotsByVariantId;
 }
 
+/// 资料库提交后仍需独立执行的步骤。
+enum WorkMergeFollowUp { playbackHistory, scrapeCandidates, photos }
+
 /// 合并或迁移操作的可观测执行结果。
 class WorkMergeOutcome {
   /// 创建合并结果实体。
@@ -127,6 +130,7 @@ class WorkMergeOutcome {
     required this.movedVariantCount,
     required this.sourceWorkDeleted,
     this.sourceWorkId,
+    this.followUpFailures = const {},
   });
 
   /// 合并后的目标作品实体。
@@ -140,6 +144,12 @@ class WorkMergeOutcome {
 
   /// 原作品主键。
   final String? sourceWorkId;
+
+  /// 未完成的独立后置步骤；不意味着已提交的归属关系回滚。
+  final Set<WorkMergeFollowUp> followUpFailures;
+
+  /// 归属提交后的后置步骤是否全部完成。
+  bool get followUpComplete => followUpFailures.isEmpty;
 }
 
 /// 并入已有作品时的视频分类归属模式。

@@ -7,54 +7,23 @@ import 'detail_edit_models.dart';
 
 /// 作品合并、文件拆分归档、双源混合绑定及纯 `Bangumi` 绑定底层执行助手（零 Riverpod）。
 abstract final class DetailWorkMergeHelper {
-  /// 将整部作品或指定变体迁移至已有作品并整理剧集与播放记录。
+  /// 将整部作品迁移至已有作品。
   static Future<WorkMergeOutcome> mergeWorkIntoExisting({
     required LibraryRepository repository,
     required PhotosStorage photosStorage,
     required String sourceWorkId,
     required String targetWorkId,
     EpisodeCategory? forceCategory,
-  }) async {
-    if (sourceWorkId == targetWorkId) {
-      throw ArgumentError('源作品与目标作品不能相同');
-    }
-    final sourceWork = await repository.findWorkById(sourceWorkId);
-    if (sourceWork == null) {
-      throw StateError('待合并原作品不存在: $sourceWorkId');
-    }
-    final targetWork = await repository.findWorkById(targetWorkId);
-    if (targetWork == null) {
-      throw StateError('目标作品不存在: $targetWorkId');
-    }
+  }) => _transferVariantsToTarget(
+    repository: repository,
+    photosStorage: photosStorage,
+    sourceWorkId: sourceWorkId,
+    targetWorkId: targetWorkId,
+    forceCategory: forceCategory,
+    avoidExtraSlotCollision: true,
+  );
 
-    final sourceVariants = await repository.getVariantsByWork(sourceWorkId);
-    final outcome = await _transferVariantsToTarget(
-      repository: repository,
-      sourceWorkId: sourceWorkId,
-      targetWork: targetWork,
-      variantsToMove: sourceVariants,
-      forceCategory: forceCategory,
-      avoidExtraSlotCollision: true,
-    );
-    await photosStorage.mergeWorkPhotos(
-      sourceWorkId: sourceWorkId,
-      targetWorkId: outcome.targetWork.id,
-      targetTitle: outcome.targetWork.title,
-    );
-    await repository.clearScrapeCandidates(sourceWorkId);
-    await repository.deleteOrphanEpisodes(sourceWorkId);
-    if (!outcome.sourceWorkDeleted) {
-      await repository.deleteWork(sourceWorkId);
-    }
-    return WorkMergeOutcome(
-      targetWork: outcome.targetWork,
-      movedVariantCount: sourceVariants.length,
-      sourceWorkDeleted: true,
-      sourceWorkId: sourceWorkId,
-    );
-  }
-
-  /// 将勾选的物理文件迁移至库内其他作品，若原条目无剩余文件则自动清理空壳。
+  /// 将勾选的物理文件迁移至库内其他作品。
   static Future<WorkMergeOutcome> moveVariantsToExistingWork({
     required LibraryRepository repository,
     required PhotosStorage photosStorage,
@@ -62,40 +31,15 @@ abstract final class DetailWorkMergeHelper {
     required List<String> variantIds,
     required String targetWorkId,
     required EpisodeCategory targetCategory,
-  }) async {
-    if (sourceWorkId == targetWorkId) {
-      throw ArgumentError('不能迁移至当前所属作品');
-    }
-    final targetWork = await repository.findWorkById(targetWorkId);
-    if (targetWork == null) {
-      throw StateError('目标作品不存在: $targetWorkId');
-    }
-    final sourceVariants = await repository.getVariantsByWork(sourceWorkId);
-    final idSet = variantIds.toSet();
-    final selected = sourceVariants
-        .where((v) => idSet.contains(v.id))
-        .toList(growable: false);
-    if (selected.isEmpty) {
-      throw StateError('未选中有效的物理媒体文件');
-    }
-    final outcome = await _transferVariantsToTarget(
-      repository: repository,
-      sourceWorkId: sourceWorkId,
-      targetWork: targetWork,
-      variantsToMove: selected,
-      forceCategory: targetCategory,
-      avoidExtraSlotCollision: targetCategory == EpisodeCategory.extra,
-    );
-    if (outcome.sourceWorkDeleted) {
-      await photosStorage.mergeWorkPhotos(
-        sourceWorkId: sourceWorkId,
-        targetWorkId: outcome.targetWork.id,
-        targetTitle: outcome.targetWork.title,
-      );
-      await photosStorage.deleteWorkPhotos(sourceWorkId);
-    }
-    return outcome;
-  }
+  }) => _transferVariantsToTarget(
+    repository: repository,
+    photosStorage: photosStorage,
+    sourceWorkId: sourceWorkId,
+    targetWorkId: targetWorkId,
+    selectedVariantIds: variantIds.toSet(),
+    forceCategory: targetCategory,
+    avoidExtraSlotCollision: targetCategory == EpisodeCategory.extra,
+  );
 
   /// 绑定作品为纯 `Bangumi` 独立条目（无需 `TMDB`）并加锁。
   static Future<Work> bindWorkBangumiOnly({
@@ -322,10 +266,9 @@ abstract final class DetailWorkMergeHelper {
   }) async {
     await ReleaseGroups.prepare();
     final variants = await repository.getVariantsByWork(work.id);
-    final videoVariants = variants
-        .where((v) => v.assetKind == AssetKind.video)
-        .toList()
-      ..sort((a, b) => a.relativePath.compareTo(b.relativePath));
+    final videoVariants =
+        variants.where((v) => v.assetKind == AssetKind.video).toList()
+          ..sort((a, b) => a.relativePath.compareTo(b.relativePath));
     if (videoVariants.isEmpty) return;
 
     final mainBgmBySort = <int, BangumiEpisodeEntry>{
@@ -379,10 +322,9 @@ abstract final class DetailWorkMergeHelper {
   }) async {
     await ReleaseGroups.prepare();
     final variants = await repository.getVariantsByWork(work.id);
-    final videoVariants = variants
-        .where((v) => v.assetKind == AssetKind.video)
-        .toList()
-      ..sort((a, b) => a.relativePath.compareTo(b.relativePath));
+    final videoVariants =
+        variants.where((v) => v.assetKind == AssetKind.video).toList()
+          ..sort((a, b) => a.relativePath.compareTo(b.relativePath));
     if (videoVariants.isEmpty) return;
 
     final tmdbEpByNum = <int, TmdbEpisodeDetail>{
@@ -431,229 +373,272 @@ abstract final class DetailWorkMergeHelper {
 
   static Future<WorkMergeOutcome> _transferVariantsToTarget({
     required LibraryRepository repository,
+    required PhotosStorage photosStorage,
     required String sourceWorkId,
-    required Work targetWork,
-    required List<MediaVariant> variantsToMove,
+    required String targetWorkId,
+    Set<String>? selectedVariantIds,
     EpisodeCategory? forceCategory,
     required bool avoidExtraSlotCollision,
   }) async {
     await ReleaseGroups.prepare();
-    final sourceEpisodes = await repository.getEpisodesByWork(sourceWorkId);
-    final targetEpisodes = await repository.getEpisodesByWork(targetWork.id);
-    final targetVariants = await repository.getVariantsByWork(targetWork.id);
-    final sourcePlaybacks = await repository.getPlaybacksByWork(sourceWorkId);
-    final targetPlaybacks = await repository.getPlaybacksByWork(targetWork.id);
-
-    final sourceEpById = <String, Episode>{
-      for (final ep in sourceEpisodes) ep.id: ep,
-    };
-    final targetEpByKey = <String, Episode>{
-      for (final ep in targetEpisodes)
-        _episodeSlotKey(
-          ep.category,
-          ep.seasonNumber,
-          ep.episodeNumber,
-          ep.extraType,
-        ): ep,
-    };
-    final occupiedEpIds = <String>{
-      for (final v in targetVariants)
-        if (v.episodeId != null) v.episodeId!,
-    };
-
-    final nextMainEpBySeason = <int, int>{};
-    final nextExtraEpByKind = <ExtraKind, int>{};
-    for (final ep in targetEpisodes) {
-      final epNum = ep.episodeNumber ?? 0;
-      if (ep.category == EpisodeCategory.main) {
-        final prev = nextMainEpBySeason[ep.seasonNumber] ?? 0;
-        if (epNum > prev) nextMainEpBySeason[ep.seasonNumber] = epNum;
-      } else {
-        final kind = ep.extraType ?? ExtraKind.sp;
-        final prev = nextExtraEpByKind[kind] ?? 0;
-        if (epNum > prev) nextExtraEpByKind[kind] = epNum;
-      }
-    }
-
-    final sorted = List<MediaVariant>.of(variantsToMove)
-      ..sort(
-        (a, b) =>
-            a.relativePath.toLowerCase().compareTo(b.relativePath.toLowerCase()),
-      );
-    final oldToNewEpisode = <String, Episode>{};
-
-    for (final variant in sorted) {
-      if (variant.assetKind != AssetKind.video) {
-        await repository.upsertMediaVariant(
-          variant.copyWith(
-            workId: targetWork.id,
-            clearEpisodeId: true,
-            workLocked: true,
-          ),
-        );
-        continue;
-      }
-
-      final oldEp = variant.episodeId != null
-          ? sourceEpById[variant.episodeId!]
-          : null;
-      final destCategory =
-          forceCategory ?? (oldEp?.category ?? EpisodeCategory.main);
-
-      late final int destSeason;
-      late final int destEpNum;
-      int? destEpEnd;
-      ExtraKind? destExtraKind;
-
-      if (destCategory == EpisodeCategory.extra) {
-        destSeason = 0;
-        destExtraKind = _resolveExtraKindForVariant(variant, oldEp);
-        final candidateNum = (oldEp?.category == EpisodeCategory.extra
-            ? oldEp?.episodeNumber
-            : null);
-        final candidateKey = candidateNum != null && candidateNum > 0
-            ? _episodeSlotKey(
-                EpisodeCategory.extra,
-                0,
-                candidateNum,
-                destExtraKind,
-              )
-            : null;
-        final collides =
-            candidateKey != null &&
-            avoidExtraSlotCollision &&
-            targetEpByKey[candidateKey] != null &&
-            occupiedEpIds.contains(targetEpByKey[candidateKey]!.id);
-        if (candidateNum == null || candidateNum <= 0 || collides) {
-          final next = (nextExtraEpByKind[destExtraKind] ?? 0) + 1;
-          nextExtraEpByKind[destExtraKind] = next;
-          destEpNum = next;
-        } else {
-          destEpNum = candidateNum;
-          final prev = nextExtraEpByKind[destExtraKind] ?? 0;
-          if (destEpNum > prev) nextExtraEpByKind[destExtraKind] = destEpNum;
-        }
-      } else {
-        final preferredSeason =
-            targetWork.matchedSeason ??
-            ((oldEp != null && oldEp.seasonNumber > 0)
-                ? oldEp.seasonNumber
-                : 1);
-        destSeason = preferredSeason <= 0 ? 1 : preferredSeason;
-        final canKeepNum =
-            oldEp?.category == EpisodeCategory.main &&
-            oldEp?.episodeNumber != null &&
-            oldEp!.episodeNumber! > 0;
-        if (canKeepNum) {
-          destEpNum = oldEp.episodeNumber!;
-          destEpEnd = oldEp.episodeNumberEnd;
-          final prev = nextMainEpBySeason[destSeason] ?? 0;
-          final coveredMax = destEpEnd ?? destEpNum;
-          if (coveredMax > prev) nextMainEpBySeason[destSeason] = coveredMax;
-        } else {
-          final next = (nextMainEpBySeason[destSeason] ?? 0) + 1;
-          nextMainEpBySeason[destSeason] = next;
-          destEpNum = next;
-        }
-      }
-
-      final key = _episodeSlotKey(
-        destCategory,
-        destSeason,
-        destEpNum,
-        destExtraKind,
-      );
-      var targetEp = targetEpByKey[key];
-      if (targetEp == null) {
-        final title =
-            (oldEp != null &&
-                oldEp.category == destCategory &&
-                (oldEp.title?.trim().isNotEmpty ?? false))
-            ? oldEp.title!.trim()
-            : (destCategory == EpisodeCategory.extra
-                  ? '${(destExtraKind?.name ?? 'SP').toUpperCase()} ${destEpNum.toString().padLeft(2, '0')}'
-                  : (destEpEnd != null
-                        ? '第 $destEpNum-$destEpEnd 话'
-                        : '第 $destEpNum 话'));
-        targetEp = Episode(
-          id: ScrapeWorkPersister.deterministicId('${targetWork.id}::$key'),
-          workId: targetWork.id,
-          seasonNumber: destSeason,
-          episodeNumber: destEpNum,
-          episodeNumberEnd: destCategory == EpisodeCategory.main
-              ? destEpEnd
-              : null,
-          category: destCategory,
-          extraType: destExtraKind,
-          title: title,
-          overview: oldEp?.category == destCategory ? oldEp?.overview : null,
-          stillPath: oldEp?.category == destCategory ? oldEp?.stillPath : null,
-        );
-        await repository.upsertEpisode(targetEp);
-        targetEpByKey[key] = targetEp;
-      }
-
-      occupiedEpIds.add(targetEp.id);
-      if (oldEp != null) {
-        oldToNewEpisode[oldEp.id] = targetEp;
-      }
-      await repository.upsertMediaVariant(
-        variant.copyWith(
-          workId: targetWork.id,
-          episodeId: targetEp.id,
-          workLocked: true,
-          mappingLocked: true,
-        ),
-      );
-    }
-
-    final targetPlaybackByEpId = <String, PlaybackRecord>{
-      for (final rec in targetPlaybacks) rec.episodeId: rec,
-    };
-    for (final record in sourcePlaybacks) {
-      final mappedEp = oldToNewEpisode[record.episodeId];
-      if (mappedEp == null) continue;
-      final existingTarget = targetPlaybackByEpId[mappedEp.id];
-      if (existingTarget != null &&
-          existingTarget.playedAt.isAfter(record.playedAt)) {
-        continue;
-      }
-      await repository.recordPlayback(
-        PlaybackRecord(
-          id: ScrapeWorkPersister.deterministicId(
-            '${targetWork.id}::${mappedEp.id}',
-          ),
-          workId: targetWork.id,
-          episodeId: mappedEp.id,
-          variantId: record.variantId,
-          seasonNumber: mappedEp.seasonNumber,
-          episodeNumber: mappedEp.episodeNumber,
-          episodeTitle: mappedEp.title ?? record.episodeTitle,
-          sourceType: record.sourceType,
-          playedAt: record.playedAt,
-          positionSeconds: record.positionSeconds,
-          durationSeconds: record.durationSeconds,
-          isCompleted: record.isCompleted,
-        ),
-      );
-    }
-
-    final remaining = await repository.getVariantsByWork(sourceWorkId);
-    var sourceDeleted = false;
-    if (remaining.isEmpty) {
-      await repository.clearScrapeCandidates(sourceWorkId);
-      await repository.deleteOrphanEpisodes(sourceWorkId);
-      await repository.deleteWork(sourceWorkId);
-      sourceDeleted = true;
-    } else {
-      await repository.deleteOrphanEpisodes(sourceWorkId);
-    }
-
-    return WorkMergeOutcome(
-      targetWork: (await repository.findWorkById(targetWork.id)) ?? targetWork,
-      movedVariantCount: sorted.length,
-      sourceWorkDeleted: sourceDeleted,
+    final movedVariantEpisodes = <String, Episode?>{};
+    final applied = repository.applyWorkMerge(
       sourceWorkId: sourceWorkId,
+      targetWorkId: targetWorkId,
+      plan: (snapshot) {
+        final sourceEpisodes = snapshot.sourceEpisodes;
+        final targetEpisodes = snapshot.targetEpisodes;
+        final targetVariants = snapshot.targetVariants;
+        final targetWork = snapshot.target;
+        final variantsToMove = snapshot.sourceVariants
+            .where(
+              (v) =>
+                  selectedVariantIds == null ||
+                  selectedVariantIds.contains(v.id),
+            )
+            .toList();
+        if (selectedVariantIds != null &&
+            (variantsToMove.isEmpty ||
+                variantsToMove.length != selectedVariantIds.length)) {
+          throw StateError('选中的文件归属已经变化，请重新选择');
+        }
+        final plannedEpisodes = <Episode>[];
+        final plannedVariants = <MediaVariant>[];
+        final sourceEpById = <String, Episode>{
+          for (final ep in sourceEpisodes) ep.id: ep,
+        };
+        final targetEpByKey = <String, Episode>{
+          for (final ep in targetEpisodes)
+            _episodeSlotKey(
+              ep.category,
+              ep.seasonNumber,
+              ep.episodeNumber,
+              ep.extraType,
+            ): ep,
+        };
+        final occupiedEpIds = <String>{
+          for (final v in targetVariants)
+            if (v.episodeId != null) v.episodeId!,
+        };
+
+        final nextMainEpBySeason = <int, int>{};
+        final nextExtraEpByKind = <ExtraKind, int>{};
+        for (final ep in targetEpisodes) {
+          final epNum = ep.episodeNumber ?? 0;
+          if (ep.category == EpisodeCategory.main) {
+            final prev = nextMainEpBySeason[ep.seasonNumber] ?? 0;
+            if (epNum > prev) nextMainEpBySeason[ep.seasonNumber] = epNum;
+          } else {
+            final kind = ep.extraType ?? ExtraKind.sp;
+            final prev = nextExtraEpByKind[kind] ?? 0;
+            if (epNum > prev) nextExtraEpByKind[kind] = epNum;
+          }
+        }
+
+        final sorted = List<MediaVariant>.of(variantsToMove)
+          ..sort(
+            (a, b) => a.relativePath.toLowerCase().compareTo(
+              b.relativePath.toLowerCase(),
+            ),
+          );
+
+        for (final variant in sorted) {
+          if (variant.assetKind != AssetKind.video) {
+            plannedVariants.add(
+              variant.copyWith(
+                workId: targetWork.id,
+                clearEpisodeId: true,
+                workLocked: true,
+              ),
+            );
+            movedVariantEpisodes[variant.id] = null;
+            continue;
+          }
+
+          final oldEp = variant.episodeId != null
+              ? sourceEpById[variant.episodeId!]
+              : null;
+          final destCategory =
+              forceCategory ?? (oldEp?.category ?? EpisodeCategory.main);
+
+          late final int destSeason;
+          late final int destEpNum;
+          int? destEpEnd;
+          ExtraKind? destExtraKind;
+
+          if (destCategory == EpisodeCategory.extra) {
+            destSeason = 0;
+            destExtraKind = _resolveExtraKindForVariant(variant, oldEp);
+            final candidateNum = (oldEp?.category == EpisodeCategory.extra
+                ? oldEp?.episodeNumber
+                : null);
+            final candidateKey = candidateNum != null && candidateNum > 0
+                ? _episodeSlotKey(
+                    EpisodeCategory.extra,
+                    0,
+                    candidateNum,
+                    destExtraKind,
+                  )
+                : null;
+            final collides =
+                candidateKey != null &&
+                avoidExtraSlotCollision &&
+                targetEpByKey[candidateKey] != null &&
+                occupiedEpIds.contains(targetEpByKey[candidateKey]!.id);
+            if (candidateNum == null || candidateNum <= 0 || collides) {
+              final next = (nextExtraEpByKind[destExtraKind] ?? 0) + 1;
+              nextExtraEpByKind[destExtraKind] = next;
+              destEpNum = next;
+            } else {
+              destEpNum = candidateNum;
+              final prev = nextExtraEpByKind[destExtraKind] ?? 0;
+              if (destEpNum > prev) {
+                nextExtraEpByKind[destExtraKind] = destEpNum;
+              }
+            }
+          } else {
+            final preferredSeason =
+                targetWork.matchedSeason ??
+                ((oldEp != null && oldEp.seasonNumber > 0)
+                    ? oldEp.seasonNumber
+                    : 1);
+            destSeason = preferredSeason <= 0 ? 1 : preferredSeason;
+            final canKeepNum =
+                oldEp?.category == EpisodeCategory.main &&
+                oldEp?.episodeNumber != null &&
+                oldEp!.episodeNumber! > 0;
+            if (canKeepNum) {
+              destEpNum = oldEp.episodeNumber!;
+              destEpEnd = oldEp.episodeNumberEnd;
+              final prev = nextMainEpBySeason[destSeason] ?? 0;
+              final coveredMax = destEpEnd ?? destEpNum;
+              if (coveredMax > prev) {
+                nextMainEpBySeason[destSeason] = coveredMax;
+              }
+            } else {
+              final next = (nextMainEpBySeason[destSeason] ?? 0) + 1;
+              nextMainEpBySeason[destSeason] = next;
+              destEpNum = next;
+            }
+          }
+
+          final key = _episodeSlotKey(
+            destCategory,
+            destSeason,
+            destEpNum,
+            destExtraKind,
+          );
+          var targetEp = targetEpByKey[key];
+          if (targetEp == null) {
+            final title =
+                (oldEp != null &&
+                    oldEp.category == destCategory &&
+                    (oldEp.title?.trim().isNotEmpty ?? false))
+                ? oldEp.title!.trim()
+                : (destCategory == EpisodeCategory.extra
+                      ? '${(destExtraKind?.name ?? 'SP').toUpperCase()} ${destEpNum.toString().padLeft(2, '0')}'
+                      : (destEpEnd != null
+                            ? '第 $destEpNum-$destEpEnd 话'
+                            : '第 $destEpNum 话'));
+            targetEp = Episode(
+              id: ScrapeWorkPersister.deterministicId('${targetWork.id}::$key'),
+              workId: targetWork.id,
+              seasonNumber: destSeason,
+              episodeNumber: destEpNum,
+              episodeNumberEnd: destCategory == EpisodeCategory.main
+                  ? destEpEnd
+                  : null,
+              category: destCategory,
+              extraType: destExtraKind,
+              title: title,
+              overview: oldEp?.category == destCategory
+                  ? oldEp?.overview
+                  : null,
+              stillPath: oldEp?.category == destCategory
+                  ? oldEp?.stillPath
+                  : null,
+            );
+            plannedEpisodes.add(targetEp);
+            targetEpByKey[key] = targetEp;
+          }
+
+          occupiedEpIds.add(targetEp.id);
+          movedVariantEpisodes[variant.id] = targetEp;
+          plannedVariants.add(
+            variant.copyWith(
+              workId: targetWork.id,
+              episodeId: targetEp.id,
+              workLocked: true,
+              mappingLocked: true,
+            ),
+          );
+        }
+
+        final movedIds = plannedVariants.map((v) => v.id).toSet();
+        final remaining = snapshot.sourceVariants
+            .where((v) => !movedIds.contains(v.id))
+            .toList();
+        final keptEpisodeIds = remaining.map((v) => v.episodeId).toSet();
+        return (
+          target: targetWork,
+          episodes: plannedEpisodes,
+          variants: plannedVariants,
+          retiredEpisodeIds: sourceEpisodes
+              .where((episode) => !keptEpisodeIds.contains(episode.id))
+              .map((episode) => episode.id)
+              .toList(),
+          retireSource: remaining.isEmpty,
+        );
+      },
+    );
+
+    // 资料库已提交。后置库或文件操作异常不能伪装成关系回滚。
+    final failures = <WorkMergeFollowUp>{};
+    Future<void> followUp(
+      WorkMergeFollowUp step,
+      Future<void> Function() action,
+    ) async {
+      try {
+        await action();
+      } catch (error) {
+        failures.add(step);
+        developer.log(
+          '作品归属已提交，后置步骤 ${step.name} 未完成：${error.runtimeType}',
+          name: 'konata.detail_work_merge_actions',
+        );
+      }
+    }
+
+    await followUp(WorkMergeFollowUp.playbackHistory, () async {
+      if (!repository.migrateWorkPlaybackHistory(
+        sourceWorkId: sourceWorkId,
+        targetWorkId: targetWorkId,
+        movedVariantEpisodes: movedVariantEpisodes,
+        sourceRetired: applied.retireSource,
+      )) {
+        failures.add(WorkMergeFollowUp.playbackHistory);
+      }
+    });
+    if (applied.retireSource) {
+      await followUp(
+        WorkMergeFollowUp.scrapeCandidates,
+        () => repository.clearScrapeCandidates(sourceWorkId),
+      );
+      await followUp(
+        WorkMergeFollowUp.photos,
+        () => photosStorage.mergeWorkPhotos(
+          sourceWorkId: sourceWorkId,
+          targetWorkId: targetWorkId,
+          targetTitle: applied.target.title,
+        ),
+      );
+    }
+    return WorkMergeOutcome(
+      targetWork: applied.target,
+      movedVariantCount: applied.variants.length,
+      sourceWorkDeleted: applied.retireSource,
+      sourceWorkId: sourceWorkId,
+      followUpFailures: Set.unmodifiable(failures),
     );
   }
 

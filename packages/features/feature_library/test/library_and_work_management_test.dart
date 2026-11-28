@@ -449,6 +449,32 @@ void main() {
     final priorVariant = db.library.mediaVariants.findById(
       const VariantId.trusted('var_del_1'),
     )!;
+    db.library.engine.execute("""
+      CREATE TRIGGER reject_delete_variant BEFORE UPDATE ON media_variants
+      WHEN NEW.id = 'var_del_1' AND NEW.deleted_at_ms IS NOT NULL
+      BEGIN SELECT RAISE(ABORT, '注入删除媒体墓碑失败'); END;
+    """);
+    await expectLater(
+      mgmt.deleteWork('w_del_1', ignoreFolderOnRescan: true),
+      throwsA(predicate((error) => error.toString().contains('注入删除媒体墓碑失败'))),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(await repo.getIgnoredFolders('src_del'), isEmpty);
+    expect(await repo.findWorkById('w_del_1'), isNotNull);
+    expect(await repo.getEpisodesByWork('w_del_1'), hasLength(1));
+    expect(await repo.getVariantsByWork('w_del_1'), hasLength(1));
+    expect(workEvents, isEmpty);
+    expect(
+      await photos.readArtwork(
+        workId: 'w_del_1',
+        subfolder: PhotoSubfolder.posters,
+        cacheKey: 'poster.jpg',
+        title: '测试删除',
+      ),
+      isNotNull,
+    );
+    expect(videoFile.readAsStringSync(), 'do-not-delete-user-media');
+    db.library.engine.execute('DROP TRIGGER reject_delete_variant');
     await mgmt.deleteWork('w_del_1', ignoreFolderOnRescan: true);
     await Future<void>.delayed(Duration.zero);
 
@@ -876,6 +902,30 @@ void main() {
     expect(await repo.findWorkById('w_mix'), isNotNull);
     final keepEps = await repo.getEpisodesByWork('w_keep');
     expect(keepEps.any((e) => e.category == EpisodeCategory.extra), isTrue);
+
+    List<Map<String, Object?>> snapshot() => [
+      for (final table in ['works', 'episodes', 'media_variants'])
+        for (final row in db.library.engine.select(
+          'SELECT * FROM $table ORDER BY id',
+        ))
+          Map<String, Object?>.from(row),
+    ];
+    final beforeSplit = snapshot();
+    db.library.engine.execute("""
+      CREATE TRIGGER reject_split_variant BEFORE UPDATE ON media_variants
+      WHEN NEW.id = 'var_m3' AND NEW.work_id <> 'w_mix'
+      BEGIN SELECT RAISE(ABORT, '注入拆包归属失败'); END;
+    """);
+    await expectLater(
+      mgmt.splitVariantsToIndependentWork(
+        sourceWorkId: 'w_mix',
+        variantIds: const <String>['var_m3'],
+        initialTitle: '外传 OVA',
+      ),
+      throwsA(predicate((error) => error.toString().contains('注入拆包归属失败'))),
+    );
+    expect(snapshot(), beforeSplit);
+    db.library.engine.execute('DROP TRIGGER reject_split_variant');
 
     // 拆出选中文件为独立待绑定作品。
     final splitWorkId = await mgmt.splitVariantsToIndependentWork(

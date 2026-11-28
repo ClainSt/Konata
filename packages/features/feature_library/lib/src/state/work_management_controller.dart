@@ -89,30 +89,14 @@ class WorkManagementController {
     bool ignoreFolderOnRescan = false,
   }) async {
     final now = _nowMs();
-    final variants = await _repository.getVariantsByWork(workId);
-
-    final ignoredPairs = <(String sourceId, String relFolder)>{};
-    if (ignoreFolderOnRescan) {
-      for (final variant in variants) {
-        final relFolder = _extractParentFolder(variant.relativePath);
-        if (relFolder.isNotEmpty) {
-          ignoredPairs.add((variant.sourceId, relFolder));
-        }
-      }
-      for (final pair in ignoredPairs) {
-        await _repository.addIgnoredFolder(pair.$1, pair.$2);
-      }
-    }
-
-    databases.library.works.softDelete(
-      WorkId.trusted(workId),
-      deletedAtMs: now,
-      sourceDeviceId: sourceDeviceId,
+    final ignoredSources = _repository.deleteWorkRelations(
+      workId,
+      ignoreFolderOnRescan: ignoreFolderOnRescan,
     );
     await _repository.clearScrapeCandidates(workId);
     await photosStorage.deleteWorkPhotos(workId);
 
-    for (final sourceId in ignoredPairs.map((e) => e.$1).toSet()) {
+    for (final sourceId in ignoredSources) {
       eventBus.publish(
         MediaSourceChangedEvent(
           sourceId: SourceId.trusted(sourceId),
@@ -378,76 +362,65 @@ class WorkManagementController {
     required List<String> variantIds,
     String? initialTitle,
   }) async {
-    final sourceWork = await _repository.findWorkById(sourceWorkId);
-    if (sourceWork == null) {
-      throw StateError('原作品不存在: $sourceWorkId');
-    }
-    final allVariants = await _repository.getVariantsByWork(sourceWorkId);
-    final selectedSet = variantIds.toSet();
-    final selectedVariants = allVariants
-        .where((v) => selectedSet.contains(v.id))
-        .toList(growable: false);
-    if (selectedVariants.isEmpty) {
-      throw StateError('请先选择至少一个视频文件');
-    }
-    final now = _nowMs();
-    final derivedDir = MediaDisplayFormatter.extractParentDirectory(
-      selectedVariants.first.relativePath,
-    );
-    final folderTail = derivedDir.contains('/')
-        ? derivedDir.split('/').last
-        : derivedDir;
-    final cleanTitle = (initialTitle != null && initialTitle.trim().isNotEmpty)
-        ? initialTitle.trim()
-        : (folderTail.isNotEmpty ? folderTail : sourceWork.title);
-    final newWorkId = ScrapeWorkPersister.deterministicId(
-      '$sourceWorkId::split::$now::${variantIds.join(",")}',
-    );
-    final splitWork = Work(
-      id: newWorkId,
-      title: cleanTitle,
-      year: sourceWork.year,
-      scrapeStatus: ScrapeStatus.needsReview,
-    );
-    await _repository.upsertWork(splitWork);
-    for (final v in selectedVariants) {
-      await _repository.upsertMediaVariant(
-        v.copyWith(workId: newWorkId, clearEpisodeId: true, workLocked: true),
-      );
-    }
-
-    final remaining = allVariants
-        .where((v) => !selectedSet.contains(v.id))
-        .toList(growable: false);
-    final sourceEpisodes = await _repository.getEpisodesByWork(sourceWorkId);
-    if (remaining.isEmpty) {
-      for (final ep in sourceEpisodes) {
-        databases.library.episodes.softDelete(
-          EpisodeId.trusted(ep.id),
-          deletedAtMs: now,
-          sourceDeviceId: sourceDeviceId,
-        );
-      }
-      databases.library.works.softDelete(
-        WorkId.trusted(sourceWorkId),
-        deletedAtMs: now,
-        sourceDeviceId: sourceDeviceId,
-      );
-      await _repository.clearScrapeCandidates(sourceWorkId);
-    } else {
-      final keptEpIds = <String>{
-        for (final v in remaining)
-          if (v.episodeId != null) v.episodeId!,
-      };
-      for (final ep in sourceEpisodes) {
-        if (!keptEpIds.contains(ep.id)) {
-          databases.library.episodes.softDelete(
-            EpisodeId.trusted(ep.id),
-            deletedAtMs: now,
-            sourceDeviceId: sourceDeviceId,
-          );
+    final applied = _repository.applyWorkSplit(
+      sourceWorkId: sourceWorkId,
+      plan: (sourceWork, sourceEpisodes, allVariants) {
+        final selectedSet = variantIds.toSet();
+        final selectedVariants = allVariants
+            .where((v) => selectedSet.contains(v.id))
+            .toList(growable: false);
+        if (selectedVariants.isEmpty) {
+          throw StateError('请先选择至少一个视频文件');
         }
-      }
+        final now = _nowMs();
+        final derivedDir = MediaDisplayFormatter.extractParentDirectory(
+          selectedVariants.first.relativePath,
+        );
+        final folderTail = derivedDir.contains('/')
+            ? derivedDir.split('/').last
+            : derivedDir;
+        final cleanTitle =
+            (initialTitle != null && initialTitle.trim().isNotEmpty)
+            ? initialTitle.trim()
+            : (folderTail.isNotEmpty ? folderTail : sourceWork.title);
+        final newWorkId = ScrapeWorkPersister.deterministicId(
+          '$sourceWorkId::split::$now::${variantIds.join(",")}',
+        );
+        final splitWork = Work(
+          id: newWorkId,
+          title: cleanTitle,
+          year: sourceWork.year,
+          scrapeStatus: ScrapeStatus.needsReview,
+        );
+        final remaining = allVariants
+            .where((v) => !selectedSet.contains(v.id))
+            .toList(growable: false);
+        final keptEpIds = <String>{
+          for (final v in remaining)
+            if (v.episodeId != null) v.episodeId!,
+        };
+        return (
+          target: splitWork,
+          episodes: <Episode>[],
+          variants: [
+            for (final v in selectedVariants)
+              v.copyWith(
+                workId: newWorkId,
+                clearEpisodeId: true,
+                workLocked: true,
+              ),
+          ],
+          retiredEpisodeIds: [
+            for (final ep in sourceEpisodes)
+              if (!keptEpIds.contains(ep.id)) ep.id,
+          ],
+          retireSource: remaining.isEmpty,
+        );
+      },
+    );
+    final newWorkId = applied.target.id;
+    if (applied.retireSource) {
+      await _repository.clearScrapeCandidates(sourceWorkId);
     }
 
     _publishWorkChanged(sourceWorkId, 'split_source');
@@ -631,13 +604,6 @@ class WorkManagementController {
         occurredAtMs: _nowMs(),
       ),
     );
-  }
-
-  static String _extractParentFolder(String relativePath) {
-    final norm = relativePath.trim().replaceAll('\\', '/');
-    final slash = norm.lastIndexOf('/');
-    if (slash <= 0) return '';
-    return norm.substring(0, slash);
   }
 
   static String _episodeSlotKey(Episode ep) {

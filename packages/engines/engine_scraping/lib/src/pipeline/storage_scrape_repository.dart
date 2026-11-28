@@ -243,66 +243,149 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
     if (sourceWorkId == targetWorkId) {
       throw ArgumentError('源作品与目标作品不能相同');
     }
-    if (Zone.current[_txZoneKey] != null) {
-      throw StateError('作品合并不能嵌入异步事务');
-    }
+    _requireSynchronousRelationEdit();
     return _lib.engine.runTransaction((tx) {
       final source = _readWork(sourceWorkId);
       final target = _readWork(targetWorkId);
       if (source == null || target == null) {
         throw StateError('待合并的作品或目标作品不存在');
       }
-      final sourceEpisodes = _lib.episodes
-          .listByWork(WorkId.trusted(sourceWorkId))
-          .map(_mapEpisode)
-          .toList(growable: false);
-      final sourceVariants = _lib.mediaVariants
-          .listByWork(WorkId.trusted(sourceWorkId))
-          .map(_mapVariant)
-          .toList(growable: false);
-      final targetEpisodes = _lib.episodes
-          .listByWork(WorkId.trusted(targetWorkId))
-          .map(_mapEpisode)
-          .toList(growable: false);
+      final sourceEpisodes = _readEpisodes(sourceWorkId);
+      final sourceVariants = _readVariants(sourceWorkId);
       final edit = plan((
         source: source,
         target: target,
-        sourceEpisodes: List.unmodifiable(sourceEpisodes),
-        sourceVariants: List.unmodifiable(sourceVariants),
-        targetEpisodes: List.unmodifiable(targetEpisodes),
+        sourceEpisodes: sourceEpisodes,
+        sourceVariants: sourceVariants,
+        targetEpisodes: _readEpisodes(targetWorkId),
       ));
-      final sourceIds = sourceVariants.map((v) => v.id).toSet();
-      final movedIds = edit.variants.map((v) => v.id).toSet();
-      final sourceEpisodeIds = sourceEpisodes.map((e) => e.id).toSet();
-      if (edit.target.id != targetWorkId ||
-          edit.variants.isEmpty ||
-          movedIds.length != edit.variants.length ||
-          !sourceIds.containsAll(movedIds) ||
-          edit.variants.any((v) => v.workId != targetWorkId) ||
-          edit.episodes.any((e) => e.workId != targetWorkId) ||
-          !sourceEpisodeIds.containsAll(edit.retiredEpisodeIds) ||
-          edit.retireSource != (movedIds.length == sourceIds.length)) {
-        throw StateError('作品合并计划与当前归属不一致');
+      if (edit.target.id != targetWorkId) {
+        throw StateError('作品合并计划的目标不一致');
       }
-      final now = _nowMs();
-      _writeEpisodes(edit.episodes, now);
-      _writeMediaVariants(edit.variants, now);
-      _upsertWorkLibrary(edit.target, now);
-      for (final id in edit.retiredEpisodeIds) {
-        _lib.episodes.softDelete(
-          EpisodeId.trusted(id),
-          deletedAtMs: now,
-          sourceDeviceId: sourceDeviceId,
-        );
-      }
-      if (edit.retireSource) {
-        _lib.works.softDelete(
-          WorkId.trusted(sourceWorkId),
-          deletedAtMs: now,
-          sourceDeviceId: sourceDeviceId,
-        );
-      }
+      _applyRelationMove(sourceWorkId, sourceEpisodes, sourceVariants, edit);
       return edit;
+    });
+  }
+
+  /// 拆出独立作品与迁移原关系在同一事务提交。
+  WorkRelationMergePlan applyWorkSplit({
+    required String sourceWorkId,
+    required WorkRelationMergePlan Function(
+      Work source,
+      List<Episode> episodes,
+      List<MediaVariant> variants,
+    )
+    plan,
+  }) {
+    _requireSynchronousRelationEdit();
+    return _lib.engine.runTransaction((tx) {
+      final source = _readWork(sourceWorkId);
+      if (source == null) throw StateError('原作品不存在: $sourceWorkId');
+      final episodes = _readEpisodes(sourceWorkId);
+      final variants = _readVariants(sourceWorkId);
+      final edit = plan(source, episodes, variants);
+      if (_lib.works.findById(
+            WorkId.trusted(edit.target.id),
+            includeDeleted: true,
+          ) !=
+          null) {
+        throw StateError('拆包目标作品标识已经存在');
+      }
+      _applyRelationMove(sourceWorkId, episodes, variants, edit);
+      return edit;
+    });
+  }
+
+  void _requireSynchronousRelationEdit() {
+    if (Zone.current[_txZoneKey] != null) {
+      throw StateError('作品归属编辑不能嵌入异步事务');
+    }
+  }
+
+  List<Episode> _readEpisodes(String workId) => List.unmodifiable(
+    _lib.episodes.listByWork(WorkId.trusted(workId)).map(_mapEpisode),
+  );
+
+  List<MediaVariant> _readVariants(String workId) => List.unmodifiable(
+    _lib.mediaVariants.listByWork(WorkId.trusted(workId)).map(_mapVariant),
+  );
+
+  void _applyRelationMove(
+    String sourceWorkId,
+    List<Episode> sourceEpisodes,
+    List<MediaVariant> sourceVariants,
+    WorkRelationMergePlan edit,
+  ) {
+    final targetWorkId = edit.target.id;
+    final sourceIds = sourceVariants.map((v) => v.id).toSet();
+    final movedIds = edit.variants.map((v) => v.id).toSet();
+    final remaining = sourceVariants.where((v) => !movedIds.contains(v.id));
+    final keptEpisodeIds = remaining.map((v) => v.episodeId).toSet();
+    final expectedRetired = sourceEpisodes
+        .where((e) => !keptEpisodeIds.contains(e.id))
+        .map((e) => e.id)
+        .toSet();
+    if (targetWorkId == sourceWorkId ||
+        edit.variants.isEmpty ||
+        movedIds.length != edit.variants.length ||
+        !sourceIds.containsAll(movedIds) ||
+        edit.variants.any((v) => v.workId != targetWorkId) ||
+        edit.episodes.any((e) => e.workId != targetWorkId) ||
+        edit.retiredEpisodeIds.length != expectedRetired.length ||
+        !expectedRetired.containsAll(edit.retiredEpisodeIds) ||
+        edit.retireSource != (movedIds.length == sourceIds.length)) {
+      throw StateError('作品迁移计划与当前归属不一致');
+    }
+    final now = _nowMs();
+    // 先写目标作品，支持拆包新建目标时的外键约束。
+    _upsertWorkLibrary(edit.target, now);
+    _writeEpisodes(edit.episodes, now);
+    _writeMediaVariants(edit.variants, now);
+    for (final id in edit.retiredEpisodeIds) {
+      _lib.episodes.softDelete(
+        EpisodeId.trusted(id),
+        deletedAtMs: now,
+        sourceDeviceId: sourceDeviceId,
+      );
+    }
+    if (edit.retireSource) {
+      _lib.works.softDelete(
+        WorkId.trusted(sourceWorkId),
+        deletedAtMs: now,
+        sourceDeviceId: sourceDeviceId,
+      );
+    }
+  }
+
+  /// 忽略目录与作品及子关系墓碑必须一起提交，避免删除失败后仍被跳过扫描。
+  Set<String> deleteWorkRelations(
+    String workId, {
+    required bool ignoreFolderOnRescan,
+  }) {
+    _requireSynchronousRelationEdit();
+    return _lib.engine.runTransaction((tx) {
+      final now = _nowMs();
+      final ignoredPairs = <(String, String)>{};
+      if (ignoreFolderOnRescan) {
+        for (final variant in _readVariants(workId)) {
+          final normalized = variant.relativePath.trim().replaceAll('\\', '/');
+          final slash = normalized.lastIndexOf('/');
+          if (slash > 0)
+            ignoredPairs.add((
+              variant.sourceId,
+              normalized.substring(0, slash),
+            ));
+        }
+        for (final pair in ignoredPairs) {
+          _writeIgnoredFolder(pair.$1, pair.$2, now);
+        }
+      }
+      _lib.works.softDelete(
+        WorkId.trusted(workId),
+        deletedAtMs: now,
+        sourceDeviceId: sourceDeviceId,
+      );
+      return {for (final pair in ignoredPairs) pair.$1};
     });
   }
 
@@ -1098,9 +1181,12 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
 
   @override
   Future<void> addIgnoredFolder(String sourceId, String relativePath) async {
+    _writeIgnoredFolder(sourceId, relativePath, _nowMs());
+  }
+
+  void _writeIgnoredFolder(String sourceId, String relativePath, int now) {
     final normalized = relativePath.trim().replaceAll('\\', '/');
     if (normalized.isEmpty) return;
-    final now = _nowMs();
     final id = '$sourceId::$normalized';
     _runAtomicLibraryWrite((exec) {
       exec(

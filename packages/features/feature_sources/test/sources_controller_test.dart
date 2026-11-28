@@ -539,6 +539,78 @@ void main() {
     expect(stats.reviewCount, 1);
   });
 
+  test('删除一个来源不误删除仍有其他来源的作品和分集', () async {
+    final tempDir = Directory.systemTemp.createTempSync(
+      'konata_source_shared_',
+    );
+    addTearDown(() => tempDir.deleteSync(recursive: true));
+    final original = File('${tempDir.path}/other.mkv')
+      ..writeAsBytesSync([1, 2, 3]);
+    final repo = StorageScrapeRepository(db, nowMs: () => 1000);
+    for (final id in ['source_a', 'source_b']) {
+      await repo.upsertMediaSource(
+        MediaSource(
+          id: id,
+          kind: MediaSourceKind.local,
+          label: id,
+          location: '${tempDir.path}/$id',
+        ),
+      );
+    }
+    await repo.upsertWork(const Work(id: 'work_shared', title: '共享作品'));
+    for (var i = 1; i <= 2; i++) {
+      await repo.upsertEpisode(
+        Episode(
+          id: 'shared_ep_$i',
+          workId: 'work_shared',
+          seasonNumber: 1,
+          episodeNumber: i,
+        ),
+      );
+      await repo.upsertMediaVariant(
+        MediaVariant(
+          id: 'variant_a_$i',
+          workId: 'work_shared',
+          sourceId: 'source_a',
+          episodeId: 'shared_ep_$i',
+          relativePath: '$i.mkv',
+          fileName: '$i.mkv',
+          fileSize: 3,
+        ),
+      );
+    }
+    await repo.upsertMediaVariant(
+      const MediaVariant(
+        id: 'variant_b_1',
+        workId: 'work_shared',
+        sourceId: 'source_b',
+        episodeId: 'shared_ep_1',
+        relativePath: 'other.mkv',
+        fileName: 'other.mkv',
+        fileSize: 3,
+      ),
+    );
+    final controller = SourcesController(
+      databases: db,
+      credentialStore: credentialStore,
+      gatewayFactory: _FakeGatewayFactory((_, _, _) => _FakeGateway()),
+      eventBus: eventBus,
+      scopedPrefs: prefs,
+      nowMs: () => 5000,
+    );
+    addTearDown(controller.dispose);
+    await controller.deleteSource('source_a');
+    expect((await controller.listSources()).map((s) => s.id), ['source_b']);
+    expect(await repo.findWorkById('work_shared'), isNotNull);
+    expect((await repo.getEpisodesByWork('work_shared')).map((e) => e.id), [
+      'shared_ep_1',
+    ]);
+    expect((await repo.getVariantsByWork('work_shared')).map((v) => v.id), [
+      'variant_b_1',
+    ]);
+    expect(original.readAsBytesSync(), [1, 2, 3]);
+  });
+
   test('移除媒体源写入软删除墓碑与清凭据，严禁删除物理媒体文件', () async {
     final tempDir = Directory.systemTemp.createTempSync('konata_src_ro_');
     addTearDown(() {
@@ -602,8 +674,57 @@ void main() {
     );
     addTearDown(() => unawaited(workSub.cancel()));
 
+    await credentialStore.savePassword(source.id, 'isolated-test-value');
+    List<Map<String, Object?>> snapshot() => [
+      for (final table in [
+        'media_sources',
+        'ignored_folders',
+        'works',
+        'episodes',
+        'media_variants',
+      ])
+        for (final row in db.library.engine.select(
+          'SELECT * FROM $table ORDER BY id',
+        ))
+          Map<String, Object?>.from(row),
+    ];
+    final before = snapshot();
+    final changes = <Set<String>>[];
+    final changeSub = db.library.engine.changeBus.stream.listen(changes.add);
+    addTearDown(changeSub.cancel);
+    db.library.engine.execute("""
+      CREATE TRIGGER reject_source_work BEFORE UPDATE ON works
+      WHEN NEW.id = 'w_ro_1' AND NEW.deleted_at_ms IS NOT NULL
+      BEGIN SELECT RAISE(ABORT, '注入来源删除末端失败'); END;
+    """);
+    await expectLater(
+      controller.deleteSource(source.id),
+      throwsA(predicate((error) => error.toString().contains('注入来源删除末端失败'))),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(snapshot(), before);
+    expect(changes, isEmpty);
+    expect(workEvents, isEmpty);
+    expect(
+      await credentialStore.readPassword(source.id),
+      'isolated-test-value',
+    );
+    expect(physicalFile.readAsStringSync(), 'keep-user-media-safe');
+    db.library.engine.execute('DROP TRIGGER reject_source_work');
+
     await controller.deleteSource(source.id);
     await Future<void>.delayed(Duration.zero);
+    expect(await credentialStore.readPassword(source.id), isNull);
+    expect(
+      changes.first,
+      containsAll([
+        'media_sources',
+        'ignored_folders',
+        'works',
+        'episodes',
+        'media_variants',
+      ]),
+    );
 
     expect(await controller.listSources(), isEmpty);
     expect(await controller.listIgnoredFolders(source.id), isEmpty);

@@ -370,11 +370,12 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
         for (final variant in _readVariants(workId)) {
           final normalized = variant.relativePath.trim().replaceAll('\\', '/');
           final slash = normalized.lastIndexOf('/');
-          if (slash > 0)
+          if (slash > 0) {
             ignoredPairs.add((
               variant.sourceId,
               normalized.substring(0, slash),
             ));
+          }
         }
         for (final pair in ignoredPairs) {
           _writeIgnoredFolder(pair.$1, pair.$2, now);
@@ -386,6 +387,60 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
         sourceDeviceId: sourceDeviceId,
       );
       return {for (final pair in ignoredPairs) pair.$1};
+    });
+  }
+
+  /// 媒体源、忽略目录及受影响作品的归属墓碑在同一库内事务提交。
+  List<String> deleteSourceRelations(String sourceId) {
+    _requireSynchronousRelationEdit();
+    return _lib.engine.runTransaction((tx) {
+      final now = _nowMs();
+      final id = SourceId.trusted(sourceId);
+      final variants = _lib.mediaVariants.listBySource(id);
+      final affectedWorkIds = {for (final variant in variants) variant.workId};
+      for (final variant in variants) {
+        _lib.mediaVariants.softDelete(
+          variant.id,
+          deletedAtMs: now,
+          sourceDeviceId: sourceDeviceId,
+        );
+      }
+      for (final record in _lib.ignoredFolders.listBySource(id)) {
+        _lib.ignoredFolders.softDelete(
+          record.id,
+          deletedAtMs: now,
+          sourceDeviceId: sourceDeviceId,
+        );
+      }
+      _lib.mediaSources.softDelete(
+        id,
+        deletedAtMs: now,
+        sourceDeviceId: sourceDeviceId,
+      );
+      final deleted = <String>[];
+      for (final workId in affectedWorkIds) {
+        final remaining = _lib.mediaVariants.listByWork(workId);
+        if (remaining.isEmpty) {
+          _lib.works.softDelete(
+            workId,
+            deletedAtMs: now,
+            sourceDeviceId: sourceDeviceId,
+          );
+          deleted.add(workId.value);
+          continue;
+        }
+        final activeEpisodeIds = {for (final v in remaining) v.episodeId};
+        for (final episode in _lib.episodes.listByWork(workId)) {
+          if (!activeEpisodeIds.contains(episode.id)) {
+            _lib.episodes.softDelete(
+              episode.id,
+              deletedAtMs: now,
+              sourceDeviceId: sourceDeviceId,
+            );
+          }
+        }
+      }
+      return List.unmodifiable(deleted);
     });
   }
 

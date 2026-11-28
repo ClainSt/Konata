@@ -557,65 +557,12 @@ GROUP BY mv.${MediaVariantsSchema.colSourceId};
   /// 软删除媒体源及其关联索引与安全凭据（绝不触碰或删除物理媒体文件）。
   Future<void> deleteSource(String sourceId) async {
     final now = _nowMs();
-    final sourceVariants = await _repository.getVariantsBySource(sourceId);
-    final affectedWorkIds = <String>{
-      for (final variant in sourceVariants) variant.workId,
-    };
-
-    for (final variant in sourceVariants) {
-      databases.library.mediaVariants.softDelete(
-        VariantId.trusted(variant.id),
-        deletedAtMs: now,
-        sourceDeviceId: sourceDeviceId,
-      );
-    }
-
-    final ignoredRecords = databases.library.ignoredFolders.listBySource(
-      SourceId.trusted(sourceId),
-    );
-    for (final rec in ignoredRecords) {
-      databases.library.ignoredFolders.softDelete(
-        rec.id,
-        deletedAtMs: now,
-        sourceDeviceId: sourceDeviceId,
-      );
-    }
-
-    databases.library.mediaSources.softDelete(
-      SourceId.trusted(sourceId),
-      deletedAtMs: now,
-      sourceDeviceId: sourceDeviceId,
-    );
+    final deletedWorkIds = _repository.deleteSourceRelations(sourceId);
+    // 关系提交成功后才清理独立的用户配置、安全凭据及刮削缓存。
     SourceScopePrefs.removeSourceMetadata(scopedPrefs, sourceId);
     await credentialStore.deletePassword(sourceId);
-
-    final deletedWorkIds = <String>[];
-    for (final workId in affectedWorkIds) {
-      final remainingVariants = await _repository.getVariantsByWork(workId);
-      final activeEpisodeIds = <String>{
-        for (final v in remainingVariants)
-          if (v.episodeId != null && v.episodeId!.isNotEmpty) v.episodeId!,
-      };
-      final workEpisodes = await _repository.getEpisodesByWork(workId);
-      for (final ep in workEpisodes) {
-        if (!activeEpisodeIds.contains(ep.id)) {
-          databases.library.episodes.softDelete(
-            EpisodeId.trusted(ep.id),
-            deletedAtMs: now,
-            sourceDeviceId: sourceDeviceId,
-          );
-        }
-      }
-
-      if (remainingVariants.isEmpty) {
-        databases.library.works.softDelete(
-          WorkId.trusted(workId),
-          deletedAtMs: now,
-          sourceDeviceId: sourceDeviceId,
-        );
-        await _repository.clearScrapeCandidates(workId);
-        deletedWorkIds.add(workId);
-      }
+    for (final workId in deletedWorkIds) {
+      await _repository.clearScrapeCandidates(workId);
     }
 
     eventBus.publish(

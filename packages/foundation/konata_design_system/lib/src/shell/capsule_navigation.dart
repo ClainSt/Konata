@@ -164,24 +164,28 @@ class _CapsuleNavigationState extends State<CapsuleNavigation>
           ),
           child: Stack(
             children: [
-              AnimatedBuilder(
-                animation: _motion,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    key: const ValueKey('capsule_nav_selection'),
-                    decoration: KonataNavigationVisuals.selection(p, size),
+              Positioned(
+                left: 0,
+                top: 0,
+                width: size,
+                height: size,
+                child: AnimatedBuilder(
+                  animation: _motion,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      key: const ValueKey('capsule_nav_selection'),
+                      decoration: KonataNavigationVisuals.selection(p, size),
+                    ),
                   ),
+                  builder: (context, child) {
+                    final offset = _position * (size + gap);
+                    // 固定布局槽，逐帧只改变绘制位置。
+                    return Transform.translate(
+                      offset: vertical ? Offset(0, offset) : Offset(offset, 0),
+                      child: child,
+                    );
+                  },
                 ),
-                builder: (context, child) {
-                  final offset = _position * (size + gap);
-                  return Positioned(
-                    left: vertical ? 0 : offset,
-                    top: vertical ? offset : 0,
-                    width: size,
-                    height: size,
-                    child: child!,
-                  );
-                },
               ),
               Flex(
                 direction: vertical ? Axis.vertical : Axis.horizontal,

@@ -29,6 +29,42 @@ Widget _host({
 
 void main() {
   for (final vertical in [false, true]) {
+    testWidgets('导航选中背景只改变绘制位置而不更新布局槽：$vertical', (tester) async {
+      Future<void> show(int next) => tester.pumpWidget(
+        _host(
+          index: next,
+          vertical: vertical,
+          reduce: false,
+          onSelected: (_) {},
+        ),
+      );
+      await show(0);
+      await tester.pumpAndSettle();
+      final slot = find
+          .ancestor(of: _selection, matching: find.byType(Positioned))
+          .first;
+      final start = tester.getCenter(_selection);
+      final target = tester.getCenter(_target('settings'));
+      final before = tester.widget<Positioned>(slot);
+      await show(3);
+      for (var i = 0; i < 15; i++) {
+        await tester.pump(const Duration(milliseconds: 8));
+        final now = tester.widget<Positioned>(slot);
+        expect(
+          [now.left, now.top, now.width, now.height],
+          [before.left, before.top, before.width, before.height],
+        );
+      }
+      expect(tester.getCenter(_selection), isNot(start));
+      expect(tester.getCenter(_selection), isNot(target));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(_selection), target);
+      expect(tester.binding.transientCallbackCount, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final vertical in [false, true]) {
     testWidgets('滑动选中背景、快速反向连续且热区不移动：$vertical', (tester) async {
       var index = 0;
       Future<void> show(int next, {bool reduce = false}) async {

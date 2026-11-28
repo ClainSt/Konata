@@ -40,26 +40,33 @@ class _KonataNavigationGlyphState extends State<KonataNavigationGlyph>
   @override
   void initState() {
     super.initState();
-    _gesture = AnimationController(vsync: this, duration: _duration, value: 1);
+    _gesture = AnimationController(
+      vsync: this,
+      duration: _duration,
+      value: widget.selected ? 1 : 0,
+    );
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_reduced && _gesture.isAnimating) _gesture.value = 1;
+    if (_reduced) _gesture.value = widget.selected ? 1 : 0;
   }
 
   @override
   void didUpdateWidget(covariant KonataNavigationGlyph oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_reduced || oldWidget.id != widget.id) {
-      _gesture.value = 1;
+    // 只有当前选中项保持结束态；失选即取消动作并复位。
+    if (!widget.selected || _reduced || oldWidget.id != widget.id) {
+      _gesture.value = widget.selected ? 1 : 0;
       return;
     }
-    if (!oldWidget.selected &&
-        widget.selected &&
-        _animatedIds.contains(widget.id)) {
-      _gesture.forward(from: 0);
+    if (!oldWidget.selected) {
+      if (_animatedIds.contains(widget.id)) {
+        _gesture.forward(from: 0);
+      } else {
+        _gesture.value = 1;
+      }
     }
   }
 
@@ -182,12 +189,11 @@ class _KonataWinkPainter extends CustomPainter {
   final double progress;
 
   double get closure {
-    if (progress <= .12 || progress >= .82) return 0;
+    if (progress <= .12) return 0;
     if (progress < .35) {
       return Curves.easeInOut.transform((progress - .12) / .23);
     }
-    if (progress <= .57) return 1;
-    return 1 - Curves.easeInOut.transform((progress - .57) / .25);
+    return 1;
   }
 
   @override
@@ -320,10 +326,10 @@ class _NavigationGlyphPainter extends CustomPainter {
     ..addRect(const Rect.fromLTRB(0, 0, 24, 11));
 
   Path _folderShape() {
-    final lift = progress == 0 || progress == 1
-        ? 0.0
-        : math.sin(math.pi * progress);
-    final top = 11.9 - lift * 9.1;
+    // 纸片先从上方弹出，再落到已插入的稳定位置，失选后才完全收纳。
+    final top = progress < .5
+        ? 11.9 - 9.1 * Curves.easeOutCubic.transform(progress * 2)
+        : 2.8 + 4.8 * Curves.easeInOut.transform((progress - .5) * 2);
     if (top >= 10.8) return _folderClosed;
     final rect = Rect.fromLTWH(8.6, top, 8.8, 10.4);
     final paper = Path()
@@ -378,13 +384,16 @@ class _NavigationGlyphPainter extends CustomPainter {
         );
     switch (id) {
       case 'library':
-        // 三册盒体各自围绕底端摇摆，起始和结束保持收藏排列。
+        // 三册盒体错峰摇摆，选中后保留轻微错落的收藏姿态。
         for (var i = 0; i < 3; i++) {
           final x = [4.55, 11.35, 18.6][i];
           final w = _wave(i * .09);
           canvas.save();
-          canvas.translate(x, 21 - w.abs() * 1.2);
-          canvas.rotate((i == 2 ? -0.17 : 0) + w * .20);
+          final pose = Curves.easeInOut.transform(progress);
+          canvas.translate(x, 21 - w.abs() * 1.2 - (i == 1 ? .8 * pose : 0));
+          canvas.rotate(
+            (i == 2 ? -.17 : 0) + w * .20 + [0.08, -.06, -.09][i] * pose,
+          );
           canvas.drawRRect(rr(-2.55, -18, 2.55, 0, 1.65), fill);
           canvas.restore();
         }

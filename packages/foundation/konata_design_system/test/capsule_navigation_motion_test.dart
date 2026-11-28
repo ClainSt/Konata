@@ -31,6 +31,98 @@ Widget _host({
 );
 
 void main() {
+  for (final vertical in [false, true]) {
+    testWidgets('选中图形定格，失选立即复位，快速切换无残留：$vertical', (tester) async {
+      Future<void> show(int index, {bool reduce = false, bool light = false}) =>
+          tester.pumpWidget(
+            _host(
+              index: index,
+              vertical: vertical,
+              reduce: reduce,
+              light: light,
+              onSelected: (_) {},
+            ),
+          );
+      const ids = ['library', 'sources', 'history', 'settings'];
+      Finder art(String id) => find.byKey(ValueKey('nav_glyph_art_$id'));
+      double progress(String id) {
+        final builder = find
+            .ancestor(of: art(id), matching: find.byType(AnimatedBuilder))
+            .first;
+        return (tester.widget<AnimatedBuilder>(builder).animation
+                as Animation<double>)
+            .value;
+      }
+
+      Future<List<bool>> shape(String id) async {
+        final widget = tester.widget<CustomPaint>(art(id));
+        final painter = widget.painter ?? widget.foregroundPainter!;
+        return (await tester.runAsync(() async {
+          final recorder = ui.PictureRecorder();
+          painter.paint(Canvas(recorder), const Size(128, 128));
+          final picture = recorder.endRecording();
+          final image = await picture.toImage(128, 128);
+          final bytes = (await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!;
+          final mask = [
+            for (var i = 3; i < bytes.lengthInBytes; i += 4)
+              bytes.getUint8(i) >= 96,
+          ];
+          image.dispose();
+          picture.dispose();
+          return mask;
+        }))!;
+      }
+
+      await show(3);
+      await tester.pumpAndSettle();
+      expect(ids.map(progress), [0, 0, 0, 1]);
+      for (var i = 0; i < ids.length; i++) {
+        final id = ids[i];
+        final idle = await shape(id);
+        await show(i);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(progress(id), closeTo(.5, .02));
+        await tester.pumpAndSettle();
+        final held = await shape(id);
+        expect(held, isNot(equals(idle)), reason: '选中图形须有独立结束态 $id');
+        expect(progress(id), 1);
+        await tester.pump(const Duration(seconds: 2));
+        expect(await shape(id), held);
+        expect(tester.binding.transientCallbackCount, 0);
+        await show(i, light: true);
+        await tester.pumpAndSettle();
+        expect(progress(id), 1);
+        await show((i + 1) % 4, light: true);
+        await tester.pumpAndSettle();
+        expect(progress(id), 0);
+        await show((i + 1) % 4);
+        await tester.pumpAndSettle();
+        expect(await shape(id), idle);
+        // 下一轮先切到其他项，确保测试真实的进入动作。
+        await show((i + 2) % 4);
+        await tester.pumpAndSettle();
+      }
+      await show(3);
+      await tester.pump(const Duration(milliseconds: 400));
+      await show(1);
+      expect(progress('settings'), 0);
+      await tester.pump(const Duration(milliseconds: 100));
+      await show(2, reduce: true);
+      await tester.pumpAndSettle();
+      expect(ids.map(progress), [0, 0, 1, 0]);
+      await show(3, reduce: true);
+      await tester.pumpAndSettle();
+      expect(ids.map(progress), [0, 0, 0, 1]);
+      await show(3);
+      await tester.pumpAndSettle();
+      expect(progress('settings'), 1);
+      expect(tester.binding.transientCallbackCount, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('角色左眼眨动与星星飞出只执行一次，装饰星不常驻', (tester) async {
     final art = find.byKey(const ValueKey('nav_glyph_art_settings'));
     Future<void> show(int index, {bool reduce = false}) => tester.pumpWidget(
@@ -93,12 +185,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 80));
     expect(tester.binding.transientCallbackCount, greaterThan(0));
     await tester.pumpAndSettle();
-    expect(await pixels(), everyElement(0));
+    final held = await pixels();
+    expect(held[0], greaterThan(200));
+    expect(held[1], 0);
+    expect(held[2], 0, reason: '飞星消失，左眼保持闭合');
+    expect(held[3], greaterThan(200));
+    expect(held[4], greaterThan(200));
     expect(tester.binding.transientCallbackCount, 0);
-    await show(0, reduce: true);
+    await show(0);
+    expect(await pixels(), everyElement(0));
+    await tester.pumpAndSettle();
     await show(3, reduce: true);
     await tester.pumpAndSettle();
-    expect(await pixels(), everyElement(0));
+    expect(await pixels(), held);
     expect(tester.binding.transientCallbackCount, 0);
   });
 
@@ -222,6 +321,11 @@ void main() {
       await tester.pumpAndSettle();
       final settled = await samples('sources', folder);
       expect(settled[0], 0);
+      final inserted = await samples('sources', const [Offset(130, 77)]);
+      expect(inserted.single, greaterThan(100));
+      await show(0, light: light);
+      await tester.pumpAndSettle();
+      expect(await samples('sources', folder), idle);
       expect(tester.binding.transientCallbackCount, 0);
     }
   });
@@ -275,6 +379,7 @@ void main() {
     expect(end[1], 0);
     expect(end[5], greaterThan(100));
     await show(0, reduce: true);
+    expect(await pixels(), start, reason: '失选恢复三点整');
     await show(2, reduce: true);
     expect(await pixels(), end);
     await tester.pumpAndSettle();

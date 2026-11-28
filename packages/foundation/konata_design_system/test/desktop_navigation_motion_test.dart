@@ -82,6 +82,34 @@ void main() {
     expect(tester.getRect(_indicator), tester.getRect(_tab('sources')));
     await tester.pumpAndSettle();
     expect(markImages, findsOneWidget);
+    double progress(String id) {
+      final art = find.byKey(ValueKey('nav_glyph_art_$id'));
+      final builder = find
+          .ancestor(of: art, matching: find.byType(AnimatedBuilder))
+          .first;
+      return (tester.widget<AnimatedBuilder>(builder).animation
+              as Animation<double>)
+          .value;
+    }
+
+    expect(progress('sources'), 1);
+    expect(progress('settings'), 0);
+    await show(1, light: true);
+    await tester.pumpAndSettle();
+    expect(progress('sources'), 1);
+    expect(tester.binding.transientCallbackCount, 0);
+    await show(3, light: true);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(progress('settings'), closeTo(.5, .02));
+    await tester.pumpAndSettle();
+    expect(progress('settings'), 1);
+    expect(progress('sources'), 0);
+    await tester.pump(const Duration(seconds: 2));
+    expect(progress('settings'), 1);
+    await show(2, light: true);
+    expect(progress('settings'), 0);
+    await tester.pumpAndSettle();
+    expect(progress('history'), 1);
     expect(tester.binding.transientCallbackCount, 0);
     expect(tester.takeException(), isNull);
   });

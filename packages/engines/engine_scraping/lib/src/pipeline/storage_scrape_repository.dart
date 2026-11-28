@@ -25,6 +25,22 @@ final class _AsyncTxContext {
 typedef _SqlExec =
     void Function(String sql, List<Object?> params, Set<String> affectedTables);
 
+typedef WorkMergeSnapshot = ({
+  Work source,
+  Work target,
+  List<Episode> sourceEpisodes,
+  List<MediaVariant> sourceVariants,
+  List<Episode> targetEpisodes,
+});
+
+typedef WorkRelationMergePlan = ({
+  Work target,
+  List<Episode> episodes,
+  List<MediaVariant> variants,
+  List<String> retiredEpisodeIds,
+  bool retireSource,
+});
+
 /// 基于 `konata_storage` 三库合一实例（[KonataDatabaseBundle]）的 [LibraryRepository] 实现。
 ///
 /// - `library.db`：存储 `media_sources`、`series_groups`、`works`、`episodes`、`media_variants`、`ignored_folders`；
@@ -218,11 +234,88 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
     );
   }
 
+  /// 在同一同步事务内读取并提交作品归属关系；不在事务内等待网络或文件操作。
+  WorkRelationMergePlan applyWorkMerge({
+    required String sourceWorkId,
+    required String targetWorkId,
+    required WorkRelationMergePlan Function(WorkMergeSnapshot) plan,
+  }) {
+    if (sourceWorkId == targetWorkId) {
+      throw ArgumentError('源作品与目标作品不能相同');
+    }
+    if (Zone.current[_txZoneKey] != null) {
+      throw StateError('作品合并不能嵌入异步事务');
+    }
+    return _lib.engine.runTransaction((tx) {
+      final source = _readWork(sourceWorkId);
+      final target = _readWork(targetWorkId);
+      if (source == null || target == null) {
+        throw StateError('待合并的作品或目标作品不存在');
+      }
+      final sourceEpisodes = _lib.episodes
+          .listByWork(WorkId.trusted(sourceWorkId))
+          .map(_mapEpisode)
+          .toList(growable: false);
+      final sourceVariants = _lib.mediaVariants
+          .listByWork(WorkId.trusted(sourceWorkId))
+          .map(_mapVariant)
+          .toList(growable: false);
+      final targetEpisodes = _lib.episodes
+          .listByWork(WorkId.trusted(targetWorkId))
+          .map(_mapEpisode)
+          .toList(growable: false);
+      final edit = plan((
+        source: source,
+        target: target,
+        sourceEpisodes: List.unmodifiable(sourceEpisodes),
+        sourceVariants: List.unmodifiable(sourceVariants),
+        targetEpisodes: List.unmodifiable(targetEpisodes),
+      ));
+      final sourceIds = sourceVariants.map((v) => v.id).toSet();
+      final movedIds = edit.variants.map((v) => v.id).toSet();
+      final sourceEpisodeIds = sourceEpisodes.map((e) => e.id).toSet();
+      if (edit.target.id != targetWorkId ||
+          edit.variants.isEmpty ||
+          movedIds.length != edit.variants.length ||
+          !sourceIds.containsAll(movedIds) ||
+          edit.variants.any((v) => v.workId != targetWorkId) ||
+          edit.episodes.any((e) => e.workId != targetWorkId) ||
+          !sourceEpisodeIds.containsAll(edit.retiredEpisodeIds) ||
+          edit.retireSource != (movedIds.length == sourceIds.length)) {
+        throw StateError('作品合并计划与当前归属不一致');
+      }
+      final now = _nowMs();
+      _writeEpisodes(edit.episodes, now);
+      _writeMediaVariants(edit.variants, now);
+      _upsertWorkLibrary(edit.target, now);
+      for (final id in edit.retiredEpisodeIds) {
+        _lib.episodes.softDelete(
+          EpisodeId.trusted(id),
+          deletedAtMs: now,
+          sourceDeviceId: sourceDeviceId,
+        );
+      }
+      if (edit.retireSource) {
+        _lib.works.softDelete(
+          WorkId.trusted(sourceWorkId),
+          deletedAtMs: now,
+          sourceDeviceId: sourceDeviceId,
+        );
+      }
+      return edit;
+    });
+  }
+
   // 作品主表读写实现。
 
   @override
   Future<void> upsertWork(Work work) async {
     final now = _nowMs();
+    _upsertWorkLibrary(work, now);
+    _updateLogoNegativeCache(work, now);
+  }
+
+  void _upsertWorkLibrary(Work work, int now) {
     final existing = _lib.works.findById(
       WorkId.trusted(work.id),
       includeDeleted: true,
@@ -350,7 +443,9 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
         const <String>{WorksSchema.table},
       );
     });
+  }
 
+  void _updateLogoNegativeCache(Work work, int now) {
     final workId = WorkId.trusted(work.id);
     if (work.logoNegativeUntil != null || work.logoNegativeMask != 0) {
       _cache.artworkNegativeCache.upsert(
@@ -375,7 +470,9 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
   }
 
   @override
-  Future<Work?> findWorkById(String workId) async {
+  Future<Work?> findWorkById(String workId) async => _readWork(workId);
+
+  Work? _readWork(String workId) {
     final rec = _lib.works.findById(WorkId.trusted(workId));
     if (rec == null) return null;
     final neg = _cache.artworkNegativeCache.find(
@@ -456,7 +553,11 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
   @override
   Future<void> upsertEpisodesBatch(List<Episode> episodes) async {
     if (episodes.isEmpty) return;
-    final now = _nowMs();
+    _writeEpisodes(episodes, _nowMs());
+  }
+
+  void _writeEpisodes(List<Episode> episodes, int now) {
+    if (episodes.isEmpty) return;
     _runAtomicLibraryWrite((exec) {
       for (final ep in episodes) {
         exec(
@@ -608,7 +709,11 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
   @override
   Future<void> upsertMediaVariantsBatch(List<MediaVariant> variants) async {
     if (variants.isEmpty) return;
-    final now = _nowMs();
+    _writeMediaVariants(variants, _nowMs());
+  }
+
+  void _writeMediaVariants(List<MediaVariant> variants, int now) {
+    if (variants.isEmpty) return;
     _runAtomicLibraryWrite((exec) {
       for (final v in variants) {
         exec(

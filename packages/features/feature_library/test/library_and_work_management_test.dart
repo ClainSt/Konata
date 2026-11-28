@@ -481,6 +481,134 @@ void main() {
     expect(videoFile.readAsStringSync(), 'do-not-delete-user-media');
   });
 
+  test('作品合并途中写入失败时所有关系和锁定状态原子回滚', () async {
+    final repo = StorageScrapeRepository(db, nowMs: () => 100);
+    await repo.upsertMediaSource(
+      MediaSource(
+        id: 'src_atomic',
+        kind: MediaSourceKind.local,
+        label: '隔离素材',
+        location: tempRoot.path,
+      ),
+    );
+    await repo.upsertWork(const Work(id: 'w_atomic_source', title: '源作品'));
+    await repo.upsertWork(const Work(id: 'w_atomic_target', title: '目标作品'));
+    for (var i = 1; i <= 2; i++) {
+      await repo.upsertEpisode(
+        Episode(
+          id: 'ep_atomic_$i',
+          workId: 'w_atomic_source',
+          seasonNumber: 1,
+          episodeNumber: i,
+          title: '第$i话',
+        ),
+      );
+      final file = File('${tempRoot.path}/$i.mkv')..writeAsBytesSync([i, 2, 3]);
+      await repo.upsertMediaVariant(
+        MediaVariant(
+          id: 'var_atomic_$i',
+          workId: 'w_atomic_source',
+          episodeId: 'ep_atomic_$i',
+          sourceId: 'src_atomic',
+          relativePath: '$i.mkv',
+          fileName: '$i.mkv',
+          fileSize: file.lengthSync(),
+        ),
+      );
+    }
+    final mgmt = WorkManagementController(
+      databases: db,
+      storageRoot: storageRoot,
+      scopedPrefs: prefs,
+      eventBus: eventBus,
+      httpClient: _FakeHttpClient(),
+      photosStorage: photos,
+      nowMs: () => 200,
+      sourceDeviceId: 'atomic-test',
+    );
+    List<Map<String, Object?>> snapshot() => [
+      for (final table in ['works', 'episodes', 'media_variants'])
+        for (final row in db.library.engine.select(
+          'SELECT * FROM $table ORDER BY id',
+        ))
+          Map<String, Object?>.from(row),
+    ];
+    final before = snapshot();
+    final tableEvents = <Set<String>>[];
+    final workEvents = <LibraryWorkChangedEvent>[];
+    final observedSnapshots = <List<Map<String, Object?>>>[];
+    final tableSub = db.library.engine.changeBus.stream.listen((event) {
+      tableEvents.add(event);
+      observedSnapshots.add(snapshot());
+    });
+    final workSub = eventBus.on<LibraryWorkChangedEvent>().listen(
+      workEvents.add,
+    );
+    addTearDown(tableSub.cancel);
+    addTearDown(workSub.cancel);
+    db.library.engine.execute("""
+      CREATE TRIGGER reject_atomic_merge BEFORE UPDATE ON media_variants
+      WHEN NEW.id = 'var_atomic_2' AND NEW.work_id = 'w_atomic_target'
+      BEGIN SELECT RAISE(ABORT, '注入第二个媒体版本写入失败'); END;
+    """);
+    Future<WorkMergeOutcome> merge() => mgmt.mergeWorkIntoTarget(
+      sourceWorkId: 'w_atomic_source',
+      targetWorkId: 'w_atomic_target',
+    );
+    await expectLater(
+      merge(),
+      throwsA(predicate((error) => error.toString().contains('注入第二个媒体版本写入失败'))),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(snapshot(), before);
+    expect(tableEvents, isEmpty);
+    expect(workEvents, isEmpty);
+    expect(await repo.getEpisodesByWork('w_atomic_target'), isEmpty);
+    expect(await repo.getVariantsByWork('w_atomic_target'), isEmpty);
+    expect(await repo.findWorkById('w_atomic_source'), isNotNull);
+    db.library.engine.execute('DROP TRIGGER reject_atomic_merge');
+    // 再在最后的墓碑写入处注入故障，验证已完成的前置写入也能回滚。
+    db.library.engine.execute("""
+      CREATE TRIGGER reject_atomic_tombstone BEFORE UPDATE ON works
+      WHEN NEW.id = 'w_atomic_source' AND NEW.deleted_at_ms IS NOT NULL
+      BEGIN SELECT RAISE(ABORT, '注入源作品墓碑写入失败'); END;
+    """);
+    await expectLater(
+      merge(),
+      throwsA(predicate((error) => error.toString().contains('注入源作品墓碑写入失败'))),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(snapshot(), before);
+    expect(tableEvents, isEmpty);
+    expect(workEvents, isEmpty);
+    db.library.engine.execute('DROP TRIGGER reject_atomic_tombstone');
+    final first = merge();
+    final second = expectLater(merge(), throwsStateError);
+    final outcome = await first;
+    await second;
+    await Future<void>.delayed(Duration.zero);
+    expect(tableEvents, isNotEmpty);
+    expect(
+      tableEvents.first,
+      containsAll(['works', 'episodes', 'media_variants']),
+    );
+    expect(observedSnapshots.first, snapshot());
+    expect(
+      workEvents.map((e) => e.reason),
+      unorderedEquals(['merged_target', 'merged_source_deleted']),
+    );
+    expect(outcome.movedVariantCount, 2);
+    expect(outcome.sourceDeleted, isTrue);
+    expect(await repo.getVariantsByWork('w_atomic_target'), hasLength(2));
+    expect(await repo.findWorkById('w_atomic_source'), isNull);
+    final after = snapshot();
+    await expectLater(merge(), throwsStateError);
+    expect(snapshot(), after);
+    for (var i = 1; i <= 2; i++) {
+      expect(File('${tempRoot.path}/$i.mkv').readAsBytesSync(), [i, 2, 3]);
+    }
+  });
+
   test('作品合并与手动 Bangumi 绑定写入锁定标记并清空复核状态', () async {
     final repo = StorageScrapeRepository(db);
     await repo.upsertMediaSource(

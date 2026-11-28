@@ -14,7 +14,7 @@ import 'konata_top_nav_bar.dart';
 
 /// Konata v3 三端同源自适应主壳层（严格 0 Riverpod、0 业务依赖）。
 ///
-/// - Windows 桌面端：无框顶栏纯文字导航 + 可选流光氛围画布 + 透明底穿透原生材质；
+/// - Windows 桌面端：无框顶栏纯文字导航 + 可选流光氛围画布 + 透光底色约束原生材质亮度；
 /// - Android 平板（`shortestSide >= 600dp`）：左侧安全区边缘纵向居中悬浮胶囊；
 /// - Android 手机（`shortestSide < 600dp`）：底部安全区上方横向居中悬浮胶囊；
 /// - 统一向子树注入 [KonataBottomClearanceScope] 与懒加载保活切页容器 [KonataKeepAliveTabSwitcher]。
@@ -194,7 +194,7 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
       child: KonataBottomClearanceScope(
         bottomClearance: widget.desktopBottomClearance,
         child: Scaffold(
-          backgroundColor: Colors.transparent,
+          backgroundColor: context.palette.desktopShellCanvas,
           body: Stack(
             children: <Widget>[
               if (widget.desktopAmbientBackdropEnabled)

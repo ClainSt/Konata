@@ -44,6 +44,7 @@ class KonataPalette extends ThemeExtension<KonataPalette> {
   const KonataPalette({
     required this.isDark,
     required this.canvas,
+    Color? desktopShellCanvas,
     required this.surface,
     required this.surfaceHover,
     required this.elevatedSurface,
@@ -70,13 +71,18 @@ class KonataPalette extends ThemeExtension<KonataPalette> {
     required this.accentBadge,
     required this.warningBadge,
     required this.dangerBadge,
-  });
+  }) : desktopShellCanvas =
+           desktopShellCanvas ??
+           (isDark ? const Color(0xD60B0C10) : const Color(0xB8F4F5F8));
 
   /// 当前是否为深色模式。
   final bool isDark;
 
   /// 主画布背景色（Windows 原生材质穿透模式下为全透明）。
   final Color canvas;
+
+  /// 桌面主壳透光底色：约束系统材质的极端亮度，不改变全局透明画布。
+  final Color desktopShellCanvas;
 
   /// 一级半透明卡片表面色（透出底层 DWM 光影）。
   final Color surface;
@@ -162,8 +168,8 @@ class KonataPalette extends ThemeExtension<KonataPalette> {
     hoverBorder: Color(0x3BFFFFFF),
     posterBorder: Color(0x29FFFFFF),
     textPrimary: Color(0xFFF6F7FB),
-    textSecondary: Color(0xA6F5F7FB),
-    textMuted: Color(0x70F5F7FB),
+    textSecondary: Color(0xEBF5F7FB),
+    textMuted: Color(0xD9F5F7FB),
     primaryButtonBg: Color(0xFFF6F7FB),
     primaryButtonFg: Color(0xFF0B0C10),
     primaryButtonHoverBg: Color(0xFFFFFFFF),
@@ -250,6 +256,7 @@ class KonataPalette extends ThemeExtension<KonataPalette> {
   KonataPalette copyWith({
     bool? isDark,
     Color? canvas,
+    Color? desktopShellCanvas,
     Color? surface,
     Color? surfaceHover,
     Color? elevatedSurface,
@@ -280,6 +287,7 @@ class KonataPalette extends ThemeExtension<KonataPalette> {
     return KonataPalette(
       isDark: isDark ?? this.isDark,
       canvas: canvas ?? this.canvas,
+      desktopShellCanvas: desktopShellCanvas ?? this.desktopShellCanvas,
       surface: surface ?? this.surface,
       surfaceHover: surfaceHover ?? this.surfaceHover,
       elevatedSurface: elevatedSurface ?? this.elevatedSurface,
@@ -316,6 +324,11 @@ class KonataPalette extends ThemeExtension<KonataPalette> {
     return KonataPalette(
       isDark: t < 0.5 ? isDark : other.isDark,
       canvas: Color.lerp(canvas, other.canvas, t)!,
+      desktopShellCanvas: Color.lerp(
+        desktopShellCanvas,
+        other.desktopShellCanvas,
+        t,
+      )!,
       surface: Color.lerp(surface, other.surface, t)!,
       surfaceHover: Color.lerp(surfaceHover, other.surfaceHover, t)!,
       elevatedSurface: Color.lerp(elevatedSurface, other.elevatedSurface, t)!,

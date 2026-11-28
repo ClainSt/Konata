@@ -240,23 +240,62 @@ abstract final class DetailWorkMergeHelper {
     return (await repository.findWorkById(workId)) ?? updated;
   }
 
-  /// 检查并清理拆分后的残余空壳源作品。
-  static Future<bool> cleanupSourceWorkAfterSplit(
-    LibraryRepository repository,
-    Work sourceWork,
-  ) async {
-    await repository.deleteOrphanEpisodes(sourceWork.id);
-    final remaining = await repository.getVariantsByWork(sourceWork.id);
-    final hasRemainingVideos = remaining.any(
-      (v) => v.assetKind == AssetKind.video,
-    );
-    if (remaining.isEmpty ||
-        (!hasRemainingVideos &&
-            sourceWork.scrapeStatus != ScrapeStatus.matched)) {
-      await repository.deleteWork(sourceWork.id);
-      return true;
+  /// 在一致快照内规划独立作品的初始分集及物理文件归属。
+  static WorkRelationMergePlan planIndependentSplit({
+    required Work target,
+    required List<Episode> sourceEpisodes,
+    required List<MediaVariant> sourceVariants,
+    required List<MediaVariant> selected,
+  }) {
+    final sourceEpisodeById = {for (final e in sourceEpisodes) e.id: e};
+    final movedEpisodes = <String, Episode>{};
+    final movedVariants = <MediaVariant>[];
+    for (final variant in selected) {
+      final original = sourceEpisodeById[variant.episodeId];
+      final episode = original == null
+          ? null
+          : movedEpisodes.putIfAbsent(
+              original.id,
+              () => Episode(
+                id: ScrapeWorkPersister.deterministicId(
+                  '${target.id}::split::${original.id}',
+                ),
+                workId: target.id,
+                seasonNumber: original.seasonNumber,
+                episodeNumber: original.episodeNumber,
+                episodeNumberEnd: original.episodeNumberEnd,
+                category: original.category,
+                extraType: original.extraType,
+                title: original.title,
+                overview: original.overview,
+              ),
+            );
+      movedVariants.add(
+        variant.copyWith(
+          workId: target.id,
+          episodeId: episode?.id,
+          clearEpisodeId: episode == null,
+          // 新目标的分集是临时映射，精确绑定仍按原有规则重新映射。
+          mappingLocked: false,
+          workLocked: true,
+        ),
+      );
     }
-    return false;
+    final selectedIds = selected.map((v) => v.id).toSet();
+    final remaining = sourceVariants
+        .where((v) => !selectedIds.contains(v.id))
+        .toList();
+    final keptEpisodeIds = remaining.map((v) => v.episodeId).toSet();
+    return (
+      target: target,
+      episodes: movedEpisodes.values.toList(),
+      variants: movedVariants,
+      retiredEpisodeIds: [
+        for (final e in sourceEpisodes)
+          if (!keptEpisodeIds.contains(e.id)) e.id,
+      ],
+      retireSource: remaining.isEmpty,
+    );
   }
 
   static Future<void> _syncBangumiOnlyEpisodes({
@@ -612,8 +651,7 @@ abstract final class DetailWorkMergeHelper {
     await followUp(WorkMergeFollowUp.playbackHistory, () async {
       if (!repository.migrateWorkPlaybackHistory(
         sourceWorkId: sourceWorkId,
-        targetWorkId: targetWorkId,
-        movedVariantEpisodes: movedVariantEpisodes,
+        movedVariantEpisodesByTarget: {targetWorkId: movedVariantEpisodes},
         sourceRetired: applied.retireSource,
       )) {
         failures.add(WorkMergeFollowUp.playbackHistory);

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:math' as math;
 
 import 'package:engine_scraping/engine_scraping.dart';
@@ -58,6 +59,7 @@ class _ManualMatchDialogState extends State<ManualMatchDialog> {
   bool _searchedTmdb = false;
   bool _searchingBgm = false;
   bool _submitting = false;
+  WorkSplitOutcome? _committedSplit;
 
   List<TmdbSearchResult> _tmdbResults = const <TmdbSearchResult>[];
   List<BangumiSubjectCandidate> _bgmResults = const <BangumiSubjectCandidate>[];
@@ -174,8 +176,7 @@ class _ManualMatchDialogState extends State<ManualMatchDialog> {
           tmdbTarget: (tmdbId: tmdbId, mediaType: mediaType),
         );
         if (!mounted) return;
-        Navigator.of(context).pop(true);
-        await widget.controller.switchSeriesMember(WorkId.trusted(created.id));
+        await _handleSplitOutcome(created);
         return;
       }
 
@@ -213,8 +214,7 @@ class _ManualMatchDialogState extends State<ManualMatchDialog> {
           bangumiOnlySubject: subject,
         );
         if (!mounted) return;
-        Navigator.of(context).pop(true);
-        await widget.controller.switchSeriesMember(WorkId.trusted(created.id));
+        await _handleSplitOutcome(created);
         return;
       }
 
@@ -250,8 +250,7 @@ class _ManualMatchDialogState extends State<ManualMatchDialog> {
           hybridRequest: req,
         );
         if (!mounted) return;
-        Navigator.of(context).pop(true);
-        await widget.controller.switchSeriesMember(WorkId.trusted(created.id));
+        await _handleSplitOutcome(created);
         return;
       }
 
@@ -267,8 +266,98 @@ class _ManualMatchDialogState extends State<ManualMatchDialog> {
     }
   }
 
+  Future<void> _handleSplitOutcome(WorkSplitOutcome outcome) async {
+    if (!mounted) return;
+    setState(() => _committedSplit = outcome);
+    if (outcome.followUpComplete) {
+      await _finishSplit(outcome);
+    }
+  }
+
+  Future<void> _finishSplit(WorkSplitOutcome outcome) async {
+    if (!mounted) return;
+    final controller = widget.controller;
+    Navigator.of(context).pop(true);
+    try {
+      await controller.switchSeriesMember(
+        WorkId.trusted(outcome.targetWork.id),
+      );
+    } catch (error) {
+      developer.log(
+        '独立拆包已提交，打开目标作品失败：${error.runtimeType}',
+        name: 'konata.manual_match_dialog',
+      );
+      if (mounted) {
+        showKonataToast(context, '拆包已完成，打开目标作品失败，请从媒体库查看', isError: true);
+      }
+    }
+  }
+
+  Widget _buildCommittedSplit(BuildContext context, WorkSplitOutcome outcome) {
+    final p = context.palette;
+    final steps = outcome.followUpFailures.map(
+      (step) => switch (step) {
+        WorkSplitFollowUp.binding => '元数据精确绑定',
+        WorkSplitFollowUp.targetResolution => '目标归属复核',
+        WorkSplitFollowUp.playbackHistory => '播放记录迁移',
+        WorkSplitFollowUp.scrapeCandidates => '刮削候选清理',
+        WorkSplitFollowUp.series => '系列编组更新',
+        WorkSplitFollowUp.notification => '作品更新通知',
+      },
+    );
+    return KonataGlassDialog(
+      title: '作品归属已提交',
+      width: 480,
+      actions: [
+        KonataPillButton.primary(
+          label: '完成并查看新作品',
+          onPressed: () => _finishSplit(outcome),
+        ),
+      ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '已拆出 ${outcome.movedVariantCount} 个文件，目标作品为「${outcome.targetWork.title}」。',
+              style: KonataTheme.bodyLabelStyle(p),
+            ),
+            if (outcome.targetWorkIds.length > 1)
+              Text(
+                '在线绑定后共有 ${outcome.targetWorkIds.length} 部归属作品。',
+                style: KonataTheme.bodyLabelStyle(p),
+              ),
+            const SizedBox(height: 12),
+            Text(
+              '以下独立处理未完成：',
+              style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary),
+            ),
+            for (final step in steps)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(step, style: KonataTheme.bodyLabelStyle(p)),
+              ),
+            const SizedBox(height: 12),
+            Text('原始媒体文件未受影响，请勿重复拆分。', style: KonataTheme.bodyLabelStyle(p)),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final committed = _committedSplit;
+    return PopScope<bool>(
+      canPop: !_submitting && committed == null,
+      child: committed == null
+          ? _buildSelection(context)
+          : _buildCommittedSplit(context, committed),
+    );
+  }
+
+  Widget _buildSelection(BuildContext context) {
     final p = context.palette;
     final title = widget._isSplitMode
         ? '拆分为独立作品 (${widget.splitVariantIds!.length} 个文件)'

@@ -124,12 +124,22 @@ abstract interface class LibraryRepository {
     required WorkRelationMergePlan Function(WorkMergeSnapshot) plan,
   });
 
-  /// 资料库归属提交后，在独立用户库事务内迁移对应版本的历史。
+  /// 在同一同步资料库事务内创建独立目标、迁移归属并收敛源墓碑。
+  WorkRelationMergePlan applyWorkSplit({
+    required String sourceWorkId,
+    required WorkRelationMergePlan Function(
+      Work source,
+      List<Episode> episodes,
+      List<MediaVariant> variants,
+    )
+    plan,
+  });
+
+  /// 资料库归属提交后，在同一独立用户库事务内迁移至各实际归属作品。
   /// 返回 false 表示仍有无法映射的历史保留在原作品，不能静默删除。
   bool migrateWorkPlaybackHistory({
     required String sourceWorkId,
-    required String targetWorkId,
-    required Map<String, Episode?> movedVariantEpisodes,
+    required Map<String, Map<String, Episode?>> movedVariantEpisodesByTarget,
     required bool sourceRetired,
   });
 

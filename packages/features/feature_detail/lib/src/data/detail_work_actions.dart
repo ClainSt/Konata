@@ -807,110 +807,219 @@ final class DetailWorkActionsService {
     return outcome;
   }
 
-  /// 从原作品拆出选中物理视频文件为独立作品卡片。
-  Future<Work> splitVariantsToIndependentWork({
+  /// 从原作品拆出选中物理文件，归属提交后才执行独立绑定和历史迁移。
+  Future<WorkSplitOutcome> splitVariantsToIndependentWork({
     required String sourceWorkId,
     required List<String> variantIds,
     HybridMatchRequest? hybridRequest,
     ({int tmdbId, TmdbMediaType mediaType})? tmdbTarget,
     BangumiSubjectCandidate? bangumiOnlySubject,
   }) async {
-    if (hybridRequest == null &&
-        tmdbTarget == null &&
-        bangumiOnlySubject == null) {
+    if ([
+          hybridRequest != null,
+          tmdbTarget != null,
+          bangumiOnlySubject != null,
+        ].where((specified) => specified).length !=
+        1) {
       throw ArgumentError('必须指定一种目标绑定方式');
     }
-    final sourceWork = await _repository.findWorkById(sourceWorkId);
-    if (sourceWork == null) {
-      throw StateError('原作品不存在: $sourceWorkId');
-    }
-    final sourceVariants = await _repository.getVariantsByWork(sourceWorkId);
     final idSet = variantIds.toSet();
-    final selected = sourceVariants.where((v) => idSet.contains(v.id)).toList()
-      ..sort(
-        (a, b) => a.relativePath.toLowerCase().compareTo(
-          b.relativePath.toLowerCase(),
-        ),
-      );
-    if (selected.isEmpty) {
-      throw StateError('请至少选择一个有效源文件后再拆分');
+    if (idSet.isEmpty || idSet.length != variantIds.length) {
+      throw ArgumentError('必须选择不重复的有效源文件');
+    }
+    final applied = _repository.applyWorkSplit(
+      sourceWorkId: sourceWorkId,
+      plan: (_, sourceEpisodes, sourceVariants) {
+        final selected =
+            sourceVariants.where((v) => idSet.contains(v.id)).toList()..sort(
+              (a, b) => a.relativePath.toLowerCase().compareTo(
+                b.relativePath.toLowerCase(),
+              ),
+            );
+        if (selected.length != idSet.length) {
+          throw StateError('所选文件归属已变化，请重新选择');
+        }
+        final newWorkId = ScrapeWorkPersister.deterministicId(
+          'split::$sourceWorkId::${DateTime.now().microsecondsSinceEpoch}::${selected.first.relativePath}',
+        );
+        return DetailWorkMergeHelper.planIndependentSplit(
+          target: Work(
+            id: newWorkId,
+            title:
+                hybridRequest?.bangumiSubject.displayTitle ??
+                bangumiOnlySubject?.displayTitle ??
+                selected.first.fileName,
+            tmdbId: tmdbTarget?.tmdbId ?? hybridRequest?.tmdbDetail.tmdbId,
+            tmdbMediaType:
+                tmdbTarget?.mediaType ?? hybridRequest?.tmdbDetail.mediaType,
+            bangumiId:
+                hybridRequest?.bangumiSubject.id ?? bangumiOnlySubject?.id,
+            matchedSeason:
+                hybridRequest?.tmdbDetail.mediaType == TmdbMediaType.tv
+                ? hybridRequest?.tmdbSeasonNumber
+                : null,
+            isManualLocked: true,
+            scrapeStatus: ScrapeStatus.needsReview,
+          ),
+          sourceEpisodes: sourceEpisodes,
+          sourceVariants: sourceVariants,
+          selected: selected,
+        );
+      },
+    );
+
+    final newWorkId = applied.target.id;
+    var targetWork = applied.target;
+    final failures = <WorkSplitFollowUp>{};
+    Future<void> followUp(
+      WorkSplitFollowUp step,
+      Future<void> Function() action,
+    ) async {
+      try {
+        await action();
+      } catch (error) {
+        failures.add(step);
+        developer.log(
+          '独立拆包归属已提交，后置步骤 ${step.name} 未完成：${error.runtimeType}',
+          name: 'konata.detail_work_actions',
+        );
+      }
     }
 
-    final newWorkId = ScrapeWorkPersister.deterministicId(
-      'split::$sourceWorkId::${DateTime.now().microsecondsSinceEpoch}::${selected.first.relativePath}',
-    );
-    final placeholderTitle =
-        hybridRequest?.bangumiSubject.displayTitle ??
-        bangumiOnlySubject?.displayTitle ??
-        selected.first.fileName;
-
-    await _repository.upsertWork(
-      Work(
-        id: newWorkId,
-        title: placeholderTitle,
-        tmdbId: tmdbTarget?.tmdbId ?? hybridRequest?.tmdbDetail.tmdbId,
-        tmdbMediaType:
-            tmdbTarget?.mediaType ?? hybridRequest?.tmdbDetail.mediaType,
-        bangumiId: hybridRequest?.bangumiSubject.id ?? bangumiOnlySubject?.id,
-        isManualLocked: true,
-        scrapeStatus: ScrapeStatus.matched,
-      ),
-    );
-
-    for (final variant in selected) {
-      await _repository.upsertMediaVariant(
-        variant.copyWith(
+    await followUp(WorkSplitFollowUp.binding, () async {
+      if (hybridRequest != null) {
+        targetWork = await DetailWorkMergeHelper.bindWorkHybrid(
+          repository: _repository,
+          photosStorage: _photosStorage,
+          tmdbService: _tmdbService,
+          bangumiService: _bangumiService,
           workId: newWorkId,
-          clearEpisodeId: true,
-          mappingLocked: true,
-          workLocked: true,
-        ),
-      );
-    }
+          request: hybridRequest,
+        );
+      } else if (tmdbTarget != null) {
+        targetWork = await _scrapePipeline.rebindWorkToTmdb(
+          newWorkId,
+          tmdbTarget.tmdbId,
+          tmdbTarget.mediaType,
+          resetManualLocks: false,
+        );
+      } else {
+        targetWork = await DetailWorkMergeHelper.bindWorkBangumiOnly(
+          repository: _repository,
+          photosStorage: _photosStorage,
+          bangumiService: _bangumiService,
+          workId: newWorkId,
+          bangumiSubject: bangumiOnlySubject!,
+        );
+      }
+    });
 
-    late final Work boundWork;
-    if (hybridRequest != null) {
-      boundWork = await bindWorkHybrid(
-        workId: newWorkId,
-        request: hybridRequest,
-      );
-    } else if (tmdbTarget != null) {
-      boundWork = await _scrapePipeline.rebindWorkToTmdb(
-        newWorkId,
-        tmdbTarget.tmdbId,
-        tmdbTarget.mediaType,
-        resetManualLocks: false,
-      );
-      final newVariants = await _repository.getVariantsByWork(newWorkId);
-      for (final v in newVariants) {
-        if (!v.workLocked) {
-          await _repository.upsertMediaVariant(v.copyWith(workLocked: true));
+    // 绑定可改变分集，特别篇识别还可能产生多个归属作品；必须按实际版本重新取证。
+    final actualVariants = <String, MediaVariant>{};
+    final actualTargetIds = <String>{newWorkId};
+    await followUp(WorkSplitFollowUp.targetResolution, () async {
+      final primary = await _repository.getVariantsByWork(newWorkId);
+      for (final variant in primary) {
+        if (idSet.contains(variant.id)) actualVariants[variant.id] = variant;
+      }
+      if (actualVariants.length != idSet.length) {
+        final unresolvedSources = {
+          for (final variant in applied.variants)
+            if (!actualVariants.containsKey(variant.id)) variant.sourceId,
+        };
+        for (final sourceId in unresolvedSources) {
+          final variants = await _repository.getVariantsBySource(sourceId);
+          for (final variant in variants) {
+            if (idSet.contains(variant.id)) {
+              actualVariants[variant.id] = variant;
+            }
+          }
         }
       }
+      if (actualVariants.length != idSet.length ||
+          actualVariants.values.any((v) => v.workId == sourceWorkId)) {
+        throw StateError('绑定后的实际文件归属不完整');
+      }
+      actualTargetIds
+        ..clear()
+        ..addAll(actualVariants.values.map((v) => v.workId));
+      final actualPrimaryId = actualTargetIds.contains(newWorkId)
+          ? newWorkId
+          : actualVariants[applied.variants.first.id]!.workId;
+      final resolved = await _repository.findWorkById(actualPrimaryId);
+      if (resolved == null) throw StateError('拆包目标作品无法读取');
+      targetWork = resolved;
+    });
+
+    if (!failures.contains(WorkSplitFollowUp.targetResolution)) {
+      await followUp(WorkSplitFollowUp.binding, () async {
+        final unlocked = [
+          for (final variant in actualVariants.values)
+            if (!variant.workLocked) variant.copyWith(workLocked: true),
+        ];
+        if (unlocked.isNotEmpty) {
+          await _repository.upsertMediaVariantsBatch(unlocked);
+        }
+      });
+      await followUp(WorkSplitFollowUp.playbackHistory, () async {
+        final episodes = await _repository.getEpisodesByWorkIds(
+          actualTargetIds.toList(),
+        );
+        final byId = {for (final episode in episodes) episode.id: episode};
+        final destinations = <String, Map<String, Episode?>>{};
+        for (final variant in actualVariants.values) {
+          destinations.putIfAbsent(variant.workId, () => {})[variant.id] =
+              byId[variant.episodeId];
+        }
+        if (!_repository.migrateWorkPlaybackHistory(
+          sourceWorkId: sourceWorkId,
+          movedVariantEpisodesByTarget: destinations,
+          sourceRetired: applied.retireSource,
+        )) {
+          failures.add(WorkSplitFollowUp.playbackHistory);
+        }
+      });
     } else {
-      boundWork = await bindWorkBangumiOnly(
-        workId: newWorkId,
-        bangumiSubject: bangumiOnlySubject!,
+      failures.add(WorkSplitFollowUp.playbackHistory);
+    }
+    if (applied.retireSource) {
+      await followUp(
+        WorkSplitFollowUp.scrapeCandidates,
+        () => _repository.clearScrapeCandidates(sourceWorkId),
       );
     }
-
-    await DetailWorkMergeHelper.cleanupSourceWorkAfterSplit(
-      _repository,
-      sourceWork,
+    await followUp(WorkSplitFollowUp.series, () async {
+      await SeriesAutoLinker.reconcileAll(
+        repository: _repository,
+        bangumiService: _bangumiService,
+        focusBangumiIds: {
+          if (!failures.contains(WorkSplitFollowUp.binding) &&
+              (targetWork.bangumiId ?? 0) > 0)
+            targetWork.bangumiId!,
+        },
+        focusWorkIds: {sourceWorkId, ...actualTargetIds},
+      );
+      targetWork =
+          (await _repository.findWorkById(targetWork.id)) ?? targetWork;
+    });
+    for (final targetId in actualTargetIds) {
+      await followUp(WorkSplitFollowUp.notification, () async {
+        _publishWorkChanged(targetId, 'edited');
+      });
+    }
+    await followUp(WorkSplitFollowUp.notification, () async {
+      _publishWorkChanged(
+        sourceWorkId,
+        applied.retireSource ? 'deleted' : 'edited',
+      );
+    });
+    return WorkSplitOutcome(
+      targetWork: targetWork,
+      targetWorkIds: Set.unmodifiable(actualTargetIds),
+      movedVariantCount: applied.variants.length,
+      sourceWorkDeleted: applied.retireSource,
+      followUpFailures: Set.unmodifiable(failures),
     );
-    await SeriesAutoLinker.reconcileAll(
-      repository: _repository,
-      bangumiService: _bangumiService,
-      focusBangumiIds: {
-        if ((boundWork.bangumiId ?? 0) > 0) boundWork.bangumiId!,
-      },
-      focusWorkIds: {boundWork.id, sourceWorkId},
-    );
-    final resolvedTarget =
-        (await _repository.findWorkById(newWorkId)) ?? boundWork;
-    _publishWorkChanged(resolvedTarget.id, 'edited');
-    _publishWorkChanged(sourceWorkId, 'edited');
-    return resolvedTarget;
   }
 
   /// 创建或更新系列编组、调整成员顺序/角色标签并人工锁定。

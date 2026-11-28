@@ -254,6 +254,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
   }
 
   /// 拆出独立作品与迁移原关系在同一事务提交。
+  @override
   WorkRelationMergePlan applyWorkSplit({
     required String sourceWorkId,
     required WorkRelationMergePlan Function(
@@ -1179,26 +1180,45 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
   @override
   bool migrateWorkPlaybackHistory({
     required String sourceWorkId,
-    required String targetWorkId,
-    required Map<String, Episode?> movedVariantEpisodes,
+    required Map<String, Map<String, Episode?>> movedVariantEpisodesByTarget,
     required bool sourceRetired,
   }) {
-    if (sourceWorkId == targetWorkId) {
-      throw ArgumentError('播放记录迁移的源作品与目标作品不能相同');
+    final targetByVariant = <String, ({String workId, Episode? episode})>{};
+    for (final target in movedVariantEpisodesByTarget.entries) {
+      if (sourceWorkId == target.key) {
+        throw ArgumentError('播放记录迁移的源作品与目标作品不能相同');
+      }
+      for (final variant in target.value.entries) {
+        if (targetByVariant.containsKey(variant.key) ||
+            (variant.value != null && variant.value!.workId != target.key)) {
+          throw ArgumentError('播放记录迁移的目标归属不一致');
+        }
+        targetByVariant[variant.key] = (
+          workId: target.key,
+          episode: variant.value,
+        );
+      }
     }
     return _user.engine.runTransaction((tx) {
-      final targets = <String, PlaybackRecord>{};
-      for (final record in _readPlaybacksByWork(targetWorkId)) {
-        targets.putIfAbsent(record.episodeId, () => record);
+      final targetsByWork = <String, Map<String, PlaybackRecord>>{};
+      for (final targetWorkId in movedVariantEpisodesByTarget.keys) {
+        final targets = <String, PlaybackRecord>{};
+        for (final record in _readPlaybacksByWork(targetWorkId)) {
+          targets.putIfAbsent(record.episodeId, () => record);
+        }
+        targetsByWork[targetWorkId] = targets;
       }
       var complete = true;
       final now = _nowMs();
       for (final record in _readPlaybacksByWork(sourceWorkId)) {
-        if (!movedVariantEpisodes.containsKey(record.variantId)) {
+        final destination = targetByVariant[record.variantId];
+        if (destination == null) {
           if (sourceRetired) complete = false;
           continue;
         }
-        final episode = movedVariantEpisodes[record.variantId];
+        final targetWorkId = destination.workId;
+        final targets = targetsByWork[targetWorkId]!;
+        final episode = destination.episode;
         final audio =
             episode == null &&
             record.episodeId.startsWith(PlaybackRecord.audioEpisodePrefix);

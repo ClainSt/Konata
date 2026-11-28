@@ -24,7 +24,9 @@ export 'src/data/detail_edit_models.dart'
         SeriesMemberEdit,
         SupplementaryEditableItem,
         SupplementaryScopeEdit,
-        WorkMergeOutcome;
+        WorkMergeOutcome,
+        WorkSplitFollowUp,
+        WorkSplitOutcome;
 export 'src/data/detail_title_typography.dart'
     show DetailStylizedTitlePlan, DetailTitleTypographyResolver;
 export 'src/data/detail_work_actions.dart'

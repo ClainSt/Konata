@@ -400,15 +400,24 @@ class _CountingSeriesRepo implements LibraryRepository {
   );
 
   @override
+  WorkRelationMergePlan applyWorkSplit({
+    required String sourceWorkId,
+    required WorkRelationMergePlan Function(
+      Work source,
+      List<Episode> episodes,
+      List<MediaVariant> variants,
+    )
+    plan,
+  }) => _inner.applyWorkSplit(sourceWorkId: sourceWorkId, plan: plan);
+
+  @override
   bool migrateWorkPlaybackHistory({
     required String sourceWorkId,
-    required String targetWorkId,
-    required Map<String, Episode?> movedVariantEpisodes,
+    required Map<String, Map<String, Episode?>> movedVariantEpisodesByTarget,
     required bool sourceRetired,
   }) => _inner.migrateWorkPlaybackHistory(
     sourceWorkId: sourceWorkId,
-    targetWorkId: targetWorkId,
-    movedVariantEpisodes: movedVariantEpisodes,
+    movedVariantEpisodesByTarget: movedVariantEpisodesByTarget,
     sourceRetired: sourceRetired,
   );
 

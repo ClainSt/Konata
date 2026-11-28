@@ -152,6 +152,35 @@ class WorkMergeOutcome {
   bool get followUpComplete => followUpFailures.isEmpty;
 }
 
+/// 独立拆包归属提交后的可恢复后置步骤。
+enum WorkSplitFollowUp {
+  binding,
+  targetResolution,
+  playbackHistory,
+  scrapeCandidates,
+  series,
+  notification,
+}
+
+/// 拆包结果始终指向已提交的作品；后置失败不等于归属回滚。
+final class WorkSplitOutcome {
+  const WorkSplitOutcome({
+    required this.targetWork,
+    required this.targetWorkIds,
+    required this.movedVariantCount,
+    required this.sourceWorkDeleted,
+    required this.followUpFailures,
+  });
+
+  final Work targetWork;
+  final Set<String> targetWorkIds;
+  final int movedVariantCount;
+  final bool sourceWorkDeleted;
+  final Set<WorkSplitFollowUp> followUpFailures;
+
+  bool get followUpComplete => followUpFailures.isEmpty;
+}
+
 /// 并入已有作品时的视频分类归属模式。
 enum MergeVideoCategoryMode {
   /// 保持原文件所属分类。

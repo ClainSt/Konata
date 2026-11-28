@@ -709,7 +709,7 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   /// 将选中物理文件拆分为独立作品。
-  Future<Work> splitVariantsToIndependentWork({
+  Future<WorkSplitOutcome> splitVariantsToIndependentWork({
     required List<String> variantIds,
     HybridMatchRequest? hybridRequest,
     ({int tmdbId, TmdbMediaType mediaType})? tmdbTarget,
@@ -722,7 +722,9 @@ final class WorkDetailController extends ChangeNotifier {
       tmdbTarget: tmdbTarget,
       bangumiOnlySubject: bangumiOnlySubject,
     );
-    await load();
+    if (!created.sourceWorkDeleted) {
+      await load();
+    }
     return created;
   }
 

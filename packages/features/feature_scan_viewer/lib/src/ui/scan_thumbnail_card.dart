@@ -174,8 +174,12 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
         ? KonataTheme.cinemaObsidian.withValues(alpha: 0.62)
         : p.softFill;
 
+    final motionDuration = KonataOverlayStyle.reduced(context)
+        ? Duration.zero
+        : KonataTheme.motionFast;
+
     final frame = AnimatedContainer(
-      duration: KonataTheme.motionFast,
+      duration: motionDuration,
       curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
         borderRadius: KonataTheme.borderRadiusCard,
@@ -232,7 +236,7 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
                     child: IgnorePointer(
                       child: AnimatedOpacity(
                         opacity: _hovered ? 0.0 : 0.92,
-                        duration: KonataTheme.motionFast,
+                        duration: motionDuration,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
@@ -266,7 +270,7 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
                   child: IgnorePointer(
                     child: AnimatedOpacity(
                       opacity: _hovered ? 1.0 : 0.0,
-                      duration: KonataTheme.motionFast,
+                      duration: motionDuration,
                       child: Container(
                         padding: const EdgeInsets.fromLTRB(8, 16, 8, 6),
                         decoration: BoxDecoration(
@@ -319,7 +323,13 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
     );
 
     final Widget content = widget.galleryOverlayCaption
-        ? KonataTooltip(message: v.relativePath, child: frame)
+        ? KonataTooltip(
+            message: v.relativePath,
+            triggerMode: widget.onLongPressInfo == null
+                ? null
+                : TooltipTriggerMode.manual,
+            child: frame,
+          )
         : Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

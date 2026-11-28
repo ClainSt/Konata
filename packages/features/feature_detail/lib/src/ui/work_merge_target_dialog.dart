@@ -57,6 +57,7 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
   MergeVideoCategoryMode _mode = MergeVideoCategoryMode.preserve;
   bool _loading = true;
   bool _submitting = false;
+  WorkMergeOutcome? _committedOutcome;
 
   @override
   void initState() {
@@ -92,20 +93,18 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
 
   List<Work> _filterCandidates() {
     final q = _query.trim().toLowerCase();
-    final filtered = _works
-        .where((w) {
-          if (w.id == widget.sourceWorkId) return false;
-          if (q.isEmpty) return true;
-          if (w.title.toLowerCase().contains(q)) return true;
-          if ((w.originalTitle ?? '').toLowerCase().contains(q)) return true;
-          if (w.year != null && w.year.toString().contains(q)) return true;
-          if (w.tmdbId != null && w.tmdbId.toString().contains(q)) return true;
-          if (w.bangumiId != null && w.bangumiId.toString().contains(q)) {
-            return true;
-          }
-          return false;
-        })
-        .toList();
+    final filtered = _works.where((w) {
+      if (w.id == widget.sourceWorkId) return false;
+      if (q.isEmpty) return true;
+      if (w.title.toLowerCase().contains(q)) return true;
+      if ((w.originalTitle ?? '').toLowerCase().contains(q)) return true;
+      if (w.year != null && w.year.toString().contains(q)) return true;
+      if (w.tmdbId != null && w.tmdbId.toString().contains(q)) return true;
+      if (w.bangumiId != null && w.bangumiId.toString().contains(q)) {
+        return true;
+      }
+      return false;
+    }).toList();
 
     final srcNorm = widget.sourceWorkTitle.trim().toLowerCase();
     filtered.sort((a, b) {
@@ -129,7 +128,7 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
 
   Future<void> _submit() async {
     final targetId = _selectedTargetId;
-    if (targetId == null || _submitting) return;
+    if (targetId == null || _submitting || _committedOutcome != null) return;
     setState(() => _submitting = true);
     try {
       final EpisodeCategory? forceCategory = switch (_mode) {
@@ -150,8 +149,12 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
           forceCategory: forceCategory,
         );
       }
-      if (mounted) {
+      if (!mounted) return;
+      if (outcome.followUpComplete) {
         Navigator.of(context).pop(outcome);
+      } else {
+        _searchFocusNode.unfocus();
+        setState(() => _committedOutcome = outcome);
       }
     } catch (error) {
       if (mounted) {
@@ -161,17 +164,74 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
     }
   }
 
+  Widget _buildCommittedResult(BuildContext context, WorkMergeOutcome outcome) {
+    final p = context.palette;
+    final steps = outcome.followUpFailures.map(
+      (step) => switch (step) {
+        WorkMergeFollowUp.playbackHistory => '播放记录迁移',
+        WorkMergeFollowUp.scrapeCandidates => '刮削候选清理',
+        WorkMergeFollowUp.photos => '作品图片归档',
+      },
+    );
+    return KonataGlassDialog(
+      title: '作品归属已提交',
+      width: 480,
+      actions: [
+        KonataPillButton.primary(
+          label: '完成',
+          onPressed: () => Navigator.of(context).pop(outcome),
+        ),
+      ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '已并入「${outcome.targetWork.title}」，迁移 ${outcome.movedVariantCount} 个文件。',
+              style: KonataTheme.bodyLabelStyle(p),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '以下独立处理未完成：',
+              style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary),
+            ),
+            for (final step in steps)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(step, style: KonataTheme.bodyLabelStyle(p)),
+              ),
+            const SizedBox(height: 12),
+            Text('原始媒体文件未受影响，请勿重复并入。', style: KonataTheme.bodyLabelStyle(p)),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final committed = _committedOutcome;
+    return PopScope<WorkMergeOutcome>(
+      canPop: !_submitting && committed == null,
+      child: committed == null
+          ? _buildSelection(context)
+          : _buildCommittedResult(context, committed),
+    );
+  }
+
+  Widget _buildSelection(BuildContext context) {
     final p = context.palette;
     final candidates = _filterCandidates();
 
     return KonataGlassDialog(
       width: 640,
       maxHeight: 590,
-      title: widget.dialogTitle ?? (widget._isPartialMove
-          ? '移至其他库内作品 (${widget.variantIds.length} 个文件)'
-          : '并入已有作品 · ${widget.sourceWorkTitle}'),
+      title:
+          widget.dialogTitle ??
+          (widget._isPartialMove
+              ? '移至其他库内作品 (${widget.variantIds.length} 个文件)'
+              : '并入已有作品 · ${widget.sourceWorkTitle}'),
       onClose: _submitting ? null : () => Navigator.of(context).pop(),
       actions: [
         KonataPillButton.ghost(
@@ -183,7 +243,9 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
           label: _submitting ? '正在迁移...' : '确认并入目标作品',
           icon: Icons.merge_type_rounded,
           compact: true,
-          onPressed: (_submitting || _selectedTargetId == null) ? null : _submit,
+          onPressed: (_submitting || _selectedTargetId == null)
+              ? null
+              : _submit,
         ),
       ],
       child: LayoutBuilder(
@@ -303,7 +365,8 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
                                                   poster,
                                                   loader: widget.imageLoader,
                                                   owner: work.id,
-                                                  artwork: ManagedArtwork.poster,
+                                                  artwork:
+                                                      ManagedArtwork.poster,
                                                   decodeWidth: 160,
                                                 )
                                               : DecoratedBox(
@@ -341,12 +404,9 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
                                               ].join(' · '),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style:
-                                                  KonataTheme.captionStyle(
-                                                    p,
-                                                  ).copyWith(
-                                                    color: p.textMuted,
-                                                  ),
+                                              style: KonataTheme.captionStyle(
+                                                p,
+                                              ).copyWith(color: p.textMuted),
                                             ),
                                           ],
                                         ),

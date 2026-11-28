@@ -73,7 +73,7 @@ final class HostWorkManageDialogs implements WorkManageDialogPort {
           dialogTitle: dialogTitle,
         ),
       );
-      if (outcome != null && context.mounted) {
+      if (outcome != null && outcome.followUpComplete && context.mounted) {
         showKonataToast(
           context,
           '已并入「${outcome.targetWork.title}」（迁移 ${outcome.movedVariantCount} 个文件）',

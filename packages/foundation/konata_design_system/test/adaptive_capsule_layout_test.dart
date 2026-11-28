@@ -209,14 +209,15 @@ void main() {
           final expectVertical = entry.$2.shortestSide >= 600;
           expect(capsule.vertical, expectVertical);
 
-          for (final element
-              in find.byType(KonataCapsuleIconButton).evaluate()) {
-            final box = element.renderObject! as RenderBox;
-            expect(box.size.width, greaterThanOrEqualTo(48));
-            expect(box.size.height, greaterThanOrEqualTo(48));
+          for (final item in capsule.items) {
+            final target = find.byKey(ValueKey('capsule_nav_${item.id}'));
+            expect(target, findsOneWidget);
+            final size = tester.getSize(target);
+            expect(size.width, greaterThanOrEqualTo(48));
+            expect(size.height, greaterThanOrEqualTo(48));
           }
 
-          await tester.tap(find.byType(KonataCapsuleIconButton).last);
+          await tester.tap(find.byKey(const ValueKey('capsule_nav_settings')));
           await tester.pumpAndSettle();
           expect(selected, 3);
           expect(find.text('页面_设置'), findsOneWidget);

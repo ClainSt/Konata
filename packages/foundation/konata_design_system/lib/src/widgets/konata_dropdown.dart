@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_adaptive_tokens.dart';
+import '../tokens/konata_overlay_style.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_playback_tokens.dart';
 import '../tokens/konata_theme.dart';
@@ -215,7 +216,9 @@ mixin _KonataDropdownHostMixin<W extends StatefulWidget> on State<W> {
           behavior: HitTestBehavior.opaque,
           onTap: enabled ? onTap : null,
           child: AnimatedContainer(
-            duration: KonataTheme.motionFast,
+            duration: KonataOverlayStyle.reduced(context)
+                ? Duration.zero
+                : KonataTheme.motionFast,
             height: height,
             padding: padding,
             decoration: BoxDecoration(
@@ -244,7 +247,9 @@ mixin _KonataDropdownHostMixin<W extends StatefulWidget> on State<W> {
     required double size,
   }) => AnimatedRotation(
     turns: _isOpen ? 0.5 : 0.0,
-    duration: KonataTheme.motionMedium,
+    duration: KonataOverlayStyle.reduced(context)
+        ? Duration.zero
+        : KonataTheme.motionMedium,
     curve: Curves.easeOutCubic,
     child: Icon(
       Icons.keyboard_arrow_down_rounded,

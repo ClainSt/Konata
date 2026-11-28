@@ -4,8 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../shell/konata_modal_layer_registry.dart';
 import '../tokens/konata_adaptive_tokens.dart';
+import '../tokens/konata_overlay_style.dart';
 import '../tokens/konata_palette.dart';
-import '../tokens/konata_playback_tokens.dart';
 import '../tokens/konata_theme.dart';
 import 'konata_popover_option_tile.dart';
 
@@ -62,7 +62,9 @@ Future<T?> showKonataGlassMenu<T>({
     RawDialogRoute<T>(
       barrierDismissible: true,
       barrierColor: Colors.transparent,
-      transitionDuration: KonataTheme.standardTransition,
+      transitionDuration: KonataOverlayStyle.reduced(anchorContext)
+          ? Duration.zero
+          : KonataOverlayStyle.enterDuration,
       pageBuilder: (routeCtx, _, _) => KonataModalRouteScope(
         child: _KonataGlassMenuOverlay<T>(
           anchorRect: anchorRect,
@@ -71,11 +73,13 @@ Future<T?> showKonataGlassMenu<T>({
         ),
       ),
       transitionBuilder: (ctx, animation, _, child) {
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOutCubic,
+        if (KonataOverlayStyle.reduced(ctx)) return child;
+        return FadeTransition(
+          opacity: animation.drive(
+            CurveTween(curve: KonataOverlayStyle.enterCurve),
+          ),
+          child: child,
         );
-        return FadeTransition(opacity: curved, child: child);
       },
     ),
   );
@@ -146,9 +150,7 @@ class _KonataGlassMenuOverlayState<T>
         ? widget.anchorRect.bottom + gap
         : widget.anchorRect.top - gap - menuHeight;
 
-    final radius = BorderRadius.circular(
-      KonataPlaybackTokens.floatingMiniRadius,
-    );
+    const radius = KonataOverlayStyle.menuCorners;
 
     return Stack(
       children: [
@@ -163,64 +165,56 @@ class _KonataGlassMenuOverlayState<T>
           top: top,
           width: menuWidth,
           height: menuHeight,
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: radius,
-                boxShadow: [
-                  BoxShadow(
-                    color: KonataPlaybackTokens.shadowColor(p),
-                    blurRadius: KonataPlaybackTokens.floatingMiniShadowBlur,
-                    offset: KonataPlaybackTokens.floatingMiniShadowOffset,
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: radius,
-                child: BackdropFilter(
-                  filter: KonataTheme.blurFilterCapsule,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: KonataPlaybackTokens.popoverSurface(p),
-                      borderRadius: radius,
-                      border: Border.all(
-                        color: KonataPlaybackTokens.glassBorder(p),
-                      ),
-                    ),
-                    child: MouseRegion(
-                      onExit: (_) {
-                        if (_hoveredIndex != null) {
-                          setState(() => _hoveredIndex = null);
-                        }
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 6,
-                          horizontal: 6,
-                        ),
-                        child: SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (var i = 0; i < widget.items.length; i++)
-                                _KonataGlassMenuTile<T>(
-                                  item: widget.items[i],
-                                  height: itemHeight,
-                                  hovered: _hoveredIndex == i,
-                                  onHoverEnter: () {
-                                    if (_hoveredIndex != i) {
-                                      setState(() => _hoveredIndex = i);
-                                    }
-                                  },
-                                  onHoverExit: () {
-                                    if (_hoveredIndex == i) {
-                                      setState(() => _hoveredIndex = null);
-                                    }
-                                  },
-                                ),
-                            ],
+          child: KonataOverlayStyle.scalePanel(
+            context,
+            alignment: openDown ? Alignment.topRight : Alignment.bottomRight,
+            child: Material(
+              color: Colors.transparent,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  boxShadow: KonataOverlayStyle.shadows(p),
+                ),
+                child: ClipRRect(
+                  borderRadius: radius,
+                  child: BackdropFilter(
+                    filter: KonataTheme.blurFilterCapsule,
+                    child: DecoratedBox(
+                      decoration: KonataOverlayStyle.panel(p, corners: radius),
+                      child: MouseRegion(
+                        onExit: (_) {
+                          if (_hoveredIndex != null) {
+                            setState(() => _hoveredIndex = null);
+                          }
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 6,
+                            horizontal: 6,
+                          ),
+                          child: SingleChildScrollView(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (var i = 0; i < widget.items.length; i++)
+                                  _KonataGlassMenuTile<T>(
+                                    item: widget.items[i],
+                                    height: itemHeight,
+                                    hovered: _hoveredIndex == i,
+                                    onHoverEnter: () {
+                                      if (_hoveredIndex != i) {
+                                        setState(() => _hoveredIndex = i);
+                                      }
+                                    },
+                                    onHoverExit: () {
+                                      if (_hoveredIndex == i) {
+                                        setState(() => _hoveredIndex = null);
+                                      }
+                                    },
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),

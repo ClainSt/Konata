@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../shell/konata_modal_layer_registry.dart';
 import '../tokens/konata_adaptive_tokens.dart';
+import '../tokens/konata_overlay_style.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
 import 'konata_draggable_dialog.dart';
@@ -21,6 +22,7 @@ Future<T?> showKonataGlassDialog<T>({
     context: context,
     barrierDismissible: barrierDismissible,
     barrierColor: KonataTheme.glassDialogBarrier(isDark),
+    animationStyle: KonataOverlayStyle.animationStyle(context),
     builder: builder,
   );
 }
@@ -39,6 +41,7 @@ Future<T?> showKonataGlassBottomSheet<T>({
     enableDrag: false,
     backgroundColor: Colors.transparent,
     barrierColor: KonataTheme.glassModalBarrier(isDark),
+    sheetAnimationStyle: KonataOverlayStyle.animationStyle(context),
     builder: (sheetCtx) {
       final p = sheetCtx.palette;
       final maxH = MediaQuery.sizeOf(sheetCtx).height * 0.78;
@@ -102,7 +105,7 @@ class KonataFollowFingerSheetSurface extends StatefulWidget {
     this.maxHeight,
     this.surfaceKey,
     this.dragHandleKey,
-    this.topRadius = 22.0,
+    this.topRadius = KonataOverlayStyle.sheetRadius,
     this.blurSigma = 44.0,
     this.surfaceColor,
     this.borderColor,
@@ -173,6 +176,15 @@ class _KonataFollowFingerSheetSurfaceState
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (KonataOverlayStyle.reduced(context) && _reboundController.isAnimating) {
+      _reboundController.stop();
+      _dragOffset.value = 0;
+    }
+  }
+
+  @override
   void dispose() {
     _reboundController.dispose();
     _dragOffset.dispose();
@@ -200,20 +212,21 @@ class _KonataFollowFingerSheetSurfaceState
       return;
     }
     if (_dragOffset.value > 0.0) {
-      _reboundStartOffset = _dragOffset.value;
-      _reboundController.forward(from: 0.0);
+      if (KonataOverlayStyle.reduced(context)) {
+        _dragOffset.value = 0;
+      } else {
+        _reboundStartOffset = _dragOffset.value;
+        _reboundController.forward(from: 0.0);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final glassBg =
-        widget.surfaceColor ??
-        (p.isDark
-            ? p.elevatedSurface.withValues(alpha: 0.92)
-            : p.elevatedSurface.withValues(alpha: 0.95));
-    final glassBorder = widget.borderColor ?? p.hoverBorder;
+    final corners = BorderRadius.vertical(
+      top: Radius.circular(widget.topRadius),
+    );
 
     Widget content = Column(
       mainAxisSize: widget.height != null ? MainAxisSize.max : MainAxisSize.min,
@@ -266,23 +279,17 @@ class _KonataFollowFingerSheetSurfaceState
     }
 
     Widget surface = ClipRRect(
-      borderRadius: BorderRadius.vertical(
-        top: Radius.circular(widget.topRadius),
-      ),
+      borderRadius: corners,
       child: BackdropFilter(
         filter: KonataTheme.blurFilterOf(widget.blurSigma),
         child: Container(
           height: widget.height,
-          decoration: BoxDecoration(
-            color: glassBg,
-            borderRadius: BorderRadius.vertical(
-              top: Radius.circular(widget.topRadius),
-            ),
-            border: Border(
-              top: BorderSide(color: glassBorder, width: 1),
-              left: BorderSide(color: glassBorder, width: 1),
-              right: BorderSide(color: glassBorder, width: 1),
-            ),
+          decoration: KonataOverlayStyle.panel(
+            p,
+            corners: corners,
+            surfaceColor: widget.surfaceColor,
+            borderColor: widget.borderColor,
+            bottomSheet: true,
           ),
           child: Material(type: MaterialType.transparency, child: content),
         ),
@@ -444,10 +451,6 @@ class KonataGlassDialog extends StatelessWidget {
         ? math.min(maxHeight!, availableH)
         : (KonataAdaptiveTokens.isAndroid ? availableH : null);
 
-    final glassBg = KonataTheme.glassDialogSurface(p);
-    final glassBorder = KonataTheme.glassDialogBorder(p);
-    final shadowColor = KonataTheme.glassDialogShadow(p);
-
     Widget body = child;
     if (effectiveHeight == null &&
         effectiveMaxHeight != null &&
@@ -460,155 +463,151 @@ class KonataGlassDialog extends StatelessWidget {
       landscapeCompactInputActive: landscapeCompactInput,
       child: KonataDraggableDialog(
         viewportMargin: outerMargin,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: KonataTheme.borderRadiusDialog,
-            boxShadow: [
-              BoxShadow(
-                color: shadowColor,
-                blurRadius: 36,
-                offset: const Offset(0, 14),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: KonataTheme.borderRadiusDialog,
-            child: BackdropFilter(
-              filter: KonataTheme.blurFilterSheet,
-              child: Container(
-                width: effectiveWidth,
-                height: effectiveHeight,
-                constraints: effectiveMaxHeight != null
-                    ? BoxConstraints(maxHeight: effectiveMaxHeight)
-                    : null,
-                padding: landscapeCompactInput
-                    ? const EdgeInsets.symmetric(horizontal: 10, vertical: 4)
-                    : (shortViewport
-                          ? const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 10,
-                            )
-                          : EdgeInsets.all(compact ? 16 : 22)),
-                decoration: BoxDecoration(
-                  gradient: KonataTheme.opticalSheenGradient(
+        child: KonataOverlayStyle.scalePanel(
+          context,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: KonataOverlayStyle.dialogCorners,
+              boxShadow: KonataOverlayStyle.shadows(p),
+            ),
+            child: ClipRRect(
+              borderRadius: KonataOverlayStyle.dialogCorners,
+              child: BackdropFilter(
+                filter: KonataTheme.blurFilterSheet,
+                child: Container(
+                  width: effectiveWidth,
+                  height: effectiveHeight,
+                  constraints: effectiveMaxHeight != null
+                      ? BoxConstraints(maxHeight: effectiveMaxHeight)
+                      : null,
+                  padding: landscapeCompactInput
+                      ? const EdgeInsets.symmetric(horizontal: 10, vertical: 4)
+                      : (shortViewport
+                            ? const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 10,
+                              )
+                            : EdgeInsets.all(compact ? 16 : 22)),
+                  decoration: KonataOverlayStyle.panel(
                     p,
-                    baseColor: glassBg,
+                    corners: KonataOverlayStyle.dialogCorners,
                   ),
-                  borderRadius: KonataTheme.borderRadiusDialog,
-                  border: Border.all(color: glassBorder, width: 1),
-                ),
-                // 在毛玻璃表面内部建立本地透明 Material 与重绘边界，隔离内部滚动与水波纹绘制；
-                // 同时使用 Offstage 而非条件增删节点，保持主体槽位深度恒定，防止软键盘切换时输入框卸载丢焦点。
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: RepaintBoundary(
-                    child: Column(
-                      mainAxisSize: effectiveHeight != null
-                          ? MainAxisSize.max
-                          : MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Offstage(
-                          offstage:
-                              landscapeCompactInput &&
-                              !(inlineHeaderTrailing && headerTrailing != null),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: KonataDialogDragHandle(
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 4,
-                                        ),
-                                        child: Text(
-                                          title,
-                                          maxLines: inlineHeaderTrailing
-                                              ? 1
-                                              : 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: p.textPrimary,
-                                            fontSize: compact ? 16.5 : 18,
-                                            fontWeight: FontWeight.w700,
-                                            letterSpacing: -0.2,
+                  // 在毛玻璃表面内部建立本地透明 Material 与重绘边界，隔离内部滚动与水波纹绘制；
+                  // 同时使用 Offstage 而非条件增删节点，保持主体槽位深度恒定，防止软键盘切换时输入框卸载丢焦点。
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: RepaintBoundary(
+                      child: Column(
+                        mainAxisSize: effectiveHeight != null
+                            ? MainAxisSize.max
+                            : MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Offstage(
+                            offstage:
+                                landscapeCompactInput &&
+                                !(inlineHeaderTrailing &&
+                                    headerTrailing != null),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: KonataDialogDragHandle(
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 4,
+                                          ),
+                                          child: Text(
+                                            title,
+                                            maxLines: inlineHeaderTrailing
+                                                ? 1
+                                                : 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: p.textPrimary,
+                                              fontSize: compact ? 16.5 : 18,
+                                              fontWeight: FontWeight.w700,
+                                              letterSpacing: -0.2,
+                                            ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  if (headerTrailing != null &&
-                                      (!narrowWidth ||
-                                          inlineHeaderTrailing)) ...[
-                                    const SizedBox(width: 8),
-                                    headerTrailing!,
-                                  ],
-                                  const SizedBox(width: 8),
-                                  KonataGlassCloseButton(
-                                    onPressed:
-                                        onClose ??
-                                        () => Navigator.of(context).maybePop(),
-                                  ),
-                                ],
-                              ),
-                              if (headerTrailing != null &&
-                                  narrowWidth &&
-                                  !inlineHeaderTrailing) ...[
-                                const SizedBox(height: 8),
-                                headerTrailing!,
-                              ],
-                              SizedBox(
-                                height: landscapeCompactInput
-                                    ? 2
-                                    : (headerBottomSpacing ??
-                                          (shortViewport
-                                              ? 6
-                                              : (compact ? 12 : 16))),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (effectiveHeight != null ||
-                            effectiveMaxHeight != null)
-                          Flexible(child: body)
-                        else
-                          body,
-                        if (actions != null && actions!.isNotEmpty)
-                          Offstage(
-                            offstage: landscapeCompactInput,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                SizedBox(
-                                  height: shortViewport
-                                      ? 8
-                                      : (compact ? 12 : 18),
-                                ),
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if (actionsLeading != null) ...[
-                                      actionsLeading!,
+                                    if (headerTrailing != null &&
+                                        (!narrowWidth ||
+                                            inlineHeaderTrailing)) ...[
                                       const SizedBox(width: 8),
+                                      headerTrailing!,
                                     ],
-                                    Expanded(
-                                      child: Wrap(
-                                        alignment: WrapAlignment.end,
-                                        spacing: 10,
-                                        runSpacing: 8,
-                                        children: actions!,
-                                      ),
+                                    const SizedBox(width: 8),
+                                    KonataGlassCloseButton(
+                                      onPressed:
+                                          onClose ??
+                                          () =>
+                                              Navigator.of(context).maybePop(),
                                     ),
                                   ],
+                                ),
+                                if (headerTrailing != null &&
+                                    narrowWidth &&
+                                    !inlineHeaderTrailing) ...[
+                                  const SizedBox(height: 8),
+                                  headerTrailing!,
+                                ],
+                                SizedBox(
+                                  height: landscapeCompactInput
+                                      ? 2
+                                      : (headerBottomSpacing ??
+                                            (shortViewport
+                                                ? 6
+                                                : (compact ? 12 : 16))),
                                 ),
                               ],
                             ),
                           ),
-                      ],
+                          if (effectiveHeight != null ||
+                              effectiveMaxHeight != null)
+                            Flexible(child: body)
+                          else
+                            body,
+                          if (actions != null && actions!.isNotEmpty)
+                            Offstage(
+                              offstage: landscapeCompactInput,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  SizedBox(
+                                    height: shortViewport
+                                        ? 8
+                                        : (compact ? 12 : 18),
+                                  ),
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (actionsLeading != null) ...[
+                                        actionsLeading!,
+                                        const SizedBox(width: 8),
+                                      ],
+                                      Expanded(
+                                        child: Wrap(
+                                          alignment: WrapAlignment.end,
+                                          spacing: 10,
+                                          runSpacing: 8,
+                                          children: actions!,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

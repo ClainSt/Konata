@@ -3,11 +3,12 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_adaptive_tokens.dart';
+import '../tokens/konata_overlay_style.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
 import 'adaptive_responsive_row.dart';
 
-/// 全站统一圆角 `12px` 半透明微光卡片容器，直接透出底层系统 DWM 光影。
+/// 全站统一圆角 `16dp` 半透明微光卡片容器，直接透出底层系统 DWM 光影。
 ///
 /// 静态卡片（`enableHover == false`）直接渲染轻量 `DecoratedBox` + `Padding`，
 /// 避免为全站静态设置项与信息卡片分配多余的 `AnimationController` 与 Ticker。
@@ -17,7 +18,7 @@ class KonataSurfaceCard extends StatefulWidget {
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(18),
-    this.radius = KonataTheme.radiusCard,
+    this.radius = KonataOverlayStyle.cardRadius,
     this.enableHover = false,
     this.backgroundColor,
     this.borderColor,
@@ -29,7 +30,7 @@ class KonataSurfaceCard extends StatefulWidget {
   /// 内边距。
   final EdgeInsetsGeometry padding;
 
-  /// 圆角半径（默认 12px）。
+  /// 圆角半径（默认 16dp）。
   final double radius;
 
   /// 是否在鼠标悬停时平滑提亮半透明表面。
@@ -63,17 +64,16 @@ class _KonataSurfaceCardState extends State<KonataSurfaceCard> {
               ? KonataTheme.opticalSheenGradient(p, baseColor: p.surface)
               : null,
           borderRadius: radius,
-          border: Border.all(
-            color: widget.borderColor ?? p.hairline,
-            width: 1,
-          ),
+          border: Border.all(color: widget.borderColor ?? p.hairline, width: 1),
         ),
         child: Padding(padding: widget.padding, child: widget.child),
       );
     }
 
     final box = AnimatedContainer(
-      duration: KonataTheme.motionMicro,
+      duration: KonataOverlayStyle.reduced(context)
+          ? Duration.zero
+          : KonataTheme.motionMicro,
       padding: widget.padding,
       decoration: BoxDecoration(
         color: widget.backgroundColor,

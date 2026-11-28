@@ -58,20 +58,34 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
     super.initState();
     _animCtrl = AnimationController(
       vsync: this,
-      duration: KonataTheme.motionMedium,
+      duration: KonataOverlayStyle.enterDuration,
     );
-    final curve = CurvedAnimation(
-      parent: _animCtrl,
-      curve: Curves.easeOutCubic,
+    final curve = _animCtrl.drive(
+      CurveTween(curve: KonataOverlayStyle.enterCurve),
     );
     _fadeAnim = curve;
-    _scaleAnim = Tween<double>(begin: 0.96, end: 1.0).animate(curve);
-    _animCtrl.forward();
+    _scaleAnim = Tween<double>(
+      begin: KonataOverlayStyle.initialScale,
+      end: 1,
+    ).animate(curve);
     if (widget.searchable) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _searchFocus.requestFocus();
       });
     }
+  }
+
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (KonataOverlayStyle.reduced(context)) {
+      _animCtrl.value = 1;
+    } else if (!_started) {
+      _animCtrl.forward();
+    }
+    _started = true;
   }
 
   @override
@@ -95,7 +109,6 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
 
     // 高不透明防文字穿透毛玻璃背景，确保列表与底层文字永不互相叠加干扰
     final panelBg = KonataPlaybackTokens.popoverSurface(p);
-    final panelBorder = KonataPlaybackTokens.glassBorder(p);
 
     Widget buildOptionsList(Set<T>? selectedSet) {
       return MouseRegion(
@@ -196,7 +209,7 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
                         ? Alignment.bottomCenter
                         : Alignment.topCenter,
                     child: ClipRRect(
-                      borderRadius: KonataTheme.borderRadiusPanel,
+                      borderRadius: KonataOverlayStyle.menuCorners,
                       child: BackdropFilter(
                         filter: KonataTheme.blurFilterCapsule,
                         child: Container(
@@ -205,19 +218,10 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
                             maxHeight: widget.maxHeight,
                           ),
                           padding: const EdgeInsets.symmetric(vertical: 6),
-                          decoration: BoxDecoration(
-                            color: panelBg,
-                            borderRadius: KonataTheme.borderRadiusPanel,
-                            border: Border.all(color: panelBorder, width: 1),
-                            boxShadow: [
-                              BoxShadow(
-                                color: KonataTheme.pureBlack.withValues(
-                                  alpha: p.isDark ? 0.42 : 0.14,
-                                ),
-                                blurRadius: 24,
-                                offset: const Offset(0, 10),
-                              ),
-                            ],
+                          decoration: KonataOverlayStyle.panel(
+                            p,
+                            corners: KonataOverlayStyle.menuCorners,
+                            surfaceColor: panelBg,
                           ),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,

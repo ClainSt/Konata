@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../shell/konata_modal_layer_registry.dart';
 import '../tokens/konata_adaptive_tokens.dart';
+import '../tokens/konata_overlay_style.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
 import 'konata_glass_dialog.dart';
@@ -43,47 +44,74 @@ class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<Offset> _slideAnimation;
-  late final Animation<double> _fadeAnimation;
+  late final CurvedAnimation _fadeAnimation;
   final ValueNotifier<double> _dragDx = ValueNotifier<double>(0.0);
   bool _closing = false;
+  bool _started = false;
+  bool _closeDelivered = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: KonataTheme.navSliderDuration,
+    _controller =
+        AnimationController(
+          vsync: this,
+          duration: KonataOverlayStyle.enterDuration,
+          reverseDuration: KonataOverlayStyle.exitDuration,
+        )..addStatusListener((status) {
+          if (_closing && status == AnimationStatus.dismissed) _finishClose();
+        });
+    _fadeAnimation = CurvedAnimation(
+      parent: _controller,
+      curve: KonataOverlayStyle.enterCurve,
+      reverseCurve: KonataOverlayStyle.exitCurve,
     );
     _slideAnimation = Tween<Offset>(
       begin: const Offset(1.06, 0),
       end: Offset.zero,
-    ).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      ),
-    );
-    _fadeAnimation = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOut,
-    );
-    _controller.forward();
+    ).animate(_fadeAnimation);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduced = KonataOverlayStyle.reduced(context);
+    if (!_started) {
+      _started = true;
+      if (reduced) {
+        _controller.value = 1;
+      } else {
+        _controller.forward();
+      }
+    } else if (reduced && _controller.isAnimating) {
+      _controller.value = _closing ? 0 : 1;
+    }
   }
 
   @override
   void dispose() {
     _dragDx.dispose();
+    _fadeAnimation.dispose();
     _controller.dispose();
     super.dispose();
   }
 
-  Future<void> _handleClose() async {
+  void _finishClose() {
+    if (_closeDelivered) return;
+    _closeDelivered = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onClose();
+    });
+  }
+
+  void _handleClose() {
     if (_closing) return;
     _closing = true;
-    await _controller.reverse();
-    if (mounted) {
-      widget.onClose();
+    if (KonataOverlayStyle.reduced(context) || _controller.value == 0) {
+      _controller.value = 0;
+      _finishClose();
+    } else {
+      _controller.reverse();
     }
   }
 
@@ -118,15 +146,16 @@ class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
     final topInset = isAndroid
         ? (isShort
               ? math.max(8.0, safe.top + 8.0)
-              : math.max(KonataAdaptiveTokens.tabletTopSafeMin, safe.top + 12.0))
+              : math.max(
+                  KonataAdaptiveTokens.tabletTopSafeMin,
+                  safe.top + 12.0,
+                ))
         : 56.0;
     final bottomInset = isAndroid && isShort
         ? math.max(8.0, safe.bottom + 8.0)
         : math.max(safe.bottom + 12.0, widget.bottomInset);
 
     final barrierColor = KonataTheme.glassSideSheetBarrier(p.isDark);
-    final panelColor = KonataTheme.glassDialogSurface(p);
-    final borderColor = KonataTheme.glassDialogBorder(p);
 
     final sheetStack = Stack(
       children: [
@@ -146,37 +175,23 @@ class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
           width: effectiveWidth,
           child: ValueListenableBuilder<double>(
             valueListenable: _dragDx,
-            builder: (context, dx, child) => Transform.translate(
-              offset: Offset(dx, 0),
-              child: child,
-            ),
+            builder: (context, dx, child) =>
+                Transform.translate(offset: Offset(dx, 0), child: child),
             child: SlideTransition(
               position: _slideAnimation,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: KonataTheme.borderRadiusDialog,
-                  boxShadow: [
-                    BoxShadow(
-                      color: KonataTheme.pureBlack.withValues(
-                        alpha: p.isDark ? 0.38 : 0.14,
-                      ),
-                      blurRadius: 32,
-                      offset: const Offset(-4, 12),
-                    ),
-                  ],
+                  borderRadius: KonataOverlayStyle.dialogCorners,
+                  boxShadow: KonataOverlayStyle.shadows(p),
                 ),
                 child: ClipRRect(
-                  borderRadius: KonataTheme.borderRadiusDialog,
+                  borderRadius: KonataOverlayStyle.dialogCorners,
                   child: BackdropFilter(
                     filter: KonataTheme.blurFilterSheet,
                     child: Container(
-                      decoration: BoxDecoration(
-                        gradient: KonataTheme.opticalSheenGradient(
-                          p,
-                          baseColor: panelColor,
-                        ),
-                        borderRadius: KonataTheme.borderRadiusDialog,
-                        border: Border.all(color: borderColor, width: 1),
+                      decoration: KonataOverlayStyle.panel(
+                        p,
+                        corners: KonataOverlayStyle.dialogCorners,
                       ),
                       child: Material(
                         type: MaterialType.transparency,

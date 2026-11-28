@@ -1343,6 +1343,97 @@ void main() {
       );
     });
 
+    for (final overwrite in [false, true]) {
+      for (final invalid in ['重复作品标识', '重复变体标识', '重复活跃路径', '同址源重映射后路径冲突']) {
+        test('目录预览拒绝$invalid（覆盖恢复：$overwrite）', () async {
+          const source = SourceId.trusted('remote-source');
+          const localSource = SourceId.trusted('local-source');
+          const work = WorkId.trusted('work');
+          const variant = VariantId.trusted('variant');
+          dbA.library.mediaSources.upsert(
+            const MediaSourceRecord(
+              id: source,
+              kind: MediaSourceKind.local,
+              label: '远端来源',
+              location: 'D:/readonly',
+            ),
+          );
+          dbA.library.works.upsert(const WorkRecord(id: work, title: '作品'));
+          dbA.library.mediaVariants.upsert(
+            const MediaVariantRecord(
+              id: variant,
+              workId: work,
+              sourceId: source,
+              relativePath: 'A/01.mkv',
+              fileName: '01.mkv',
+              fileSize: 100,
+            ),
+          );
+          dbB.library.mediaSources.upsert(
+            const MediaSourceRecord(
+              id: localSource,
+              kind: MediaSourceKind.local,
+              label: '本机来源',
+              location: 'D:/readonly',
+            ),
+          );
+          dbB.library.works.upsert(
+            const WorkRecord(id: WorkId.trusted('kept'), title: '本机作品'),
+          );
+          final remote = await sliceA.exportSlice(localDeviceId: 'dev-a');
+          final local = await sliceB.exportSlice(localDeviceId: 'dev-b');
+          final sourceRow = SyncSanitizer.coerceStringKeyMap(
+            (remote.data['mediaSources'] as List).single,
+          );
+          final variantRow = SyncSanitizer.coerceStringKeyMap(
+            (remote.data['variants'] as List).single,
+          );
+          final bad = SyncSlicePayload(
+            sliceId: remote.sliceId,
+            schemaVersion: remote.schemaVersion,
+            exportedAtMs: remote.exportedAtMs,
+            sourceDeviceId: remote.sourceDeviceId,
+            data: {
+              ...remote.data,
+              if (invalid == '重复作品标识')
+                'works': [
+                  ...(remote.data['works'] as List),
+                  (remote.data['works'] as List).single,
+                ],
+              if (invalid != '重复作品标识')
+                'variants': [
+                  variantRow,
+                  {
+                    ...variantRow,
+                    'id': invalid == '重复变体标识' ? 'variant' : 'variant-two',
+                    'relativePath': invalid == '重复变体标识'
+                        ? 'B/02.mkv'
+                        : 'a/01.mkv',
+                    if (invalid == '同址源重映射后路径冲突')
+                      'sourceId': 'remote-source-two',
+                  },
+                ],
+              if (invalid == '同址源重映射后路径冲突')
+                'mediaSources': [
+                  sourceRow,
+                  {...sourceRow, 'id': 'remote-source-two'},
+                ],
+            },
+          );
+          expect(
+            () => overwrite
+                ? sliceB.planOverwrite(local: local, remote: bad)
+                : sliceB.planMerge(local: local, remote: bad),
+            throwsFormatException,
+          );
+          expect(
+            (await sliceB.exportSlice(localDeviceId: 'dev-b')).data,
+            local.data,
+          );
+        });
+      }
+    }
+
     test('旧端仅发送作品墓碑时收敛本机子关系并保持同系列其他作品', () async {
       const work = WorkId.trusted('deleted-parent');
       const sibling = WorkId.trusted('kept-parent');

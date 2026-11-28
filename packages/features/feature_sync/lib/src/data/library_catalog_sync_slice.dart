@@ -182,6 +182,9 @@ final class LibraryCatalogSyncSlice
       }
     }
 
+    _validateActiveVariantPaths(remoteCatalog, sourceRemap);
+    _validateActiveVariantPaths(localCatalog, const {});
+
     // 2. 系列编组按 ID -> TMDB Collection -> 归一化标题 去重合并。
     final localSeriesById = <String, SyncLibrarySeriesItem>{
       for (final g in localCatalog.series) g.id: g,
@@ -602,6 +605,7 @@ final class LibraryCatalogSyncSlice
       );
     }
 
+    _validateActiveVariantPaths(remoteCatalog, sourceRemap);
     final variantsToUpsert = <SyncLibraryVariantItem>[
       for (final v in remoteCatalog.variants)
         v.copyWith(sourceId: sourceRemap[v.sourceId] ?? v.sourceId),
@@ -723,31 +727,77 @@ final class LibraryCatalogSyncSlice
     }
   }
 
+  static void _validateActiveVariantPaths(
+    _ParsedCatalog catalog,
+    Map<String, String> sourceRemap,
+  ) {
+    final deletedWorks = {
+      for (final work in catalog.works)
+        if (work.isDeleted) work.id,
+    };
+    final seen = <(String, String)>{};
+    for (final variant in catalog.variants) {
+      if (variant.isDeleted || deletedWorks.contains(variant.workId)) {
+        continue;
+      }
+      final key = (
+        sourceRemap[variant.sourceId] ?? variant.sourceId,
+        variant.normalizedRelativePath.toLowerCase(),
+      );
+      if (!seen.add(key)) {
+        throw const FormatException('目录存在重复活跃物理路径');
+      }
+    }
+  }
+
   static _ParsedCatalog _parseCatalog(Map<String, Object?> data) {
     List<T> parseList<T>(
       String key,
       T? Function(Map<String, Object?> item) parser,
+      String Function(T item) idOf,
     ) {
       final raw = data[key];
       if (raw is! List) return const [];
       final out = <T>[];
+      final ids = <String>{};
       for (final item in raw) {
         if (item is! Map) continue;
         final parsed = parser(SyncSanitizer.coerceStringKeyMap(item));
-        if (parsed != null) out.add(parsed);
+        if (parsed == null) continue;
+        if (!ids.add(idOf(parsed))) {
+          throw const FormatException('目录同类实体标识重复');
+        }
+        out.add(parsed);
       }
       return out;
     }
 
     return _ParsedCatalog(
-      sources: parseList('mediaSources', SyncLibrarySourceItem.tryFromJson),
-      series: parseList('seriesGroups', SyncLibrarySeriesItem.tryFromJson),
-      works: parseList('works', SyncLibraryWorkItem.tryFromJson),
-      episodes: parseList('episodes', SyncLibraryEpisodeItem.tryFromJson),
-      variants: parseList('variants', SyncLibraryVariantItem.tryFromJson),
+      sources: parseList(
+        'mediaSources',
+        SyncLibrarySourceItem.tryFromJson,
+        (s) => s.id,
+      ),
+      series: parseList(
+        'seriesGroups',
+        SyncLibrarySeriesItem.tryFromJson,
+        (s) => s.id,
+      ),
+      works: parseList('works', SyncLibraryWorkItem.tryFromJson, (w) => w.id),
+      episodes: parseList(
+        'episodes',
+        SyncLibraryEpisodeItem.tryFromJson,
+        (e) => e.id,
+      ),
+      variants: parseList(
+        'variants',
+        SyncLibraryVariantItem.tryFromJson,
+        (v) => v.id,
+      ),
       ignoredFolders: parseList(
         'ignoredFolders',
         SyncLibraryIgnoredFolderItem.tryFromJson,
+        (f) => f.id,
       ),
     );
   }

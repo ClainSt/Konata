@@ -721,6 +721,128 @@ void main() {
     }
   });
 
+  for (final split in [false, true]) {
+    for (final invalid in ['不存在', '已迁移', '重复', '空选择']) {
+      test('作品关系编辑拒绝$invalid选择（拆包：$split）', () async {
+        final repo = StorageScrapeRepository(db);
+        await repo.upsertMediaSource(
+          MediaSource(
+            id: 'selection_source',
+            kind: MediaSourceKind.local,
+            label: '隔离来源',
+            location: tempRoot.path,
+          ),
+        );
+        for (final id in ['from', 'to', 'other']) {
+          await repo.upsertWork(Work(id: id, title: id));
+          await repo.upsertEpisode(
+            Episode(
+              id: 'ep_$id',
+              workId: id,
+              seasonNumber: 1,
+              episodeNumber: 1,
+            ),
+          );
+        }
+        for (final (id, owner) in [
+          ('valid', 'from'),
+          ('kept', 'from'),
+          ('moved', 'other'),
+        ]) {
+          File('${tempRoot.path}/$id.mkv').writeAsBytesSync([1, 2, 3]);
+          await repo.upsertMediaVariant(
+            MediaVariant(
+              id: id,
+              workId: owner,
+              episodeId: 'ep_$owner',
+              sourceId: 'selection_source',
+              relativePath: '$id.mkv',
+              fileName: '$id.mkv',
+              fileSize: 3,
+            ),
+          );
+        }
+        await repo.recordPlayback(
+          PlaybackRecord(
+            id: 'history',
+            workId: 'from',
+            episodeId: 'ep_from',
+            variantId: 'valid',
+            seasonNumber: 1,
+            episodeNumber: 1,
+            episodeTitle: '第1话',
+            sourceType: MediaSourceKind.local,
+            playedAt: DateTime.utc(2025),
+            positionSeconds: 67,
+            durationSeconds: 1441,
+          ),
+        );
+        final mgmt = WorkManagementController(
+          databases: db,
+          storageRoot: storageRoot,
+          scopedPrefs: prefs,
+          eventBus: eventBus,
+          httpClient: _FakeHttpClient(),
+          photosStorage: photos,
+          nowMs: () => 200,
+        );
+        List<Map<String, Object?>> snapshot() => [
+          for (final table in ['works', 'episodes', 'media_variants'])
+            for (final row in db.library.engine.select(
+              'SELECT * FROM $table ORDER BY id',
+            ))
+              Map<String, Object?>.from(row),
+          for (final row in db.userState.engine.select(
+            'SELECT * FROM playback_records ORDER BY id',
+          ))
+            Map<String, Object?>.from(row),
+          for (final row in db.cache.engine.select(
+            'SELECT * FROM scrape_candidates ORDER BY work_id, rank',
+          ))
+            Map<String, Object?>.from(row),
+        ];
+        await Future<void>.delayed(Duration.zero);
+        final before = snapshot();
+        final tableEvents = <Set<String>>[];
+        final workEvents = <LibraryWorkChangedEvent>[];
+        final tableSub = db.library.engine.changeBus.stream.listen(
+          tableEvents.add,
+        );
+        final workSub = eventBus.on<LibraryWorkChangedEvent>().listen(
+          workEvents.add,
+        );
+        addTearDown(tableSub.cancel);
+        addTearDown(workSub.cancel);
+        final ids = switch (invalid) {
+          '不存在' => ['valid', 'missing'],
+          '已迁移' => ['valid', 'moved'],
+          '重复' => ['valid', 'valid'],
+          _ => <String>[],
+        };
+        await expectLater(
+          split
+              ? mgmt.splitVariantsToIndependentWork(
+                  sourceWorkId: 'from',
+                  variantIds: ids,
+                )
+              : mgmt.mergeWorkIntoTarget(
+                  sourceWorkId: 'from',
+                  targetWorkId: 'to',
+                  onlyVariantIds: ids,
+                ),
+          throwsStateError,
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(snapshot(), before);
+        expect(tableEvents, isEmpty);
+        expect(workEvents, isEmpty);
+        for (final id in ['valid', 'kept', 'moved']) {
+          expect(File('${tempRoot.path}/$id.mkv').readAsBytesSync(), [1, 2, 3]);
+        }
+      });
+    }
+  }
+
   test('作品合并与手动 Bangumi 绑定写入锁定标记并清空复核状态', () async {
     final repo = StorageScrapeRepository(db);
     await repo.upsertMediaSource(

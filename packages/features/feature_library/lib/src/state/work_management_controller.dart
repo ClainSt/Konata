@@ -117,21 +117,14 @@ class WorkManagementController {
         final sourceEpisodes = snapshot.sourceEpisodes;
         final sourceVariants = snapshot.sourceVariants;
         final targetEpisodes = snapshot.targetEpisodes;
-        final selectedIdSet = onlyVariantIds?.toSet();
-        final variantsToMove = selectedIdSet == null
-            ? sourceVariants
-            : sourceVariants
-                  .where((variant) => selectedIdSet.contains(variant.id))
-                  .toList(growable: false);
-        if (variantsToMove.isEmpty) {
-          throw StateError('未选中任何可迁移的视频文件');
-        }
-
-        final remainingVariants = selectedIdSet == null
-            ? const <MediaVariant>[]
-            : sourceVariants
-                  .where((variant) => !selectedIdSet.contains(variant.id))
-                  .toList(growable: false);
+        final variantsToMove = _selectRelationVariants(
+          sourceVariants,
+          onlyVariantIds,
+        );
+        final movedIds = variantsToMove.map((variant) => variant.id).toSet();
+        final remainingVariants = sourceVariants
+            .where((variant) => !movedIds.contains(variant.id))
+            .toList(growable: false);
         final moveAllSource = remainingVariants.isEmpty;
 
         final targetEpBySlot = <String, Episode>{
@@ -344,6 +337,29 @@ class WorkManagementController {
     );
   }
 
+  /// 在关系事务的一致快照内验证完整选择，拒绝过期或重复标识。
+  static List<MediaVariant> _selectRelationVariants(
+    List<MediaVariant> current,
+    List<String>? requestedIds,
+  ) {
+    if (requestedIds == null) {
+      if (current.isEmpty) throw StateError('未选中任何可迁移的文件');
+      return current;
+    }
+    final ids = requestedIds.toSet();
+    if (ids.isEmpty) throw StateError('请先选择至少一个文件');
+    if (ids.length != requestedIds.length) {
+      throw StateError('所选文件存在重复，请重新选择');
+    }
+    final selected = current
+        .where((v) => ids.contains(v.id))
+        .toList(growable: false);
+    if (selected.length != ids.length) {
+      throw StateError('所选文件归属已经变化，请重新选择');
+    }
+    return selected;
+  }
+
   /// 将指定的部分视频文件从原作品拆分出来，创建待绑定独立作品并返回新作品主键。
   Future<String> splitVariantsToIndependentWork({
     required String sourceWorkId,
@@ -353,13 +369,11 @@ class WorkManagementController {
     final applied = _repository.applyWorkSplit(
       sourceWorkId: sourceWorkId,
       plan: (sourceWork, sourceEpisodes, allVariants) {
-        final selectedSet = variantIds.toSet();
-        final selectedVariants = allVariants
-            .where((v) => selectedSet.contains(v.id))
-            .toList(growable: false);
-        if (selectedVariants.isEmpty) {
-          throw StateError('请先选择至少一个视频文件');
-        }
+        final selectedVariants = _selectRelationVariants(
+          allVariants,
+          variantIds,
+        );
+        final selectedSet = selectedVariants.map((v) => v.id).toSet();
         final now = _nowMs();
         final derivedDir = MediaDisplayFormatter.extractParentDirectory(
           selectedVariants.first.relativePath,

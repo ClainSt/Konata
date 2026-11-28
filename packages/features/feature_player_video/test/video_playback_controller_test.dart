@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_video/feature_player_video.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +10,30 @@ import 'support/video_test_harness.dart';
 
 void main() {
   group('VideoPlaybackController 播放状态、持久化与领域事件发布', () {
+    test('视频系统闪避仅改变原生增益，保留音量与静音偏好', () async {
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final client = FakeLibMpvClient();
+      final controller = harness.createController(
+        libMpvClientFactory: () => client,
+        enablePeriodicTimers: false,
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      controller.setVolume(40);
+      controller.setAudioFocusDucked(true);
+      expect(client.getPropertyDouble('volume'), 12);
+      expect(controller.state.volume, 40);
+      controller.setVolume(20);
+      expect(client.getPropertyDouble('volume'), 6);
+      controller.toggleMute();
+      controller.setAudioFocusDucked(false);
+      expect(client.getPropertyFlag('mute'), isTrue);
+      expect(client.getPropertyDouble('volume'), 20);
+      expect(controller.state.isMuted, isTrue);
+    });
+
     test('系统画中画进入保存断点、暂停刷新、关闭保留会话并清除快照', () async {
       final harness = await VideoTestHarness.create();
       addTearDown(harness.dispose);
@@ -50,6 +76,31 @@ void main() {
       controller.setSystemPipActive(true);
       await controller.closeSession();
       expect(await controller.checkRecoverablePipSnapshot(), isNull);
+    });
+
+    test('初始化系统栏切换在途时退出，不再被迟到的初始化覆盖', () async {
+      final harness = await VideoTestHarness.create(
+        platform: KonataPlatform.androidPhone,
+      );
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final controller = harness.createController(enablePeriodicTimers: false);
+      addTearDown(controller.dispose);
+      final gate = Completer<void>();
+      final entered = Completer<void>();
+      harness.hostWindow.fullscreenGate = gate;
+      harness.hostWindow.fullscreenEntered = entered;
+      final initializing = controller.initialize(
+        VideoLaunchRequest(workId: seeded.work.id),
+      );
+      await entered.future;
+      final closing = controller.closeSession();
+      gate.complete();
+      await Future.wait([initializing, closing]);
+      expect(harness.hostWindow.fullScreen, isFalse);
+      expect(harness.hostWindow.preferredLandscape, isFalse);
+      expect(harness.hostWindow.keepScreenOn, isFalse);
+      expect(controller.state.isClosing, isTrue);
     });
 
     test('无头初始化自动载入作品剧集并从既有未完播记录续播', () async {
@@ -270,10 +321,30 @@ void main() {
         expect(harness.hostWindow.fullScreen, isTrue);
         expect(harness.hostWindow.preferredLandscape, isTrue);
 
+        harness.hostWindow.failNextFullscreen = true;
+        await controller.enterMiniPlayer(desktopAlwaysOnTop: false);
+        expect(controller.state.isMiniPlayer, isFalse);
+        expect(controller.state.isFullscreen, isTrue);
+        expect(harness.hostWindow.fullScreen, isTrue);
+        expect(harness.hostWindow.preferredLandscape, isTrue);
+
+        harness.hostWindow.rejectNextFullscreen = true;
+        await controller.enterMiniPlayer(desktopAlwaysOnTop: false);
+        expect(controller.state.isMiniPlayer, isFalse);
+        expect(controller.state.isFullscreen, isTrue);
+        expect(harness.hostWindow.fullScreen, isTrue);
+        expect(harness.hostWindow.preferredLandscape, isTrue);
+
         await controller.enterMiniPlayer(desktopAlwaysOnTop: false);
         expect(controller.state.isMiniPlayer, isTrue);
         expect(controller.state.isFullscreen, isFalse);
         expect(harness.hostWindow.fullScreen, isFalse);
+
+        harness.hostWindow.failNextFullscreen = true;
+        await controller.exitMiniPlayerToStage();
+        expect(controller.state.isMiniPlayer, isTrue);
+        expect(harness.hostWindow.fullScreen, isFalse);
+        expect(harness.hostWindow.preferredLandscape, isFalse);
 
         await controller.exitMiniPlayerToStage();
         expect(controller.state.isMiniPlayer, isFalse);
@@ -306,6 +377,8 @@ void main() {
       expect(controller.state.isMiniPlayer, isTrue);
       expect(controller.state.miniMode, VideoMiniMode.desktop);
       expect(harness.hostWindow.desktopMiniMode, isTrue);
+      expect(controller.state.isFullscreen, isFalse);
+      expect(harness.hostWindow.fullScreen, isFalse);
       expect(harness.hostWindow.alwaysOnTop, isTrue);
 
       final pipSnap = await controller.checkRecoverablePipSnapshot();
@@ -315,6 +388,8 @@ void main() {
       await controller.exitMiniPlayerToStage();
       expect(controller.state.isMiniPlayer, isFalse);
       expect(harness.hostWindow.desktopMiniMode, isFalse);
+      expect(controller.state.isFullscreen, isTrue);
+      expect(harness.hostWindow.fullScreen, isTrue);
       expect(harness.hostWindow.alwaysOnTop, isFalse);
       expect(await controller.checkRecoverablePipSnapshot(), isNull);
 
@@ -344,6 +419,76 @@ void main() {
       expect(recordAfterRelay, isNotNull);
       expect(recordAfterRelay!.positionSeconds, 1180);
       expect(recordAfterRelay.isCompleted, isTrue);
+    });
+
+    test('系统画中画滑走只暂停已确认进入的会话，旧事件不作用于新会话', () async {
+      final harness = await VideoTestHarness.create(
+        platform: KonataPlatform.androidPhone,
+      );
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final manager = ActiveVideoSessionManager(
+        controllerFactory: () =>
+            harness.createController(enablePeriodicTimers: false),
+      );
+      addTearDown(manager.dispose);
+
+      Future<VideoPlaybackController> open(Object route) async {
+        final ctrl = await manager.openOrReuseSession(
+          VideoLaunchRequest(workId: seeded.work.id),
+          routeOwner: route,
+        );
+        final ready = Completer<void>();
+        void onReady() {
+          if ((ctrl.state.hasFirstFrame || ctrl.state.errorMessage != null) &&
+              !ready.isCompleted) {
+            ready.complete();
+          }
+        }
+
+        ctrl.addListener(onReady);
+        onReady();
+        await ready.future.timeout(const Duration(seconds: 5));
+        ctrl.removeListener(onReady);
+        expect(ctrl.state.hasFirstFrame, isTrue);
+        await ctrl.setPlaying(true);
+        return ctrl;
+      }
+
+      final oldRoute = Object();
+      final old = await open(oldRoute);
+      expect(manager.systemPipController, isNull);
+      await manager.handleSystemPipDismissed();
+      expect(old.state.isPlaying, isTrue);
+      manager.handleSystemPipModeChanged(true);
+      expect(manager.systemPipController, same(old));
+      expect(old.systemPipActive, isTrue);
+      manager.handleSystemPipModeChanged(false);
+      expect(manager.systemPipController, isNull);
+      expect(old.state.isPlaying, isTrue);
+      await manager.handleSystemPipDismissed();
+      expect(old.state.isPlaying, isFalse);
+      await old.setPlaying(true);
+      await manager.handleSystemPipDismissed();
+      expect(old.state.isPlaying, isTrue);
+
+      manager.handleSystemPipModeChanged(true);
+      manager.handleSystemPipModeChanged(false);
+      expect(await manager.closeActiveSession(), isTrue);
+      manager.handleStageRoutePopped(oldRoute);
+      final newRoute = Object();
+      final current = await open(newRoute);
+      manager.handleSystemPipModeChanged(false);
+      await manager.handleSystemPipDismissed();
+      expect(manager.systemPipController, isNull);
+      expect(current.state.isPlaying, isTrue);
+
+      await manager.collapseToFloatingMini();
+      manager.handleSystemPipModeChanged(true);
+      expect(current.systemPipActive, isFalse);
+      expect(manager.systemPipController, isNull);
+      expect(await manager.closeActiveSession(), isTrue);
+      manager.handleStageRoutePopped(newRoute);
     });
 
     test('旧路由销毁不关闭已回弹的同一个播放会话', () async {
@@ -385,6 +530,52 @@ void main() {
       expect(await manager.closeActiveSession(), isTrue);
       manager.handleStageRoutePopped(newRoute);
       expect(manager.hasActiveSession, isFalse);
+    });
+    test('窗口关闭请求在途时不得把旧会话重新绑定给新路由', () async {
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final manager = ActiveVideoSessionManager(
+        controllerFactory: () =>
+            harness.createController(enablePeriodicTimers: false),
+      );
+      addTearDown(manager.dispose);
+      final request = VideoLaunchRequest(workId: seeded.work.id);
+      final oldRoute = Object();
+      final controller = await manager.openOrReuseSession(
+        request,
+        routeOwner: oldRoute,
+      );
+      final ready = Completer<void>();
+      void onReady() {
+        if (controller.state.hasFirstFrame && !ready.isCompleted) {
+          ready.complete();
+        }
+      }
+
+      controller.addListener(onReady);
+      onReady();
+      await ready.future;
+      controller.removeListener(onReady);
+      final gate = Completer<void>();
+      final entered = Completer<void>();
+      harness.hostWindow.fullscreenGate = gate;
+      harness.hostWindow.fullscreenEntered = entered;
+      final toggling = controller.toggleFullscreen();
+      await entered.future;
+      final closing = manager.closeActiveSession();
+      final newRoute = Object();
+      final rejected = expectLater(
+        manager.openOrReuseSession(request, routeOwner: newRoute),
+        throwsStateError,
+      );
+      gate.complete();
+      await toggling;
+      expect(await closing, isTrue);
+      await rejected;
+      expect(manager.hasActiveSession, isFalse);
+      expect(manager.isStageExpanded, isFalse);
+      manager.handleStageRoutePopped(oldRoute);
     });
     test('关闭原生会话后保留仍挂载路由的通知器直到最后退场', () async {
       final harness = await VideoTestHarness.create();
@@ -467,6 +658,170 @@ void main() {
         ),
       );
     });
+    test('全屏宿主拒绝切换时保留真实状态并允许重试', () async {
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final controller = harness.createController(enablePeriodicTimers: false);
+      addTearDown(controller.dispose);
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      final host = harness.hostWindow;
+      host.failNextFullscreen = true;
+      await controller.toggleFullscreen();
+      expect(controller.state.isFullscreen, isFalse);
+      expect(host.fullScreen, isFalse);
+      expect(controller.state.transientNotice?.isError, isTrue);
+      host.rejectNextFullscreen = true;
+      await controller.toggleFullscreen();
+      expect(controller.state.isFullscreen, isFalse);
+      expect(host.fullScreen, isFalse);
+      host.failAfterFullscreenApplied = true;
+      await controller.toggleFullscreen();
+      expect(controller.state.isFullscreen, isTrue);
+      expect(host.fullScreen, isTrue);
+      await controller.toggleFullscreen();
+      expect(controller.state.isFullscreen, isFalse);
+      expect(host.fullScreen, isFalse);
+      await controller.closeSession();
+    });
+    test('桌面缩窗确认在途时关闭优先且只释放一次会话', () async {
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final client = FakeLibMpvClient();
+      final controller = harness.createController(
+        libMpvClientFactory: () => client,
+        enablePeriodicTimers: false,
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      final host = harness.hostWindow;
+      final gate = Completer<void>();
+      final entered = Completer<void>();
+      host.enterMiniGate = gate;
+      host.enterMiniEntered = entered;
+      final entering = controller.enterMiniPlayer();
+      await entered.future;
+      expect(host.desktopMiniMode, isTrue);
+      expect(controller.state.miniMode, VideoMiniMode.stage);
+      expect(controller.state.layoutMiniMode, VideoMiniMode.desktop);
+      final closing = controller.closeSession();
+      final closingAgain = controller.closeSession();
+      expect(closingAgain, same(closing));
+      final attemptedExpand = controller.exitMiniPlayerToStage();
+      final result = Future.wait([
+        entering,
+        closing,
+        closingAgain,
+        attemptedExpand,
+      ]);
+      gate.complete();
+      await result;
+      expect(controller.state.isClosing, isTrue);
+      expect(controller.state.miniMode, VideoMiniMode.stage);
+      expect(host.desktopMiniMode, isFalse);
+      expect(host.alwaysOnTop, isFalse);
+      expect(host.keepScreenOn, isFalse);
+      expect(client.isDisposed, isTrue);
+      expect(await controller.checkRecoverablePipSnapshot(), isNull);
+    });
+
+    test('移动端回弹确认在途时关闭恢复方向与系统栏', () async {
+      final harness = await VideoTestHarness.create(
+        platform: KonataPlatform.androidPhone,
+      );
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final controller = harness.createController(enablePeriodicTimers: false);
+      addTearDown(controller.dispose);
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      await controller.enterMiniPlayer(desktopAlwaysOnTop: false);
+      final host = harness.hostWindow;
+      final gate = Completer<void>();
+      final entered = Completer<void>();
+      host.fullscreenGate = gate;
+      host.fullscreenEntered = entered;
+      final expanding = controller.exitMiniPlayerToStage();
+      await entered.future;
+      final closing = controller.closeSession();
+      final result = Future.wait([expanding, closing]);
+      gate.complete();
+      await result;
+      expect(controller.state.isClosing, isTrue);
+      expect(host.fullScreen, isFalse);
+      expect(host.preferredLandscape, isFalse);
+      expect(host.keepScreenOn, isFalse);
+      expect(await controller.checkRecoverablePipSnapshot(), isNull);
+    });
+
+    test('桌面小窗已恢复但全屏请求被拒绝时不得保留小窗状态', () async {
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final controller = harness.createController(enablePeriodicTimers: false);
+      addTearDown(controller.dispose);
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      await controller.enterMiniPlayer();
+      final host = harness.hostWindow;
+      host.failNextFullscreen = true;
+      await controller.exitMiniPlayerToStage(enterFullscreen: true);
+      expect(host.desktopMiniMode, isFalse);
+      expect(controller.state.miniMode, VideoMiniMode.stage);
+      expect(controller.state.isFullscreen, isFalse);
+      expect(controller.state.transientNotice?.isError, isTrue);
+      expect(await controller.checkRecoverablePipSnapshot(), isNull);
+      await controller.toggleFullscreen();
+      expect(controller.state.isFullscreen, isTrue);
+      await controller.closeSession();
+    });
+
+    test('小窗已缩小后进入失败，恢复成功才提交正常舞台布局', () async {
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final controller = harness.createController(enablePeriodicTimers: false);
+      addTearDown(controller.dispose);
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      final host = harness.hostWindow;
+      await controller.toggleFullscreen();
+      host.failEnterMiniAfterApplied = true;
+      await controller.enterMiniPlayer();
+      expect(host.desktopMiniMode, isFalse);
+      expect(controller.state.layoutMiniMode, VideoMiniMode.stage);
+      expect(controller.state.isFullscreen, isTrue);
+      expect(controller.state.transientNotice?.isError, isTrue);
+      await controller.closeSession();
+    });
+
+    test('小窗双重失败保留恢复布局，回弹或关闭可重试且不释放原会话', () async {
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final controller = harness.createController(enablePeriodicTimers: false);
+      addTearDown(controller.dispose);
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      final host = harness.hostWindow;
+      host
+        ..failEnterMiniAfterApplied = true
+        ..failExitMini = true;
+      await controller.enterMiniPlayer();
+      expect(host.desktopMiniMode, isTrue);
+      expect(controller.state.miniMode, VideoMiniMode.stage);
+      expect(controller.state.desktopMiniLayoutPending, isTrue);
+      expect(controller.state.layoutMiniMode, VideoMiniMode.desktop);
+      expect(await controller.checkRecoverablePipSnapshot(), isNotNull);
+      await expectLater(controller.closeSession(), throwsStateError);
+      expect(controller.state.isClosing, isFalse);
+      expect(controller.state.layoutMiniMode, VideoMiniMode.desktop);
+      host.failExitMini = false;
+      await controller.exitMiniPlayerToStage();
+      expect(host.desktopMiniMode, isFalse);
+      expect(controller.state.desktopMiniLayoutPending, isFalse);
+      expect(controller.state.layoutMiniMode, VideoMiniMode.stage);
+      expect(await controller.checkRecoverablePipSnapshot(), isNull);
+      await controller.closeSession();
+    });
+
     test('小窗宿主切换失败保留播放会话并允许重试', () async {
       final harness = await VideoTestHarness.create();
       addTearDown(harness.dispose);

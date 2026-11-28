@@ -17,6 +17,9 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 
+import 'support/android_audio_route_audit.dart';
+import 'support/pcm_fidelity_audit.dart';
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
@@ -102,6 +105,9 @@ void main() {
         expect(await file.length(), greaterThan(0));
       }
       await File('${fixture.path}/CD/01.lrc').copy('${fixture.path}/CD/02.lrc');
+      final pcm = await auditDecodedPcm(root);
+      evidence['decoded_pcm'] = pcm;
+      debugPrint('ANDROID_PCM_EVIDENCE=${jsonEncode(pcm)}');
       final cleared = await route.negotiateBitPerfectUsb(enable: false);
       evidence['usb_disable_supported'] = cleared.supported;
       evidence['usb_disable_confirmed'] = cleared.operationSucceeded;
@@ -256,6 +262,12 @@ void main() {
       final video = sessions.controller!;
       video.setVolume(10);
       final client = boot.playbackEngine.activeNativeClient!;
+      final videoAudio = captureAudioRouteEvidence(client);
+      evidence['video_audio_route'] = videoAudio;
+      expect(videoAudio['inputRate'], isA<int>());
+      expect(videoAudio['outputRate'], isA<int>());
+      expect(videoAudio['outputFormat'], isNotEmpty);
+      expect(videoAudio['backend'], isIn(['aaudio', 'audiotrack', 'opensles']));
       final descriptor = await surface.queryCurrent();
       expect(descriptor, isNotNull, reason: '未取得实际原生视频表面');
       expect(descriptor!.width, greaterThan(0));
@@ -270,6 +282,15 @@ void main() {
         '手机视频舞台未切换横屏',
       );
       evidence['video_landscape'] = true;
+      expect(await host.isFullScreen(), isTrue);
+      expect(video.state.isFullscreen, isTrue);
+      await video.toggleFullscreen();
+      expect(await host.isFullScreen(), isFalse);
+      expect(video.state.isFullscreen, isFalse);
+      await video.toggleFullscreen();
+      expect(await host.isFullScreen(), isTrue);
+      expect(video.state.isFullscreen, isTrue);
+      evidence['native_fullscreen_toggle_confirmed'] = true;
       await video.setPlaying(false);
       await video.seekToSeconds(10);
       await until(
@@ -334,6 +355,8 @@ void main() {
       );
       expect(sessions.controller, same(video));
       expect(boot.playbackEngine.activeNativeClient, same(client));
+      expect(await host.isFullScreen(), isFalse);
+      expect(video.state.isFullscreen, isFalse);
       await capture('video-mini');
       await video.setPlaying(true);
       await until(() => video.state.isPlaying, '小窗未恢复播放');
@@ -347,7 +370,19 @@ void main() {
       await video.setPlaying(false);
       await video.seekToSeconds(10);
       evidence['mini_home_no_system_pip'] = true;
-      await tap(find.byKey(const ValueKey('mini_player_expand_button')));
+      final miniExpand = find.byKey(
+        const ValueKey('mini_player_expand_button'),
+      );
+      if (miniExpand.evaluate().isEmpty) {
+        await tester.tapAt(
+          tester.getTopLeft(
+                find.byKey(const ValueKey('video_floating_mini_player')),
+              ) +
+              const Offset(20, 20),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      await tap(miniExpand);
       await until(
         () =>
             sessions.isStageExpanded &&
@@ -356,6 +391,9 @@ void main() {
       );
       expect(boot.playbackEngine.activeNativeClient, same(client));
       expect(video.positionNotifier.value.inMilliseconds, closeTo(10000, 1000));
+      expect(await host.isFullScreen(), isTrue);
+      expect(video.state.isFullscreen, isTrue);
+      evidence['native_fullscreen_mini_restore_confirmed'] = true;
       // HOME 必须进入原生系统画中画，而非应用内悬浮播放器。
       await video.setPlaying(true);
       await until(() => video.state.isPlaying, '视频未恢复播放');
@@ -414,6 +452,8 @@ void main() {
       await video.setPlaying(false);
       await tap(find.byKey(const ValueKey('video_back_button')));
       await until(() => !sessions.hasActiveSession, '视频会话未关闭');
+      expect(await host.isFullScreen(), isFalse);
+      evidence['native_fullscreen_close_confirmed'] = true;
       evidence['video_mini_same_session'] = true;
       final player = container.read(audioPlaybackControllerProvider);
       audio = player;
@@ -430,23 +470,51 @@ void main() {
       expect(player.snapshot.sampleRateHz, 48000);
       evidence['audio_codec'] = player.snapshot.audioCodecName;
       evidence['audio_sample_rate'] = player.snapshot.sampleRateHz;
+      final musicRoute = captureAudioRouteEvidence(
+        boot.playbackEngine.activeNativeClient!,
+      );
+      evidence['music_audio_route'] = musicRoute;
+      expect(musicRoute['inputRate'], 48000);
+      expect(musicRoute['outputRate'], isA<int>());
+      expect(musicRoute['outputFormat'], isNotEmpty);
+      expect(musicRoute['backend'], isIn(['aaudio', 'audiotrack', 'opensles']));
+      debugPrint(
+        'ANDROID_AUDIO_ROUTE_EVIDENCE=${jsonEncode({'video': videoAudio, 'music': musicRoute})}',
+      );
       final lyrics = container.read(lyricDisplayControllerProvider);
       await until(() => lyrics.state.lrcDocument?.lines.length == 4, '本地歌词未装载');
       await player.seekRelativeTrackSeconds(19);
       await until(() => lyrics.state.activeLyricIndex == 2, '本地歌词未随实际播放时钟更新');
       await player.setPlaying(false);
-      await until(
-        () => view.physicalSize.height > view.physicalSize.width,
-        '手机音频舞台未切回竖屏',
-      );
-      evidence['audio_portrait'] = true;
+      if (platform == KonataPlatform.androidPhone) {
+        await until(
+          () => view.physicalSize.height > view.physicalSize.width,
+          '手机音频舞台未切回竖屏',
+        );
+      }
+      final logicalSize = view.physicalSize / view.devicePixelRatio;
+      final wideAudio =
+          platform == KonataPlatform.androidTablet &&
+          logicalSize.width >= 720 &&
+          logicalSize.width >= logicalSize.height;
+      evidence['audio_portrait'] = !wideAudio;
+      evidence['audio_viewport'] = [logicalSize.width, logicalSize.height];
+      evidence['audio_layout'] = wideAudio ? 'tablet_dual' : 'portrait';
       final audioClient = boot.playbackEngine.activeNativeClient;
       final position = player.currentTrackPositionSeconds;
       final controls = find.byKey(
-        const ValueKey('salt_portrait_bottom_controls'),
+        ValueKey(
+          wideAudio
+              ? 'salt_smoke_playback_capsule'
+              : 'salt_portrait_bottom_controls',
+        ),
       );
       final playPause = find.byKey(
-        const ValueKey('audio_portrait_play_pause_button'),
+        ValueKey(
+          wideAudio
+              ? 'audio_desktop_play_pause_button'
+              : 'audio_portrait_play_pause_button',
+        ),
       );
       await until(() => playPause.evaluate().isNotEmpty, '主播放按钮未就绪');
       Future<void> waitPlayPause(bool playing) async {
@@ -470,7 +538,10 @@ void main() {
       }
 
       assertFrameless(playPause);
-      expect(tester.getSize(playPause), const Size(60, 60));
+      expect(
+        tester.getSize(playPause),
+        wideAudio ? const Size(40, 40) : const Size(60, 60),
+      );
       expect(
         tester.widget<KonataCapsuleIconButton>(playPause).icon,
         Icons.play_arrow_rounded,
@@ -525,7 +596,13 @@ void main() {
         await tap(loop);
       }
       expect(player.snapshot.loopMode, initialMode);
-      final queue = find.byKey(const ValueKey('audio_portrait_queue_button'));
+      final queue = find.byKey(
+        ValueKey(
+          wideAudio
+              ? 'audio_desktop_queue_button'
+              : 'audio_portrait_queue_button',
+        ),
+      );
       final initialIcon = tester.widget<KonataCapsuleIconButton>(queue).icon;
       expect(
         tester.widget<KonataCapsuleIconButton>(queue).highlighted,
@@ -555,8 +632,17 @@ void main() {
         tester.widget<KonataCapsuleIconButton>(queue).icon,
         isNot(initialIcon),
       );
+      final queueStage = find.byKey(
+        ValueKey(
+          wideAudio
+              ? 'audio_desktop_queue_stage'
+              : 'audio_portrait_queue_stage',
+        ),
+      );
+      await until(() => queueStage.evaluate().isNotEmpty, '实际队列舞台未出现');
       await capture('audio-queue');
       await tap(queue);
+      await until(() => queueStage.evaluate().isEmpty, '队列舞台未恢复');
       expect(tester.widget<KonataCapsuleIconButton>(queue).icon, initialIcon);
       evidence['audio_loop_queue_and_reflection'] = true;
       await tap(find.byKey(const ValueKey('audio_minimize_button')));
@@ -683,6 +769,23 @@ void main() {
       expect(stopped['session'], isFalse);
       expect(stopped['service'], isFalse);
       evidence['media_session_cleanup'] = true;
+      expect(boot.playbackEngine.liveNativeClientCount, 0);
+      final backendMatrix = await auditAndroidAudioBackends(
+        configDir: root,
+        fixture: File('${fixture.path}/CD/01.flac'),
+      );
+      evidence['android_native_backend_matrix'] = backendMatrix;
+      debugPrint('ANDROID_BACKEND_MATRIX=${jsonEncode(backendMatrix)}');
+      final defaultBackend = musicRoute['backend'] as String;
+      expect(
+        (backendMatrix[defaultBackend] as Map)['status'],
+        'confirmed',
+        reason: '默认实际后端应能在独立隔离探针中再次协商',
+      );
+      for (final result in backendMatrix.values) {
+        expect((result as Map)['disposed'], isTrue);
+      }
+      expect(boot.playbackEngine.liveNativeClientCount, 0);
       expect(tester.takeException(), isNull);
       binding.reportData = evidence;
       debugPrint('ANDROID_RUNTIME_EVIDENCE=${jsonEncode(evidence)}');

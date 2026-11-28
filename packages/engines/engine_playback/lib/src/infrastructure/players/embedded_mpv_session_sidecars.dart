@@ -76,23 +76,20 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     }
   }
 
-  Future<
-    ({
-      String mediaTarget,
-      List<String> subtitlePaths,
-      List<String> audioTargets,
-    })
-  >
-  _prepareMediaAndSidecars(EmbeddedVideoLoadRequest request) async {
+  Future<_PreparedVideoMedia> _prepareMediaAndSidecars(
+    EmbeddedVideoLoadRequest request,
+  ) async {
     final source = request.source;
     final variant = request.variant;
 
-    if (source == null || source.kind == MediaSourceKind.local) {
+    if (source == null ||
+        MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
       if (source == null) {
         return (
           mediaTarget: variant.relativePath,
           subtitlePaths: variant.externalSubtitles,
           audioTargets: const <String>[],
+          streamToken: null,
         );
       }
 
@@ -189,6 +186,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
         mediaTarget: mediaAbs,
         subtitlePaths: absSubs,
         audioTargets: absAudio,
+        streamToken: null,
       );
     }
 
@@ -214,38 +212,53 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
         throw UnsupportedError('媒体源 ${source.kind.name} 不支持流式透传播放');
       }
       final byteGw = mainGw as ByteRangeReadableGateway;
-      final mainReg = await streamBridge.registerSession(
-        gateway: byteGw,
-        relativePath: variant.relativePath,
-        fileName: variant.fileName,
-        knownLength: variant.fileSize > 0 ? variant.fileSize : null,
-        ownsGateway: true,
-        sourceKind: source.kind,
-      );
-      mainToken = mainReg.token;
-      mainTarget = mainReg.url.toString();
-    }
-    _activeStreamTokens.add(mainToken);
-    final displacedLease = onBindMainStreamLease?.call(mainToken);
-    if (displacedLease != null &&
-        displacedLease.isNotEmpty &&
-        displacedLease != mainToken) {
-      unawaited(_unregisterTokens(<String>[displacedLease]));
+      try {
+        if (mainGw is PlaybackConnectionWarmupGateway) {
+          await (mainGw as PlaybackConnectionWarmupGateway).warmupPlayback(
+            variant.relativePath,
+          );
+        }
+        if (_disposed || _closingSilenced) throw StateError('播放准备已取消');
+        final mainReg = await streamBridge.registerSession(
+          gateway: byteGw,
+          relativePath: variant.relativePath,
+          fileName: variant.fileName,
+          knownLength: variant.fileSize > 0 ? variant.fileSize : null,
+          ownsGateway: true,
+          sourceKind: source.kind,
+        );
+        mainToken = mainReg.token;
+        mainTarget = mainReg.url.toString();
+      } catch (_) {
+        await mainGw.close();
+        rethrow;
+      }
     }
 
-    final parentRel = SubtitleAndAudioChoices.parentDirOf(variant.relativePath);
-    final cachedSnapshot = _lookupDirectorySnapshot(source.id.value, parentRel);
-    final cachedSubs = await streamBridge.resolveExistingCachedSubtitles(
-      workId: request.workId,
-      sourceId: source.id.value,
-      subtitleRelativePaths: variant.externalSubtitles,
-      validatorsByPath: cachedSnapshot?.validatorsByPath,
-    );
-    return (
-      mediaTarget: mainTarget,
-      subtitlePaths: cachedSubs,
-      audioTargets: const <String>[],
-    );
+    try {
+      final parentRel = SubtitleAndAudioChoices.parentDirOf(
+        variant.relativePath,
+      );
+      final cachedSnapshot = _lookupDirectorySnapshot(
+        source.id.value,
+        parentRel,
+      );
+      final cachedSubs = await streamBridge.resolveExistingCachedSubtitles(
+        workId: request.workId,
+        sourceId: source.id.value,
+        subtitleRelativePaths: variant.externalSubtitles,
+        validatorsByPath: cachedSnapshot?.validatorsByPath,
+      );
+      return (
+        mediaTarget: mainTarget,
+        subtitlePaths: cachedSubs,
+        audioTargets: const <String>[],
+        streamToken: mainToken,
+      );
+    } catch (_) {
+      await _unregisterTokens([mainToken]);
+      rethrow;
+    }
   }
 
   Future<void> _discoverAndAttachRemoteSidecars(
@@ -257,7 +270,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     if (_disposed ||
         generation != _loadGeneration ||
         source == null ||
-        source.kind == MediaSourceKind.local) {
+        MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
       return;
     }
 

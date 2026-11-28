@@ -22,7 +22,10 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:window_manager/window_manager.dart' as wm;
 
+import 'support/pcm_fidelity_audit.dart';
 import 'support/playback_audit_webdav.dart';
+import 'support/playback_transport_audit.dart';
+import 'support/video_color_reference_audit.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -114,6 +117,9 @@ void main() {
     ActiveVideoSessionManager? cleanupManager;
     AudioPlaybackController? cleanupAudio;
     try {
+      final pcm = await auditDecodedPcm(root);
+      evidence['decoded_pcm'] = pcm;
+      debugPrint('WINDOWS_PCM_EVIDENCE=${jsonEncode(pcm)}');
       final db = bootstrap.databases.library;
       db.mediaSources.upsert(
         const MediaSourceRecord(
@@ -254,6 +260,14 @@ void main() {
       evidence['video_history_resume_ms'] = resumedPosition;
       evidence['video_duration'] = video.state.durationSeconds;
       evidence['video_backend'] = video.state.renderBackend;
+      final videoAudio = captureAudioRouteEvidence(
+        bootstrap.playbackEngine.activeNativeClient!,
+      );
+      evidence['video_audio_route'] = videoAudio;
+      expect(videoAudio['inputRate'], isA<int>());
+      expect(videoAudio['outputRate'], isA<int>());
+      expect(videoAudio['outputFormat'], isNotEmpty);
+      expect(videoAudio['backend'], 'wasapi');
       evidence['video_underlay'] = video.state.windowsUnderlayActive;
       expect(video.state.probeOverlayVisible, isFalse);
       await until(
@@ -822,6 +836,17 @@ void main() {
         '真实 FLAC 未播放',
       );
       evidence['audio_sample_rate'] = audio.snapshot.sampleRateHz;
+      final musicRoute = captureAudioRouteEvidence(
+        bootstrap.playbackEngine.activeNativeClient!,
+      );
+      evidence['music_audio_route'] = musicRoute;
+      expect(musicRoute['inputRate'], 48000);
+      expect(musicRoute['outputRate'], isA<int>());
+      expect(musicRoute['outputFormat'], isNotEmpty);
+      expect(musicRoute['backend'], 'wasapi');
+      debugPrint(
+        'WINDOWS_AUDIO_ROUTE_EVIDENCE=${jsonEncode({'video': videoAudio, 'music': musicRoute})}',
+      );
       evidence['audio_codec'] = audio.snapshot.audioCodecName;
       final trackCount = [
         for (var i = 1; i <= 4; i++)
@@ -1415,7 +1440,30 @@ void main() {
         evidence['webdav_audio_read_only'] = true;
         evidence['webdav_audio_sessions_after_close'] =
             bootstrap.streamBridge.activeSessionCount;
+
+        evidence.addAll(
+          await auditRemoteAudioTransport(
+            webdav: webdav,
+            bootstrap: bootstrap,
+            audio: audio,
+            preferences: container.read(audioPlaybackPrefsRepoProvider),
+            remoteSourceId: remoteSourceId,
+            tester: tester,
+            until: until,
+          ),
+        );
       }
+      evidence.addAll(
+        await auditVideoColorReferences(
+          fixture: fixture,
+          bootstrap: bootstrap,
+          navigator: navigator,
+          manager: manager,
+          sourceId: sourceId,
+          until: (condition, reason) => until(condition, reason),
+          tapControl: tapControl,
+        ),
+      );
       expect(tester.takeException(), isNull);
       evidence['audio_mini_position'] = position;
       binding.reportData = evidence;

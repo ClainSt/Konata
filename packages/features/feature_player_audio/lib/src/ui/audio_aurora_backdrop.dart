@@ -35,14 +35,103 @@ class AudioAuroraBackdrop extends StatefulWidget {
   State<AudioAuroraBackdrop> createState() => _AudioAuroraBackdropState();
 }
 
-class _AudioAuroraBackdropState extends State<AudioAuroraBackdrop> {
+typedef _AuroraPaintColors = ({
+  Color base,
+  Color q1,
+  Color q2,
+  Color q3,
+  Color q4,
+  Color accent,
+});
+
+_AuroraPaintColors _paintColors(ArtworkAuroraPalette palette) => (
+  // 恒定深邃暗基底，避免随外部浅色主题漂白。
+  base: Color.lerp(
+    const Color(0xFF0E0B12),
+    Color(palette.surfaceTintArgb),
+    0.18,
+  )!,
+  q1: Color(palette.quadrantTopLeftArgb),
+  q2: Color(palette.quadrantTopRightArgb),
+  q3: Color(palette.quadrantBottomLeftArgb),
+  q4: Color(palette.quadrantBottomRightArgb),
+  accent: Color(palette.accentArgb),
+);
+
+_AuroraPaintColors _lerpPaintColors(
+  _AuroraPaintColors from,
+  _AuroraPaintColors to,
+  double t,
+) {
+  if (t <= 0) return from;
+  if (t >= 1) return to;
+  return (
+    base: Color.lerp(from.base, to.base, t)!,
+    q1: Color.lerp(from.q1, to.q1, t)!,
+    q2: Color.lerp(from.q2, to.q2, t)!,
+    q3: Color.lerp(from.q3, to.q3, t)!,
+    q4: Color.lerp(from.q4, to.q4, t)!,
+    accent: Color.lerp(from.accent, to.accent, t)!,
+  );
+}
+
+class _AudioAuroraBackdropState extends State<AudioAuroraBackdrop>
+    with SingleTickerProviderStateMixin {
   ArtworkAuroraPalette _palette = ArtworkAuroraPalette.fallback;
+  _AuroraPaintColors _from = _paintColors(ArtworkAuroraPalette.fallback);
+  _AuroraPaintColors _to = _paintColors(ArtworkAuroraPalette.fallback);
+  late final AnimationController _motion;
   String? _activeKey;
+  bool _motionPolicyReady = false;
+  bool _reduceMotion = false;
 
   @override
   void initState() {
     super.initState();
+    _motion = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+      value: 1,
+    );
     _resolvePaletteIfNeeded();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = KonataTheme.reduceMotion(context);
+    _motionPolicyReady = true;
+    if (_reduceMotion && _motion.isAnimating) {
+      _motion.value = 1;
+    }
+  }
+
+  _AuroraPaintColors get _paintedColors => _lerpPaintColors(
+    _from,
+    _to,
+    Curves.easeOutCubic.transform(_motion.value),
+  );
+
+  void _setPalette(ArtworkAuroraPalette next) {
+    if (_palette == next) return;
+    // 快速切换时从当前已经绘制的颜色继续，不重新跳回上一个目标。
+    final current = _paintedColors;
+    setState(() {
+      _palette = next;
+      _from = current;
+      _to = _paintColors(next);
+    });
+    if (!_motionPolicyReady || _reduceMotion) {
+      _motion.value = 1;
+    } else {
+      _motion.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _motion.dispose();
+    super.dispose();
   }
 
   @override
@@ -59,12 +148,7 @@ class _AudioAuroraBackdropState extends State<AudioAuroraBackdrop> {
     final key = widget.coverVariantTag ?? '';
     if (cover is! MemoryAudioCover || cover.bytes.isEmpty || key.isEmpty) {
       _activeKey = null;
-      if (_palette != ArtworkAuroraPalette.fallback) {
-        setState(() {
-          _activeKey = null;
-          _palette = ArtworkAuroraPalette.fallback;
-        });
-      }
+      _setPalette(ArtworkAuroraPalette.fallback);
       return;
     }
     if (_activeKey == key) return;
@@ -72,149 +156,158 @@ class _AudioAuroraBackdropState extends State<AudioAuroraBackdrop> {
 
     final syncHit = widget.paletteCache.peek(key);
     if (syncHit != null) {
-      if (_palette != syncHit) {
-        setState(() {
-          _palette = syncHit;
-        });
-      }
+      _setPalette(syncHit);
       return;
     }
 
     unawaited(
       widget.paletteCache.getOrExtract(key, cover.bytes).then((palette) {
         if (!mounted || _activeKey != key) return;
-        if (_palette != palette) {
-          setState(() {
-            _palette = palette;
-          });
-        }
+        _setPalette(palette);
       }),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final q1 = Color(_palette.quadrantTopLeftArgb);
-    final q2 = Color(_palette.quadrantTopRightArgb);
-    final q3 = Color(_palette.quadrantBottomLeftArgb);
-    final q4 = Color(_palette.quadrantBottomRightArgb);
-    final accent = Color(_palette.accentArgb);
-    final tint = Color(_palette.surfaceTintArgb);
-    // 恒定电影感深邃暗基底（#0E0B12），严禁随外部浅色主题漂白。
-    final baseBg = Color.lerp(const Color(0xFF0E0B12), tint, 0.18)!;
-
     return RepaintBoundary(
-      child: AnimatedContainer(
-        key: const ValueKey('salt_audio_aurora_backdrop'),
-        duration: const Duration(milliseconds: 520),
-        curve: Curves.easeOutCubic,
-        color: baseBg,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // 象限 1：左上高饱和丝绒色点。
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(-0.78, -0.72),
-                  radius: 1.05,
-                  colors: [
-                    q1.withValues(alpha: 0.56),
-                    q1.withValues(alpha: 0.16),
-                    Colors.transparent,
-                  ],
-                  stops: const [0.0, 0.46, 1.0],
-                ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: _motion,
+              builder: (context, _) => _AuroraBackdropPaint(_paintedColors),
+            ),
+          ),
+          widget.child,
+        ],
+      ),
+    );
+  }
+}
+
+/// 色板插值只更新背景绘制层，前景保持独立。
+class _AuroraBackdropPaint extends StatelessWidget {
+  const _AuroraBackdropPaint(this.colors);
+
+  final _AuroraPaintColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final q1 = colors.q1;
+    final q2 = colors.q2;
+    final q3 = colors.q3;
+    final q4 = colors.q4;
+    final accent = colors.accent;
+
+    return ColoredBox(
+      key: const ValueKey('salt_audio_aurora_backdrop'),
+      color: colors.base,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 象限 1：左上高饱和丝绒色点。
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(-0.78, -0.72),
+                radius: 1.05,
+                colors: [
+                  q1.withValues(alpha: 0.56),
+                  q1.withValues(alpha: 0.16),
+                  Colors.transparent,
+                ],
+                stops: const [0.0, 0.46, 1.0],
               ),
             ),
-            // 象限 2：右上高饱和丝绒色点。
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(0.76, -0.68),
-                  radius: 1.02,
-                  colors: [
-                    q2.withValues(alpha: 0.48),
-                    q2.withValues(alpha: 0.12),
-                    Colors.transparent,
-                  ],
-                  stops: const [0.0, 0.48, 1.0],
-                ),
+          ),
+          // 象限 2：右上高饱和丝绒色点。
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(0.76, -0.68),
+                radius: 1.02,
+                colors: [
+                  q2.withValues(alpha: 0.48),
+                  q2.withValues(alpha: 0.12),
+                  Colors.transparent,
+                ],
+                stops: const [0.0, 0.48, 1.0],
               ),
             ),
-            // 象限 3：左下高饱和丝绒色点。
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(-0.72, 0.74),
-                  radius: 1.05,
-                  colors: [
-                    q3.withValues(alpha: 0.44),
-                    q3.withValues(alpha: 0.10),
-                    Colors.transparent,
-                  ],
-                  stops: const [0.0, 0.50, 1.0],
-                ),
+          ),
+          // 象限 3：左下高饱和丝绒色点。
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(-0.72, 0.74),
+                radius: 1.05,
+                colors: [
+                  q3.withValues(alpha: 0.44),
+                  q3.withValues(alpha: 0.10),
+                  Colors.transparent,
+                ],
+                stops: const [0.0, 0.50, 1.0],
               ),
             ),
-            // 象限 4：右下高饱和丝绒色点。
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(0.76, 0.72),
-                  radius: 1.10,
-                  colors: [
-                    q4.withValues(alpha: 0.52),
-                    q4.withValues(alpha: 0.14),
-                    Colors.transparent,
-                  ],
-                  stops: const [0.0, 0.50, 1.0],
-                ),
+          ),
+          // 象限 4：右下高饱和丝绒色点。
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(0.76, 0.72),
+                radius: 1.10,
+                colors: [
+                  q4.withValues(alpha: 0.52),
+                  q4.withValues(alpha: 0.14),
+                  Colors.transparent,
+                ],
+                stops: const [0.0, 0.50, 1.0],
               ),
             ),
-            // 中景温和呼吸点亮晕，承托透明玻璃胶囊与纯白歌词发光层。
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(0.0, -0.08),
-                  radius: 0.88,
-                  colors: [accent.withValues(alpha: 0.14), Colors.transparent],
-                  stops: const [0.0, 1.0],
-                ),
+          ),
+          // 中景温和呼吸点亮晕，承托透明玻璃胶囊与纯白歌词发光层。
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(0.0, -0.08),
+                radius: 0.88,
+                colors: [accent.withValues(alpha: 0.14), Colors.transparent],
+                stops: const [0.0, 1.0],
               ),
             ),
-            // 四角柔和收边暗晕，塑造电影感暗房景深与边界收敛。
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment.center,
-                  radius: 1.15,
-                  colors: [
-                    Colors.transparent,
-                    Colors.black.withValues(alpha: 0.22),
-                    Colors.black.withValues(alpha: 0.52),
-                  ],
-                  stops: const [0.35, 0.78, 1.0],
-                ),
+          ),
+          // 四角柔和收边暗晕，塑造电影感暗房景深与边界收敛。
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: Alignment.center,
+                radius: 1.15,
+                colors: [
+                  Colors.transparent,
+                  Colors.black.withValues(alpha: 0.22),
+                  Colors.black.withValues(alpha: 0.52),
+                ],
+                stops: const [0.35, 0.78, 1.0],
               ),
             ),
-            // 上下暗幕保护层，确保纯白顶栏与底部烟熏玻璃播控胶囊高对比度可读。
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.18),
-                    Colors.black.withValues(alpha: 0.14),
-                    Colors.black.withValues(alpha: 0.42),
-                  ],
-                ),
+          ),
+          // 上下暗幕保护层，确保纯白顶栏与底部烟熏玻璃播控胶囊高对比度可读。
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.18),
+                  Colors.black.withValues(alpha: 0.14),
+                  Colors.black.withValues(alpha: 0.42),
+                ],
               ),
             ),
-            widget.child,
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

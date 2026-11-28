@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <algorithm>
+#include <cmath>
 #include <dwmapi.h>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -52,6 +53,44 @@ std::string FitMiniWindow(HWND hwnd, const std::string& intent) {
     }
   }
   return side;
+}
+// 等比调整客户区，非客户区边框单独计算，拖动对边保持锚定。
+void ConstrainVideoMiniRect(HWND hwnd, WPARAM edge, RECT* proposed) {
+  RECT window{}, client{};
+  if (!proposed || !GetWindowRect(hwnd, &window) ||
+      !GetClientRect(hwnd, &client)) return;
+  const LONG frame_w = (window.right - window.left) - client.right;
+  const LONG frame_h = (window.bottom - window.top) - client.bottom;
+  const double ratio = 16.0 / 9.0;
+  const LONG raw_w = (std::max)(1L, proposed->right - proposed->left - frame_w);
+  const LONG raw_h = (std::max)(1L, proposed->bottom - proposed->top - frame_h);
+  const bool horizontal = edge == WMSZ_LEFT || edge == WMSZ_RIGHT;
+  const bool vertical = edge == WMSZ_TOP || edge == WMSZ_BOTTOM;
+  const bool left = edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT ||
+                    edge == WMSZ_BOTTOMLEFT;
+  const bool top = edge == WMSZ_TOP || edge == WMSZ_TOPLEFT ||
+                   edge == WMSZ_TOPRIGHT;
+  // 边拖动按对应轴，角拖动投影到固定比例的直线。
+  const double desired = horizontal ? raw_w : vertical ? raw_h * ratio :
+      (raw_w + raw_h / ratio) / (1.0 + 1.0 / (ratio * ratio));
+  MONITORINFO monitor{};
+  monitor.cbSize = sizeof(monitor);
+  const LONG minimum = MulDiv(320, GetDpiForWindow(hwnd), 96);
+  LONG maximum = LONG_MAX;
+  if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) {
+    const LONG available_w = monitor.rcWork.right - monitor.rcWork.left - frame_w;
+    const LONG available_h = monitor.rcWork.bottom - monitor.rcWork.top - frame_h;
+    maximum = (std::max)(1L, (std::min)(available_w,
+        static_cast<LONG>(available_h * ratio)));
+  }
+  const LONG width = static_cast<LONG>(std::lround(std::clamp(
+      desired, static_cast<double>((std::min)(minimum, maximum)),
+      static_cast<double>(maximum)))) + frame_w;
+  const LONG height = static_cast<LONG>(std::lround((width - frame_w) / ratio)) + frame_h;
+  if (left) proposed->left = proposed->right - width;
+  else proposed->right = proposed->left + width;
+  if (top) proposed->top = proposed->bottom - height;
+  else proposed->bottom = proposed->top + height;
 }
 }  // namespace
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -139,6 +178,12 @@ bool FlutterWindow::OnCreate() {
           result->Success();
           return;
         }
+        if (call.method_name() == "setVideoSurface" ||
+            call.method_name() == "clearVideoSurface") {
+          video_mini_surface_ = call.method_name() == "setVideoSurface";
+          result->Success();
+          return;
+        }
         if (call.method_name() == "setAudioSurface") {
           audio_surface_ = true;
           // 异形区域由窗口管理库登记；这里仅负责关闭系统材质与边框。
@@ -217,6 +262,15 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
 
+  if (video_mini_surface_) {
+    if (message == WM_SIZING) {
+      ConstrainVideoMiniRect(hwnd, wparam, reinterpret_cast<RECT*>(lparam));
+      return TRUE;
+    }
+    if (message == WM_SYSCOMMAND && (wparam & 0xFFF0) == SC_MAXIMIZE) {
+      return 0;
+    }
+  }
   // 音频异形窗口禁止系统最大化；外部点击失焦只通知胶囊收起。
   if (audio_surface_) {
     if (message == WM_SYSCOMMAND &&

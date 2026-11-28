@@ -8,7 +8,8 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'guangya_protocol.dart';
 
 /// 协议与文件访问解耦；上游更换不改变媒体源接口。
-final class GuangYaGateway implements CloudDriveGateway {
+final class GuangYaGateway
+    implements CloudDriveGateway, PlaybackConnectionWarmupGateway {
   GuangYaGateway({
     required this.protocol,
     required this.rootId,
@@ -50,6 +51,13 @@ final class GuangYaGateway implements CloudDriveGateway {
       );
     }
     return _upstream(file.id, size);
+  }
+
+  @override
+  Future<void> warmupPlayback(String relativePath) async {
+    final upstream = await upstreamFor(relativePath);
+    // 预先取得原有受限直链；首个 Range 请求仍走相同的安全与版本检查。
+    await upstream.current();
   }
 
   _FileUpstream _upstream(String id, int size) {

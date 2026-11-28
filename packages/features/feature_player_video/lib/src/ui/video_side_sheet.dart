@@ -279,7 +279,7 @@ class _SheetTabButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: KonataTheme.motionFast,
+        duration: KonataTheme.motionDuration(context, KonataTheme.motionFast),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
           color: selected

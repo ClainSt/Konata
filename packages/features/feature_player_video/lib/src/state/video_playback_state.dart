@@ -160,6 +160,7 @@ class VideoPlaybackState {
     this.isPlaying = false,
     this.isClosing = false,
     this.miniMode = VideoMiniMode.stage,
+    this.desktopMiniLayoutPending = false,
     this.currentWork,
     this.currentBundle,
     required this.currentEpisode,
@@ -227,8 +228,15 @@ class VideoPlaybackState {
   final bool hasFirstFrame;
   final bool isPlaying;
   final bool isClosing;
+
+  /// 宿主确认完成后的会话形态，不因预布局提前改变。
   final VideoMiniMode miniMode;
   bool get isMiniPlayer => miniMode != VideoMiniMode.stage;
+
+  /// 缩窗在途时先预布局，避免原生视口先于宿主响应缩小而溢出。
+  final bool desktopMiniLayoutPending;
+  VideoMiniMode get layoutMiniMode =>
+      desktopMiniLayoutPending ? VideoMiniMode.desktop : miniMode;
   final WorkRecord? currentWork;
   final VideoWorkBundle? currentBundle;
   final EpisodeRecord currentEpisode;
@@ -298,6 +306,7 @@ class VideoPlaybackState {
     bool? isPlaying,
     bool? isClosing,
     VideoMiniMode? miniMode,
+    bool? desktopMiniLayoutPending,
     WorkRecord? currentWork,
     VideoWorkBundle? currentBundle,
     EpisodeRecord? currentEpisode,
@@ -348,6 +357,8 @@ class VideoPlaybackState {
       isPlaying: isPlaying ?? this.isPlaying,
       isClosing: isClosing ?? this.isClosing,
       miniMode: miniMode ?? this.miniMode,
+      desktopMiniLayoutPending:
+          desktopMiniLayoutPending ?? this.desktopMiniLayoutPending,
       currentWork: currentWork ?? this.currentWork,
       currentBundle: currentBundle ?? this.currentBundle,
       currentEpisode: currentEpisode ?? this.currentEpisode,

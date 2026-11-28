@@ -74,10 +74,23 @@ Future<void> showScanLightboxDialog(
     diagnosticLog: diagnosticLog,
   );
   if (isAndroid) {
+    final reduced = KonataTheme.reduceMotion(context);
     return Navigator.of(context, rootNavigator: true).push<void>(
       PageRouteBuilder<void>(
         pageBuilder: (context, _, _) => buildViewer(context),
         opaque: true,
+        transitionDuration: reduced
+            ? Duration.zero
+            : KonataOverlayStyle.enterDuration,
+        reverseTransitionDuration: reduced
+            ? Duration.zero
+            : KonataOverlayStyle.exitDuration,
+        transitionsBuilder: (_, animation, _, child) => FadeTransition(
+          opacity: animation.drive(
+            CurveTween(curve: KonataOverlayStyle.enterCurve),
+          ),
+          child: child,
+        ),
       ),
     );
   }
@@ -470,6 +483,10 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
           0.0,
           _filmstripController.position.maxScrollExtent,
         );
+    if (KonataTheme.reduceMotion(context)) {
+      _filmstripController.jumpTo(targetOffset);
+      return;
+    }
     unawaited(
       _filmstripController.animateTo(
         targetOffset,
@@ -888,7 +905,8 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     MediaVariant current,
     MediaSourceView? source,
   ) async {
-    if (source == null || source.kind != MediaSourceKind.local) {
+    if (source == null ||
+        !MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
       if (!mounted) return;
       showKonataToast(context, '远程媒体源不在本地写临时文件，请直接在当前浮层滚轮缩放查看原图');
       return;

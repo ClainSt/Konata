@@ -53,7 +53,8 @@ class AudioDeviceSafetyState {
     return AudioDeviceSafetyState(
       deviceFingerprint: normalized,
       isBackendMeterVerified:
-          nextBackendMeterVerified ?? isBackendMeterVerified,
+          nextBackendMeterVerified ??
+          (normalized == deviceFingerprint && isBackendMeterVerified),
       sessionFullScaleUnlocked: false,
     );
   }

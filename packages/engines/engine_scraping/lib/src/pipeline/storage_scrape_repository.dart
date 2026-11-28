@@ -614,9 +614,7 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
   @override
   Future<List<Work>> getAllWorks() async {
     final negByWork = _loadAllLogoNegatives();
-    final records = _lib.works.listAllWithTombstones().where(
-      (r) => !r.isDeleted,
-    );
+    final records = _lib.works.listByUpdatedAt();
     return <Work>[
       for (final rec in records) _mapWork(rec, negByWork[rec.id.value]),
     ];

@@ -220,14 +220,14 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 AnimatedContainer(
-                  duration: KonataTheme.motionFast,
+                  duration: KonataTheme.motionDuration(
+                    context,
+                    KonataTheme.motionFast,
+                  ),
                   curve: Curves.easeOutCubic,
                   decoration: BoxDecoration(
                     borderRadius: KonataTheme.borderRadiusCard,
-                    border: Border.all(
-                      color: borderColor,
-                      width: _hovered ? 1.3 : 0.9,
-                    ),
+                    border: Border.all(color: borderColor, width: 0.9),
                     boxShadow: [
                       BoxShadow(
                         color: KonataPlaybackTokens.shadowColor(p),

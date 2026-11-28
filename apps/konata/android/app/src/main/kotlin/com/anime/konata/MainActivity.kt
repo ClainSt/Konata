@@ -70,7 +70,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private var playbackFullscreen = false
-    private var previousBarsBehavior = 0
+    private var previousBarsBehavior: Int? = null
     private var visibleBars = 0
     private var originalCutoutMode: Int? = null
     private var audioFocusChannel: MethodChannel? = null
@@ -80,6 +80,7 @@ class MainActivity : FlutterActivity() {
     private var scrollCaptureChannel: MethodChannel? = null
     private var captureFlutterSurface: FlutterSurfaceView? = null
     private var underlaySurfaceHost: AndroidUnderlaySurfaceHost? = null
+    private var documentTreeBridge: AndroidDocumentTreeBridge? = null
     private var audioFocusRequest: AudioFocusRequest? = null
     private var pipReceiverRegistered = false
     private var noisyReceiverRegistered = false
@@ -97,6 +98,7 @@ class MainActivity : FlutterActivity() {
     private var pipCanNext = false
     private var pipAspectNumerator = 16
     private var pipAspectDenominator = 9
+    private var activePipAspect: Rational? = null
     private var pipSourceRect: Rect? = null
     private var inPipState = false
     private var lastPipExitMillis = 0L
@@ -279,6 +281,8 @@ class MainActivity : FlutterActivity() {
             } catch (_: Exception) {}
             audioDeviceCallbackRegistered = false
         }
+        documentTreeBridge?.close()
+        documentTreeBridge = null
         lazyIoExecutor?.shutdownNow()
         lazyIoExecutor = null
         super.onDestroy()
@@ -346,25 +350,37 @@ class MainActivity : FlutterActivity() {
         val controller = WindowCompat.getInsetsController(window, decor)
         val bars = WindowInsetsCompat.Type.systemBars()
         if (enabled) {
-            if (!playbackFullscreen) {
-                playbackFullscreen = true
-                previousBarsBehavior = controller.systemBarsBehavior
+            if (previousBarsBehavior == null) {
                 val insets = androidx.core.view.ViewCompat.getRootWindowInsets(decor)
                 visibleBars = listOf(WindowInsetsCompat.Type.statusBars(), WindowInsetsCompat.Type.navigationBars())
                     .filter { insets?.isVisible(it) != false }.fold(0, Int::or)
+                previousBarsBehavior = controller.systemBarsBehavior
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val lp = window.attributes
-                if (originalCutoutMode == null) {
-                    originalCutoutMode = lp.layoutInDisplayCutoutMode
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val lp = window.attributes
+                    if (originalCutoutMode == null) {
+                        originalCutoutMode = lp.layoutInDisplayCutoutMode
+                    }
+                    if (lp.layoutInDisplayCutoutMode != WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES) {
+                        lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                        window.attributes = lp
+                    }
                 }
-                if (lp.layoutInDisplayCutoutMode != WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES) {
-                    lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    window.attributes = lp
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(bars)
+                playbackFullscreen = true
+            } catch (error: Exception) {
+                if (!playbackFullscreen) {
+                    try {
+                        setPlaybackFullscreen(false)
+                    } catch (rollback: Exception) {
+                        error.addSuppressed(rollback)
+                        android.util.Log.e("KonataPlaybackWindow", "沉浸模式回滚失败", rollback)
+                    }
                 }
+                throw error
             }
-            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(bars)
         } else {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val savedCutout = originalCutoutMode
@@ -375,10 +391,13 @@ class MainActivity : FlutterActivity() {
                     originalCutoutMode = null
                 }
             }
-            if (!playbackFullscreen) return
+            val savedBehavior = previousBarsBehavior
+            if (savedBehavior != null) {
+                controller.systemBarsBehavior = savedBehavior
+                controller.show(visibleBars)
+                previousBarsBehavior = null
+            }
             playbackFullscreen = false
-            controller.systemBarsBehavior = previousBarsBehavior
-            controller.show(visibleBars)
         }
     }
 
@@ -398,8 +417,7 @@ class MainActivity : FlutterActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
-    @RequiresApi(Build.VERSION_CODES.O)
-    private fun buildPipParams(): PictureInPictureParams {
+    private fun requestedPipAspect(): Rational {
         val rawRatio = if (pipAspectNumerator > 0 && pipAspectDenominator > 0) {
             pipAspectNumerator.toFloat() / pipAspectDenominator.toFloat()
         } else {
@@ -407,8 +425,12 @@ class MainActivity : FlutterActivity() {
         }
         // 严格钳制画中画宽高比在 0.42 ~ 2.39 安全区间内
         val safeRatio = rawRatio.coerceIn(0.42f, 2.39f)
-        val rational = Rational((safeRatio * 1000f).roundToInt().coerceIn(420, 2390), 1000)
+        return Rational((safeRatio * 1000f).roundToInt().coerceIn(420, 2390), 1000)
+    }
 
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun buildPipParams(): PictureInPictureParams {
+        val rational = activePipAspect ?: requestedPipAspect()
         val actions = ArrayList<RemoteAction>(3)
         actions.add(
             buildPipRemoteAction(
@@ -442,9 +464,22 @@ class MainActivity : FlutterActivity() {
             .setAspectRatio(rational)
             .setActions(actions)
 
-        pipSourceRect?.let { rect ->
-            if (rect.width() > 0 && rect.height() > 0) {
-                builder.setSourceRectHint(rect)
+        if (!isInPictureInPictureMode) {
+            val rect = pipSourceRect ?: underlaySurfaceHost?.visibleVideoRect()
+            if (rect != null && rect.width() > 0 && rect.height() > 0) {
+                // 动画只取与目标宽高比对应的居中视频区域。
+                val ratio = rational.toDouble()
+                val width = rect.width()
+                val height = rect.height()
+                val hint = Rect(rect)
+                if (width.toDouble() / height > ratio) {
+                    val inset = ((width - height * ratio) / 2).roundToInt()
+                    hint.inset(inset, 0)
+                } else {
+                    val inset = ((height - width / ratio) / 2).roundToInt()
+                    hint.inset(0, inset)
+                }
+                builder.setSourceRectHint(hint)
             }
         }
 
@@ -519,6 +554,9 @@ class MainActivity : FlutterActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPipState = isInPictureInPictureMode
+        activePipAspect = if (isInPictureInPictureMode) requestedPipAspect() else null
+        underlaySurfaceHost?.setSystemPip(isInPictureInPictureMode)
+        if (!isInPictureInPictureMode) applyLivePipParamsIfSupported()
         lastPipExitMillis = if (isInPictureInPictureMode) 0L else System.currentTimeMillis()
         runOnUiThread {
             pipChannel?.invokeMethod("pipChanged", isInPictureInPictureMode)
@@ -535,6 +573,8 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        documentTreeBridge?.close()
+        documentTreeBridge = AndroidDocumentTreeBridge(contentResolver, messenger)
         MethodChannel(messenger, "konata/network").setMethodCallHandler { call, result ->
             if (call.method == "isMeteredNetwork") {
                 try {
@@ -627,10 +667,8 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "update" -> {
                         val args = call.arguments as? Map<*, *>
-                        if (args != null) {
-                            KonataMediaSessionDispatcher.updateFromDart(applicationContext, args)
-                        }
-                        result.success(null)
+                        result.success(args != null &&
+                            KonataMediaSessionDispatcher.updateFromDart(applicationContext, args))
                     }
                     "stop" -> {
                         KonataMediaSessionDispatcher.stopFromDart(applicationContext)
@@ -784,6 +822,7 @@ class MainActivity : FlutterActivity() {
                     setPlaybackFullscreen(call.arguments == true)
                     result.success(null)
                 }
+                "isFullscreen" -> result.success(playbackFullscreen)
                 "end" -> { endPlaybackWindow(); result.success(null) }
                 else -> result.notImplemented()
             }

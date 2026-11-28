@@ -152,6 +152,7 @@ final class DetailTabContribution {
     this.supportedPlatforms = allKonataPlatforms,
     this.isVisibleForWork,
     this.kind = DetailTabKind.general,
+    this.inlineRailHeight,
   });
 
   /// 稳定标签页标识。
@@ -159,6 +160,9 @@ final class DetailTabContribution {
 
   /// 标签内容类型。
   final DetailTabKind kind;
+
+  /// 扩展内容在紧凑与标准横向轨道中的预期高度，由贡献模块自行声明。
+  final ({double compact, double standard})? inlineRailHeight;
 
   /// 标签展示文案。
   final String label;

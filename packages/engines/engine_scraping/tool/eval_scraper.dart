@@ -232,6 +232,7 @@ Future<int> runEvalCli(
     final tmdbService = TmdbService(
       httpClient: tmdbHttp,
       enableSessionCache: true,
+      allowOfflineReplay: true,
     );
     final bangumiService = BangumiService(httpClient: tmdbHttp);
     final fanartService = FanartService(
@@ -314,20 +315,24 @@ Future<int> runEvalCli(
   );
 
   // 落盘当次完整明细与精简对比摘要。
-  final jsonlSink = File('${runDir.path}${Platform.pathSeparator}results.jsonl')
-      .openWrite();
+  final jsonlSink = File(
+    '${runDir.path}${Platform.pathSeparator}results.jsonl',
+  ).openWrite();
   for (final r in records) {
     jsonlSink.writeln(jsonEncode(r.toJson()));
   }
   await jsonlSink.close();
 
-  final summaryText = const JsonEncoder.withIndent('  ')
-      .convert(report.toJson());
-  File('${runDir.path}${Platform.pathSeparator}summary.json')
-      .writeAsStringSync(summaryText, flush: true);
+  final summaryText = const JsonEncoder.withIndent(
+    '  ',
+  ).convert(report.toJson());
+  File(
+    '${runDir.path}${Platform.pathSeparator}summary.json',
+  ).writeAsStringSync(summaryText, flush: true);
   latestSummaryFile.writeAsStringSync(summaryText, flush: true);
-  File('${runDir.path}${Platform.pathSeparator}diff.md')
-      .writeAsStringSync(diffMd, flush: true);
+  File(
+    '${runDir.path}${Platform.pathSeparator}diff.md',
+  ).writeAsStringSync(diffMd, flush: true);
   latestDiffFile.writeAsStringSync(diffMd, flush: true);
 
   EvalScorerAndReporter.writeFailedKeys(
@@ -569,10 +574,7 @@ Future<EvalClusterRecord> _evaluateSingleOnline({
       matchedSeason =
           explicitDecision.matchedSeason ??
           evalFolder.seasonHint ??
-          fallbackResolveSeason(
-            folder: evalFolder,
-            detail: explicitDetail,
-          );
+          fallbackResolveSeason(folder: evalFolder, detail: explicitDetail);
       primaryReason = 'explicit_id';
       wallChannel = 'tmdb';
       if (artworkMode != EvalArtworkMode.off) {
@@ -866,8 +868,12 @@ EvalVcrHttpClient _createVcrClient({
   final localIdx = tryLoad(File('userdata/bangumi_tmdb_map.bin'));
   final bundledIdx =
       tryLoad(File(TmdbNetworkConfig.bundledMappingAssetPath)) ??
-      tryLoad(File('apps/konata/${TmdbNetworkConfig.bundledMappingAssetPath}')) ??
-      tryLoad(File('../../apps/konata/${TmdbNetworkConfig.bundledMappingAssetPath}'));
+      tryLoad(
+        File('apps/konata/${TmdbNetworkConfig.bundledMappingAssetPath}'),
+      ) ??
+      tryLoad(
+        File('../../apps/konata/${TmdbNetworkConfig.bundledMappingAssetPath}'),
+      );
   BangumiTmdbIndex? chosen;
   String sourceLabel = '静态回退表';
 

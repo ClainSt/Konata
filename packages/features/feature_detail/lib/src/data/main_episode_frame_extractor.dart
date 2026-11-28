@@ -449,7 +449,8 @@ class MainEpisodeFrameExtractor {
 
     try {
       final String mediaTarget;
-      if (source == null || source.kind == MediaSourceKind.local) {
+      if (source == null ||
+          MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
         final resolved = source == null
             ? variant.relativePath
             : LocalSourceGateway(
@@ -591,7 +592,8 @@ class MainEpisodeFrameExtractor {
     bool Function()? isCancelled,
     required void Function(String token) onRegisteredToken,
   }) async {
-    if (source == null || source.kind == MediaSourceKind.local) {
+    if (source == null ||
+        MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
       final resolved = source == null
           ? variant.relativePath
           : LocalSourceGateway(
@@ -605,7 +607,9 @@ class MainEpisodeFrameExtractor {
 
     var gw = cachedGateways[source.id];
     if (gw == null) {
-      final created = await gatewayFactory.create(projectMediaSourceView(source));
+      final created = await gatewayFactory.create(
+        projectMediaSourceView(source),
+      );
       if (isCancelled?.call() ?? false) {
         await created.close();
         return null;

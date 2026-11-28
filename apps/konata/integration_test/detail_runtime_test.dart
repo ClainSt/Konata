@@ -17,6 +17,9 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:window_manager/window_manager.dart' as wm;
 
+import 'support/detail_visual_parity_audit.dart';
+import 'support/tablet_detail_visual_simulation.dart';
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
@@ -214,6 +217,13 @@ void main() {
         tester.element(find.byType(KonataAdaptiveShell)),
       );
       final navigator = container.read(appNavigatorProvider);
+      evidence['visual_parity'] = await auditDetailVisualParity(
+        tester: tester,
+        bootstrap: bootstrap,
+        container: container,
+        fixture: Directory(fixture),
+        capture: capture,
+      );
       unawaited(navigator.openWorkDetail(workId, initialTabId: 'episodes'));
       final page = find.byType(WorkDetailPage);
       final primary = find.byKey(const Key('detail_primary_play_button'));
@@ -494,4 +504,5 @@ void main() {
       await root.delete(recursive: true);
     }
   }, timeout: const Timeout(Duration(minutes: 4)));
+  registerTabletDetailVisualSimulation();
 }

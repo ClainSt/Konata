@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
+import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 import '../state/video_playback_controller.dart';
@@ -62,14 +64,37 @@ class VideoFloatingMiniPlayer extends StatefulWidget {
 }
 
 class _VideoFloatingMiniPlayerState extends State<VideoFloatingMiniPlayer> {
-  bool _hovered = false;
-  Offset? _panOrigin;
-  Offset? _panOffset;
+  bool _controlsVisible = true;
+  Timer? _hideTimer;
+  ValueNotifier<double?> get _requestedWidth =>
+      widget.controller.miniPlayerWidthNotifier;
+  Offset _gestureAnchor = Offset.zero;
+  Offset? _gestureOrigin;
+  Offset? _gestureOffset;
+  double _gestureWidth = 0;
+  double _gestureScale = 1;
+  int _pointerCount = 0;
+  final _pressedPointers = <int>{};
+  Offset? _singlePointerDown;
 
   ValueNotifier<Offset> get _offsetNotifier =>
       widget.offsetNotifier ?? widget.controller.miniPlayerOffsetNotifier;
 
-  double get _height => widget.width * 9.0 / 16.0;
+  static const _ratio = 16.0 / 9.0;
+  static const _minWidth = 160.0;
+
+  double _widthFor(Size bounds, {double? requested}) {
+    final maxWidth = math.max(
+      1.0,
+      math.min(
+        bounds.width - 2 * widget.edgeMargin,
+        (bounds.height - 2 * widget.edgeMargin) * _ratio,
+      ),
+    );
+    return (requested ?? _requestedWidth.value ?? widget.width)
+        .clamp(math.min(_minWidth, maxWidth), maxWidth)
+        .toDouble();
+  }
 
   @override
   void initState() {
@@ -78,88 +103,218 @@ class _VideoFloatingMiniPlayerState extends State<VideoFloatingMiniPlayer> {
     if (initOff != null && _offsetNotifier.value == Offset.zero) {
       _offsetNotifier.value = initOff;
     }
+    _scheduleHide();
   }
 
-  Offset _clampOffset(Offset candidate, Size bounds) {
-    if (bounds.isEmpty) {
-      return Offset(
-        candidate.dx < widget.edgeMargin ? widget.edgeMargin : candidate.dx,
-        candidate.dy < widget.edgeMargin ? widget.edgeMargin : candidate.dy,
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleHide() {
+    _hideTimer?.cancel();
+    _hideTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _controlsVisible = false);
+    });
+  }
+
+  void _toggleControls() {
+    setState(() => _controlsVisible = !_controlsVisible);
+    if (_controlsVisible) {
+      _scheduleHide();
+    } else {
+      _hideTimer?.cancel();
+    }
+  }
+
+  Offset _clampOffset(Offset candidate, Size bounds, double width) {
+    final margin = widget.edgeMargin;
+    final maxX = math.max(margin, bounds.width - width - margin);
+    final maxY = math.max(margin, bounds.height - width / _ratio - margin);
+    return Offset(
+      candidate.dx.clamp(margin, maxX).toDouble(),
+      candidate.dy.clamp(margin, maxY).toDouble(),
+    );
+  }
+
+  void _beginGesture(
+    Offset focal,
+    Size bounds,
+    int count,
+    double scale, {
+    Offset localFocal = Offset.zero,
+  }) {
+    _gestureOrigin = focal;
+    _gestureWidth = _widthFor(bounds);
+    _gestureAnchor = localFocal / _gestureWidth;
+    _gestureOffset = _clampOffset(_offsetNotifier.value, bounds, _gestureWidth);
+    _gestureScale = scale;
+    _pointerCount = count;
+    _hideTimer?.cancel();
+  }
+
+  void _updateGesture(ScaleUpdateDetails details, Size bounds) {
+    if (_gestureOrigin == null) return;
+    if (_pointerCount != details.pointerCount) {
+      _beginGesture(
+        details.focalPoint,
+        bounds,
+        details.pointerCount,
+        details.scale,
+        localFocal: details.localFocalPoint,
+      );
+      return;
+    }
+    final origin = _gestureOrigin!;
+    final start = _gestureOffset!;
+    var width = _gestureWidth;
+    if (details.pointerCount >= 2 && _gestureScale > 0) {
+      width = _widthFor(
+        bounds,
+        requested: _gestureWidth * details.scale / _gestureScale,
+      );
+      // 全局位移与窗内相对锚点分离，容器不在屏幕原点时仍能精准缩放。
+      _offsetNotifier.value = _clampOffset(
+        start +
+            details.focalPoint -
+            origin +
+            _gestureAnchor * (_gestureWidth - width),
+        bounds,
+        width,
+      );
+      _requestedWidth.value = width;
+    } else {
+      _offsetNotifier.value = _clampOffset(
+        start + details.focalPoint - origin,
+        bounds,
+        width,
       );
     }
-    final maxX = (bounds.width - widget.width - widget.edgeMargin).clamp(
-      widget.edgeMargin,
-      double.infinity,
-    );
-    final maxY = (bounds.height - _height - widget.edgeMargin).clamp(
-      widget.edgeMargin,
-      double.infinity,
-    );
-    return Offset(
-      candidate.dx.clamp(widget.edgeMargin, maxX).toDouble(),
-      candidate.dy.clamp(widget.edgeMargin, maxY).toDouble(),
-    );
+  }
+
+  void _endGesture() {
+    _gestureOrigin = null;
+    _gestureOffset = null;
+    _scheduleHide();
   }
 
   @override
   Widget build(BuildContext context) {
-    final frame = MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: ListenableBuilder(
-        listenable: widget.controller,
-        builder: (context, _) => _MiniPlayerFrame(
-          state: widget.controller.state,
-          controller: widget.controller,
-          hovered: _hovered,
-          videoSurfaceBuilder: widget.videoSurfaceBuilder,
-          onExpand: widget.onExpand,
-          onClose: widget.onClose,
-          desktopWindow: widget.desktopWindow,
-        ),
+    final frame = ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) => _MiniPlayerFrame(
+        state: widget.controller.state,
+        controller: widget.controller,
+        controlsVisible: _controlsVisible,
+        onToggleControls: _toggleControls,
+        onControlInteraction: _scheduleHide,
+        videoSurfaceBuilder: widget.videoSurfaceBuilder,
+        onExpand: widget.onExpand,
+        onClose: widget.onClose,
+        desktopWindow: widget.desktopWindow,
       ),
     );
-    if (widget.desktopWindow) return SizedBox.expand(child: frame);
+    if (widget.desktopWindow) {
+      return SizedBox.expand(child: frame);
+    }
 
-    final bounds =
-        widget.viewportSize ?? MediaQuery.maybeSizeOf(context) ?? Size.zero;
-    return ValueListenableBuilder<Offset>(
-      valueListenable: _offsetNotifier,
-      child: frame,
-      builder: (context, rawOffset, child) {
-        final effectiveOffset = _clampOffset(rawOffset, bounds);
-        return Positioned(
-          left: effectiveOffset.dx,
-          top: effectiveOffset.dy,
-          width: widget.width,
-          height: _height,
-          child: GestureDetector(
-            key: const ValueKey('video_floating_mini_player'),
-            behavior: HitTestBehavior.opaque,
-            dragStartBehavior: DragStartBehavior.down,
-            onPanStart: (details) {
-              _panOrigin = details.globalPosition;
-              _panOffset = _clampOffset(_offsetNotifier.value, bounds);
-            },
-            onPanUpdate: (details) {
-              final origin = _panOrigin;
-              final start = _panOffset;
-              if (origin == null || start == null) return;
-              _offsetNotifier.value = _clampOffset(
-                start + details.globalPosition - origin,
-                bounds,
-              );
-            },
-            onPanEnd: (_) {
-              _panOrigin = null;
-              _panOffset = null;
-            },
-            onPanCancel: () {
-              _panOrigin = null;
-              _panOffset = null;
-            },
-            child: child,
+    final bounds = widget.viewportSize ?? MediaQuery.sizeOf(context);
+    // 几何高频更新仅改变 Positioned；手势识别器、原生画面与操作控件复用同一子树。
+    return ListenableBuilder(
+      listenable: Listenable.merge([_offsetNotifier, _requestedWidth]),
+      child: Listener(
+        onPointerDown: (event) {
+          _singlePointerDown = _pressedPointers.isEmpty ? event.position : null;
+          _pressedPointers.add(event.pointer);
+        },
+        onPointerUp: (event) {
+          _pressedPointers.remove(event.pointer);
+          _singlePointerDown = null;
+        },
+        onPointerCancel: (event) {
+          _pressedPointers.remove(event.pointer);
+          _singlePointerDown = null;
+        },
+        child: GestureDetector(
+          key: const ValueKey('video_floating_mini_player'),
+          behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
+          onScaleStart: (details) => _beginGesture(
+            details.pointerCount == 1
+                ? _singlePointerDown ?? details.focalPoint
+                : details.focalPoint,
+            bounds,
+            details.pointerCount,
+            1,
+            localFocal: details.localFocalPoint,
           ),
+          onScaleUpdate: (details) => _updateGesture(details, bounds),
+          onScaleEnd: (_) => _endGesture(),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              frame,
+              // 鼠标也可从右下角连续等比调整窗口，触屏则直接双指缩放。
+              if (widget.controller.env.platform == KonataPlatform.windows &&
+                  _controlsVisible)
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  width: 24,
+                  height: 24,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.resizeDownRight,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onPanStart: (details) =>
+                          _beginGesture(details.globalPosition, bounds, 1, 1),
+                      onPanUpdate: (details) {
+                        final origin = _gestureOrigin;
+                        final start = _gestureOffset;
+                        if (origin == null || start == null) return;
+                        final delta = details.globalPosition - origin;
+                        final maxWidth = math.max(
+                          1.0,
+                          math.min(
+                            bounds.width - start.dx - widget.edgeMargin,
+                            (bounds.height - start.dy - widget.edgeMargin) *
+                                _ratio,
+                          ),
+                        );
+                        final projected =
+                            (delta.dx + delta.dy / _ratio) /
+                            (1 + 1 / (_ratio * _ratio));
+                        _requestedWidth.value = (_gestureWidth + projected)
+                            .clamp(math.min(_minWidth, maxWidth), maxWidth)
+                            .toDouble();
+                      },
+                      onPanEnd: (_) => _endGesture(),
+                      onPanCancel: _endGesture,
+                      child: const Align(
+                        alignment: Alignment.bottomRight,
+                        child: Icon(
+                          Icons.drag_handle_rounded,
+                          size: 16,
+                          color: Color(0xCCFFFFFF),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      builder: (context, child) {
+        final width = _widthFor(bounds);
+        final offset = _clampOffset(_offsetNotifier.value, bounds, width);
+        return Positioned(
+          left: offset.dx,
+          top: offset.dy,
+          width: width,
+          height: width / _ratio,
+          child: child!,
         );
       },
     );
@@ -170,7 +325,9 @@ class _MiniPlayerFrame extends StatelessWidget {
   const _MiniPlayerFrame({
     required this.state,
     required this.controller,
-    required this.hovered,
+    required this.controlsVisible,
+    required this.onToggleControls,
+    required this.onControlInteraction,
     required this.videoSurfaceBuilder,
     required this.onExpand,
     required this.onClose,
@@ -179,12 +336,37 @@ class _MiniPlayerFrame extends StatelessWidget {
 
   final VideoPlaybackState state;
   final VideoPlaybackController controller;
-  final bool hovered;
+  final bool controlsVisible;
+  final VoidCallback onToggleControls;
+  final VoidCallback onControlInteraction;
   final bool desktopWindow;
   final Widget Function(BuildContext context, int? textureId)?
   videoSurfaceBuilder;
   final VoidCallback? onExpand;
   final VoidCallback? onClose;
+
+  Widget _control(
+    String key,
+    IconData icon,
+    String label,
+    VoidCallback? action,
+    double extent,
+  ) => KonataCapsuleIconButton(
+    key: ValueKey(key),
+    icon: icon,
+    tooltip: label,
+    size: extent * 0.55,
+    fixedSize: extent,
+    padding: const EdgeInsets.all(4),
+    color: KonataPlaybackTokens.osdTextPrimary,
+    showHoverBackground: false,
+    onTap: action == null
+        ? null
+        : () {
+            onControlInteraction();
+            action();
+          },
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -252,13 +434,7 @@ class _MiniPlayerFrame extends StatelessWidget {
             children: [
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onDoubleTap: () {
-                  if (onExpand != null) {
-                    onExpand!();
-                  } else {
-                    unawaited(controller.exitMiniPlayerToStage());
-                  }
-                },
+                onTap: onToggleControls,
                 child: desktopWindow
                     ? KonataDesktopWindowChromeScope.wrapDragToMove(
                         context,
@@ -266,62 +442,101 @@ class _MiniPlayerFrame extends StatelessWidget {
                       )
                     : surface,
               ),
-              Positioned(
-                top: 6,
-                left: 6,
-                right: 6,
-                child: AnimatedOpacity(
-                  opacity: hovered || !state.isPlaying ? 1.0 : 0.85,
-                  duration: KonataPlaybackTokens.desktopMiniChromeFadeDuration,
-                  child: Row(
-                    children: [
-                      KonataCapsuleIconButton(
-                        key: const ValueKey('mini_player_expand_button'),
-                        icon: Icons.open_in_full_rounded,
-                        tooltip: '恢复播放器',
-                        size: KonataPlaybackTokens.floatingMiniOverlayIconSize,
-                        padding: const EdgeInsets.all(5),
-                        color: KonataPlaybackTokens.osdTextPrimary,
-                        onTap: () {
-                          if (onExpand != null) {
-                            onExpand!();
-                          } else {
-                            unawaited(controller.exitMiniPlayerToStage());
-                          }
-                        },
-                      ),
-                      const Spacer(),
-                      KonataCapsuleIconButton(
-                        key: const ValueKey('mini_player_play_pause_button'),
-                        icon: state.isPlaying
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
-                        tooltip: state.isPlaying ? '暂停' : '播放',
-                        size: KonataPlaybackTokens.floatingMiniOverlayIconSize,
-                        padding: const EdgeInsets.all(5),
-                        color: KonataPlaybackTokens.osdTextPrimary,
-                        onTap: () => unawaited(controller.togglePlayPause()),
-                      ),
-                      const SizedBox(width: 4),
-                      KonataCapsuleIconButton(
-                        key: const ValueKey('mini_player_close_button'),
-                        icon: Icons.close_rounded,
-                        tooltip: '关闭小窗',
-                        size: KonataPlaybackTokens.floatingMiniOverlayIconSize,
-                        padding: const EdgeInsets.all(5),
-                        color: KonataPlaybackTokens.osdTextPrimary,
-                        onTap: () {
-                          if (onClose != null) {
-                            onClose!();
-                          } else {
-                            unawaited(controller.closeSession());
-                          }
-                        },
-                      ),
-                    ],
+              // 系统画中画式控件：静默时只展示视频，点击后显示同一操作布局。
+              if (controlsVisible)
+                Positioned.fill(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final extent = math.max(
+                        1.0,
+                        math.min(40.0, constraints.maxHeight / 3.2),
+                      );
+                      Widget control(
+                        String key,
+                        IconData icon,
+                        String label,
+                        VoidCallback? action,
+                      ) => _control(key, icon, label, action, extent);
+                      return Stack(
+                        children: [
+                          const Positioned.fill(
+                            child: IgnorePointer(
+                              child: ColoredBox(color: Color(0x66000000)),
+                            ),
+                          ),
+                          Positioned(
+                            top: 2,
+                            right: 2,
+                            child: control(
+                              'mini_player_close_button',
+                              Icons.close_rounded,
+                              '关闭小窗',
+                              () {
+                                if (onClose != null) {
+                                  onClose!();
+                                } else {
+                                  unawaited(controller.closeSession());
+                                }
+                              },
+                            ),
+                          ),
+                          Center(
+                            child: control(
+                              'mini_player_expand_button',
+                              Icons.open_in_full_rounded,
+                              '恢复播放器',
+                              () {
+                                if (onExpand != null) {
+                                  onExpand!();
+                                } else {
+                                  unawaited(controller.exitMiniPlayerToStage());
+                                }
+                              },
+                            ),
+                          ),
+                          Positioned(
+                            bottom: 2,
+                            left: 0,
+                            right: 0,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                control(
+                                  'mini_player_previous_button',
+                                  Icons.skip_previous_rounded,
+                                  '上一话',
+                                  controller.hasPreviousEpisode
+                                      ? () => unawaited(
+                                          controller.playPreviousEpisode(),
+                                        )
+                                      : null,
+                                ),
+                                control(
+                                  'mini_player_play_pause_button',
+                                  state.isPlaying
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  state.isPlaying ? '暂停' : '播放',
+                                  () => unawaited(controller.togglePlayPause()),
+                                ),
+                                control(
+                                  'mini_player_next_button',
+                                  Icons.skip_next_rounded,
+                                  '下一话',
+                                  controller.hasNextEpisode
+                                      ? () => unawaited(
+                                          controller.playNextEpisode(),
+                                        )
+                                      : null,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
-              ),
               if (state.transientNotice case final notice?)
                 Center(
                   child: IgnorePointer(

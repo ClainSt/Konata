@@ -9,7 +9,7 @@ import '../tokens/konata_theme.dart';
 ///   `Offstage` + `TickerMode(enabled: false)` + `IgnorePointer` + `ExcludeFocus` 零绘制休眠；
 /// - 固定各页槽位顺序与稳定子树结构，绝不触发 `GlobalKey` 跨节点重挂；
 /// - 实底画布模式（传入 `scrimFadeColor`）以零离屏 `saveLayer` 的单次同色遮罩叠加
-///   `SlideTransition` 实现数学等价淡入滑入，彻底消除高分屏全屏离屏纹理拷贝引发的光栅 P99 毛刺；
+///   逻辑像素位移实现轻量淡入滑入，彻底消除高分屏全屏离屏纹理拷贝引发的光栅 P99 毛刺；
 /// - 透明桌面材质模式仅在进场瞬态施加轻量位移淡入，动画结束后立即解绑动画监听，静息态零额外合成层。
 class KonataKeepAliveTabSwitcher extends StatefulWidget {
   /// 创建保状态方向感页面切换容器。
@@ -18,8 +18,8 @@ class KonataKeepAliveTabSwitcher extends StatefulWidget {
     required this.activeIndex,
     required this.children,
     this.duration = KonataTheme.tabSwitchDuration,
-    this.incomingSlidePixels = 10.0,
-    this.outgoingSlidePixels = 8.0,
+    this.incomingSlidePixels = KonataTheme.tabIncomingSlide,
+    this.outgoingSlidePixels = KonataTheme.tabOutgoingSlide,
     this.scrimFadeColor,
     this.idleEvictAfter,
     this.pinnedIndices = const <int>{0},
@@ -35,10 +35,10 @@ class KonataKeepAliveTabSwitcher extends StatefulWidget {
   /// 转场动画时长。
   final Duration duration;
 
-  /// 新页面滑入起始水平像素偏移量。
+  /// 新页面滑入起始水平逻辑像素偏移量。
   final double incomingSlidePixels;
 
-  /// 旧页面淡出终止水平像素偏移量（保留参数以兼容外部契约）。
+  /// 旧页面淡出终止水平逻辑像素偏移量。
   final double outgoingSlidePixels;
 
   /// 可选实底画布淡入遮罩色；非空时用零 `saveLayer` 顶层同色遮罩等价替代 `FadeTransition`。
@@ -58,8 +58,7 @@ class KonataKeepAliveTabSwitcher extends StatefulWidget {
       _KonataKeepAliveTabSwitcherState();
 }
 
-class _KonataKeepAliveTabSwitcherState
-    extends State<KonataKeepAliveTabSwitcher>
+class _KonataKeepAliveTabSwitcherState extends State<KonataKeepAliveTabSwitcher>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const AlwaysStoppedAnimation<Offset> _kZeroOffsetAnimation =
       AlwaysStoppedAnimation<Offset>(Offset.zero);
@@ -77,6 +76,7 @@ class _KonataKeepAliveTabSwitcherState
   bool _animating = false;
   int? _outgoingIndex;
   double _direction = 1.0;
+  double _scrimStartAlpha = KonataTheme.tabScrimOpacity;
 
   DateTime _now() => (widget.clock ?? DateTime.now)();
 
@@ -92,15 +92,15 @@ class _KonataKeepAliveTabSwitcherState
     );
     _curved = CurvedAnimation(
       parent: _animCtrl,
-      curve: Curves.easeOutQuart,
+      curve: KonataTheme.navigationCurve,
     );
     _incomingOpacity = CurvedAnimation(
       parent: _animCtrl,
-      curve: const Interval(0.12, 1.0, curve: Curves.easeOutQuart),
+      curve: const Interval(0.12, 1.0, curve: KonataTheme.navigationCurve),
     );
     _outgoingOpacityCurve = CurvedAnimation(
       parent: _animCtrl,
-      curve: const Interval(0.0, 0.52, curve: Curves.easeOutCubic),
+      curve: const Interval(0.0, 0.52, curve: KonataTheme.interactionCurve),
     );
     _outgoingOpacity = Tween<double>(
       begin: 1.0,
@@ -111,28 +111,16 @@ class _KonataKeepAliveTabSwitcherState
     _animCtrl.addStatusListener(_handleAnimationStatus);
   }
 
-  Animation<Offset> _buildIncomingSlide(double direction) {
-    // 轻柔短距分数位移配合 easeOutQuart 丝滑刹车到位，跳过逐帧 Widget 重建。
-    final fractionalDx = (widget.incomingSlidePixels / 960.0).clamp(
-      0.006,
-      0.022,
-    );
-    return Tween<Offset>(
-      begin: Offset(direction * fractionalDx, 0.0),
-      end: Offset.zero,
-    ).animate(_curved);
-  }
+  // 使用逻辑像素而非按固定参考屏宽换算，不同尺寸视口的动效距离相同。
+  Animation<Offset> _buildIncomingSlide(double direction) => Tween<Offset>(
+    begin: Offset(direction * widget.incomingSlidePixels, 0),
+    end: Offset.zero,
+  ).animate(_curved);
 
-  Animation<Offset> _buildOutgoingSlide(double direction) {
-    final fractionalDx = (widget.outgoingSlidePixels / 960.0).clamp(
-      0.004,
-      0.018,
-    );
-    return Tween<Offset>(
-      begin: Offset.zero,
-      end: Offset(-direction * fractionalDx, 0.0),
-    ).animate(_curved);
-  }
+  Animation<Offset> _buildOutgoingSlide(double direction) => Tween<Offset>(
+    begin: Offset.zero,
+    end: Offset(-direction * widget.outgoingSlidePixels, 0),
+  ).animate(_curved);
 
   void _handleAnimationStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed && _animating) {
@@ -199,6 +187,17 @@ class _KonataKeepAliveTabSwitcherState
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (KonataTheme.reduceMotion(context) && _animating) {
+      _animating = false;
+      _outgoingIndex = null;
+      _animCtrl.value = 1.0;
+      _evictIdleOffstageTabs(_now());
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant KonataKeepAliveTabSwitcher oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.children.length != widget.children.length) {
@@ -227,13 +226,17 @@ class _KonataKeepAliveTabSwitcherState
       _direction = widget.activeIndex >= oldWidget.activeIndex ? 1.0 : -1.0;
       _incomingSlide = _buildIncomingSlide(_direction);
       _outgoingSlide = _buildOutgoingSlide(_direction);
-      final disableAnim = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+      final disableAnim = KonataTheme.reduceMotion(context);
       if (disableAnim || widget.duration == Duration.zero) {
         _animating = false;
         _outgoingIndex = null;
         _animCtrl.value = 1.0;
         _evictIdleOffstageTabs(now);
       } else {
+        // 快速切页不重新点亮全屏遮罩，沿用正在衰减的透明度。
+        _scrimStartAlpha = _animating
+            ? _scrimStartAlpha * (1 - _curved.value)
+            : KonataTheme.tabScrimOpacity;
         _animating = true;
         _outgoingIndex = oldWidget.activeIndex;
         _animCtrl.duration = widget.duration;
@@ -270,6 +273,7 @@ class _KonataKeepAliveTabSwitcherState
                 painter: _ScrimFadePainter(
                   animation: _curved,
                   color: scrimColor,
+                  startAlpha: _scrimStartAlpha,
                 ),
               ),
             ),
@@ -288,7 +292,7 @@ class _KonataKeepAliveTabSwitcherState
     // 实底画布模式免除全屏离屏合成层，透明桌面模式仅在 220ms 转场瞬态做前后页柔滑交叉淡入淡出，终态立即退回静息零开销。
     final Widget content;
     if (useScrimFade) {
-      content = SlideTransition(
+      content = _LogicalSlideTransition(
         position: animatingIn ? _incomingSlide : _kZeroOffsetAnimation,
         child: _wrappedChildren[index],
       );
@@ -307,7 +311,7 @@ class _KonataKeepAliveTabSwitcherState
       }
       content = FadeTransition(
         opacity: opacityAnim,
-        child: SlideTransition(
+        child: _LogicalSlideTransition(
           position: slideAnim,
           child: _wrappedChildren[index],
         ),
@@ -327,17 +331,37 @@ class _KonataKeepAliveTabSwitcherState
   }
 }
 
-/// 实底画布等价淡入绘制器：以单次矩形混色替代全屏 `OpacityLayer`，0 次 Widget 重建且 0 离屏纹理。
+/// 位移仅作用于合成包装层，业务子树与布局不参与逐帧更新。
+class _LogicalSlideTransition extends AnimatedWidget {
+  const _LogicalSlideTransition({
+    required Animation<Offset> position,
+    required this.child,
+  }) : super(listenable: position);
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Transform.translate(
+    offset: (listenable as Animation<Offset>).value,
+    child: child,
+  );
+}
+
+/// 实底画布轻量淡入绘制器：以单次矩形混色替代全屏离屏透明度层。
 class _ScrimFadePainter extends CustomPainter {
-  _ScrimFadePainter({required this.animation, required this.color})
-    : super(repaint: animation);
+  _ScrimFadePainter({
+    required this.animation,
+    required this.color,
+    required this.startAlpha,
+  }) : super(repaint: animation);
 
   final Animation<double> animation;
   final Color color;
+  final double startAlpha;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final alpha = ((1.0 - animation.value) * 0.72).clamp(0.0, 1.0);
+    final alpha = ((1.0 - animation.value) * startAlpha).clamp(0.0, 1.0);
     if (alpha <= 0.001) return;
     canvas.drawRect(
       Offset.zero & size,
@@ -347,6 +371,8 @@ class _ScrimFadePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ScrimFadePainter oldDelegate) {
-    return oldDelegate.color != color || oldDelegate.animation != animation;
+    return oldDelegate.color != color ||
+        oldDelegate.animation != animation ||
+        oldDelegate.startAlpha != startAlpha;
   }
 }

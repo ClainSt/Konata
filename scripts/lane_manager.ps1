@@ -7,7 +7,7 @@ param(
     [string]$Branch = '',
     [string]$Base = 'main',
     [switch]$Force,
-    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime')]
+    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload')]
     [string]$Mode = 'Module',
     [string]$StageTag = 'work',
     [int]$LockTimeoutSeconds = 3600

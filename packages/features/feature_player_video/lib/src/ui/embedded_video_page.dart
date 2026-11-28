@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -21,8 +20,7 @@ import 'video_touch_gesture_layer.dart';
 
 /// 全屏内置视频播放舞台页面（Windows / 平板 / 手机三端一律采用纯横屏舞台）。
 ///
-/// Android 手机与平板进入本页时自动锁定横屏（`landscapeLeft` / `landscapeRight`），
-/// 退出或销毁时自动恢复原有屏幕方向；未注入渲染回调时自动优雅渲染无头测试占位舞台。
+/// 屏幕方向与系统栏由播放会话统一管理；页面仅展示会话状态。
 class EmbeddedVideoPage extends ConsumerStatefulWidget {
   /// 创建全屏视频播放舞台页面。
   const EmbeddedVideoPage({
@@ -70,9 +68,6 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
   bool _hudVisible = true;
   Timer? _lockPeekTimer;
 
-  bool _lockedAndroidLandscape = false;
-  VideoPlaybackController? _landscapeLockedController;
-
   VideoPlaybackController _resolveController() {
     final explicit = widget.controller;
     if (explicit != null) return explicit;
@@ -95,67 +90,10 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
         KonataAdaptiveTokens.isAndroid;
   }
 
-  void _ensureAndroidLandscapeLock(VideoPlaybackController controller) {
-    if (!_isAndroidDevice(controller)) return;
-    if (_lockedAndroidLandscape &&
-        identical(_landscapeLockedController, controller)) {
-      return;
-    }
-    _lockedAndroidLandscape = true;
-    _landscapeLockedController = controller;
-    unawaited(controller.env.hostWindow.setPreferredLandscape(true));
-    unawaited(
-      SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]),
-    );
-  }
-
-  void _restoreAndroidOrientation() {
-    if (!_lockedAndroidLandscape) return;
-    _lockedAndroidLandscape = false;
-    final ctrl = _landscapeLockedController;
-    _landscapeLockedController = null;
-    if (ctrl != null) {
-      unawaited(ctrl.env.hostWindow.setPreferredLandscape(false));
-    }
-    unawaited(
-      SystemChrome.setPreferredOrientations(const <DeviceOrientation>[]),
-    );
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    final explicit = widget.controller;
-    if (explicit != null) {
-      _ensureAndroidLandscapeLock(explicit);
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (widget.controller == null) {
-      _ensureAndroidLandscapeLock(_resolveController());
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant EmbeddedVideoPage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller &&
-        widget.controller != null) {
-      _ensureAndroidLandscapeLock(widget.controller!);
-    }
-  }
-
   @override
   void dispose() {
     _lockPeekTimer?.cancel();
     _lockPeekTimer = null;
-    _restoreAndroidOrientation();
     super.dispose();
   }
 
@@ -196,7 +134,6 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
   }
 
   void _handleExit(VideoPlaybackController controller) {
-    _restoreAndroidOrientation();
     if (widget.onClose != null) {
       widget.onClose!();
       return;
@@ -215,9 +152,6 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
   @override
   Widget build(BuildContext context) {
     final controller = _resolveController();
-    if (!controller.state.isMiniPlayer) {
-      _ensureAndroidLandscapeLock(controller);
-    }
     final sidePanels = _resolveSidePanels();
 
     return ColoredBox(
@@ -227,8 +161,8 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
         listenable: controller,
         builder: (context, _) {
           final state = controller.state;
-          if (state.isMiniPlayer) {
-            if (state.miniMode == VideoMiniMode.desktop) {
+          if (state.layoutMiniMode != VideoMiniMode.stage) {
+            if (state.layoutMiniMode == VideoMiniMode.desktop) {
               return VideoFloatingMiniPlayer(
                 key: const ValueKey('video_desktop_mini_stage'),
                 controller: controller,
@@ -298,7 +232,9 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
                 fit: StackFit.expand,
                 children: [
                   Padding(
-                    padding: cutoutPadding,
+                    padding: compactSystemSurface
+                        ? EdgeInsets.zero
+                        : cutoutPadding,
                     child: _buildVideoStage(
                       context,
                       state,
@@ -306,7 +242,9 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
                       compactSystemSurface: compactSystemSurface,
                     ),
                   ),
-                  if (state.windowBrightness < 0.99 && !state.audioOnlyMode)
+                  if (!compactSystemSurface &&
+                      state.windowBrightness < 0.99 &&
+                      !state.audioOnlyMode)
                     IgnorePointer(
                       child: ColoredBox(
                         color: Colors.black.withValues(

@@ -596,39 +596,37 @@ void main() {
     });
 
     test('单部巨型剧场版配大量小花絮短片自动降级花絮不误判合集，4 组完整平行配音版本不误判合集', () {
-      final brokenBladeInv = DirectoryAnalyzer.analyze(
-        '破刃之剑 第一章 觉醒之刻 (2010) {tmdb-55426}',
-        const [
-          (
-            path: '[VCB-Studio]劇場版 ブレイクブレイド 第一章「覚醒ノ刻」(BDrip 1920x1080).mkv',
-            size: 2912 * 1024 * 1024,
-          ),
-          (
-            path: '[VCB-Studio]劇場版 ブレイクブレイド イリオス兵軍学校.mkv',
-            size: 287 * 1024 * 1024,
-          ),
-          (
-            path: '[VCB-Studio]劇場版 ブレイクブレイド クリシュナ9世、御前試合.mkv',
-            size: 305 * 1024 * 1024,
-          ),
-          (
-            path: '[VCB-Studio]劇場版 ブレイクブレイド ミレニル部隊、結成！.mkv',
-            size: 192 * 1024 * 1024,
-          ),
-          (
-            path: '[VCB-Studio]劇場版 ブレイクブレイド 潜入！ボルキュス邸.mkv',
-            size: 203 * 1024 * 1024,
-          ),
-          (
-            path: '[VCB-Studio]劇場版 ブレイクブレイド 運命に抗おう.mkv',
-            size: 291 * 1024 * 1024,
-          ),
-          (
-            path: '[VCB-Studio]劇場版 ブレイクブレイド アッサム国立士官学校.mkv',
-            size: 160 * 1024 * 1024,
-          ),
-        ],
-      );
+      final brokenBladeInv =
+          DirectoryAnalyzer.analyze('破刃之剑 第一章 觉醒之刻 (2010) {tmdb-55426}', const [
+            (
+              path: '[VCB-Studio]劇場版 ブレイクブレイド 第一章「覚醒ノ刻」(BDrip 1920x1080).mkv',
+              size: 2912 * 1024 * 1024,
+            ),
+            (
+              path: '[VCB-Studio]劇場版 ブレイクブレイド イリオス兵軍学校.mkv',
+              size: 287 * 1024 * 1024,
+            ),
+            (
+              path: '[VCB-Studio]劇場版 ブレイクブレイド クリシュナ9世、御前試合.mkv',
+              size: 305 * 1024 * 1024,
+            ),
+            (
+              path: '[VCB-Studio]劇場版 ブレイクブレイド ミレニル部隊、結成！.mkv',
+              size: 192 * 1024 * 1024,
+            ),
+            (
+              path: '[VCB-Studio]劇場版 ブレイクブレイド 潜入！ボルキュス邸.mkv',
+              size: 203 * 1024 * 1024,
+            ),
+            (
+              path: '[VCB-Studio]劇場版 ブレイクブレイド 運命に抗おう.mkv',
+              size: 291 * 1024 * 1024,
+            ),
+            (
+              path: '[VCB-Studio]劇場版 ブレイクブレイド アッサム国立士官学校.mkv',
+              size: 160 * 1024 * 1024,
+            ),
+          ]);
       expect(brokenBladeInv.shape, WorkShape.feature);
       expect(brokenBladeInv.main.length, 1);
 
@@ -796,10 +794,7 @@ void main() {
             '[VCB-Studio] Demon Lord 2099 [02][Ma10p_1080p].mkv',
           ],
         );
-        expect(
-          buildSearchQueries(dl),
-          contains('Demon Lord 2099'),
-        );
+        expect(buildSearchQueries(dl), contains('Demon Lord 2099'));
 
         // 2) Babylon 同名压制组放行主文件片名
         final babylon = _buildGroupedFolder(
@@ -809,10 +804,7 @@ void main() {
             '[subbers] Babylon - 02 [BDRip HEVC-yuv420p10 FLAC].mkv',
           ],
         );
-        expect(
-          buildSearchQueries(babylon),
-          contains('Babylon'),
-        );
+        expect(buildSearchQueries(babylon), contains('Babylon'));
 
         // 3) 逐集副标题自动提取公共前缀 `小哥斯拉的逆袭`
         final chibi = _buildGroupedFolder(
@@ -904,10 +896,7 @@ void main() {
         voteCount: 12,
         genreIds: [16, 12],
       );
-      final arslanDec = evaluateMatch(arslan, const [
-        m1,
-        m2,
-      ]);
+      final arslanDec = evaluateMatch(arslan, const [m1, m2]);
       expect(arslanDec.level, MatchLevel.autoBind);
       expect(arslanDec.best?.detail.tmdbId, 1183942);
 
@@ -943,9 +932,7 @@ void main() {
           ),
         ],
       );
-      final bisqueDec = evaluateMatch(bisque, const [
-        bisqueTmdb,
-      ]);
+      final bisqueDec = evaluateMatch(bisque, const [bisqueTmdb]);
       expect(bisqueDec.level, MatchLevel.autoBind);
       expect(bisqueDec.best?.detail.tmdbId, 123249);
       expect(bisqueDec.matchedSeason, 2);
@@ -968,14 +955,18 @@ void main() {
             },
           {
             'id': 'm1',
-            'name': "[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 01 (BD 1920x1080).mkv",
-            'relative_path': "动画-单作品/DDDD 恶魔的破坏 (2024) {tmdb-254987}/[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 01 (BD 1920x1080).mkv",
+            'name':
+                "[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 01 (BD 1920x1080).mkv",
+            'relative_path':
+                "动画-单作品/DDDD 恶魔的破坏 (2024) {tmdb-254987}/[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 01 (BD 1920x1080).mkv",
             'size': 4 * 1024 * 1024 * 1024,
           },
           {
             'id': 'm2',
-            'name': "[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 02 (BD 1920x1080).mkv",
-            'relative_path': "动画-单作品/DDDD 恶魔的破坏 (2024) {tmdb-254987}/[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 02 (BD 1920x1080).mkv",
+            'name':
+                "[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 02 (BD 1920x1080).mkv",
+            'relative_path':
+                "动画-单作品/DDDD 恶魔的破坏 (2024) {tmdb-254987}/[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 02 (BD 1920x1080).mkv",
             'size': 4 * 1024 * 1024 * 1024,
           },
         ],
@@ -1003,8 +994,10 @@ void main() {
             },
           {
             'id': 'dq_m2',
-            'name': '[Moozzi2] Dragon Quest Dai no Daibouken The Movie - 02 [ Tachiagare!! Avan no Shito ] (BD 1080p).mkv',
-            'relative_path': '动画-多作品/勇者斗恶龙系列/勇者斗恶龙 达伊的大冒险 (2020) {tmdb-96884}/[Moozzi2] Dragon Quest Dai no Daibouken The Movie - 02 [ Tachiagare!! Avan no Shito ] (BD 1080p).mkv',
+            'name':
+                '[Moozzi2] Dragon Quest Dai no Daibouken The Movie - 02 [ Tachiagare!! Avan no Shito ] (BD 1080p).mkv',
+            'relative_path':
+                '动画-多作品/勇者斗恶龙系列/勇者斗恶龙 达伊的大冒险 (2020) {tmdb-96884}/[Moozzi2] Dragon Quest Dai no Daibouken The Movie - 02 [ Tachiagare!! Avan no Shito ] (BD 1080p).mkv',
             'size': 2 * 1024 * 1024 * 1024,
           },
         ],
@@ -1020,14 +1013,18 @@ void main() {
         [
           {
             'id': 'f1',
-            'name': '[AI-Raws] 劇場版 Free!-the Final Stroke- #01 前編 (BD HEVC 1920x1080 FLAC).mkv',
-            'relative_path': '动画-多作品/Free!系列/剧场版 Free!-the Final Stroke- (2021) {tmdb-738091}/[AI-Raws] 劇場版 Free!-the Final Stroke- #01 前編 (BD HEVC 1920x1080 FLAC).mkv',
+            'name':
+                '[AI-Raws] 劇場版 Free!-the Final Stroke- #01 前編 (BD HEVC 1920x1080 FLAC).mkv',
+            'relative_path':
+                '动画-多作品/Free!系列/剧场版 Free!-the Final Stroke- (2021) {tmdb-738091}/[AI-Raws] 劇場版 Free!-the Final Stroke- #01 前編 (BD HEVC 1920x1080 FLAC).mkv',
             'size': 5 * 1024 * 1024 * 1024,
           },
           {
             'id': 'f2',
-            'name': '[AI-Raws] 劇場版 Free!-the Final Stroke- #02 後編 (BD HEVC 1920x1080 FLAC).mkv',
-            'relative_path': '动画-多作品/Free!系列/剧场版 Free!-the Final Stroke- (2021) {tmdb-738091}/[AI-Raws] 劇場版 Free!-the Final Stroke- #02 後編 (BD HEVC 1920x1080 FLAC).mkv',
+            'name':
+                '[AI-Raws] 劇場版 Free!-the Final Stroke- #02 後編 (BD HEVC 1920x1080 FLAC).mkv',
+            'relative_path':
+                '动画-多作品/Free!系列/剧场版 Free!-the Final Stroke- (2021) {tmdb-738091}/[AI-Raws] 劇場版 Free!-the Final Stroke- #02 後編 (BD HEVC 1920x1080 FLAC).mkv',
             'size': 5 * 1024 * 1024 * 1024,
           },
         ],
@@ -1053,35 +1050,32 @@ void main() {
           '[VCB-S]Otorimonogatari[04][Hi10p_1080p][BDRip].mkv',
         ],
       );
-      final otoriDecision = evaluateMatch(
-        otoriFolder,
-        const [
-          TmdbWorkDetail(
-            tmdbId: 46195,
-            mediaType: TmdbMediaType.tv,
-            title: '物语系列',
-            originalTitle: '化物語',
-            aliases: ['囮物语', 'Otorimonogatari'],
-            year: 2009,
-            voteCount: 900,
-            genreIds: [16, 18],
-            seasons: [
-              TmdbSeasonSummary(
-                seasonNumber: 1,
-                name: '化物语',
-                episodeCount: 12,
-                airDate: '2009-07-03',
-              ),
-              TmdbSeasonSummary(
-                seasonNumber: 3,
-                name: '物语系列 第二季',
-                episodeCount: 23,
-                airDate: '2013-07-07',
-              ),
-            ],
-          ),
-        ],
-      );
+      final otoriDecision = evaluateMatch(otoriFolder, const [
+        TmdbWorkDetail(
+          tmdbId: 46195,
+          mediaType: TmdbMediaType.tv,
+          title: '物语系列',
+          originalTitle: '化物語',
+          aliases: ['囮物语', 'Otorimonogatari'],
+          year: 2009,
+          voteCount: 900,
+          genreIds: [16, 18],
+          seasons: [
+            TmdbSeasonSummary(
+              seasonNumber: 1,
+              name: '化物语',
+              episodeCount: 12,
+              airDate: '2009-07-03',
+            ),
+            TmdbSeasonSummary(
+              seasonNumber: 3,
+              name: '物语系列 第二季',
+              episodeCount: 23,
+              airDate: '2013-07-07',
+            ),
+          ],
+        ),
+      ]);
       expect(otoriDecision.level, MatchLevel.autoBind);
       expect(otoriDecision.best?.detail.tmdbId, 46195);
       expect(otoriDecision.matchedSeason, 3);
@@ -1096,59 +1090,56 @@ void main() {
           '[Moozzi2] Nanatsu no Taizai OAD - 03 (BD 1080p).mkv',
         ],
       );
-      final sinDecision = evaluateMatch(
-        sinConflictFolder,
-        const [
-          TmdbWorkDetail(
-            tmdbId: 71018,
-            mediaType: TmdbMediaType.tv,
-            title: 'sin 七大罪',
-            originalTitle: 'sin 七つの大罪',
-            aliases: ['Nanatsu no taizai', 'sin 七つの大罪'],
-            year: 2017,
-            voteCount: 120,
-            genreIds: [16],
-            seasons: [
-              TmdbSeasonSummary(
-                seasonNumber: 0,
-                name: '特别篇',
-                episodeCount: 10,
-                airDate: '2017-05-12',
-              ),
-              TmdbSeasonSummary(
-                seasonNumber: 1,
-                name: '第 1 季',
-                episodeCount: 12,
-                airDate: '2017-04-15',
-              ),
-            ],
-          ),
-          TmdbWorkDetail(
-            tmdbId: 62104,
-            mediaType: TmdbMediaType.tv,
-            title: '七大罪',
-            originalTitle: '七つの大罪',
-            aliases: ['Nanatsu no Taizai', '七大罪'],
-            year: 2014,
-            voteCount: 4000,
-            genreIds: [16],
-            seasons: [
-              TmdbSeasonSummary(
-                seasonNumber: 0,
-                name: '特别篇',
-                episodeCount: 20,
-                airDate: '2015-01-04',
-              ),
-              TmdbSeasonSummary(
-                seasonNumber: 1,
-                name: '第 1 季',
-                episodeCount: 24,
-                airDate: '2014-10-05',
-              ),
-            ],
-          ),
-        ],
-      );
+      final sinDecision = evaluateMatch(sinConflictFolder, const [
+        TmdbWorkDetail(
+          tmdbId: 71018,
+          mediaType: TmdbMediaType.tv,
+          title: 'sin 七大罪',
+          originalTitle: 'sin 七つの大罪',
+          aliases: ['Nanatsu no taizai', 'sin 七つの大罪'],
+          year: 2017,
+          voteCount: 120,
+          genreIds: [16],
+          seasons: [
+            TmdbSeasonSummary(
+              seasonNumber: 0,
+              name: '特别篇',
+              episodeCount: 10,
+              airDate: '2017-05-12',
+            ),
+            TmdbSeasonSummary(
+              seasonNumber: 1,
+              name: '第 1 季',
+              episodeCount: 12,
+              airDate: '2017-04-15',
+            ),
+          ],
+        ),
+        TmdbWorkDetail(
+          tmdbId: 62104,
+          mediaType: TmdbMediaType.tv,
+          title: '七大罪',
+          originalTitle: '七つの大罪',
+          aliases: ['Nanatsu no Taizai', '七大罪'],
+          year: 2014,
+          voteCount: 4000,
+          genreIds: [16],
+          seasons: [
+            TmdbSeasonSummary(
+              seasonNumber: 0,
+              name: '特别篇',
+              episodeCount: 20,
+              airDate: '2015-01-04',
+            ),
+            TmdbSeasonSummary(
+              seasonNumber: 1,
+              name: '第 1 季',
+              episodeCount: 24,
+              airDate: '2014-10-05',
+            ),
+          ],
+        ),
+      ]);
       expect(sinDecision.level, MatchLevel.autoBind);
       expect(sinDecision.best?.detail.tmdbId, 62104);
       expect(sinDecision.matchedSeason, 0);
@@ -1179,9 +1170,7 @@ void main() {
         totalEpisodes: 1,
         platform: '剧场版',
       );
-      final bgmEval = evaluateBangumiMatch(fortuna, const [
-        hulaBgm,
-      ]);
+      final bgmEval = evaluateBangumiMatch(fortuna, const [hulaBgm]);
       expect(bgmEval.best, isNull);
 
       // 2) `地球外少年少女 前篇 / 后篇` 单字卷尾对立消歧，不因高相似度平分落榜
@@ -1306,9 +1295,7 @@ void main() {
           ),
         ],
       );
-      final bisqueDec = evaluateMatch(bisqueS2, const [
-        bisqueTmdb,
-      ]);
+      final bisqueDec = evaluateMatch(bisqueS2, const [bisqueTmdb]);
       expect(bisqueDec.level, MatchLevel.autoBind);
       expect(bisqueDec.best?.detail.tmdbId, 123249);
       expect(bisqueDec.matchedSeason, 1);
@@ -1366,9 +1353,7 @@ void main() {
           ),
         ],
       );
-      final jashinDec = evaluateMatch(jashinS2, const [
-        jashinTmdb,
-      ]);
+      final jashinDec = evaluateMatch(jashinS2, const [jashinTmdb]);
       expect(jashinDec.level, MatchLevel.autoBind);
       expect(jashinDec.best?.detail.tmdbId, 80713);
       expect(jashinDec.matchedSeason, 2);
@@ -1397,9 +1382,7 @@ void main() {
           TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 13),
         ],
       );
-      final iseleveDec = evaluateMatch(iseleve, const [
-        iseleveTmdb,
-      ]);
+      final iseleveDec = evaluateMatch(iseleve, const [iseleveTmdb]);
       expect(iseleveDec.level, MatchLevel.autoBind);
       expect(iseleveDec.best?.detail.tmdbId, 208493);
       expect(iseleveDec.matchedSeason, 0);
@@ -1427,9 +1410,7 @@ void main() {
           TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 24),
         ],
       );
-      final saikiDec = evaluateMatch(saiki, const [
-        saikiTmdb,
-      ]);
+      final saikiDec = evaluateMatch(saiki, const [saikiTmdb]);
       expect(saikiDec.level, MatchLevel.autoBind);
       expect(saikiDec.best?.detail.tmdbId, 67676);
       expect(saikiDec.matchedSeason, 0);
@@ -1456,9 +1437,7 @@ void main() {
         voteCount: 180,
         genreIds: [16, 28],
       );
-      final seiyaDec = evaluateMatch(seiya, const [
-        seiyaMovie,
-      ]);
+      final seiyaDec = evaluateMatch(seiya, const [seiyaMovie]);
       expect(seiyaDec.level, MatchLevel.autoBind);
       expect(seiyaDec.best?.detail.tmdbId, 83091);
 
@@ -1495,10 +1474,7 @@ void main() {
           TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 8),
         ],
       );
-      final magiaDec = evaluateMatch(magia, const [
-        magiaTv,
-        liveNoise,
-      ]);
+      final magiaDec = evaluateMatch(magia, const [magiaTv, liveNoise]);
       expect(magiaDec.level, MatchLevel.autoBind);
       expect(magiaDec.best?.detail.tmdbId, 94523);
       expect(magiaDec.matchedSeason, 1);
@@ -1528,10 +1504,7 @@ void main() {
         voteCount: 20,
         genreIds: [16],
       );
-      final mfkzDec = evaluateMatch(mfkz, const [
-        mfkzMain,
-        mfkzSub,
-      ]);
+      final mfkzDec = evaluateMatch(mfkz, const [mfkzMain, mfkzSub]);
       expect(mfkzDec.level, MatchLevel.autoBind);
       expect(mfkzDec.best?.detail.tmdbId, 461615);
 
@@ -1670,14 +1643,12 @@ void main() {
             '[SFEO-Raws] Denshin Mamotte Shugogetten - ${i.toString().padLeft(2, '0')} (BD 1080P).mkv',
         ],
       );
-      final wave4Details = await ScrapeCandidateFetcher(fakeWave4)
-          .fetchCandidateDetails(denshin);
+      final wave4Details = await ScrapeCandidateFetcher(
+        fakeWave4,
+      ).fetchCandidateDetails(denshin);
       expect(wave4Queries, contains('Mamotte Shugogetten'));
       expect(wave4Details.map((d) => d.tmdbId), contains(24019));
-      final denshinDec = evaluateMatch(
-        denshin,
-        wave4Details,
-      );
+      final denshinDec = evaluateMatch(denshin, wave4Details);
       expect(denshinDec.level, MatchLevel.autoBind);
       expect(denshinDec.best?.detail.tmdbId, 24019);
       expect(denshinDec.matchedSeason, 2);
@@ -1765,6 +1736,9 @@ class _FakeBangumiService implements BangumiService {
 }
 
 class _FakeTmdbService implements TmdbService {
+  @override
+  bool get isConfigured => true;
+
   _FakeTmdbService({required this.details});
 
   final Map<String, TmdbWorkDetail> details;
@@ -1793,6 +1767,9 @@ class _FakeTmdbService implements TmdbService {
 }
 
 class _RecordingTmdbService implements TmdbService {
+  @override
+  bool get isConfigured => true;
+
   _RecordingTmdbService({required this.onSearch, required this.details});
 
   final List<TmdbSearchResult> Function(String query, int? year, String lang)

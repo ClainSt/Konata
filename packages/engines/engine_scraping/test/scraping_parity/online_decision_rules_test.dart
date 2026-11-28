@@ -3,7 +3,8 @@ import 'dart:typed_data';
 
 import 'package:engine_scraping/engine_scraping.dart' hide TitleNormalizer;
 import 'package:engine_scraping/src/parsing/title_normalizer.dart';
-import 'package:konata_contracts/konata_contracts.dart' show AssetDataLoaderPort, TmdbNetworkConfig;
+import 'package:konata_contracts/konata_contracts.dart'
+    show AssetDataLoaderPort, TmdbNetworkConfig;
 import 'package:test/test.dart';
 
 final class _BundledMappingAsset implements AssetDataLoaderPort {
@@ -170,7 +171,9 @@ void main() {
     await BangumiTmdbIndex.loadBundled(_BundledMappingAsset());
     // 《攻壳机动队》(1995) 剧场版：Bangumi 237 ↔ TMDB 电影 9323。
     expect(
-      BangumiTmdbIndex.resolveTargets(237).map((target) => (type: target.type, id: target.id)),
+      BangumiTmdbIndex.resolveTargets(
+        237,
+      ).map((target) => (type: target.type, id: target.id)),
       contains((type: TmdbMediaType.movie, id: 9323)),
     );
     expect(BangumiTmdbIndex.resolveTargets(-1), isEmpty);
@@ -179,17 +182,10 @@ void main() {
       name: 'GHOST IN THE SHELL / 攻殻機動隊',
       platform: '剧场版',
     );
-    expect(
-      bangumiMappedTmdbKeys(movieSubject, {
-        'movie:9323',
-        'tv:1095',
-      }),
-      ['movie:9323'],
-    );
-    expect(
-      bangumiMappedTmdbKeys(movieSubject, {'tv:1095'}),
-      isEmpty,
-    );
+    expect(bangumiMappedTmdbKeys(movieSubject, {'movie:9323', 'tv:1095'}), [
+      'movie:9323',
+    ]);
+    expect(bangumiMappedTmdbKeys(movieSubject, {'tv:1095'}), isEmpty);
   });
 
   test('Bangumi 命中续季条目而 TMDB 仅有合并多季的母剧时，绑定母剧而非只留 Bangumi', () {
@@ -336,25 +332,22 @@ void main() {
     });
 
     test('仅别名含系列总称的同系列续作不视为重复条目', () {
-      final decision = evaluateMatch(
-        folder('宇宙战舰大和号2202 爱的战士们', year: 2023),
-        [
-          tv(
-            304669,
-            '宇宙战舰大和号2202 爱的战士们',
-            '宇宙戦艦ヤマト2202 愛の戦士たち',
-            1,
-            aliases: const ['宇宙戦艦ヤマト'],
-          ),
-          tv(
-            45844,
-            '宇宙战舰大和号2199',
-            '宇宙戦艦ヤマト2199',
-            200,
-            aliases: const ['宇宙戦艦ヤマト'],
-          ),
-        ],
-      );
+      final decision = evaluateMatch(folder('宇宙战舰大和号2202 爱的战士们', year: 2023), [
+        tv(
+          304669,
+          '宇宙战舰大和号2202 爱的战士们',
+          '宇宙戦艦ヤマト2202 愛の戦士たち',
+          1,
+          aliases: const ['宇宙戦艦ヤマト'],
+        ),
+        tv(
+          45844,
+          '宇宙战舰大和号2199',
+          '宇宙戦艦ヤマト2199',
+          200,
+          aliases: const ['宇宙戦艦ヤマト'],
+        ),
+      ]);
       expect(
         reasonsOf(decision, 304669),
         isNot(contains('unpopular_duplicate')),
@@ -537,7 +530,8 @@ void main() {
         sourceId: 's',
         files: const [
           ScannedFileInput(
-            relativePath: '动画/飙速宅男 OAD (2013)/[Group] Yowamushi Pedal SPECIAL RIDE OAD.mkv',
+            relativePath:
+                '动画/飙速宅男 OAD (2013)/[Group] Yowamushi Pedal SPECIAL RIDE OAD.mkv',
             fileName: '[Group] Yowamushi Pedal SPECIAL RIDE OAD.mkv',
             fileSize: 900 * 1024 * 1024,
             assetKind: AssetKind.video,
@@ -654,7 +648,8 @@ void main() {
         sourceId: 's',
         files: const [
           ScannedFileInput(
-            relativePath: '动画/Rhodanthe Special Live 2014 HELLO KONNICHIWA (2014)/[VCB-Studio] Rhodanthe Special Live 2014 HELLO KONNICHIWA.mkv',
+            relativePath:
+                '动画/Rhodanthe Special Live 2014 HELLO KONNICHIWA (2014)/[VCB-Studio] Rhodanthe Special Live 2014 HELLO KONNICHIWA.mkv',
             fileName:
                 '[VCB-Studio] Rhodanthe Special Live 2014 HELLO KONNICHIWA.mkv',
             fileSize: 12000 * 1024 * 1024,
@@ -662,9 +657,7 @@ void main() {
           ),
         ],
       ).single;
-      final decision = evaluateMatch(liveFolder, const [
-        liveMovie,
-      ]);
+      final decision = evaluateMatch(liveFolder, const [liveMovie]);
       expect(decision.level, MatchLevel.autoBind);
       expect(decision.best?.detail.tmdbId, 992325);
     });
@@ -704,10 +697,10 @@ void main() {
           ),
         ],
       ).single;
-      final planetDecision = evaluateMatch(
-        planetFolder,
-        const [planetMovie, planetTv],
-      );
+      final planetDecision = evaluateMatch(planetFolder, const [
+        planetMovie,
+        planetTv,
+      ]);
       expect(planetDecision.level, MatchLevel.autoBind);
       expect(planetDecision.best?.detail.tmdbId, 969044);
 
@@ -720,10 +713,9 @@ void main() {
         voteCount: 5,
         genreIds: [16, 28],
       );
-      final peaceDecision = evaluateMatch(
-        folder('新撰组异闻录 铁 ～想道～'),
-        const [peacemakerMovie],
-      );
+      final peaceDecision = evaluateMatch(folder('新撰组异闻录 铁 ～想道～'), const [
+        peacemakerMovie,
+      ]);
       expect(peaceDecision.level, MatchLevel.autoBind);
       expect(peaceDecision.best?.detail.tmdbId, 483456);
 
@@ -765,10 +757,10 @@ void main() {
             ),
         ],
       ).single;
-      final akitoDecision = evaluateMatch(
-        akitoFolder,
-        const [akitoTv, lelouchTv],
-      );
+      final akitoDecision = evaluateMatch(akitoFolder, const [
+        akitoTv,
+        lelouchTv,
+      ]);
       expect(akitoDecision.level, MatchLevel.autoBind);
       expect(akitoDecision.best?.detail.tmdbId, 313304);
       expect(akitoDecision.matchedSeason, 1);
@@ -988,14 +980,16 @@ void main() {
           'id': 'astray',
           'relative_path':
               '$root/Mobile Suit Gundam SEED OVA ASTRAY BLUE FRAME 2006 [BD 1920x1080 23.976fps AVC-yuv420p10 FLAC] - yan04000985.mkv',
-          'name': 'Mobile Suit Gundam SEED OVA ASTRAY BLUE FRAME 2006 [BD 1920x1080 23.976fps AVC-yuv420p10 FLAC] - yan04000985.mkv',
+          'name':
+              'Mobile Suit Gundam SEED OVA ASTRAY BLUE FRAME 2006 [BD 1920x1080 23.976fps AVC-yuv420p10 FLAC] - yan04000985.mkv',
           'size': 400 * 1024 * 1024,
         },
         {
           'id': 'sg',
           'relative_path':
               '$root/Mobile Suit Gundam SEED OVA C.E. 73 Stargazer 2006 EP01-03 [BD 1920x1080 23.976fps AVC-yuv420p10 FLAC] - yan04000985.mkv',
-          'name': 'Mobile Suit Gundam SEED OVA C.E. 73 Stargazer 2006 EP01-03 [BD 1920x1080 23.976fps AVC-yuv420p10 FLAC] - yan04000985.mkv',
+          'name':
+              'Mobile Suit Gundam SEED OVA C.E. 73 Stargazer 2006 EP01-03 [BD 1920x1080 23.976fps AVC-yuv420p10 FLAC] - yan04000985.mkv',
           'size': 1200 * 1024 * 1024,
         },
       ]);
@@ -1378,6 +1372,9 @@ class _FakeMatchFetcher implements ScrapeCandidateFetcher {
   final List<TmdbWorkDetail> searchResults;
   final bool parentContextFailsTransient;
   bool fullSearchCalled = false;
+
+  @override
+  bool get isTmdbConfigured => true;
 
   @override
   BangumiService? get bangumiService => null;

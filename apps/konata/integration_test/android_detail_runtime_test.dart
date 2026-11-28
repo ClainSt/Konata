@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:feature_detail/feature_detail.dart';
 import 'package:feature_scan_viewer/feature_scan_viewer.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +16,8 @@ import 'package:konata/bootstrap/host_storage_adapters.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
+
+import 'support/detail_visual_parity_audit.dart';
 
 Future<void> _writeArtwork(
   File file,
@@ -69,6 +73,10 @@ void main() {
     final http = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     KonataBootstrapContext? bootstrap;
     final evidence = <String, Object?>{};
+    final view = binding.platformDispatcher.views.first;
+    final tablet =
+        view.physicalSize.shortestSide / view.devicePixelRatio >=
+        KonataAdaptiveTokens.tabletBreakpoint;
 
     Future<void> until(bool Function() condition, String reason) async {
       final watch = Stopwatch()..start();
@@ -96,41 +104,84 @@ void main() {
         Uri.parse('$captureUrl/capture/$stage'),
       )).close();
       final status = response.statusCode;
-      await response.drain<void>();
-      expect(status, 200, reason: '真机截图失败：$stage');
+      final body = await utf8.decoder.bind(response).join();
+      expect(status, 200, reason: '真机截图失败：$stage $body');
+      if (tablet) {
+        final dimensions = jsonDecode(body) as Map<String, dynamic>;
+        expect(
+          dimensions['width'],
+          view.physicalSize.width.toInt(),
+          reason: '截图与应用视口宽度不同，不能认定全屏',
+        );
+        expect(
+          dimensions['height'],
+          view.physicalSize.height.toInt(),
+          reason: '截图与应用视口高度不同，不能认定全屏',
+        );
+        evidence['capture_size_$stage'] = [
+          dimensions['width'],
+          dimensions['height'],
+        ];
+      }
       evidence['capture_$stage'] = true;
     }
 
     final page = find.byType(WorkDetailPage);
     final header = find.byKey(const ValueKey('detail_portrait_hero_header'));
-    final gradients = find.descendant(
-      of: header,
-      matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is DecoratedBox &&
-            widget.decoration is BoxDecoration &&
-            (widget.decoration as BoxDecoration).gradient is LinearGradient,
-      ),
-    );
-
+    // 吸色底板是实际的实色合成目标；遮罩末端透明是为了露出该底板，
+    // 不再把独立的顶部暗幕渐变终点误认为溶底颜色。
     Color? dissolve() {
-      if (gradients.evaluate().length != 1) return null;
-      final decoration =
-          tester.widget<DecoratedBox>(gradients).decoration as BoxDecoration;
-      return (decoration.gradient! as LinearGradient).colors.last;
+      if (header.evaluate().length != 1) return null;
+      final stage = tester.widget<SizedBox>(header).child;
+      if (stage is! Stack || stage.children.firstOrNull is! ColoredBox) {
+        return null;
+      }
+      final masks = stage.children.whereType<ShaderMask>().toList();
+      expect(masks, hasLength(1));
+      expect(masks.single.blendMode, BlendMode.dstIn);
+      return (stage.children.first as ColoredBox).color;
     }
 
     try {
-      await host.setPreferredLandscape(false);
-      final view = binding.platformDispatcher.views.first;
-      await until(
-        () => view.physicalSize.height > view.physicalSize.width,
-        '手机未进入竖屏',
-      );
-      expect(
-        view.physicalSize.shortestSide / view.devicePixelRatio,
-        lessThan(600),
-      );
+      final platform = tablet
+          ? KonataPlatform.androidTablet
+          : KonataPlatform.androidPhone;
+      Future<void> orient(bool landscape) async {
+        await SystemChrome.setPreferredOrientations(
+          landscape
+              ? const [
+                  DeviceOrientation.landscapeLeft,
+                  DeviceOrientation.landscapeRight,
+                ]
+              : const [
+                  DeviceOrientation.portraitUp,
+                  DeviceOrientation.portraitDown,
+                ],
+        );
+        if (tablet) {
+          final direction = landscape ? 'landscape' : 'portrait';
+          final response = await (await http.getUrl(
+            Uri.parse('$captureUrl/display/$direction'),
+          )).close();
+          final body = await utf8.decoder.bind(response).join();
+          expect(response.statusCode, 200, reason: '平板显示方向请求失败：$body');
+        }
+        await until(() {
+          final size = view.physicalSize;
+          final orientationMatches = landscape
+              ? size.width > size.height
+              : size.height > size.width;
+          return orientationMatches &&
+              (!tablet ||
+                  size.shortestSide >= view.display.size.shortestSide - 1);
+        }, '设备未进入要求的真实全屏方向：${landscape ? "横屏" : "竖屏"}');
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+
+      await orient(false);
+      evidence['platform'] = platform.name;
+      evidence['display_refresh_rate'] = view.display.refreshRate;
+      evidence['device_pixel_ratio'] = view.devicePixelRatio;
       final red = File('${media.path}/red.png');
       final blue = File('${media.path}/blue.png');
       await _writeArtwork(red, const Color(0xFFB82B41));
@@ -148,7 +199,7 @@ void main() {
           file.path: (file.lengthSync(), file.lastModifiedSync()),
       };
       final boot = await KonataBootstrapContext.initialize(
-        platform: KonataPlatform.androidPhone,
+        platform: platform,
         storageRoot: PortableStorageRootService(overrideRootPath: root.path),
         secureStorage: InMemorySecureStorage(),
         filePicker: const NoopFilePickerPort(),
@@ -210,7 +261,10 @@ void main() {
       }
 
       await tester.pumpWidget(
-        KonataBootstrapApp(bootstrap: boot, platformLabel: 'Android'),
+        KonataBootstrapApp(
+          bootstrap: boot,
+          platformLabel: tablet ? 'Android 平板' : 'Android',
+        ),
       );
       await until(
         () => find.byType(KonataAdaptiveShell).evaluate().isNotEmpty,
@@ -220,6 +274,43 @@ void main() {
         tester.element(find.byType(KonataAdaptiveShell)),
       );
       final navigator = container.read(appNavigatorProvider);
+      final parityFixture = Directory('${root.path}/visual-parity');
+      await fetchDetailParityFixture(http, captureUrl, parityFixture);
+      Future<void> auditOrientation(String label) async {
+        final capsule = find.byType(CapsuleNavigation);
+        await until(() => capsule.evaluate().length == 1, '主导航胶囊未就绪');
+        expect(tester.widget<CapsuleNavigation>(capsule).vertical, tablet);
+        final rect = tester.getRect(capsule);
+        final size = view.physicalSize / view.devicePixelRatio;
+        if (tablet) {
+          expect(rect.center.dx, lessThan(size.width / 4));
+          expect(rect.height, greaterThan(rect.width));
+        } else {
+          expect(rect.center.dy, greaterThan(size.height * .7));
+          expect(rect.width, greaterThan(rect.height));
+        }
+        evidence['${label}_navigation_rect'] = [
+          rect.left,
+          rect.top,
+          rect.width,
+          rect.height,
+        ];
+        await capture('$label-shell');
+        evidence['${label}_visual_parity'] = await auditDetailVisualParity(
+          tester: tester,
+          bootstrap: boot,
+          container: container,
+          fixture: parityFixture,
+          capture: (stage) => capture('$label-$stage'),
+        );
+      }
+
+      await auditOrientation('portrait');
+      if (tablet) {
+        await orient(true);
+        await auditOrientation('landscape');
+        await orient(false);
+      }
       Color? redColor;
       for (final (work, warm, stage) in [
         (redWork, true, 'detail-warm'),
@@ -237,7 +328,7 @@ void main() {
                   : hsl.hue > 190 && hsl.hue < 280);
         }, '背景未正确继承封面色相');
         final color = dissolve()!;
-        expect(color.a, 1.0, reason: '渐变终点必须完全不透明，避免海报边缘产生混色断层');
+        expect(color.a, 1.0, reason: '合成底板必须完全不透明，避免海报边缘产生混色断层');
         final canvas = find.ancestor(
           of: header,
           matching: find.byWidgetPredicate(
@@ -308,7 +399,7 @@ void main() {
         await surface.dispose();
       }
       http.close(force: true);
-      await host.setPreferredLandscape(false);
+      await SystemChrome.setPreferredOrientations(const []);
       await root.delete(recursive: true);
     }
   }, timeout: const Timeout(Duration(minutes: 3)));

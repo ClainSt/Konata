@@ -23,6 +23,13 @@ abstract final class KonataAdaptiveTokens {
   /// 平板与手机形态分界断点（`shortestSide >= 600dp`）。
   static const double tabletBreakpoint = 600.0;
 
+  /// 内容区域从单列切换到宽屏布局的参考宽度，与设备形态判定独立。
+  static const double compactContentWidth = 600.0;
+
+  /// 可正常还原的桌面播放窗口最小宽高。
+  static const double desktopRestoreWidth = 600.0;
+  static const double desktopRestoreHeight = 400.0;
+
   /// 手机矮横屏视口高度判定阈值。
   static const double shortViewportHeight = 500.0;
 

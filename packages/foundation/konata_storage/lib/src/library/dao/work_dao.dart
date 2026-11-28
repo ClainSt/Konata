@@ -330,6 +330,26 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
     return _queryAll(_engine.select, includeDeleted: includeDeleted);
   }
 
+  /// 只发射作品表失效通知，无需为不消费记录的订阅者解码完整作品。
+  Stream<void> watchChanges() =>
+      _engine.watchQuery<void>(tables: _tables, query: (_) {});
+
+  /// 一次轻量查询提供首次入库行序和最近更新时间，不读取图像等大字段。
+  List<({WorkId id, int updatedAtMs})> listOrderMetadata() {
+    final rows = _engine.select(
+      'SELECT ${WorksSchema.colId}, ${WorksSchema.colUpdatedAtMs} '
+      'FROM ${WorksSchema.table} WHERE ${WorksSchema.colDeletedAtMs} IS NULL '
+      'ORDER BY rowid ASC;',
+    );
+    return [
+      for (final row in rows)
+        (
+          id: WorkId.trusted(row[WorksSchema.colId] as String),
+          updatedAtMs: row[WorksSchema.colUpdatedAtMs] as int,
+        ),
+    ];
+  }
+
   /// 默认海报墙按首次入库行序展示，保留独立排序功能。
   List<WorkId> listVisibleIdsInInsertionOrder() {
     final rows = _engine.select(
@@ -377,10 +397,17 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
   }
 
   /// 查询含已软删除墓碑在内的全部作品（供增量同步切片导出）。
-  List<WorkRecord> listAllWithTombstones() {
+  List<WorkRecord> listAllWithTombstones() =>
+      listByUpdatedAt(includeDeleted: true);
+
+  /// 按更新时间排序，默认在 SQL 层排除软删除墓碑。
+  List<WorkRecord> listByUpdatedAt({bool includeDeleted = false}) {
+    final where = includeDeleted
+        ? ''
+        : 'WHERE ${WorksSchema.colDeletedAtMs} IS NULL ';
     final rs = _engine.select(
       'SELECT * FROM ${WorksSchema.table} '
-      'ORDER BY ${WorksSchema.colUpdatedAtMs} DESC, ${WorksSchema.colId} ASC;',
+      '${where}ORDER BY ${WorksSchema.colUpdatedAtMs} DESC, ${WorksSchema.colId} ASC;',
     );
     return <WorkRecord>[for (final row in rs) _mapRow(row)];
   }

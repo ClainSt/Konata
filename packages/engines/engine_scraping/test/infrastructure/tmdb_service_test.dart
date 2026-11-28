@@ -19,6 +19,32 @@ http.Response _jsonResponse(Object data, [int statusCode = 200]) {
 
 void main() {
   group('TmdbService & PriorityHttpScheduler', () {
+    test('缺少凭证时元数据不发请求，公开图片仍可读取', () async {
+      final requests = <Uri>[];
+      final service = TmdbService(
+        httpClient: TmdbHttpClient(
+          config: const TmdbNetworkConfig(),
+          scheduler: PriorityHttpScheduler(maxRetries: 0),
+          httpClient: MockClient((request) async {
+            requests.add(request.url);
+            return http.Response.bytes([1, 2, 3], 200);
+          }),
+        ),
+      );
+      expect(service.isConfigured, isFalse);
+      expect(await service.searchAnime('86'), isEmpty);
+      expect(await service.getWorkDetail(100565, TmdbMediaType.tv), isNull);
+      expect(await service.getSeasonEpisodes(100565, 1), isEmpty);
+      expect(requests, isEmpty);
+      expect(
+        await service.fetchImageBytes(
+          'https://image.tmdb.org/t/p/w500/test.jpg',
+        ),
+        [1, 2, 3],
+      );
+      expect(requests, hasLength(1));
+    });
+
     test('Fanart 预览不存在时回退同一资源的原图', () async {
       final requests = <Uri>[];
       final service = TmdbService(

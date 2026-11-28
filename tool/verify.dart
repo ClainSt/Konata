@@ -93,7 +93,10 @@ Future<int> _runAll(Directory repoRoot) async {
       label: '阶段 3/4 · 全量分层测试 (test)',
       action: () => _runTest(repoRoot, const []),
     ),
-    (label: '阶段 4/4 · Windows Debug 构建 (build)', action: () => _runBuild(repoRoot)),
+    (
+      label: '阶段 4/4 · Windows Debug 构建 (build)',
+      action: () => _runBuild(repoRoot),
+    ),
   ];
 
   for (final step in steps) {
@@ -177,7 +180,9 @@ Future<int> _runGuard(Directory repoRoot) async {
         if (!isTestDir && !_isAlgorithmOrDictionaryExempt(relFile)) {
           final lines = content.split('\n');
           if (lines.length > 800) {
-            warnings.add('$relFile: 文件共 ${lines.length} 行（软提醒阈值 800 行，可评估自然拆分）');
+            warnings.add(
+              '$relFile: 文件共 ${lines.length} 行（软提醒阈值 800 行，可评估自然拆分）',
+            );
           }
           if (internalImportCount > 18) {
             warnings.add('$relFile: 内部导入扇出 $internalImportCount 个（软提醒阈值 18 个）');
@@ -185,6 +190,27 @@ Future<int> _runGuard(Directory repoRoot) async {
         }
       }
     }
+  }
+
+  // 工作区声明依赖必须形成无环图。
+  final visiting = <String>{};
+  final visited = <String>{};
+  void visit(_WorkspacePackage pkg) {
+    if (visited.contains(pkg.name)) return;
+    if (!visiting.add(pkg.name)) {
+      errors.add('工作区依赖形成环：${[...visiting, pkg.name].join(' -> ')}');
+      return;
+    }
+    for (final name in pkg.dependencies) {
+      final dep = byName[name];
+      if (dep != null) visit(dep);
+    }
+    visiting.remove(pkg.name);
+    visited.add(pkg.name);
+  }
+
+  for (final pkg in packages) {
+    visit(pkg);
   }
 
   // 3. 校验当前 Worktree 车道私有写权限白名单（`<git-dir>/konata-lane.json`）。
@@ -218,7 +244,8 @@ void _validateImport({
   required List<String> errors,
 }) {
   // 纯 Dart 底座与无 UI 引擎严禁接触 Flutter UI 或图形上下文。
-  final isPureDartLayer = pkg.layer == _PackageLayer.contracts ||
+  final isPureDartLayer =
+      pkg.layer == _PackageLayer.contracts ||
       pkg.layer == _PackageLayer.storage ||
       pkg.layer == _PackageLayer.engine;
   if (isPureDartLayer) {
@@ -234,7 +261,8 @@ void _validateImport({
 
   // 底座与引擎均禁止引入 Riverpod。
   final isRiverpodUri =
-      uri.startsWith('package:flutter_riverpod/') || uri.startsWith('package:riverpod/');
+      uri.startsWith('package:flutter_riverpod/') ||
+      uri.startsWith('package:riverpod/');
   if (isRiverpodUri) {
     if (pkg.layer == _PackageLayer.contracts ||
         pkg.layer == _PackageLayer.storage ||
@@ -246,7 +274,9 @@ void _validateImport({
     // Feature 业务状态机与数据层保持 0 Ref，Riverpod 仅留在外层 providers / manifest / ui。
     if (pkg.layer == _PackageLayer.feature &&
         !isTestDir &&
-        (relFile.contains('/lib/src/state/') || relFile.contains('/lib/src/data/'))) {
+        (relFile.contains('/lib/src/state/') ||
+            relFile.contains('/lib/src/data/') ||
+            relFile.contains('/lib/src/domain/'))) {
       errors.add('$relFile: Feature 状态与数据层禁止依赖 Riverpod，请改用构造函数注入（`$uri`）');
       return;
     }
@@ -258,11 +288,21 @@ void _validateImport({
           uri == 'package:flutter/cupertino.dart' ||
           uri.startsWith('package:material_ui/') ||
           uri.startsWith('package:cupertino_ui/'))) {
-    errors.add('$relFile: Feature 包禁止直接导入 `$uri`，请通过 `konata_design_system` 复用组件');
+    errors.add(
+      '$relFile: Feature 包禁止直接导入 `$uri`，请通过 `konata_design_system` 复用组件',
+    );
     return;
   }
 
-  if (!uri.startsWith('package:')) return;
+  if (!uri.startsWith('package:')) {
+    if (!uri.startsWith('dart:')) {
+      final target = Uri.parse(relFile).resolve(uri).normalizePath().path;
+      if (!target.startsWith('${pkg.relPath}/')) {
+        errors.add('$relFile: 禁止通过相对路径跨包引用 `$uri`');
+      }
+    }
+    return;
+  }
   final slashIndex = uri.indexOf('/');
   if (slashIndex <= 'package:'.length) return;
   final targetPkgName = uri.substring('package:'.length, slashIndex);
@@ -273,8 +313,10 @@ void _validateImport({
   if (targetPkg == null) return;
 
   // 跨包仅允许通过唯一公开出口 `package:<pkg>/<pkg>.dart` 访问。
-  if (targetSubPath.startsWith('src/')) {
-    errors.add('$relFile: 严禁跨包导入内部路径 `$uri`，请仅导入 `package:$targetPkgName/$targetPkgName.dart`');
+  if (targetSubPath != '$targetPkgName.dart') {
+    errors.add(
+      '$relFile: 严禁跨包导入内部路径 `$uri`，请仅导入 `package:$targetPkgName/$targetPkgName.dart`',
+    );
     return;
   }
 
@@ -283,18 +325,22 @@ void _validateImport({
     _PackageLayer.contracts => false,
     _PackageLayer.storage => targetPkg.layer == _PackageLayer.contracts,
     _PackageLayer.designSystem => targetPkg.layer == _PackageLayer.contracts,
-    _PackageLayer.engine => targetPkg.layer == _PackageLayer.contracts ||
-        targetPkg.layer == _PackageLayer.storage ||
-        targetPkg.layer == _PackageLayer.engine,
-    _PackageLayer.feature => targetPkg.layer == _PackageLayer.contracts ||
-        targetPkg.layer == _PackageLayer.storage ||
-        targetPkg.layer == _PackageLayer.designSystem ||
-        targetPkg.layer == _PackageLayer.engine,
+    _PackageLayer.engine =>
+      targetPkg.layer == _PackageLayer.contracts ||
+          targetPkg.layer == _PackageLayer.storage ||
+          targetPkg.layer == _PackageLayer.engine,
+    _PackageLayer.feature =>
+      targetPkg.layer == _PackageLayer.contracts ||
+          targetPkg.layer == _PackageLayer.storage ||
+          targetPkg.layer == _PackageLayer.designSystem ||
+          targetPkg.layer == _PackageLayer.engine,
     _PackageLayer.app => true,
     _PackageLayer.other => true,
   };
   if (!allowed) {
-    errors.add('$relFile: 非法跨包依赖 `${pkg.name}` (${pkg.layer.name}) -> `${targetPkg.name}` (${targetPkg.layer.name})');
+    errors.add(
+      '$relFile: 非法跨包依赖 `${pkg.name}` (${pkg.layer.name}) -> `${targetPkg.name}` (${targetPkg.layer.name})',
+    );
   }
 }
 
@@ -303,11 +349,10 @@ Future<void> _validateLaneWhitelist(
   Directory repoRoot,
   List<String> errors,
 ) async {
-  final gitDirRes = await Process.run(
-    'git',
-    ['rev-parse', '--git-dir'],
-    workingDirectory: repoRoot.path,
-  );
+  final gitDirRes = await Process.run('git', [
+    'rev-parse',
+    '--git-dir',
+  ], workingDirectory: repoRoot.path);
   if (gitDirRes.exitCode != 0) return;
 
   final rawGitDir = (gitDirRes.stdout as String).trim();
@@ -384,8 +429,9 @@ Future<int> _runChanged(Directory repoRoot) async {
     return 0;
   }
 
-  final targetPackages =
-      packages.where((p) => affected.contains(p.name)).toList();
+  final targetPackages = packages
+      .where((p) => affected.contains(p.name))
+      .toList();
   stdout.writeln(
     '==> [增量验证 (changed)] 受影响包：${targetPackages.map((p) => p.name).join(', ')}',
   );
@@ -396,16 +442,15 @@ Future<int> _runChanged(Directory repoRoot) async {
   );
   if (analyzeCode != 0) return analyzeCode;
 
-  return _runTest(
-    repoRoot,
-    targetPackages.map((p) => p.relPath).toList(),
-  );
+  return _runTest(repoRoot, targetPackages.map((p) => p.relPath).toList());
 }
 
 /// 执行静态分析（统一使用同 SDK 下 `dart analyze`，90 秒超时）。
 Future<int> _runAnalyze(Directory repoRoot, List<String> targets) async {
   final dartBin = Platform.resolvedExecutable;
-  final analyzeArgs = targets.isEmpty ? const ['analyze'] : ['analyze', ...targets];
+  final analyzeArgs = targets.isEmpty
+      ? const ['analyze']
+      : ['analyze', ...targets];
   return _runProcessStep(
     executable: dartBin,
     arguments: analyzeArgs,
@@ -425,10 +470,7 @@ Future<int> _runTest(Directory repoRoot, List<String> targets) async {
     return 1;
   }
 
-  final invocations = <({
-    _WorkspacePackage pkg,
-    List<String> extraArgs,
-  })>[];
+  final invocations = <({_WorkspacePackage pkg, List<String> extraArgs})>[];
 
   if (targets.isEmpty) {
     for (final pkg in packages) {
@@ -438,7 +480,9 @@ Future<int> _runTest(Directory repoRoot, List<String> targets) async {
     }
   } else {
     for (final rawTarget in targets) {
-      final normalized = rawTarget.replaceAll('\\', '/').replaceFirst(RegExp(r'^\./'), '');
+      final normalized = rawTarget
+          .replaceAll('\\', '/')
+          .replaceFirst(RegExp(r'^\./'), '');
       final matched = _matchPackageForTarget(packages, normalized);
       if (matched == null) {
         stderr.writeln('错误：无法将测试目标 `$rawTarget` 归属到任何工作区包。');
@@ -529,7 +573,11 @@ List<_WorkspacePackage> _discoverWorkspacePackages(Directory repoRoot) {
       continue;
     }
     if (inWorkspaceBlock && trimmed.startsWith('- ')) {
-      final path = trimmed.substring(2).trim().replaceAll("'", '').replaceAll('"', '');
+      final path = trimmed
+          .substring(2)
+          .trim()
+          .replaceAll("'", '')
+          .replaceAll('"', '');
       if (path.isNotEmpty) {
         memberPaths.add(path.replaceAll('\\', '/'));
       }
@@ -542,13 +590,17 @@ List<_WorkspacePackage> _discoverWorkspacePackages(Directory repoRoot) {
     final pubspecFile = File(_join(absPath, 'pubspec.yaml'));
     if (!pubspecFile.existsSync()) continue;
     final content = pubspecFile.readAsStringSync();
-    final nameMatch = RegExp(r'^name:\s*([a-zA-Z0-9_]+)', multiLine: true)
-        .firstMatch(content);
+    final nameMatch = RegExp(
+      r'^name:\s*([a-zA-Z0-9_]+)',
+      multiLine: true,
+    ).firstMatch(content);
     if (nameMatch == null) continue;
     final name = nameMatch.group(1)!;
     final deps = _extractDeclaredPackages(content);
-    final usesFlutter = RegExp(r'^\s+sdk:\s*flutter\s*$', multiLine: true)
-        .hasMatch(content);
+    final usesFlutter = RegExp(
+      r'^\s+sdk:\s*flutter\s*$',
+      multiLine: true,
+    ).hasMatch(content);
     result.add(
       _WorkspacePackage(
         name: name,
@@ -638,11 +690,11 @@ Future<Set<String>> _collectChangedPaths(
 }) async {
   final changed = <String>{};
 
-  final statusRes = await Process.run(
-    'git',
-    ['status', '--porcelain', '-uall'],
-    workingDirectory: repoRoot.path,
-  );
+  final statusRes = await Process.run('git', [
+    'status',
+    '--porcelain',
+    '-uall',
+  ], workingDirectory: repoRoot.path);
   if (statusRes.exitCode == 0) {
     for (final line in (statusRes.stdout as String).split('\n')) {
       if (line.length < 4) continue;
@@ -658,18 +710,17 @@ Future<Set<String>> _collectChangedPaths(
     }
   }
 
-  final branchRes = await Process.run(
-    'git',
-    ['branch', '--show-current'],
-    workingDirectory: repoRoot.path,
-  );
+  final branchRes = await Process.run('git', [
+    'branch',
+    '--show-current',
+  ], workingDirectory: repoRoot.path);
   final currentBranch = (branchRes.stdout as String).trim();
   if (currentBranch.isNotEmpty && currentBranch != baseRef) {
-    final diffRes = await Process.run(
-      'git',
-      ['diff', '--name-only', '$baseRef...HEAD'],
-      workingDirectory: repoRoot.path,
-    );
+    final diffRes = await Process.run('git', [
+      'diff',
+      '--name-only',
+      '$baseRef...HEAD',
+    ], workingDirectory: repoRoot.path);
     if (diffRes.exitCode == 0) {
       for (final line in (diffRes.stdout as String).split('\n')) {
         final trimmed = line.trim().replaceAll('\\', '/');
@@ -817,10 +868,11 @@ Future<void> _terminateProcessTree(Process process) async {
 Future<void> _playBeep() async {
   if (Platform.isWindows) {
     try {
-      await Process.run(
-        'powershell',
-        ['-NoProfile', '-Command', '[console]::beep(880,300)'],
-      );
+      await Process.run('powershell', [
+        '-NoProfile',
+        '-Command',
+        '[console]::beep(880,300)',
+      ]);
       return;
     } catch (_) {}
   }
@@ -836,7 +888,9 @@ String _join(String base, String rel) {
 
 /// 计算相对仓库根的统一正斜杠路径。
 String _relativePosix(String rootPath, String absPath) {
-  final normRoot = rootPath.replaceAll('\\', '/').replaceAll(RegExp(r'/+$'), '');
+  final normRoot = rootPath
+      .replaceAll('\\', '/')
+      .replaceAll(RegExp(r'/+$'), '');
   final normAbs = absPath.replaceAll('\\', '/');
   if (normAbs.startsWith('$normRoot/')) {
     return normAbs.substring(normRoot.length + 1);

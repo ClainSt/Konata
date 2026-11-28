@@ -108,6 +108,7 @@ class _AttachedAudioSession {
     required this.prefsProvider,
     required this.onTransientMuteAndPause,
     this.sampleRateProvider,
+    this.upstreamDspFiltersProvider,
     this.onPlanApplied,
   });
 
@@ -115,6 +116,10 @@ class _AttachedAudioSession {
   final AudiophileAudioPreferences Function() prefsProvider;
   final void Function(String reason) onTransientMuteAndPause;
   final int? Function()? sampleRateProvider;
+  final List<String> Function()? upstreamDspFiltersProvider;
+
+  List<String> get upstreamDspFilters =>
+      upstreamDspFiltersProvider?.call() ?? const [];
   final void Function(AudioSafetyChainPlan plan)? onPlanApplied;
 }
 
@@ -169,6 +174,7 @@ class AudiophileSafetyCoordinator {
   bool _disposed = false;
   Future<AndroidBitPerfectNegotiationResult?>? _pendingAndroidRoute;
 
+  LibMpvClient? _activePlanClient;
   AudioDeviceSafetyState _deviceSafetyState = const AudioDeviceSafetyState();
   AudioSafetyChainPlan _activePlan = AudiophileSafetyPolicy.buildPlan(
     requestedMode: AudioOutputRouteMode.sharedResampled,
@@ -191,6 +197,7 @@ class AudiophileSafetyCoordinator {
     required AudiophileAudioPreferences Function() prefsProvider,
     required void Function(String reason) onTransientMuteAndPause,
     int? Function()? sampleRateProvider,
+    List<String> Function()? upstreamDspFiltersProvider,
     void Function(AudioSafetyChainPlan plan)? onPlanApplied,
   }) {
     final wasEmpty = _sessions.isEmpty;
@@ -199,6 +206,7 @@ class AudiophileSafetyCoordinator {
       prefsProvider: prefsProvider,
       onTransientMuteAndPause: onTransientMuteAndPause,
       sampleRateProvider: sampleRateProvider,
+      upstreamDspFiltersProvider: upstreamDspFiltersProvider,
       onPlanApplied: onPlanApplied,
     );
     if (wasEmpty) {
@@ -212,7 +220,12 @@ class AudiophileSafetyCoordinator {
 
   /// 注销已销毁或关闭的播放会话。
   void detachSession(Object owner) {
-    _sessions.remove(owner);
+    final removed = _sessions.remove(owner);
+    if (removed != null &&
+        identical(removed.clientProvider(), _activePlanClient)) {
+      _activePlanClient = null;
+      setBackendMeterVerified(false);
+    }
     if (_sessions.isEmpty) {
       setBackendMeterVerified(false);
       _androidRouteBridge?.unbindRouteListeners(owner: this);
@@ -247,16 +260,38 @@ class AudiophileSafetyCoordinator {
     List<String> upstreamDspFilters = const [],
   }) {
     final requestedMode = resolveRouteMode(prefs);
-    if (requestedMode != _activePlan.routeMode) {
+    // 偏好预览不能撤销或覆盖另一个活动会话的安全状态。
+    final safety =
+        requestedMode == _activePlan.routeMode &&
+            _activePlanClient != null &&
+            !_activePlanClient!.isDisposed
+        ? _deviceSafetyState
+        : AudioDeviceSafetyState(
+            deviceFingerprint: _deviceSafetyState.deviceFingerprint,
+          );
+    return AudiophileSafetyPolicy.buildPlan(
+      requestedMode: requestedMode,
+      safetyState: safety,
+      upstreamDspFilters: upstreamDspFilters,
+    );
+  }
+
+  AudioSafetyChainPlan _commitActivePlan(
+    LibMpvClient client,
+    AudiophileAudioPreferences prefs,
+    List<String> upstreamDspFilters,
+  ) {
+    final mode = resolveRouteMode(prefs);
+    if (!identical(client, _activePlanClient) ||
+        mode != _activePlan.routeMode) {
       setBackendMeterVerified(false);
     }
-    final plan = AudiophileSafetyPolicy.buildPlan(
-      requestedMode: requestedMode,
+    _activePlanClient = client;
+    return _activePlan = AudiophileSafetyPolicy.buildPlan(
+      requestedMode: mode,
       safetyState: _deviceSafetyState,
       upstreamDspFilters: upstreamDspFilters,
     );
-    _activePlan = plan;
-    return plan;
   }
 
   // 仅接受当前路由代数及最近一次请求的结果；旧请求不得重新解锁安全门。
@@ -308,7 +343,11 @@ class AudiophileSafetyCoordinator {
               client.setPropertyFlag('mute', true);
               client.setPropertyDouble('volume', 0.0);
               client.setPropertyFlag('pause', true);
-              final plan = compilePlan(entry.prefsProvider());
+              final plan = _commitActivePlan(
+                client,
+                entry.prefsProvider(),
+                entry.upstreamDspFilters,
+              );
               MpvQualityProfile.applyAudiophileSafetyChain(
                 client,
                 plan: plan,
@@ -333,14 +372,15 @@ class AudiophileSafetyCoordinator {
     int? preferredSampleRateHz,
     List<String> upstreamDspFilters = const [],
   }) {
-    final plan = compilePlan(prefs, upstreamDspFilters: upstreamDspFilters);
-    if (!client.isDisposed && client.isInitialized) {
-      MpvQualityProfile.applyAudiophileSafetyChain(
-        client,
-        plan: plan,
-        logStore: _logStore,
-      );
+    if (client.isDisposed || !client.isInitialized) {
+      return compilePlan(prefs, upstreamDspFilters: upstreamDspFilters);
     }
+    final plan = _commitActivePlan(client, prefs, upstreamDspFilters);
+    MpvQualityProfile.applyAudiophileSafetyChain(
+      client,
+      plan: plan,
+      logStore: _logStore,
+    );
     final bridge = androidRouteBridge;
     if ((_isAndroidOverride ?? Platform.isAndroid) && bridge != null) {
       unawaited(
@@ -369,11 +409,19 @@ class AudiophileSafetyCoordinator {
           client,
           prefs: prefs,
           preferredSampleRateHz: entry.sampleRateProvider?.call(),
+          upstreamDspFilters: entry.upstreamDspFilters,
         );
+        entry.onPlanApplied?.call(latestPlan);
       } else {
-        latestPlan = compilePlan(prefs);
+        entry.onPlanApplied?.call(
+          compilePlan(prefs, upstreamDspFilters: entry.upstreamDspFilters),
+        );
       }
-      entry.onPlanApplied?.call(latestPlan);
+    }
+    if (!hasLiveClient) {
+      _activePlanClient = null;
+      setBackendMeterVerified(false);
+      latestPlan = _activePlan = compilePlan(fallbackPrefs);
     }
     PlaybackLogHelper.record(
       _logStore,
@@ -385,8 +433,6 @@ class AudiophileSafetyCoordinator {
         (_isAndroidOverride ?? Platform.isAndroid) &&
         bridge != null) {
       // 已登记的控制器可能仍在等待解码实例，不能以登记数量代替活动路由。
-      setBackendMeterVerified(false);
-      latestPlan = compilePlan(fallbackPrefs);
       await _requestAndroidRoute(enable: false);
     } else if ((_isAndroidOverride ?? Platform.isAndroid) && bridge != null) {
       await _pendingAndroidRoute;
@@ -419,6 +465,7 @@ class AudiophileSafetyCoordinator {
           client,
           prefs: entry.prefsProvider(),
           preferredSampleRateHz: entry.sampleRateProvider?.call(),
+          upstreamDspFilters: entry.upstreamDspFilters,
         );
         entry.onPlanApplied?.call(plan);
       }
@@ -450,6 +497,7 @@ class AudiophileSafetyCoordinator {
           client,
           prefs: entry.prefsProvider(),
           preferredSampleRateHz: entry.sampleRateProvider?.call(),
+          upstreamDspFilters: entry.upstreamDspFilters,
         );
         entry.onPlanApplied?.call(plan);
       }
@@ -674,6 +722,16 @@ class AudiophileSafetyCoordinator {
   Future<bool> confirmSessionFullScaleUnlock(
     AudiophileAudioPreferences fallbackPrefs,
   ) async {
+    final client = _activePlanClient;
+    if (client == null ||
+        client.isDisposed ||
+        !client.isInitialized ||
+        !_sessions.values.any(
+          (entry) => identical(entry.clientProvider(), client),
+        )) {
+      setBackendMeterVerified(false);
+      return false;
+    }
     final before = _deviceSafetyState;
     final after = before.confirmSessionFullScaleUnlock();
     _deviceSafetyState = after;

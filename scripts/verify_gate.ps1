@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime')][string]$Mode = 'Module',
+    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload')][string]$Mode = 'Module',
     [string]$StageTag = 'work',
     [switch]$RunWorkload
 )
@@ -25,6 +25,10 @@ try {
     Invoke-Checked 'pwsh' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/check_comments.ps1')
     if ($Mode -eq 'WorkloadWindows') {
         Invoke-Checked 'pwsh' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/workload_hook.ps1', '-StageTag', $StageTag, '-WindowsOnly')
+        exit 0
+    }
+    if ($Mode -eq 'AndroidProfileWorkload') {
+        Invoke-Checked 'pwsh' @('-NoProfile', '-File', 'scripts/android_profile_workload.ps1', '-StageTag', $StageTag)
         exit 0
     }
     if ($Mode -eq 'AndroidRuntime') {

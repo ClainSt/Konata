@@ -14,6 +14,145 @@ Widget _wrapApp(Widget child, {bool dark = true}) {
 }
 
 void main() {
+  testWidgets('切页三端逻辑像素一致，快速中断保持最终页面与元素身份', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final width in [375.0, 900.0, 1600.0]) {
+      for (final scrim in [null, const Color(0xFF101010)]) {
+        tester.view.physicalSize = Size(width, 800);
+        Widget app(int selected) => _wrapApp(
+          KonataKeepAliveTabSwitcher(
+            activeIndex: selected,
+            scrimFadeColor: scrim,
+            children: const [
+              SizedBox(key: ValueKey('motion-a')),
+              SizedBox(key: ValueKey('motion-b')),
+              SizedBox(key: ValueKey('motion-c')),
+            ],
+          ),
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(app(0));
+        final original = tester.element(find.byKey(const ValueKey('motion-a')));
+        await tester.pumpWidget(app(1));
+        final b = find.byKey(const ValueKey('motion-b'));
+        expect(
+          tester.getTopLeft(b).dx,
+          closeTo(KonataTheme.tabIncomingSlide, 0.1),
+        );
+        await tester.pump(const Duration(milliseconds: 40));
+        final mid = tester.getTopLeft(b).dx;
+        expect(
+          mid,
+          allOf(greaterThan(0), lessThan(KonataTheme.tabIncomingSlide)),
+        );
+        await tester.pumpWidget(app(2));
+        await tester.pump(const Duration(milliseconds: 30));
+        await tester.pumpWidget(app(0));
+        await tester.pumpAndSettle();
+        final a = find.byKey(const ValueKey('motion-a'));
+        expect(tester.getTopLeft(a).dx, closeTo(0, 0.1));
+        expect(tester.element(a), same(original));
+        expect(b, findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+
+  testWidgets('减少动态效果统一覆盖互斥胶囊与设置子面板', (tester) async {
+    Widget app(int selected) => _wrapApp(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: Column(
+          children: [
+            KonataSegmentedCapsule<int>(
+              expand: true,
+              selected: selected,
+              options: const [
+                KonataSegmentOption(value: 0, label: '甲'),
+                KonataSegmentOption(value: 1, label: '乙'),
+              ],
+              onChanged: (_) {},
+            ),
+            KonataSmoothSectionSwitcher(
+              switchKey: selected,
+              child: SizedBox(
+                height: selected == 0 ? 60 : 90,
+                child: Text('面板$selected'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpWidget(app(0));
+    await tester.pumpWidget(app(1));
+    final thumb = find.descendant(
+      of: find.byType(KonataSegmentedCapsule<int>),
+      matching: find.byType(AnimatedPositioned),
+    );
+    expect(tester.widget<AnimatedPositioned>(thumb).duration, Duration.zero);
+    final panel = find.descendant(
+      of: find.byType(KonataSmoothSectionSwitcher),
+      matching: find.byType(FadeTransition),
+    );
+    expect(tester.widget<FadeTransition>(panel).opacity.value, 1);
+    expect(tester.getSize(panel).height, 90);
+    expect(
+      find.descendant(
+        of: find.byType(KonataSmoothSectionSwitcher),
+        matching: find.byType(AnimatedSize),
+      ),
+      findsNothing,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('面板1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('减少动态效果时胶囊即时反馈且切页不残留动画', (tester) async {
+    Widget app(int index, bool reduce) => _wrapApp(
+      MediaQuery(
+        data: MediaQueryData(disableAnimations: reduce),
+        child: Column(
+          children: [
+            KonataCapsuleIconButton(
+              icon: Icons.play_arrow_rounded,
+              tooltip: '播放',
+              color: const Color(0xFFFFFFFF),
+              onTap: () {},
+            ),
+            Expanded(
+              child: KonataKeepAliveTabSwitcher(
+                activeIndex: index,
+                children: const [
+                  Center(child: Text('一')),
+                  Center(child: Text('二')),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpWidget(app(0, false));
+    await tester.pumpWidget(app(1, false));
+    await tester.pump(const Duration(milliseconds: 40));
+    await tester.pumpWidget(app(1, true));
+    expect(find.text('二'), findsOneWidget);
+    expect(find.text('一'), findsNothing);
+    final scale = tester.widget<AnimatedScale>(
+      find.descendant(
+        of: find.byType(KonataCapsuleIconButton),
+        matching: find.byType(AnimatedScale),
+      ),
+    );
+    expect(scale.duration, Duration.zero);
+    expect(scale.scale, 1.0);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('网格重排复用仍可见的卡片元素，筛选仅销毁移除项', (tester) async {
     tester.view.physicalSize = const Size(1000, 900);
     tester.view.devicePixelRatio = 1;

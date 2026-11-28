@@ -230,7 +230,9 @@ class MpvThumbnailService extends ChangeNotifier {
     _boundSource = source;
     _boundChapters = chapters;
     final gen = ++_generation;
-    _isRemote = source != null && source.kind != MediaSourceKind.local;
+    _isRemote =
+        source != null &&
+        !MediaSourceLocation.usesDirectPath(source.kind, source.location);
     _durationSeconds = durationSeconds;
     if (savedPendingBucket != null) {
       _pendingUserBucket = _quantize(savedPendingBucket);
@@ -239,7 +241,8 @@ class MpvThumbnailService extends ChangeNotifier {
 
     try {
       String mediaTarget;
-      if (source == null || source.kind == MediaSourceKind.local) {
+      if (source == null ||
+          MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
         mediaTarget = source == null
             ? variant.relativePath
             : LocalSourceGateway(
@@ -299,7 +302,10 @@ class MpvThumbnailService extends ChangeNotifier {
       }
       _client = client;
 
-      MpvQualityProfile.applyPreInitThumbnailOptions(client, logStore: logStore);
+      MpvQualityProfile.applyPreInitThumbnailOptions(
+        client,
+        logStore: logStore,
+      );
       final initRc = client.initialize();
       if (initRc < 0) {
         PlaybackLogHelper.record(
@@ -339,7 +345,11 @@ class MpvThumbnailService extends ChangeNotifier {
       _eventSub = client.events.listen(_handleEvent);
       client.setPropertyFlag('pause', true);
 
-      final loadRc = client.command(<String>['loadfile', mediaTarget, 'replace']);
+      final loadRc = client.command(<String>[
+        'loadfile',
+        mediaTarget,
+        'replace',
+      ]);
       if (loadRc < 0) {
         PlaybackLogHelper.record(
           logStore,
@@ -376,7 +386,8 @@ class MpvThumbnailService extends ChangeNotifier {
     if (_disposed) return;
     switch (event) {
       case MpvFileLoadedEvent():
-        if (_fileLoadedCompleter != null && !_fileLoadedCompleter!.isCompleted) {
+        if (_fileLoadedCompleter != null &&
+            !_fileLoadedCompleter!.isCompleted) {
           _fileLoadedCompleter!.complete();
         }
       case MpvPlaybackRestartEvent():
@@ -385,7 +396,8 @@ class MpvThumbnailService extends ChangeNotifier {
           _seekRestartCompleter!.complete();
         }
       case MpvEndFileEvent():
-        if (_fileLoadedCompleter != null && !_fileLoadedCompleter!.isCompleted) {
+        if (_fileLoadedCompleter != null &&
+            !_fileLoadedCompleter!.isCompleted) {
           _fileLoadedCompleter!.complete();
         }
         if (_seekRestartCompleter != null &&
@@ -518,7 +530,10 @@ class MpvThumbnailService extends ChangeNotifier {
 
   void _scheduleIdleRelease() {
     final delay = idleReleaseDuration;
-    if (_disposed || delay == null || delay <= Duration.zero || _client == null) {
+    if (_disposed ||
+        delay == null ||
+        delay <= Duration.zero ||
+        _client == null) {
       return;
     }
     _idleReleaseTimer?.cancel();

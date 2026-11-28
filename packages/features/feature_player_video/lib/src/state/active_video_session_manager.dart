@@ -25,6 +25,7 @@ class ActiveVideoSessionManager extends ChangeNotifier {
   bool _disposed = false;
   bool _closeInProgress = false;
   Object? _stageRouteOwner;
+  VideoPlaybackController? _systemPipOwner;
   // 原生会话关闭与退出动画的通知器生命周期分离，旧路由回弹期间也可能重叠。
   final _stageRouteControllers =
       Map<Object, VideoPlaybackController>.identity();
@@ -48,12 +49,59 @@ class ActiveVideoSessionManager extends ChangeNotifier {
       !_stageExpanded &&
       _controller!.state.miniMode == VideoMiniMode.floating;
 
+  /// 原生画中画操作只作用于已确认进入画中画且仍存活的会话。
+  VideoPlaybackController? get systemPipController {
+    final owner = _currentSystemPipOwner;
+    return owner?.systemPipActive == true ? owner : null;
+  }
+
+  VideoPlaybackController? get _currentSystemPipOwner {
+    final owner = _systemPipOwner;
+    return !_disposed &&
+            !_closeInProgress &&
+            identical(owner, _controller) &&
+            owner?.state.isClosing == false
+        ? owner
+        : null;
+  }
+
+  /// 系统退出回调可能先于滑走回调，保留进入时的会话归属直至关闭。
+  void handleSystemPipModeChanged(bool active) {
+    if (_disposed || _closeInProgress) return;
+    if (active) {
+      final ctrl = _controller;
+      if (ctrl == null ||
+          !_stageExpanded ||
+          ctrl.state.isMiniPlayer ||
+          !ctrl.state.hasFirstFrame ||
+          ctrl.state.isInitializing ||
+          ctrl.state.isClosing ||
+          ctrl.state.audioOnlyMode ||
+          ctrl.state.errorMessage != null) {
+        return;
+      }
+      _systemPipOwner = ctrl;
+      ctrl.setSystemPipActive(true);
+    } else {
+      _currentSystemPipOwner?.setSystemPipActive(false);
+    }
+  }
+
+  /// 忽略没有已确认会话归属的滑走事件，避免暂停后续新开的播放器。
+  Future<void> handleSystemPipDismissed() async {
+    final owner = _currentSystemPipOwner;
+    if (owner == null) return;
+    _systemPipOwner = null;
+    await owner.dismissSystemPip();
+  }
+
   /// 启动新的视频播放会话，或对同作品同分集同版本的既有会话原地回弹复用（零重新解码）。
   Future<VideoPlaybackController> openOrReuseSession(
     VideoLaunchRequest request, {
     required Object routeOwner,
   }) async {
     if (_disposed) throw StateError('视频会话管理器已关闭');
+    if (_closeInProgress) throw StateError('原播放会话正在关闭');
     final existing = _controller;
     final currentReq = _activeRequest;
     final isSameTarget =
@@ -68,9 +116,19 @@ class ActiveVideoSessionManager extends ChangeNotifier {
             currentReq.variantId == request.variantId);
 
     if (isSameTarget) {
+      if (existing.state.desktopMiniLayoutPending) {
+        throw StateError('原播放会话正在切换窗口');
+      }
       if (existing.state.isMiniPlayer) {
         await existing.exitMiniPlayerToStage();
         if (existing.state.isMiniPlayer) throw StateError('无法恢复播放舞台');
+      }
+      // 等待原生窗口回弹时，旧会话可能已收到关闭请求。
+      if (_disposed ||
+          _closeInProgress ||
+          !identical(_controller, existing) ||
+          existing.state.isClosing) {
+        throw StateError('原播放会话正在关闭');
       }
       _stageRouteOwner = routeOwner;
       _stageRouteControllers[routeOwner] = existing;
@@ -99,8 +157,9 @@ class ActiveVideoSessionManager extends ChangeNotifier {
   /// 将既有活跃视频会话切入跨页 16:9 悬浮小窗态（保持解码会话存活，仅通知全屏路由收起）。
   Future<void> collapseToFloatingMini() async {
     final ctrl = _controller;
-    if (ctrl == null) return;
+    if (ctrl == null || _disposed || _closeInProgress) return;
     await ctrl.enterMiniPlayer(desktopAlwaysOnTop: false);
+    if (_disposed || _closeInProgress || !identical(_controller, ctrl)) return;
     _stageExpanded = ctrl.state.miniMode != VideoMiniMode.floating;
     _safeNotify();
   }
@@ -148,6 +207,7 @@ class ActiveVideoSessionManager extends ChangeNotifier {
       _closeInProgress = false;
     }
     if (identical(_controller, ctrl)) {
+      _systemPipOwner = null;
       _controller = null;
       _activeRequest = null;
       _stageRouteOwner = null;
@@ -185,6 +245,7 @@ class ActiveVideoSessionManager extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     final ctrl = _controller;
+    _systemPipOwner = null;
     _controller = null;
     _activeRequest = null;
     _stageRouteOwner = null;

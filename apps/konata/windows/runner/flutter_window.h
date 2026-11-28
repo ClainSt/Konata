@@ -47,6 +47,7 @@ class FlutterWindow : public Win32Window {
   bool is_live_resizing_ = false;
   bool moved_in_drag_ = false;
   bool audio_surface_ = false;
+  bool video_mini_surface_ = false;
   bool audio_dragging_ = false;
   POINT audio_drag_cursor_{};
   RECT audio_drag_bounds_{};

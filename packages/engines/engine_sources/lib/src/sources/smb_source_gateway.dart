@@ -13,7 +13,8 @@ class SmbSourceGateway
     implements
         MediaSourceGateway,
         ByteRangeReadableGateway,
-        FileValidatorProbeGateway {
+        FileValidatorProbeGateway,
+        PlaybackConnectionWarmupGateway {
   /// 创建 SMB 网关，[rootUri] 形如 `smb://192.168.1.2/Anime`。
   SmbSourceGateway({
     required this._rootUri,
@@ -42,18 +43,21 @@ class SmbSourceGateway
     if (_sharedClient != null) {
       return _sharedClient!;
     }
-    if (_connector != null) {
-      _sharedClient = await _connector();
-      return _sharedClient!;
-    }
     final split = username.indexOf('\\');
-    _sharedClient = await SmbConnect.connectAuth(
-      host: _rootUri.host,
-      domain: split < 0 ? '' : username.substring(0, split),
-      username: split < 0 ? username : username.substring(split + 1),
-      password: password,
-    );
-    return _sharedClient!;
+    final client =
+        await (_connector?.call() ??
+            SmbConnect.connectAuth(
+              host: _rootUri.host,
+              domain: split < 0 ? '' : username.substring(0, split),
+              username: split < 0 ? username : username.substring(split + 1),
+              password: password,
+            ));
+    // 关闭期间完成的握手不能重新发布连接。
+    if (_closed) {
+      await client.close();
+      throw StateError('SMB 网关已关闭');
+    }
+    return _sharedClient = client;
   }
 
   Future<void> _resetClient() async {
@@ -116,6 +120,13 @@ class SmbSourceGateway
   String _joinRelative(String baseRel, String childName) {
     if (baseRel.isEmpty) return childName;
     return '${baseRel.replaceAll(RegExp(r'/+$'), '')}/$childName';
+  }
+
+  @override
+  Future<void> warmupPlayback(String relativePath) async {
+    // 提前完成原有 SMB 协商与认证，不增加目录枚举或文件探测。
+    _resolveSmbPath(relativePath);
+    await _runSerialized<void>((_) async {});
   }
 
   @override

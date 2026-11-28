@@ -1,5 +1,7 @@
 part of 'audio_playback_controller.dart';
 
+typedef _PreparedAudioTarget = ({String uri, String? token});
+
 extension _AudioPlaybackControllerTransport on AudioPlaybackController {
   Future<void> _playQueueIndexInternal(
     int index, {
@@ -107,126 +109,172 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
     final effectiveAudiophile = _effectiveAudiophilePrefs(prefs);
     final upstreamDsp = _buildUpstreamDspFilters(prefs);
     final openSeq = ++_mediaOpenSeq;
-    final activeClient = await _ensureExclusiveClient(
-      isRemoteStream: targetItem.source.kind != MediaSourceKind.local,
-      prefs: prefs,
-    );
-    if (_disposed || activeClient == null || openSeq != _mediaOpenSeq) return;
-
-    final epoch = _engine.beginPhysicalMedia(
-      stage: PlaybackStageKind.audio,
-      nativeInstanceId: _clientNativeInstanceId,
-      preservePrefetchLease: false,
-    );
-    _clearPrefetchTracking(releaseBridge: true);
-
-    final playOrderPos = snap.playOrder.indexOf(index);
-    _rawDurationSeconds = targetItem.durationSeconds;
-    _lastConfirmedAudioPosSeconds = absStart;
-    _positionNotifier.value = Duration(
-      milliseconds: (seekOffset * 1000.0).round(),
-    );
-    _applyLogicalTrackDuration(targetItem);
-
-    _updateSnapshot(
-      snap.copyWith(
-        status: AudioPlaybackStatus.loading,
-        isActive: true,
-        isBuffering: true,
-        currentIndex: index,
-        playOrderPos: playOrderPos >= 0 ? playOrderPos : snap.playOrderPos,
-        audioTrackEndActionPending: false,
-        clearErrorMessage: true,
-      ),
-    );
-
-    bool isCurrent() =>
-        !_disposed &&
-        openSeq == _mediaOpenSeq &&
-        identical(_client, activeClient) &&
-        _engine.matchesPhysicalEvent(physicalMediaEpoch: epoch);
-    try {
-      final targetUri = await _resolveMediaTargetAndBindLease(
-        item: targetItem,
-        isPrefetch: false,
-        isCurrent: isCurrent,
-      );
-      if (targetUri == null || !isCurrent()) {
-        return;
-      }
-
-      final appliedPlan = _safetyCoordinator.applyToClient(
-        activeClient,
-        prefs: effectiveAudiophile,
-        upstreamDspFilters: upstreamDsp,
-      );
-      _applyReplayGainOptions(
-        client: activeClient,
-        prefs: prefs,
-        plan: appliedPlan,
-      );
-
-      if (absStart > 0.05) {
-        // MPV 的 start 为相对媒体起点的时间选项，使用与视频一致的字符串格式。
-        final formattedStart = absStart == absStart.roundToDouble()
-            ? absStart.toInt().toString()
-            : absStart.toStringAsFixed(3);
-        final startRc = activeClient.setPropertyString(
-          'start',
-          '+$formattedStart',
+    _PreparedAudioTarget? prepared;
+    Object? prepareError;
+    StackTrace? prepareStack;
+    var ownsPrepared = true;
+    bool openingCurrent() => !_disposed && openSeq == _mediaOpenSeq;
+    // 媒体地址准备与原生内核初始化并行，过期请求必须释放其独立流租约。
+    final prepareTask =
+        _prepareAudioTarget(
+          item: targetItem,
+          isCurrent: openingCurrent,
+        ).then<void>(
+          (value) {
+            prepared = value;
+          },
+          onError: (Object error, StackTrace stack) {
+            prepareError = error;
+            prepareStack = stack;
+          },
         );
-        if (startRc < 0) {
-          final fallbackRc = activeClient.setPropertyDouble('start', absStart);
-          if (fallbackRc < 0) {
-            throw StateError(
-              '设置音频起播断点失败：${activeClient.errorString(fallbackRc)}',
-            );
-          }
-        }
-      } else {
-        activeClient.setPropertyString('start', 'none');
-      }
-      if (!appliedPlan.safetyLimiterEngaged &&
-          appliedPlan.microFadeInDurationMs > 0) {
-        activeClient.setPropertyDouble('volume', 0.0);
-      }
+    try {
+      final activeClient = await _ensureExclusiveClient(
+        isRemoteStream: !MediaSourceLocation.usesDirectPath(
+          targetItem.source.kind,
+          targetItem.source.location,
+        ),
+        prefs: prefs,
+      );
+      if (!openingCurrent() || activeClient == null) return;
 
-      activeClient.setPropertyFlag('pause', false);
-      final rc = activeClient.command(<String>[
-        'loadfile',
-        targetUri,
-        'replace',
-      ]);
-      if (rc < 0) {
-        throw StateError('音频文件装载命令返回异常 ($rc: ${activeClient.errorString(rc)})');
-      }
+      final epoch = _engine.beginPhysicalMedia(
+        stage: PlaybackStageKind.audio,
+        nativeInstanceId: _clientNativeInstanceId,
+        preservePrefetchLease: false,
+      );
+      _clearPrefetchTracking(releaseBridge: true);
 
-      if (!isCurrent()) return;
-      _playingNotifier.value = true;
+      final playOrderPos = snap.playOrder.indexOf(index);
+      _rawDurationSeconds = targetItem.durationSeconds;
+      _lastConfirmedAudioPosSeconds = absStart;
+      _positionNotifier.value = Duration(
+        milliseconds: (seekOffset * 1000.0).round(),
+      );
+      _applyLogicalTrackDuration(targetItem);
+
       _updateSnapshot(
-        _snapshotNotifier.value.copyWith(
-          status: AudioPlaybackStatus.playing,
-          audiophilePlan: appliedPlan,
-          audiophileSafetyState: _safetyCoordinator.deviceSafetyState,
+        snap.copyWith(
+          status: AudioPlaybackStatus.loading,
+          isActive: true,
+          isBuffering: true,
+          currentIndex: index,
+          playOrderPos: playOrderPos >= 0 ? playOrderPos : snap.playOrderPos,
+          audioTrackEndActionPending: false,
+          clearErrorMessage: true,
         ),
       );
-      _applyVolumeWithSafetyFade(
-        client: activeClient,
-        plan: appliedPlan,
-        useMicroFade: true,
-      );
-      _reconcileClockObservation();
-      _armCueBoundaryWatchdog();
-      _syncLyricsForActiveTrack();
-      _scheduleAuxiliaryLoad(targetItem);
-      _syncAndroidMediaSession(forcePosition: true);
-    } catch (error, stackTrace) {
-      if (!isCurrent()) return;
-      await _handlePhysicalLoadFailure(
-        message: '加载音频流失败：${targetItem.title}',
-        error: error,
-        stackTrace: stackTrace,
-      );
+
+      bool isCurrent() =>
+          !_disposed &&
+          openSeq == _mediaOpenSeq &&
+          identical(_client, activeClient) &&
+          _engine.matchesPhysicalEvent(physicalMediaEpoch: epoch);
+      try {
+        await prepareTask;
+        if (!isCurrent()) return;
+        final failure = prepareError;
+        if (failure != null) Error.throwWithStackTrace(failure, prepareStack!);
+        final target = prepared;
+        if (target == null) return;
+        _bindPreparedAudioTarget(target, isPrefetch: false);
+        ownsPrepared = false;
+        final targetUri = target.uri;
+        MpvQualityProfile.applyRuntimeStreamProfile(
+          activeClient,
+          isRemoteStream: !MediaSourceLocation.usesDirectPath(
+            targetItem.source.kind,
+            targetItem.source.location,
+          ),
+          isAudio: true,
+          config: prefs.toAudiophilePreferences().qualityConfig,
+          logStore: _logPort,
+        );
+
+        final appliedPlan = _safetyCoordinator.applyToClient(
+          activeClient,
+          prefs: effectiveAudiophile,
+          upstreamDspFilters: upstreamDsp,
+        );
+        _applyReplayGainOptions(
+          client: activeClient,
+          prefs: prefs,
+          plan: appliedPlan,
+        );
+
+        if (absStart > 0.05) {
+          // MPV 的 start 为相对媒体起点的时间选项，使用与视频一致的字符串格式。
+          final formattedStart = absStart == absStart.roundToDouble()
+              ? absStart.toInt().toString()
+              : absStart.toStringAsFixed(3);
+          final startRc = activeClient.setPropertyString(
+            'start',
+            '+$formattedStart',
+          );
+          if (startRc < 0) {
+            final fallbackRc = activeClient.setPropertyDouble(
+              'start',
+              absStart,
+            );
+            if (fallbackRc < 0) {
+              throw StateError(
+                '设置音频起播断点失败：${activeClient.errorString(fallbackRc)}',
+              );
+            }
+          }
+        } else {
+          activeClient.setPropertyString('start', 'none');
+        }
+        if (!appliedPlan.safetyLimiterEngaged &&
+            appliedPlan.microFadeInDurationMs > 0) {
+          activeClient.setPropertyDouble('volume', 0.0);
+        }
+
+        activeClient.setPropertyFlag('pause', false);
+        final rc = activeClient.command(<String>[
+          'loadfile',
+          targetUri,
+          'replace',
+        ]);
+        if (rc < 0) {
+          throw StateError(
+            '音频文件装载命令返回异常 ($rc: ${activeClient.errorString(rc)})',
+          );
+        }
+
+        if (!isCurrent()) return;
+        _playingNotifier.value = true;
+        _updateSnapshot(
+          _snapshotNotifier.value.copyWith(
+            status: AudioPlaybackStatus.playing,
+            audiophilePlan: appliedPlan,
+            audiophileSafetyState: _safetyCoordinator.deviceSafetyState,
+          ),
+        );
+        _applyVolumeWithSafetyFade(
+          client: activeClient,
+          plan: appliedPlan,
+          useMicroFade: true,
+        );
+        _reconcileClockObservation();
+        _armCueBoundaryWatchdog();
+        _syncLyricsForActiveTrack();
+        _scheduleAuxiliaryLoad(targetItem);
+        _syncAndroidMediaSession(forcePosition: true);
+      } catch (error, stackTrace) {
+        if (!isCurrent()) return;
+        await _handlePhysicalLoadFailure(
+          message: '加载音频流失败：${targetItem.title}',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    } finally {
+      await prepareTask;
+      final token = prepared?.token;
+      if (ownsPrepared && token != null) {
+        await _streamBridge.unregisterSession(token);
+      }
     }
   }
 
@@ -522,9 +570,8 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
     );
   }
 
-  Future<String?> _resolveMediaTargetAndBindLease({
+  Future<_PreparedAudioTarget?> _prepareAudioTarget({
     required AudioQueueItem item,
-    required bool isPrefetch,
     required bool Function() isCurrent,
   }) async {
     final physicalPath = AudioPlaybackQueueBuilder.resolvePhysicalMediaPath(
@@ -537,9 +584,7 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
     }
     if (gateway is LocalSourceGateway) {
       try {
-        final absPath = gateway.resolveAbsolutePath(physicalPath);
-        if (!isPrefetch) _replaceMainStreamToken(null);
-        return absPath;
+        return (uri: gateway.resolveAbsolutePath(physicalPath), token: null);
       } finally {
         await gateway.close();
       }
@@ -549,29 +594,71 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
       throw StateError('媒体源网关不支持按区间流式读取: ${item.source.label}');
     }
     final byteGateway = gateway as ByteRangeReadableGateway;
-    final registered = await _streamBridge.registerSession(
-      gateway: byteGateway,
-      relativePath: physicalPath,
-      fileName: item.fileName,
-      knownLength: item.knownFileSize,
-      ownsGateway: true,
-      sourceKind: item.source.kind,
-    );
+    final ({String token, Uri url}) registered;
+    try {
+      if (gateway is PlaybackConnectionWarmupGateway) {
+        await (gateway as PlaybackConnectionWarmupGateway).warmupPlayback(
+          physicalPath,
+        );
+      }
+      if (!isCurrent()) {
+        await gateway.close();
+        return null;
+      }
+      registered = await _streamBridge.registerSession(
+        gateway: byteGateway,
+        relativePath: physicalPath,
+        fileName: item.fileName,
+        knownLength: item.knownFileSize,
+        ownsGateway: true,
+        sourceKind: item.source.kind,
+      );
+    } catch (_) {
+      await gateway.close();
+      rethrow;
+    }
     if (!isCurrent()) {
       await _streamBridge.unregisterSession(registered.token);
       return null;
     }
+    return (uri: registered.url.toString(), token: registered.token);
+  }
+
+  void _bindPreparedAudioTarget(
+    _PreparedAudioTarget target, {
+    required bool isPrefetch,
+  }) {
+    final token = target.token;
+    if (token == null) {
+      if (!isPrefetch) _replaceMainStreamToken(null);
+      return;
+    }
     if (isPrefetch) {
-      _prefetchedStreamToken = registered.token;
-      final oldPrefetch = _engine.bindPrefetchStreamLease(registered.token);
-      if (oldPrefetch != null) {
+      _prefetchedStreamToken = token;
+      final oldPrefetch = _engine.bindPrefetchStreamLease(token);
+      if (oldPrefetch != null && oldPrefetch != token) {
         unawaited(_streamBridge.unregisterSession(oldPrefetch));
       }
     } else {
-      _engine.bindMainStreamLease(registered.token);
-      _replaceMainStreamToken(registered.token);
+      _engine.bindMainStreamLease(token);
+      _replaceMainStreamToken(token);
     }
-    return registered.url.toString();
+  }
+
+  Future<String?> _resolveMediaTargetAndBindLease({
+    required AudioQueueItem item,
+    required bool isPrefetch,
+    required bool Function() isCurrent,
+  }) async {
+    final target = await _prepareAudioTarget(item: item, isCurrent: isCurrent);
+    if (target == null) return null;
+    if (!isCurrent()) {
+      final token = target.token;
+      if (token != null) await _streamBridge.unregisterSession(token);
+      return null;
+    }
+    _bindPreparedAudioTarget(target, isPrefetch: isPrefetch);
+    return target.uri;
   }
 
   Future<void> _prefetchNextTrackIfPossible() async {
@@ -587,6 +674,17 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
     if (currentItem == null ||
         nextItem.isUnexpandedCueManifest ||
         AudioPlaybackQueueBuilder.isSamePhysicalStream(currentItem, nextItem)) {
+      return;
+    }
+    // 跨本地与远程的曲目切换须先更新缓冲策略，不能由旧配置自动接管。
+    if (MediaSourceLocation.usesDirectPath(
+          currentItem.source.kind,
+          currentItem.source.location,
+        ) !=
+        MediaSourceLocation.usesDirectPath(
+          nextItem.source.kind,
+          nextItem.source.location,
+        )) {
       return;
     }
     if (_prefetchedItemId == nextItem.itemId) return;
@@ -742,7 +840,7 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
     required AudioSafetyChainPlan plan,
     required bool useMicroFade,
   }) {
-    final targetVolume = _snapshotNotifier.value.volume;
+    final targetVolume = _effectiveVolume;
     final isMuted = _snapshotNotifier.value.isMuted;
     client.setPropertyFlag('mute', isMuted);
     if (isMuted) return;

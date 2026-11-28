@@ -25,6 +25,12 @@ class KonataSecondaryFilterBar<T> extends StatefulWidget {
   final bool onDarkBackdrop;
   final bool compact;
 
+  /// 轨道及外层布局共同使用的实际筛选行高。
+  static double heightFor(BuildContext context, {bool compact = false}) {
+    if (KonataAdaptiveTokens.isAndroid) return KonataAdaptiveTokens.touchTarget;
+    return compact ? 30 : 32;
+  }
+
   @override
   State<KonataSecondaryFilterBar<T>> createState() =>
       _KonataSecondaryFilterBarState<T>();
@@ -55,7 +61,7 @@ class _KonataSecondaryFilterBarState<T>
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.15,
       child: SizedBox(
-        height: touch ? KonataAdaptiveTokens.touchTarget : (compact ? 30 : 32),
+        height: KonataSecondaryFilterBar.heightFor(context, compact: compact),
         child: Listener(
           onPointerSignal: (event) {
             if (event is! PointerScrollEvent || !_scrollController.hasClients) {

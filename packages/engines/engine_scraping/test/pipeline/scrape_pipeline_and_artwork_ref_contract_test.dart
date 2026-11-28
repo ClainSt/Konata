@@ -144,7 +144,9 @@ void main() {
         await repo.upsertMediaSource(actualSource);
 
         var failTmdbTransient = false;
+        var tmdbRequests = 0;
         final mockHttp = MockClient((request) async {
+          if (request.url.host.contains('themoviedb.org')) tmdbRequests++;
           if (failTmdbTransient) {
             throw const SocketException('模拟上游临时断网');
           }
@@ -402,6 +404,48 @@ void main() {
         final afterTransient = await repo.findWorkById(persisted.id);
         expect(afterTransient?.scrapeStatus, ScrapeStatus.matched);
         expect(afterTransient?.tmdbId, 209867);
+
+        // 新媒体源没有凭证时不请求 TMDB，也不能将显式目录 ID 当成 404 清除。
+        failTmdbTransient = false;
+        final before = tmdbRequests;
+        final offlineRoot = Directory(p.join(tempDir.path, 'bangumi_only'))
+          ..createSync();
+        final explicitDir = Directory(
+          p.join(offlineRoot.path, 'Sousou no Frieren (2023) {tmdb-209867}'),
+        )..createSync();
+        File(
+          p.join(explicitDir.path, '[Group] Sousou no Frieren - 01.mkv'),
+        ).writeAsBytesSync([1, 2, 3]);
+        final offlineSource = MediaSource(
+          id: 'src_without_tmdb',
+          kind: MediaSourceKind.local,
+          label: 'Bangumi',
+          location: offlineRoot.path,
+        );
+        await repo.upsertMediaSource(offlineSource);
+        final offlineHttp = TmdbHttpClient(
+          config: const KonataNetworkConfig(),
+          scheduler: PriorityHttpScheduler(maxRetries: 0),
+          httpClient: mockHttp,
+          maxTransientTransportRetries: 0,
+        );
+        final offline = ScrapePipeline(
+          repository: repo,
+          tmdbService: TmdbService(httpClient: offlineHttp),
+          bangumiService: BangumiService(httpClient: offlineHttp),
+          gatewayBuilder: (s) async =>
+              TestLocalSourceGateway(rootPath: s.location),
+          computeWorker: const ScrapeComputeWorker(useIsolate: false),
+        );
+        final result = await offline.scanAndScrapeSource(offlineSource);
+        expect(result.phase, ScrapePhase.completed);
+        expect(tmdbRequests, before);
+        final variants = await repo.getVariantsBySource(offlineSource.id);
+        expect(variants, hasLength(1));
+        final imported = await repo.findWorkById(variants.single.workId);
+        expect(imported?.folderTmdbHint, 209867);
+        expect(imported?.bangumiId, 400602);
+        expect(imported?.tmdbId, isNull);
       },
     );
 

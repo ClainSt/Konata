@@ -110,10 +110,18 @@ class _KonataCapsuleIconButtonState extends State<KonataCapsuleIconButton> {
           onTap: widget.onTap,
           onLongPress: widget.onLongPress,
           child: AnimatedScale(
-            scale: _pressed ? 0.90 : 1.0,
-            duration: KonataTheme.capsuleSlideDuration,
+            scale: _pressed && !KonataTheme.reduceMotion(context) ? 0.96 : 1.0,
+            duration: KonataTheme.motionDuration(
+              context,
+              KonataTheme.capsuleSlideDuration,
+            ),
+            curve: KonataTheme.interactionCurve,
             child: AnimatedContainer(
-              duration: KonataTheme.motionFast,
+              duration: KonataTheme.motionDuration(
+                context,
+                KonataTheme.motionFast,
+              ),
+              curve: KonataTheme.interactionCurve,
               width: widget.fixedSize,
               height: widget.fixedSize,
               padding: widget.padding,

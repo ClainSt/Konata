@@ -1,11 +1,13 @@
 import 'dart:async';
+import 'dart:developer' show Timeline;
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
-import 'dart:ui' show FrameTiming;
+import 'dart:ui' show FramePhase, FrameTiming;
 
 import 'package:feature_library/feature_library.dart';
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart' show kProfileMode, kReleaseMode;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -168,8 +170,11 @@ void main() {
         'decoded_entries': imageCache.currentSize,
         'decoded_bytes': imageCache.currentSizeBytes,
         'live_images': imageCache.liveImageCount,
+        'pending_images': imageCache.pendingImageCount,
       };
       for (var i = 0; i < 5; i++) {
+        final refreshHz = view.display.refreshRate;
+        final cacheBefore = cacheSnapshot();
         final frames = <FrameTiming>[];
         void record(List<FrameTiming> timings) => frames.addAll(timings);
         var peakRss = ProcessInfo.currentRss;
@@ -182,11 +187,16 @@ void main() {
         final watch = Stopwatch()..start();
         int elapsedUs;
         int cpuUs;
+        final scrollStartUs = Timeline.now;
+        late final int scrollEndUs;
+        late final Map<String, int> cacheAfterScroll;
         try {
           await scrollCycle();
+          scrollEndUs = Timeline.now;
           watch.stop();
           elapsedUs = watch.elapsedMicroseconds;
           cpuUs = _processCpuMicros() - cpuStart;
+          cacheAfterScroll = cacheSnapshot();
           final rss = ProcessInfo.currentRss;
           if (rss > peakRss) peakRss = rss;
           // 真机帧时间批量回传，等待尾批而不计入负载耗时。
@@ -196,6 +206,16 @@ void main() {
           binding.removeTimingsCallback(record);
         }
         expect(frames, isNotEmpty);
+        // 只用与引擎同一单调时钟的帧起点切分滚动和尾批等待，保留完整旧样本供历史比较。
+        final scrollFrames = frames
+            .where((frame) {
+              final vsync = frame.timestampInMicroseconds(
+                FramePhase.vsyncStart,
+              );
+              return vsync >= scrollStartUs && vsync < scrollEndUs;
+            })
+            .toList(growable: false);
+        expect(scrollFrames.length, greaterThan(0), reason: '滚动帧与单调时钟边界无法对齐');
         expect(cpuUs, greaterThan(0));
         expect(peakRss, greaterThan(0));
         final sample = <String, Object>{
@@ -203,6 +223,22 @@ void main() {
           'cpu_us': cpuUs,
           'observed_peak_rss_bytes': peakRss,
           'frame_count': frames.length,
+          'refresh_hz': refreshHz,
+          'refresh_hz_after': view.display.refreshRate,
+          'scroll_start_us': scrollStartUs,
+          'scroll_end_us': scrollEndUs,
+          'scroll_frame_count': scrollFrames.length,
+          'cache_before_scroll': cacheBefore,
+          'cache_after_scroll': cacheAfterScroll,
+          'cache_after_tail': cacheSnapshot(),
+          'vsync_overhead_us': [
+            for (final f in frames) f.vsyncOverhead.inMicroseconds,
+          ],
+          'total_span_us': [for (final f in frames) f.totalSpan.inMicroseconds],
+          'vsync_start_us': [
+            for (final f in frames)
+              f.timestampInMicroseconds(FramePhase.vsyncStart),
+          ],
           'build_us': [for (final f in frames) f.buildDuration.inMicroseconds],
           'raster_us': [
             for (final f in frames) f.rasterDuration.inMicroseconds,
@@ -237,12 +273,25 @@ void main() {
         }
         samples.add(sample);
       }
+      // 独立采集主导航，保留海报墙五轮原始样本及全部既有字段。
+      final navigationSamples = extended
+          ? (landing: <Map<String, Object>>[], full: <Map<String, Object>>[])
+          : await _sampleMainNavigation(tester, binding);
       binding.reportData = {
+        'navigation_samples': navigationSamples.landing,
+        'navigation_full_samples': navigationSamples.full,
         'work_count': count,
         'cover_count': covers.length,
         if (extended) 'cover_width': coverWidth,
         if (extended) 'cover_height': coverHeight,
         'platform': platform.name,
+        'build_mode': kProfileMode
+            ? 'profile'
+            : kReleaseMode
+            ? 'release'
+            : 'debug',
+        'physical_size': [view.physicalSize.width, view.physicalSize.height],
+        'device_pixel_ratio': view.devicePixelRatio,
         'samples': samples,
       };
     } finally {
@@ -252,6 +301,160 @@ void main() {
       await root.delete(recursive: true);
     }
   });
+}
+
+/// 同时记录滑块落位和完整图形动作，避免截断800毫秒的专属动画。
+Future<({List<Map<String, Object>> landing, List<Map<String, Object>> full})>
+_sampleMainNavigation(
+  WidgetTester tester,
+  IntegrationTestWidgetsFlutterBinding binding,
+) async {
+  final shellFinder = find.byType(KonataAdaptiveShell);
+  expect(shellFinder, findsOneWidget);
+  final mobile = find.byType(CapsuleNavigation).evaluate().isNotEmpty;
+  final prefix = mobile ? 'capsule_nav_' : 'desktop_nav_';
+  final indicator = find.byKey(
+    ValueKey(mobile ? 'capsule_nav_selection' : 'top_nav_fluid_indicator'),
+  );
+  const ids = ['sources', 'history', 'settings', 'library'];
+  final view = binding.platformDispatcher.views.first;
+
+  Animation<double> glyphAnimation(String id) {
+    final art = find.byKey(ValueKey('nav_glyph_art_$id'));
+    expect(art, findsOneWidget);
+    Animation<double>? animation;
+    tester.element(art).visitAncestorElements((element) {
+      final widget = element.widget;
+      if (widget is AnimatedBuilder && widget.animation is Animation<double>) {
+        animation = widget.animation as Animation<double>;
+        return false;
+      }
+      return true;
+    });
+    expect(animation, isNotNull, reason: '导航图形缺少独立动画 $id');
+    return animation!;
+  }
+
+  Future<({String id, int startUs, int endUs, int fullEndUs})> switchTo(
+    String id,
+  ) async {
+    final target = find.byKey(ValueKey('$prefix$id'));
+    expect(target.hitTestable(), findsOneWidget);
+    final before = tester.widget<KonataAdaptiveShell>(shellFinder);
+    expect(before.navItems[before.selectedIndex].id, isNot(id));
+    final startUs = Timeline.now;
+    await tester.tap(target);
+    await tester.pump();
+    final gesture = glyphAnimation(id);
+    expect(gesture.value, lessThan(1.0), reason: '专属动作未触发 $id');
+    final watch = Stopwatch()..start();
+    bool settled() {
+      final shell = tester.widget<KonataAdaptiveShell>(shellFinder);
+      if (shell.navItems[shell.selectedIndex].id != id ||
+          indicator.evaluate().length != 1) {
+        return false;
+      }
+      final a = tester.getRect(indicator);
+      final b = tester.getRect(target);
+      return (a.center - b.center).distance < .1 &&
+          (a.width - b.width).abs() < .1 &&
+          (a.height - b.height).abs() < .1;
+    }
+
+    while (!settled() && watch.elapsed < const Duration(seconds: 5)) {
+      await tester.pump(const Duration(milliseconds: 8));
+    }
+    expect(settled(), isTrue, reason: '主导航未确认落位 $id');
+    await tester.pump();
+    final endUs = Timeline.now;
+    while (!gesture.isCompleted && watch.elapsed < const Duration(seconds: 5)) {
+      await tester.pump(const Duration(milliseconds: 8));
+    }
+    expect(gesture.isCompleted, isTrue, reason: '专属动作未完成 $id');
+    await tester.pump();
+    final fullEndUs = Timeline.now;
+    // 在计时区间外验证当前选中图形定格、其他图形完全复位。
+    for (final item in ids) {
+      final motion = glyphAnimation(item);
+      expect(motion.value, item == id ? 1.0 : 0.0, reason: '图形选中结束态不一致 $item');
+      expect(motion.status.isAnimating, isFalse);
+    }
+    expect(endUs, greaterThan(startUs));
+    expect(fullEndUs, greaterThanOrEqualTo(endUs));
+    expect(tester.takeException(), isNull);
+    return (id: id, startUs: startUs, endUs: endUs, fullEndUs: fullEndUs);
+  }
+
+  for (final id in ids) {
+    await switchTo(id);
+  }
+  await Future<void>.delayed(const Duration(milliseconds: 1200));
+  final landing = <Map<String, Object>>[];
+  final full = <Map<String, Object>>[];
+  for (var i = 0; i < 5; i++) {
+    final frames = <FrameTiming>[];
+    void record(List<FrameTiming> timings) => frames.addAll(timings);
+    final ranges = <({String id, int startUs, int endUs, int fullEndUs})>[];
+    final refresh = view.display.refreshRate;
+    binding.addTimingsCallback(record);
+    try {
+      for (final id in ids) {
+        ranges.add(await switchTo(id));
+      }
+      // 批量回传等待只负责收齐引擎帧统计，不计入切换时间。
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+    } finally {
+      binding.removeTimingsCallback(record);
+    }
+    int startOf(FrameTiming frame) =>
+        frame.timestampInMicroseconds(FramePhase.vsyncStart);
+    Map<String, Object> sample({required bool includeFull}) {
+      final active = frames
+          .where((frame) {
+            final vsync = startOf(frame);
+            return ranges.any(
+              (r) =>
+                  vsync >= r.startUs &&
+                  vsync < (includeFull ? r.fullEndUs : r.endUs),
+            );
+          })
+          .toList(growable: false);
+      final transitions = <Map<String, Object>>[];
+      for (final range in ranges) {
+        final end = includeFull ? range.fullEndUs : range.endUs;
+        final count = active.where((frame) {
+          final vsync = startOf(frame);
+          return vsync >= range.startUs && vsync < end;
+        }).length;
+        expect(count, greaterThan(0), reason: '导航帧与单调时钟未对齐');
+        transitions.add({
+          'target': range.id,
+          'start_us': range.startUs,
+          'end_us': end,
+          'elapsed_us': end - range.startUs,
+          'frame_count': count,
+        });
+      }
+      return {
+        'round': i + 1,
+        'refresh_hz': refresh,
+        'refresh_hz_after': view.display.refreshRate,
+        'frame_count': active.length,
+        'transitions': transitions,
+        'build_us': [for (final f in active) f.buildDuration.inMicroseconds],
+        'raster_us': [for (final f in active) f.rasterDuration.inMicroseconds],
+        'total_span_us': [for (final f in active) f.totalSpan.inMicroseconds],
+        'vsync_overhead_us': [
+          for (final f in active) f.vsyncOverhead.inMicroseconds,
+        ],
+        'vsync_start_us': [for (final f in active) startOf(f)],
+      };
+    }
+
+    landing.add(sample(includeFull: false));
+    full.add(sample(includeFull: true));
+  }
+  return (landing: landing, full: full);
 }
 
 /// 读取进程累计内核与用户态处理器时间，避免把等待时间当作 CPU 时间。

@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:konata_contracts/konata_contracts.dart'
-    show EpisodeTitleFormatter;
+    show EpisodeTitleFormatter, MediaSourceLocation;
 import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
 
@@ -214,7 +214,11 @@ final class MainEpisodeFrameBackfillService {
           ? sourcesById[firstVariant.sourceId]
           : null;
       final isRemote =
-          firstSource != null && firstSource.kind != MediaSourceKind.local;
+          firstSource != null &&
+          !MediaSourceLocation.usesDirectPath(
+            firstSource.kind,
+            firstSource.location,
+          );
       final maxEpisodes = isRemote
           ? _maxRemoteAutoEpisodes
           : _maxLocalAutoEpisodes;

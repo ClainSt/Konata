@@ -18,17 +18,26 @@ class TmdbService {
     required KonataHttpClientPort httpClient,
     this._artworkCache,
     bool enableSessionCache = false,
+    this.allowOfflineReplay = false,
   }) : _http = httpClient,
        _alwaysMemoize = enableSessionCache;
 
   final KonataHttpClientPort _http;
   final ArtworkCacheStore? _artworkCache;
   final bool _alwaysMemoize;
+
+  /// 仅评测专用离线重放传输端启用；该传输端必须拒绝无凭证的真实回源。
+  final bool allowOfflineReplay;
   static const int _maxMemoEntries = 320;
   static const String _tmdbBucketKey = 'tmdb';
   static final RegExp _windowsAbsPathPattern = RegExp(r'^[a-zA-Z]:[/\\]');
   final Map<String, Future<Object?>> _memo = {};
   int _sessionCacheDepth = 0;
+
+  /// 是否可读取元数据（配置了凭证，或评测专用传输端允许离线重放）。
+  bool get isConfigured =>
+      allowOfflineReplay ||
+      _http.config.credentialKind != TmdbCredentialKind.none;
 
   /// 当前是否处于批量刮削会话缓存窗口内。
   bool get isSessionCacheActive => _alwaysMemoize || _sessionCacheDepth > 0;
@@ -773,6 +782,7 @@ class TmdbService {
     Map<String, String> query, {
     required RequestPriority priority,
   }) async {
+    if (!isConfigured) return null;
     final primaryBase = Uri.parse('${TmdbNetworkConfig.defaultApiBase}$path');
     final finalQuery = <String, String>{
       ...primaryBase.queryParameters,

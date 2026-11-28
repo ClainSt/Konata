@@ -281,7 +281,10 @@ class ScrapePipeline {
             source,
             gateway,
             scanRoots: effectiveRoots,
-            detectLocalCovers: source.kind == MediaSourceKind.local,
+            detectLocalCovers: MediaSourceLocation.usesDirectPath(
+              source.kind,
+              source.location,
+            ),
             snapshotKey: snapshotKey,
             previousSnapshot: previous,
             onCheckpoint: store?.save,
@@ -293,7 +296,10 @@ class ScrapePipeline {
         return _scanner.scan(
           gateway,
           scanRoots: effectiveRoots,
-          detectLocalCovers: source.kind == MediaSourceKind.local,
+          detectLocalCovers: MediaSourceLocation.usesDirectPath(
+            source.kind,
+            source.location,
+          ),
           profileOverride: DirectoryScanProfile.forSourceKind(source.kind),
           sourceId: snapshotKey,
           previousSnapshot: previous,
@@ -389,7 +395,7 @@ class ScrapePipeline {
       }
 
       final localCoverAbsByFolder = <String, String>{};
-      if (source.kind == MediaSourceKind.local &&
+      if (MediaSourceLocation.usesDirectPath(source.kind, source.location) &&
           scanResult.localCoverByFolder.isNotEmpty) {
         for (final entry in scanResult.localCoverByFolder.entries) {
           final segments = entry.value
@@ -1106,7 +1112,7 @@ class ScrapePipeline {
 
     // 阶段 2：显式文件夹 `[tmdbid=xxx]` / `.nfo` 精确直连通道（含首选 404 跨类型重试与 Bangumi 补充封面）。
     var effectiveFolder = folder;
-    if (folder.explicitTmdbId != null) {
+    if (_tmdbService.isConfigured && folder.explicitTmdbId != null) {
       final detail = await _candidateFetcher.fetchExplicitDetail(
         folder,
         onNetworkError: recordTmdbError,
@@ -1326,7 +1332,8 @@ class ScrapePipeline {
     // 既有 Bangumi 单源作品在次轮扫描尝试升级补齐 TMDB 时：
     // 若常规关键词重评因目录名宽泛未能 autoBind，优先按已确认的 Bangumi ID 唯一离线映射直连升级 TMDB；
     // 若仍无法升级，则绝不将已匹配的 Bangumi 作品降级抹空为 needsReview。
-    if (tmdbNetworkError == null &&
+    if (_tmdbService.isConfigured &&
+        tmdbNetworkError == null &&
         existing != null &&
         !existing.metadataLocked &&
         existing.tmdbId == null &&
@@ -1417,7 +1424,7 @@ class ScrapePipeline {
     }
 
     // 若本次因 TMDB 网络异常未能获取候选，但本地已存在成功匹配的旧记录，保留既有元数据并同步分集文件。
-    if (tmdbNetworkError != null &&
+    if ((!_tmdbService.isConfigured || tmdbNetworkError != null) &&
         existing != null &&
         existing.scrapeStatus == ScrapeStatus.matched) {
       await scanContext.persistMutex.synchronized(() async {
@@ -2988,7 +2995,7 @@ class ScrapePipeline {
     );
 
     final explicitId = existing.folderTmdbHint ?? folder.explicitTmdbId;
-    if (explicitId != null) {
+    if (_tmdbService.isConfigured && explicitId != null) {
       final explicitFolder = folder.explicitTmdbId != null
           ? folder
           : GroupedWorkFolder(
@@ -3298,7 +3305,7 @@ class ScrapePipeline {
 
     // 阶段 1：显式目录 `{tmdb-N}` / `[tmdbid=N]` 优先高优直连。
     var effectiveFolder = folder;
-    if (folder.explicitTmdbId != null) {
+    if (_tmdbService.isConfigured && folder.explicitTmdbId != null) {
       TmdbWorkDetail? explicitDetail;
       try {
         explicitDetail = await _interactiveCandidateFetcher.fetchExplicitDetail(

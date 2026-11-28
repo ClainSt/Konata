@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_audio/feature_player_audio.dart';
 import 'package:flutter/foundation.dart';
@@ -820,6 +822,79 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     },
   );
 
+  test('桌面音频小窗等待宿主确认，进入失败后恢复宿主', () async {
+    final host = SpyHostWindowPort()..enterMiniGate = Completer<void>();
+    final h = createHarness(windowPort: host);
+    addTearDown(() async {
+      h.controller.dispose();
+      await h.db.close();
+    });
+    final entering = h.controller.setDesktopMiniWindow(true);
+    final confirmedBeforeReturn = h.controller.snapshot.isDesktopMiniWindow;
+    final layoutBeforeReturn = h.controller.snapshot.layoutDesktopMiniWindow;
+    host.enterMiniGate!.complete();
+    await entering;
+    expect(confirmedBeforeReturn, isFalse);
+    expect(layoutBeforeReturn, isTrue);
+    expect(h.controller.snapshot.isDesktopMiniWindow, isTrue);
+    await h.controller.setDesktopMiniWindow(false);
+    host.failEnterMiniAfterApplied = true;
+    await expectLater(
+      h.controller.setDesktopMiniWindow(true),
+      throwsStateError,
+    );
+    expect(host.desktopMiniMode, isFalse);
+    expect(h.controller.snapshot.isDesktopMiniWindow, isFalse);
+    expect(h.controller.snapshot.layoutDesktopMiniWindow, isFalse);
+    host.failExitMini = true;
+    await expectLater(
+      h.controller.setDesktopMiniWindow(true),
+      throwsStateError,
+    );
+    expect(host.desktopMiniMode, isTrue);
+    expect(h.controller.snapshot.isDesktopMiniWindow, isFalse);
+    expect(h.controller.snapshot.layoutDesktopMiniWindow, isTrue);
+    await expectLater(
+      h.controller.setDesktopMiniWindow(true),
+      throwsStateError,
+    );
+    await expectLater(h.controller.stopAndClose(), throwsStateError);
+    host.failExitMini = false;
+    await h.controller.setDesktopMiniWindow(false);
+    expect(host.desktopMiniMode, isFalse);
+    expect(h.controller.snapshot.layoutDesktopMiniWindow, isFalse);
+  });
+
+  test('音频缩窗期间关闭优先，恢复窗口后只释放一次旧会话', () async {
+    final host = SpyHostWindowPort()..enterMiniGate = Completer<void>();
+    final h = createHarness(windowPort: host);
+    addTearDown(() async {
+      h.controller.dispose();
+      await h.db.close();
+    });
+    await h.controller.playCdCollection(
+      work: makeTestWork(),
+      variants: [
+        makeTestCdVariant(id: 'v1', relativePath: 'CD/01. First Song.flac'),
+      ],
+      sources: [makeTestSource()],
+    );
+    final mpv = h.clients.single;
+    final entering = h.controller.setDesktopMiniWindow(true);
+    final closing = h.controller.stopAndClose();
+    final secondClose = h.controller.stopAndClose();
+    final all = Future.wait([entering, closing, secondClose]);
+    final remainedActive = h.controller.activeListenable.value;
+    host.enterMiniGate!.complete();
+    await all;
+    expect(remainedActive, isTrue);
+    expect(host.desktopMiniMode, isFalse);
+    expect(host.exitMiniCount, 1);
+    expect(h.controller.snapshot.layoutDesktopMiniWindow, isFalse);
+    expect(h.controller.activeListenable.value, isFalse);
+    expect(mpv.isDisposed, isTrue);
+  });
+
   test('桌面音频小窗失败时回滚状态，保留原播放会话并允许重试', () async {
     final host = SpyHostWindowPort();
     final h = createHarness(windowPort: host);
@@ -1273,12 +1348,10 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     await tester.pump();
 
     // 1. 外部传入浅色主题时，背景基底仍锁定恒定深邃暗光域，绝不漂白成浅灰底墙。
-    final backdrop = tester.widget<AnimatedContainer>(
+    final backdrop = tester.widget<ColoredBox>(
       find.byKey(const ValueKey('salt_audio_aurora_backdrop')),
     );
-    final bgColor = (backdrop.decoration as BoxDecoration?)?.color;
-    expect(bgColor, isNotNull);
-    expect(bgColor!.computeLuminance(), lessThan(0.04));
+    expect(backdrop.color.computeLuminance(), lessThan(0.04));
 
     // 2. 封面默认关闭硬白边，水面倒影具备高斯模糊层。
     final coverArt = tester.widget<AudioCoverArtworkView>(

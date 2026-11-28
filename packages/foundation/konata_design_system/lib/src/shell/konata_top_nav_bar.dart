@@ -288,7 +288,7 @@ class _ExpandableSearchBox extends StatelessWidget {
       constraints: BoxConstraints(maxWidth: expandedWidth),
       child: AnimatedContainer(
         duration: KonataTheme.navSliderDuration,
-        curve: Curves.easeOutCubic,
+        curve: KonataTheme.interactionCurve,
         width: targetWidth,
         height: 32,
         decoration: BoxDecoration(

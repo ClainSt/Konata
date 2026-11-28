@@ -14,10 +14,7 @@ import 'scan_thumbnail_scheduler.dart';
 /// 单次高清扫图内存流式拉取句柄（支持取消令牌即时中止并安全释放上游连接）。
 final class ScanImageLoadHandle {
   /// 创建流式加载句柄。
-  ScanImageLoadHandle({
-    required this.future,
-    required this._onCancel,
-  });
+  ScanImageLoadHandle({required this.future, required this._onCancel});
 
   /// 解析完成后的原始图像字节流；若已被取消则返回 `null`。
   final Future<Uint8List?> future;
@@ -454,7 +451,9 @@ final class ScanLightboxLoader {
     required MediaVariant variant,
     required MediaSourceView source,
   }) async {
-    if (source.kind != MediaSourceKind.local) return null;
+    if (!MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
+      return null;
+    }
     final relSegments = variant.relativePath
         .split(RegExp(r'[/\\]+'))
         .where((s) => s.isNotEmpty && s != '.' && s != '..')

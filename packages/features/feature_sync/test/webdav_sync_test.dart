@@ -24,6 +24,7 @@ final class _InMemoryWebDavServer {
   bool denyWrites = false;
   bool denyDirectoryCreation = false;
   bool rejectConditionalOverwrite = false;
+  bool rejectProbeDelete = false;
   bool rejectExistingShardsWith405 = false;
   Completer<void>? manifestBarrier;
   int waitingManifestPuts = 0;
@@ -93,6 +94,12 @@ final class _InMemoryWebDavServer {
     }
 
     if (method == 'DELETE') {
+      if (rejectProbeDelete && path.contains('konata-probe-')) {
+        return http.StreamedResponse(
+          Stream<List<int>>.value(const <int>[]),
+          403,
+        );
+      }
       files.remove(path);
       return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 204);
     }
@@ -367,6 +374,30 @@ void main() {
       );
       expect(server.files, isEmpty);
       expect(server.countRequests('PUT', pathContains: 'manifest.json'), 0);
+    });
+
+    test('清理失败不得覆盖条件写入的原始错误', () async {
+      server.rejectConditionalOverwrite = true;
+      server.rejectProbeDelete = true;
+      await expectLater(
+        coordinatorA.testConnection(webDavConfig),
+        throwsA(
+          isA<WebDavSyncException>()
+              .having((e) => e.statusCode, 'status', 501)
+              .having((e) => e.message, 'message', contains('HTTP 403')),
+        ),
+      );
+      expect(server.countRequests('PUT', pathContains: 'manifest.json'), 0);
+    });
+
+    test('单独清理失败仍报告错误', () async {
+      server.rejectProbeDelete = true;
+      await expectLater(
+        coordinatorA.testConnection(webDavConfig),
+        throwsA(
+          isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 403),
+        ),
+      );
     });
 
     test('目录已存在时核实 405，目录无法创建时不得继续上传', () async {

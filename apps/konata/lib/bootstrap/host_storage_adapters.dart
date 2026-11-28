@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:android_file_picker/android_file_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart'
@@ -73,6 +74,13 @@ final class HostFilePickerAdapter implements FilePickerPort, BackupFilePort {
   Future<String?> pickDirectory({String? dialogTitle}) async {
     final uri = await FilePicker.pickDirectory(
       dialogTitle: dialogTitle,
+      androidOptions: const FilePickerAndroidOptions(
+        safOptions: AndroidSAFOptions(
+          grant: AndroidSAFGrant.lifetime,
+          accessMode: AndroidSAFAccessMode.readOnly,
+          copyToCache: false,
+        ),
+      ),
       windowsOptions: _windowsPickerOptions,
     );
     if (uri == null) return null;

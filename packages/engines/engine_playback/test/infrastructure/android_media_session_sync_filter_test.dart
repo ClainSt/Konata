@@ -4,6 +4,25 @@ import 'package:engine_playback/engine_playback.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('曲名中的分隔符不应造成不同元数据被误判相同', () {
+    final filter = AndroidMediaSessionSyncFilter();
+    Map<String, Object?>? send(String title, String artist) =>
+        filter.buildPayloadIfChanged(
+          trackId: 'id',
+          title: title,
+          artist: artist,
+          album: '',
+          durationSeconds: 60,
+          positionSeconds: 1,
+          isPlaying: true,
+          coverKey: '',
+          nowOverride: DateTime.utc(2026),
+        );
+    expect(send('A|B', 'C'), isNotNull);
+    expect(send('A', 'B|C'), isNotNull);
+    expect(send('A', 'B|C'), isNull);
+  });
+
   test('封面按当前资源键失效，切回原曲重新发送且同键进度不重复发送', () {
     final filter = AndroidMediaSessionSyncFilter();
     final bytesA = Uint8List.fromList([1, 2, 3]);

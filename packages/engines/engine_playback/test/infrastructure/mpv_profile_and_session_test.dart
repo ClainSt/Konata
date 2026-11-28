@@ -102,6 +102,43 @@ void main() {
       expect(audioClient.options['gapless-audio'], equals('weak'));
     });
 
+    test('远程音视频缓冲不足时暂停而非连续欠载，会话复用按媒体源复位', () {
+      const config = PlaybackQualityConfig();
+      for (final windows in [true, false]) {
+        for (final remote in [true, false]) {
+          final video = FakeLibMpvClient();
+          final audio = FakeLibMpvClient();
+          MpvQualityProfile.applyPreInitVideoOptions(
+            video,
+            config: config,
+            mpvConfigDir: tempRoot,
+            isRemoteStream: remote,
+            isWindowsOverride: windows,
+            isAndroidOverride: !windows,
+          );
+          MpvQualityProfile.applyPreInitAudioOptions(
+            audio,
+            config: config,
+            mpvConfigDir: tempRoot,
+            isRemoteStream: remote,
+            isWindowsOverride: windows,
+          );
+          for (final client in [video, audio]) {
+            expect(client.options['cache-pause'], remote ? 'yes' : 'no');
+            expect(client.options['cache-pause-initial'], 'no');
+            MpvQualityProfile.applyRuntimeStreamProfile(
+              client,
+              isRemoteStream: !remote,
+              isAudio: identical(client, audio),
+              config: config,
+              isAndroidOverride: !windows,
+            );
+            expect(client.boolProps['cache-pause'], !remote);
+          }
+        }
+      }
+    });
+
     test('移动端视频与纯音频前置配置规避 soxr，字幕样式热更新精准写入属性', () {
       final mpvDir = Directory(p.join(tempRoot.path, 'android_mpv'))
         ..createSync(recursive: true);
@@ -241,6 +278,146 @@ void main() {
         );
       },
     );
+
+    test('关闭时在途 Android 表面事件不得重新挂载原生输出', () async {
+      final client = FakeLibMpvClient();
+      final surface = FakeAndroidVideoSurfacePort(
+        const AndroidSurfaceDescriptor(
+          wid: 88,
+          width: 1920,
+          height: 1080,
+          hdrPeak: 0,
+        ),
+      );
+      addTearDown(surface.dispose);
+      final session = EmbeddedMpvSession(
+        storageRoot: PortableStorageRootService(
+          overrideRootPath: tempRoot.path,
+        ),
+        streamBridge: FakeLocalStreamBridge(),
+        clientFactory: () => client,
+        isWindowsOverride: false,
+        isAndroidOverride: true,
+        androidSurfacePort: surface,
+      );
+      addTearDown(session.dispose);
+      await session.initializeAndLoad(
+        request: const EmbeddedVideoLoadRequest(
+          workId: 'w_close_surface',
+          variant: MediaVariantRecord(
+            id: VariantId.trusted('v_close_surface'),
+            workId: WorkId.trusted('w_close_surface'),
+            sourceId: SourceId.trusted('s_close_surface'),
+            relativePath: '01.mkv',
+            fileName: '01.mkv',
+            fileSize: 2048,
+          ),
+        ),
+        qualityConfig: const PlaybackQualityConfig(),
+      );
+      expect(client.stringProps['wid'], '88');
+      surface.pushDescriptor(
+        const AndroidSurfaceDescriptor(
+          wid: 88,
+          width: 640,
+          height: 360,
+          hdrPeak: 0,
+        ),
+      );
+      session.silenceAndDetachForClose();
+      surface.pushDescriptor(
+        const AndroidSurfaceDescriptor(
+          wid: 99,
+          width: 960,
+          height: 540,
+          hdrPeak: 0,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(client.stringProps['wid'], '0');
+      expect(client.stringProps['vo'], 'null');
+      expect(client.boolProps['mute'], isTrue);
+    });
+
+    test('原生异步尺寸请求合并、失败重试、表面替换及关闭顺序', () async {
+      final client = _GatedAsyncMpvClient();
+      AndroidSurfaceDescriptor descriptor(int wid, int width) =>
+          AndroidSurfaceDescriptor(
+            wid: wid,
+            width: width,
+            height: 360,
+            hdrPeak: 0,
+          );
+      final surface = FakeAndroidVideoSurfacePort(descriptor(88, 1920));
+      final session = EmbeddedMpvSession(
+        storageRoot: PortableStorageRootService(
+          overrideRootPath: tempRoot.path,
+        ),
+        streamBridge: FakeLocalStreamBridge(),
+        clientFactory: () => client,
+        isWindowsOverride: false,
+        isAndroidOverride: true,
+        androidSurfacePort: surface,
+      );
+      addTearDown(() async {
+        client.autoComplete = true;
+        for (final ack in client.acks) {
+          if (!ack.isCompleted) ack.complete(0);
+        }
+        await session.dispose();
+        await surface.dispose();
+      });
+      await session.initializeAndLoad(
+        request: const EmbeddedVideoLoadRequest(
+          workId: 'w_async_resize',
+          variant: MediaVariantRecord(
+            id: VariantId.trusted('v_async_resize'),
+            workId: WorkId.trusted('w_async_resize'),
+            sourceId: SourceId.trusted('s_async_resize'),
+            relativePath: '01.mkv',
+            fileName: '01.mkv',
+            fileSize: 2048,
+          ),
+        ),
+        qualityConfig: const PlaybackQualityConfig(),
+      );
+      Future<void> flush() => Future<void>.delayed(Duration.zero);
+      surface.pushDescriptor(descriptor(88, 640));
+      await flush();
+      expect(client.sizes, ['640x360']);
+      for (final width in [650, 660, 680]) {
+        surface.pushDescriptor(descriptor(88, width));
+      }
+      await flush();
+      expect(client.sizes, ['640x360']);
+      client.acks[0].complete(0);
+      await flush();
+      expect(client.sizes, ['640x360', '680x360']);
+      client.acks[1].complete(MpvError.propertyNotFound);
+      await flush();
+      surface.pushDescriptor(descriptor(88, 680));
+      await flush();
+      expect(client.sizes, ['640x360', '680x360', '680x360']);
+      surface.pushDescriptor(null);
+      surface.pushDescriptor(descriptor(99, 960));
+      await flush();
+      expect(client.stringProps['wid'], '88');
+      client.acks[2].complete(0);
+      await flush();
+      expect(client.stringProps['wid'], '99');
+      expect(client.stringProps['android-surface-size'], '960x360');
+      expect(surface.releasedWids, contains(88));
+      surface.pushDescriptor(descriptor(99, 1024));
+      await flush();
+      expect(client.sizes.last, '1024x360');
+      session.silenceAndDetachForClose();
+      client.acks[3].complete(0);
+      surface.pushDescriptor(descriptor(100, 1280));
+      await flush();
+      expect(client.stringProps['wid'], '0');
+      expect(client.stringProps['vo'], 'null');
+      expect(client.sizes, hasLength(4));
+    });
 
     test('注入宿主 Android 表面端口在连续播放会话之间保持可复用', () async {
       final storage = PortableStorageRootService(
@@ -408,4 +585,25 @@ void main() {
       expect(receivedPositions, equals([58.25]));
     });
   });
+}
+
+class _GatedAsyncMpvClient extends FakeLibMpvClient
+    implements LibMpvAsyncProperties {
+  final sizes = <String>[];
+  final acks = <Completer<int>>[];
+  bool autoComplete = false;
+
+  @override
+  Future<int> setPropertyStringAsync(String name, String value) async {
+    sizes.add(value);
+    final ack = Completer<int>();
+    acks.add(ack);
+    if (autoComplete) ack.complete(0);
+    final rc = await ack.future;
+    return rc >= 0 ? setPropertyString(name, value) : rc;
+  }
+
+  @override
+  Future<String?> getPropertyStringAsync(String name) async =>
+      getPropertyString(name);
 }

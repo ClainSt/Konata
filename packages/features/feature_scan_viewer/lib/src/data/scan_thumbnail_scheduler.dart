@@ -342,7 +342,8 @@ final class ScanThumbnailScheduler {
       }
 
       final source = sourcesById[v.sourceId];
-      if (source != null && source.kind == MediaSourceKind.local) {
+      if (source != null &&
+          MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
         final relSegments = v.relativePath
             .split(RegExp(r'[/\\]+'))
             .where((s) => s.isNotEmpty && s != '.' && s != '..')

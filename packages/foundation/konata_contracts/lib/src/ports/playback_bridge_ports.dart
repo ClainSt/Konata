@@ -1,5 +1,8 @@
 import '../value_objects/ids.dart';
 
+/// 云端字幕子集化的默认服务地址，业务设置与备份迁移共用。
+const defaultFontSubsetEndpoint = 'https://font.anibt.net/api/subset';
+
 /// 音频舞台向歌词模块传递的不可变曲目检索描述（严禁跨包传递重型数据库行或 UI 对象）。
 final class LyricTrackQuery {
   /// 创建歌词检索曲目描述。
@@ -167,7 +170,7 @@ final class NoopPlaybackHostWindowPort implements PlaybackHostWindowPort {
 /// Android 原生音频焦点管理抽象端口（纯 Dart 契约，由宿主按平台注入）。
 abstract interface class AndroidAudioFocusPort {
   /// 请求媒体播放音频焦点并绑定失去/闪避/恢复回调。
-  Future<void> requestAudioFocus({
+  Future<bool> requestAudioFocus({
     void Function()? onLoss,
     void Function()? onDuck,
     void Function()? onGain,
@@ -186,11 +189,11 @@ final class NoopAndroidAudioFocusPort implements AndroidAudioFocusPort {
   const NoopAndroidAudioFocusPort();
 
   @override
-  Future<void> requestAudioFocus({
+  Future<bool> requestAudioFocus({
     void Function()? onLoss,
     void Function()? onDuck,
     void Function()? onGain,
-  }) async {}
+  }) async => true;
 
   @override
   Future<void> abandonAudioFocus() async {}

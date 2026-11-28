@@ -490,7 +490,10 @@ class SpyHostWindowPort
 
   int enterMiniCount = 0;
   bool failEnterMini = false;
+  bool failEnterMiniAfterApplied = false;
   bool failExitMini = false;
+  bool desktopMiniMode = false;
+  Completer<void>? enterMiniGate;
   int exitMiniCount = 0;
   double? lastMiniWidth;
   double? lastMiniHeight;
@@ -513,11 +516,16 @@ class SpyHostWindowPort
     enterMiniCount++;
     lastMiniWidth = width;
     lastMiniHeight = height;
+    desktopMiniMode = true;
+    await enterMiniGate?.future;
+    if (failEnterMiniAfterApplied) throw StateError('窗口切换未确认');
   }
 
   @override
   Future<void> exitDesktopMiniWindow() async {
     if (failExitMini) throw StateError('窗口恢复失败');
+    if (!desktopMiniMode) return;
+    desktopMiniMode = false;
     exitMiniCount++;
   }
 

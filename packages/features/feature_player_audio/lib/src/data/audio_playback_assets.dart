@@ -43,9 +43,10 @@ class ResolvedTrackAuxiliaryResult {
 /// 并通过内存 LRU 与可选 `PhotosStorage` 磁盘缓存避免反复跨网关读取字节流。
 class AudioPlaybackAssets {
   /// 未命中本机海报时使用宿主已有的受管图片加载器。
-  AudioPlaybackAssets({this.posterLoader});
+  AudioPlaybackAssets({this.posterLoader, this.legacyDecoder});
 
   final Future<Uint8List?> Function(String path, String workId)? posterLoader;
+  final LegacyCodePageDecoder? legacyDecoder;
   final Map<String, Future<Uint8List?>> _posterCropsInFlight = {};
 
   /// 内存 LRU 上限，单张图片控制在千字节级缩略/原始封面内。
@@ -176,7 +177,7 @@ class AudioPlaybackAssets {
       cueRelativePath: cueRelativePath,
       gatewayFactory: gatewayFactory,
       knownFileSize: knownFileSize,
-      legacyDecoder: Platform.isWindows ? WindowsCodePageDecoder.decode : null,
+      legacyDecoder: legacyDecoder,
     );
   }
 
@@ -227,9 +228,7 @@ class AudioPlaybackAssets {
           probeEmbeddedLyrics: probeLyrics,
           probeFolderCover: cachedCover == null,
           cachedSiblings: cachedSiblings,
-          legacyDecoder: Platform.isWindows
-              ? WindowsCodePageDecoder.decode
-              : null,
+          legacyDecoder: legacyDecoder,
         );
         siblings = aux.siblings ?? const [];
         if (siblings.isNotEmpty) {

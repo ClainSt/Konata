@@ -1,5 +1,18 @@
 part of 'embedded_mpv_session.dart';
 
+/// 仅合并未开始的同表面尺寸变化；表面销毁、替换及显式重绑保留顺序。
+class _QueuedAndroidResize {
+  _QueuedAndroidResize(this.desc, this.source);
+  AndroidSurfaceDescriptor desc;
+  final AndroidVideoSurfacePort? source;
+  late final Future<void> operation;
+
+  bool matches(AndroidSurfaceDescriptor next, AndroidVideoSurfacePort? ctrl) =>
+      identical(source, ctrl) &&
+      desc.wid == next.wid &&
+      desc.hdrPeak.round() == next.hdrPeak.round();
+}
+
 /// `EmbeddedMpvSession` 硬件表面热重绑、Windows D3D11 缩放与双模原画截图扩展。
 extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
   /// 经统一播放内核互斥申请唯一原生 `LibMpvClient`（禁止在会话层私自实例化 `FfiLibMpvClient`）。
@@ -7,6 +20,12 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     if (nativeClientAcquirer != null) {
       final acquired = await nativeClientAcquirer!(
         onEvicted: () async {
+          if (_useAndroidSurfaceSession) {
+            _closingSilenced = true;
+            await _androidSurfaceSub?.cancel();
+            _androidSurfaceSub = null;
+            await _androidSurfaceSerial;
+          }
           await _eventSub?.cancel();
           _eventSub = null;
           await _desktopSurfaceChangeSub?.cancel();
@@ -480,7 +499,13 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       AndroidSurfaceDescriptor? next,
     ) {
       if (_disposed || _client == null || _client!.isDisposed) return;
-      unawaited(_enqueueAndroidSurfaceUpdate(next, sourceCtrl: ctrl));
+      unawaited(
+        _enqueueAndroidSurfaceUpdate(
+          next,
+          sourceCtrl: ctrl,
+          coalesceResize: true,
+        ),
+      );
     });
   }
 
@@ -488,14 +513,33 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     AndroidSurfaceDescriptor? desc, {
     AndroidVideoSurfacePort? sourceCtrl,
     bool forceRebind = false,
+    bool coalesceResize = false,
   }) {
+    final canCoalesce =
+        coalesceResize &&
+        !forceRebind &&
+        desc != null &&
+        desc.wid > 0 &&
+        desc.width > 0 &&
+        desc.height > 0;
+    final pending = _pendingAndroidResize;
+    if (canCoalesce && pending != null && pending.matches(desc, sourceCtrl)) {
+      pending.desc = desc;
+      return pending.operation;
+    }
+    final queued = canCoalesce ? _QueuedAndroidResize(desc, sourceCtrl) : null;
+    _pendingAndroidResize = queued;
     final op = _androidSurfaceSerial.then((_) async {
+      if (identical(_pendingAndroidResize, queued)) {
+        _pendingAndroidResize = null;
+      }
       await _applyAndroidSurfaceUpdate(
-        desc,
+        queued?.desc ?? desc,
         sourceCtrl: sourceCtrl,
         forceRebind: forceRebind,
       );
     });
+    if (queued != null) queued.operation = op;
     _androidSurfaceSerial = op.catchError((Object e, StackTrace _) {
       PlaybackLogHelper.record(
         logStore,
@@ -507,16 +551,40 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     return op;
   }
 
+  /// 专项 Profile 包才记录高频调用，正式包不采集时序数据。
+  T _profileAndroidSurfaceCall<T>(String name, T Function() action) {
+    if (!const bool.fromEnvironment('KONATA_PROFILE_SURFACE')) return action();
+    final start = developer.Timeline.now;
+    try {
+      return action();
+    } finally {
+      final duration = developer.Timeline.now - start;
+      final samples = EmbeddedMpvSession._surfaceProfileSamples;
+      if (samples.length < 4096) {
+        samples.add({'name': name, 'start_us': start, 'duration_us': duration});
+      }
+    }
+  }
+
+  bool _isCurrentAndroidSurfaceClient(
+    LibMpvClient client,
+    AndroidVideoSurfacePort? sourceCtrl,
+  ) =>
+      !_disposed &&
+      !_closingSilenced &&
+      identical(client, _client) &&
+      (sourceCtrl == null || identical(sourceCtrl, _androidSurface)) &&
+      !client.isDisposed &&
+      client.isInitialized;
+
   Future<void> _applyAndroidSurfaceUpdate(
     AndroidSurfaceDescriptor? desc, {
     AndroidVideoSurfacePort? sourceCtrl,
     bool forceRebind = false,
   }) async {
     final client = _client;
-    if (_disposed ||
-        client == null ||
-        client.isDisposed ||
-        !client.isInitialized) {
+    // 已关闭的会话与已换出的宿主不得借在途尺寸事件重新挂载原生表面。
+    if (client == null || !_isCurrentAndroidSurfaceClient(client, sourceCtrl)) {
       return;
     }
 
@@ -535,13 +603,49 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
         nextWid == _boundAndroidWid &&
         hdrPeak == _boundAndroidHdrPeak) {
       if (width != _boundAndroidWidth || height != _boundAndroidHeight) {
-        client.setPropertyString('android-surface-size', '${width}x$height');
-        _boundAndroidWidth = width;
-        _boundAndroidHeight = height;
+        final size = '${width}x$height';
+        final rc = client is LibMpvAsyncProperties
+            ? await _profileAndroidSurfaceCall(
+                'Konata.Surface.resize',
+                () => (client as LibMpvAsyncProperties).setPropertyStringAsync(
+                  'android-surface-size',
+                  size,
+                ),
+              )
+            : _profileAndroidSurfaceCall(
+                'Konata.Surface.resize',
+                () => client.setPropertyString('android-surface-size', size),
+              );
+        if (!_isCurrentAndroidSurfaceClient(client, sourceCtrl)) return;
+        if (rc >= 0) {
+          _boundAndroidWidth = width;
+          _boundAndroidHeight = height;
+        } else {
+          PlaybackLogHelper.record(
+            logStore,
+            'mpv-surface',
+            'Android 表面尺寸更新失败：${client.errorString(rc)}',
+            isError: true,
+          );
+        }
       }
-      if (_videoTrackEnabled &&
-          client.getPropertyString('vo') != _activeAndroidVo) {
-        _applyAndroidVo(client);
+      if (_videoTrackEnabled) {
+        final vo = client is LibMpvAsyncProperties
+            ? await _profileAndroidSurfaceCall(
+                'Konata.Surface.queryVo',
+                () => (client as LibMpvAsyncProperties).getPropertyStringAsync(
+                  'vo',
+                ),
+              )
+            : _profileAndroidSurfaceCall(
+                'Konata.Surface.queryVo',
+                () => client.getPropertyString('vo'),
+              );
+        if (!_isCurrentAndroidSurfaceClient(client, sourceCtrl) ||
+            !_videoTrackEnabled) {
+          return;
+        }
+        if (vo != _activeAndroidVo) _applyAndroidVo(client);
       }
       return;
     }
@@ -557,7 +661,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
 
     if (previousWid != 0 && previousWid != nextWid) {
       await (sourceCtrl ?? _androidSurface)?.releaseReference(previousWid);
-      if (_disposed || client.isDisposed || !client.isInitialized) return;
+      if (!_isCurrentAndroidSurfaceClient(client, sourceCtrl)) return;
     }
 
     if (nextWid <= 0) {

@@ -805,18 +805,19 @@ class AudioPlaybackCapsule extends StatelessWidget {
                                       ],
                                       if (onToggleDesktopMini != null) ...[
                                         KonataCapsuleIconButton(
-                                          icon: snapshot.isDesktopMiniWindow
+                                          icon: snapshot.layoutDesktopMiniWindow
                                               ? Icons.open_in_full_rounded
                                               : Icons
                                                     .picture_in_picture_alt_rounded,
-                                          tooltip: snapshot.isDesktopMiniWindow
+                                          tooltip:
+                                              snapshot.layoutDesktopMiniWindow
                                               ? '恢复窗口'
                                               : '桌面小窗',
                                           color: Colors.white.withValues(
                                             alpha: 0.82,
                                           ),
                                           highlighted:
-                                              snapshot.isDesktopMiniWindow,
+                                              snapshot.layoutDesktopMiniWindow,
                                           size: 18,
                                           fixedSize: 34.0,
                                           onTap: onToggleDesktopMini,

@@ -132,6 +132,18 @@ void main() {
       expect(unlocked.allowFullScaleBypass, isTrue);
       final swapped = unlocked.onDeviceChanged('dac_b_new');
       expect(swapped.allowFullScaleBypass, isFalse);
+      expect(swapped.isBackendMeterVerified, isFalse);
+      expect(
+        swapped.confirmSessionFullScaleUnlock().allowFullScaleBypass,
+        isFalse,
+      );
+      expect(unlocked.onDeviceChanged('dac_a'), same(unlocked));
+      final newlyVerified = unlocked.onDeviceChanged(
+        'dac_b_new',
+        nextBackendMeterVerified: true,
+      );
+      expect(newlyVerified.isBackendMeterVerified, isTrue);
+      expect(newlyVerified.allowFullScaleBypass, isFalse);
 
       final spdifPlan = AudiophileSafetyPolicy.buildPlan(
         requestedMode: AudioOutputRouteMode.bitstreamPassthrough,

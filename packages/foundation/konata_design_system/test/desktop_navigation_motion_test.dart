@@ -47,10 +47,20 @@ void main() {
     final target = tester.getRect(_tab('settings'));
     final libraryBounds = tester.getRect(_tab('library'));
     expect(initial, libraryBounds);
-    expect(
-      find.descendant(of: _tab('settings'), matching: find.byType(Image)),
-      findsOneWidget,
+    final markImages = find.descendant(
+      of: _tab('settings'),
+      matching: find.byType(Image),
     );
+    expect(markImages, findsNWidgets(2));
+    for (final image in tester.widgetList<Image>(markImages)) {
+      expect(
+        image.image,
+        const AssetImage(
+          'assets/konata_mark_mono.png',
+          package: 'konata_design_system',
+        ),
+      );
+    }
     await tester.tap(_tab('settings'));
     expect(selected, 3);
     await show(selected);
@@ -71,6 +81,7 @@ void main() {
     await show(1, reduce: true, light: true);
     expect(tester.getRect(_indicator), tester.getRect(_tab('sources')));
     await tester.pumpAndSettle();
+    expect(markImages, findsOneWidget);
     expect(tester.binding.transientCallbackCount, 0);
     expect(tester.takeException(), isNull);
   });

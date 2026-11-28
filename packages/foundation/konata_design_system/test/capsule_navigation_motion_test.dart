@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
@@ -30,6 +31,201 @@ Widget _host({
 );
 
 void main() {
+  testWidgets('角色左眼眨动与星星飞出只执行一次，装饰星不常驻', (tester) async {
+    final art = find.byKey(const ValueKey('nav_glyph_art_settings'));
+    Future<void> show(int index, {bool reduce = false}) => tester.pumpWidget(
+      _host(index: index, vertical: false, reduce: reduce, onSelected: (_) {}),
+    );
+    Future<List<int>> pixels() async {
+      final painter = tester.widget<CustomPaint>(art).foregroundPainter!;
+      return (await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        painter.paint(Canvas(recorder), const Size(128, 128));
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(128, 128);
+        final data = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        int alpha(int x, int y) => data.getUint8((y * 128 + x) * 4 + 3);
+        final result = [
+          alpha(69, 74),
+          alpha(44, 81),
+          alpha(106, 54),
+          alpha(82, 68),
+          alpha(81, 80),
+        ];
+        image.dispose();
+        picture.dispose();
+        return result;
+      }))!;
+    }
+
+    await show(0);
+    await tester.pumpAndSettle();
+    final clip = find.descendant(of: art, matching: find.byType(ClipPath));
+    final mask = tester
+        .widget<ClipPath>(clip)
+        .clipper!
+        .getClip(const Size(128, 128));
+    for (final star in const [
+      Offset(17, 21),
+      Offset(107, 15),
+      Offset(114, 26),
+    ]) {
+      expect(mask.contains(star), isFalse);
+    }
+    for (final detail in const [
+      Offset(64, 25),
+      Offset(77, 91),
+      Offset(83, 31),
+    ]) {
+      expect(mask.contains(detail), isTrue);
+    }
+    expect(await pixels(), everyElement(0));
+    await show(3);
+    await tester.pump(const Duration(milliseconds: 400));
+    final peak = await pixels();
+    expect(peak[0], greaterThan(200));
+    expect(peak[1], 0, reason: '角色右眼保持原状');
+    expect(peak[2], greaterThan(100), reason: '弹出的星星');
+    expect(peak[3], greaterThan(200));
+    expect(peak[4], greaterThan(200));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(tester.binding.transientCallbackCount, greaterThan(0));
+    await tester.pumpAndSettle();
+    expect(await pixels(), everyElement(0));
+    expect(tester.binding.transientCallbackCount, 0);
+    await show(0, reduce: true);
+    await show(3, reduce: true);
+    await tester.pumpAndSettle();
+    expect(await pixels(), everyElement(0));
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
+  testWidgets('泉此方明暗主题都保留原画的深色头发和明亮脸部', (tester) async {
+    for (final light in [false, true]) {
+      const boundaryKey = ValueKey('mark_visual_boundary');
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: boundaryKey,
+          child: _host(
+            index: 3,
+            vertical: false,
+            reduce: true,
+            onSelected: (_) {},
+            light: light,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final art = find.byKey(const ValueKey('nav_glyph_art_settings'));
+      await tester.runAsync(
+        () => precacheImage(
+          const AssetImage(
+            'assets/konata_mark_mono.png',
+            package: 'konata_design_system',
+          ),
+          tester.element(art),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final bounds = tester.getRect(art);
+      final origin = tester.getTopLeft(find.byKey(boundaryKey));
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(boundaryKey),
+      );
+      final colors = await tester.runAsync(() async {
+        final image = await boundary.toImage(pixelRatio: 4);
+        final bytes = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        int gray(double x, double y) {
+          final px = ((bounds.left - origin.dx + bounds.width * x) * 4).round();
+          final py = ((bounds.top - origin.dy + bounds.height * y) * 4).round();
+          return bytes.getUint8((py * image.width + px) * 4);
+        }
+
+        final values = [gray(.5, .20), gray(.60, .71)];
+        image.dispose();
+        return values;
+      });
+      expect(colors, isNotNull);
+      expect(colors![0], lessThan(90), reason: '头发保留黑色，不得反相');
+      expect(colors[1], greaterThan(190), reason: '脸部保留白色');
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('文件夹纸片收纳完整且时钟轴心无叠色', (tester) async {
+    Future<void> show(int index, {bool light = false}) => tester.pumpWidget(
+      _host(
+        index: index,
+        vertical: false,
+        reduce: false,
+        onSelected: (_) {},
+        light: light,
+      ),
+    );
+    Future<List<int>> samples(String id, List<Offset> positions) async {
+      final art = find.byKey(ValueKey('nav_glyph_art_$id'));
+      final painter = tester.widget<CustomPaint>(art).painter!;
+      return (await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        painter.paint(Canvas(recorder), const Size(240, 240));
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(240, 240);
+        final data = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        final result = [
+          for (final point in positions)
+            data.getUint8((point.dy.toInt() * 240 + point.dx.toInt()) * 4 + 3),
+        ];
+        image.dispose();
+        picture.dispose();
+        return result;
+      }))!;
+    }
+
+    for (final light in [false, true]) {
+      await show(0, light: light);
+      await tester.pumpAndSettle();
+      const folder = [
+        Offset(150, 58),
+        Offset(95, 140),
+        Offset(60, 140),
+        Offset(175, 150),
+        Offset(130, 190),
+      ];
+      final idle = await samples('sources', folder);
+      expect(idle[0], 0, reason: '静止纸片必须完整收进文件夹');
+      expect(idle[1], idle[2], reason: '前片不能透出纸片边缘');
+      expect(idle[3], idle[4], reason: '前片颜色不能因重叠而加深');
+      final clock = await samples('history', const [
+        Offset(120, 120),
+        Offset(120, 85),
+        Offset(120, 35),
+      ]);
+      expect(clock[0], clock[1], reason: '指针轴心不能重复叠加透明度');
+      expect(clock[1], clock[2], reason: '时钟应使用一致颜色');
+      await show(1, light: light);
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        final frame = await samples('sources', folder);
+        expect(frame[1], frame[2], reason: '纸片运动不能穿过前片');
+        expect(frame[3], frame[4], reason: '前片在每帧保持统一颜色');
+        if (i == 3) {
+          final top = await samples('sources', const [Offset(130, 29)]);
+          expect(top.single, greaterThan(100), reason: '纸片需要从文件夹上方露出');
+        }
+      }
+      await tester.pumpAndSettle();
+      final settled = await samples('sources', folder);
+      expect(settled[0], 0);
+      expect(tester.binding.transientCallbackCount, 0);
+    }
+  });
+
   testWidgets('播放记录分针走满一圈，时针从三点走到四点', (tester) async {
     Future<void> show(int index, {bool reduce = false}) => tester.pumpWidget(
       _host(index: index, vertical: false, reduce: reduce, onSelected: (_) {}),
@@ -67,7 +263,7 @@ void main() {
     expect(start[0], greaterThan(100));
     expect(start[1], greaterThan(100));
     expect(start[4], 0);
-    await tester.pump(const Duration(milliseconds: 240));
+    await tester.pump(const Duration(milliseconds: 400));
     final middle = await pixels();
     expect(middle[2], greaterThan(100));
     expect(middle[0], 0);
@@ -244,13 +440,16 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final image = tester.widget<Image>(
+      final images = tester.widgetList<Image>(
         find.descendant(of: _target('settings'), matching: find.byType(Image)),
       );
-      expect(image.image, isA<AssetImage>());
-      final asset = image.image as AssetImage;
-      expect(asset.assetName, 'assets/konata_mark_mono.png');
-      expect(asset.package, 'konata_design_system');
+      expect(images, hasLength(light ? 1 : 2));
+      for (final image in images) {
+        expect(image.image, isA<AssetImage>());
+        final asset = image.image as AssetImage;
+        expect(asset.assetName, 'assets/konata_mark_mono.png');
+        expect(asset.package, 'konata_design_system');
+      }
       expect(tester.takeException(), isNull);
     }
   });

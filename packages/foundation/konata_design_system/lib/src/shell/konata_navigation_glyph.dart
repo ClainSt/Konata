@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -31,7 +32,7 @@ class KonataNavigationGlyph extends StatefulWidget {
 
 class _KonataNavigationGlyphState extends State<KonataNavigationGlyph>
     with SingleTickerProviderStateMixin {
-  static const _duration = Duration(milliseconds: 480);
+  static const _duration = Duration(milliseconds: 800);
   static const _animatedIds = {'library', 'sources', 'history', 'settings'};
   late final AnimationController _gesture;
   bool get _reduced => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -74,53 +75,45 @@ class _KonataNavigationGlyphState extends State<KonataNavigationGlyph>
     final color = widget.color;
     final size = widget.size;
     if (id == 'settings') {
-      final mark = Image.asset(
-        'assets/konata_mark_mono.png',
-        package: 'konata_design_system',
-        width: size,
-        height: size,
-        fit: BoxFit.contain,
-        excludeFromSemantics: true,
+      Widget mark({Color? tint}) => ClipPath(
+        clipper: const _MarkWithoutStars(),
+        child: Image.asset(
+          'assets/konata_mark_mono.png',
+          package: 'konata_design_system',
+          width: size,
+          height: size,
+          fit: BoxFit.contain,
+          color: tint,
+          colorBlendMode: tint == null ? null : BlendMode.srcIn,
+          excludeFromSemantics: true,
+        ),
       );
       final face = AnimatedBuilder(
         animation: _gesture,
-        child: mark,
+        child: mark(),
         builder: (_, child) => CustomPaint(
           key: const ValueKey('nav_glyph_art_settings'),
-          foregroundPainter: _KonataWinkPainter(_wink(_gesture.value)),
+          foregroundPainter: _KonataWinkPainter(_gesture.value),
           child: child,
         ),
       );
-      // 原画与眼睑统一反相和透明度，避免眨眼时出现突兀的白块。
+      // 原画黑发白脸保持不变；深色主题仅增加细轮廓。
       return Opacity(
         opacity: color.a,
-        child: context.palette.isDark
-            ? ColorFiltered(
-                colorFilter: const ColorFilter.matrix([
-                  -1,
-                  0,
-                  0,
-                  0,
-                  255,
-                  0,
-                  -1,
-                  0,
-                  0,
-                  255,
-                  0,
-                  0,
-                  -1,
-                  0,
-                  255,
-                  0,
-                  0,
-                  0,
-                  1,
-                  0,
-                ]),
-                child: face,
-              )
-            : face,
+        child: Stack(
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: [
+            if (context.palette.isDark)
+              RepaintBoundary(
+                child: ImageFiltered(
+                  imageFilter: ui.ImageFilter.dilate(radiusX: .8, radiusY: .8),
+                  child: mark(tint: const Color(0xFFDADEE6)),
+                ),
+              ),
+            face,
+          ],
+        ),
       );
     }
     if (!const {'library', 'sources', 'history', 'sync'}.contains(id)) {
@@ -137,53 +130,139 @@ class _KonataNavigationGlyphState extends State<KonataNavigationGlyph>
       ),
     );
   }
+}
 
-  double _wink(double t) {
-    if (t <= .1 || t >= .9) return 0;
-    if (t < .35) return Curves.easeInOut.transform((t - .1) / .25);
-    if (t <= .57) return 1;
-    return 1 - Curves.easeInOut.transform((t - .57) / .33);
+class _MarkWithoutStars extends CustomClipper<Path> {
+  const _MarkWithoutStars();
+
+  @override
+  Path getClip(Size size) {
+    Path polygon(List<Offset> points) => Path()
+      ..addPolygon([
+        for (final p in points)
+          Offset(p.dx * size.width / 128, p.dy * size.height / 128),
+      ], true);
+    final left = polygon(const [
+      Offset(8, 12),
+      Offset(22, 12),
+      Offset(26, 17),
+      Offset(26, 21),
+      Offset(24, 24),
+      Offset(20, 27),
+      Offset(16, 30),
+      Offset(10, 30),
+      Offset(8, 25),
+    ]);
+    final right = polygon(const [
+      Offset(97, 0),
+      Offset(128, 0),
+      Offset(128, 35),
+      Offset(113, 34),
+      Offset(110, 31),
+      Offset(108, 28),
+      Offset(106, 25),
+      Offset(104, 23),
+      Offset(102, 21),
+      Offset(99, 18),
+      Offset(97, 16),
+    ]);
+    return Path.combine(
+      PathOperation.difference,
+      Path()..addRect(Offset.zero & size),
+      Path.combine(PathOperation.union, left, right),
+    );
   }
+
+  @override
+  bool shouldReclip(covariant _MarkWithoutStars oldClipper) => false;
 }
 
 class _KonataWinkPainter extends CustomPainter {
-  const _KonataWinkPainter(this.closure);
-  final double closure;
+  const _KonataWinkPainter(this.progress);
+  final double progress;
+
+  double get closure {
+    if (progress <= .12 || progress >= .82) return 0;
+    if (progress < .35) {
+      return Curves.easeInOut.transform((progress - .12) / .23);
+    }
+    if (progress <= .57) return 1;
+    return 1 - Curves.easeInOut.transform((progress - .57) / .25);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (closure <= 0) return;
+    final close = closure;
+    final starTime = ((progress - .33) / .61).clamp(0.0, 1.0);
+    if (close == 0 && (starTime == 0 || starTime == 1)) return;
     canvas.save();
     canvas.scale(size.width / 128, size.height / 128);
-    // 坐标依据仓内128像素原画左眼轮廓，保留头发、右眼与脸部其余细节。
-    final lid = Path()
-      ..moveTo(37.2, 77.6)
-      ..lineTo(47.6, 73.9)
-      ..quadraticBezierTo(50.4, 79.4, 50.6, 86.5)
-      ..quadraticBezierTo(49.1, 90.1, 44.2, 90)
-      ..quadraticBezierTo(38.0, 90.0, 36.8, 83.0)
-      ..close();
-    canvas.drawPath(
-      lid,
-      Paint()..color = Colors.white.withValues(alpha: closure),
-    );
-    final lash = Path()
-      ..moveTo(33.8, 78.1)
-      ..quadraticBezierTo(42.2, 81.9, 48.8, 75.1);
-    canvas.drawPath(
-      lash,
-      Paint()
-        ..color = Colors.black.withValues(alpha: closure)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.8
-        ..strokeCap = StrokeCap.round,
-    );
+    if (close > 0) {
+      // 角色左眼位于画面右侧；遮住原眼形，保留刘海及另一只眼睛。
+      final lid = Path()
+        ..moveTo(65.5, 67.7)
+        ..lineTo(81.5, 64.8)
+        ..lineTo(84.5, 69.1)
+        ..lineTo(84.3, 78.0)
+        ..quadraticBezierTo(80, 83, 75.4, 83)
+        ..quadraticBezierTo(70, 82, 68, 76)
+        ..lineTo(65.5, 70)
+        ..close();
+      canvas.drawPath(
+        lid,
+        Paint()..color = Colors.white.withValues(alpha: close),
+      );
+      final lash = Path()
+        ..moveTo(82, 67.6)
+        ..lineTo(68.8, 74.1)
+        ..lineTo(81.2, 80.1);
+      canvas.drawPath(
+        lash,
+        Paint()
+          ..color = Colors.black.withValues(alpha: close)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.5
+          ..strokeJoin = StrokeJoin.round
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+    if (starTime > 0 && starTime < 1) {
+      // 从眼角向外上方弹出，先长大，再收小淡出，不占用布局空间。
+      final travel = Curves.easeOutCubic.transform(starTime);
+      final alpha = (math.sin(math.pi * starTime) * 1.55).clamp(0.0, 1.0);
+      final radius = 8.2 * math.sin(math.pi * starTime);
+      final center = Offset(88 + 30 * travel, 70 - 25 * travel);
+      final star = Path();
+      for (var i = 0; i < 10; i++) {
+        final angle = -math.pi / 2 + i * math.pi / 5 + travel * .38;
+        final r = i.isEven ? radius : radius * .46;
+        final p = center + Offset(math.cos(angle), math.sin(angle)) * r;
+        if (i == 0) {
+          star.moveTo(p.dx, p.dy);
+        } else {
+          star.lineTo(p.dx, p.dy);
+        }
+      }
+      star.close();
+      canvas.drawPath(
+        star,
+        Paint()..color = Colors.white.withValues(alpha: alpha),
+      );
+      canvas.drawPath(
+        star,
+        Paint()
+          ..color = Colors.black.withValues(alpha: alpha)
+          ..strokeWidth = 1.4
+          ..style = PaintingStyle.stroke
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(covariant _KonataWinkPainter oldDelegate) =>
-      closure != oldDelegate.closure;
+      progress != oldDelegate.progress;
 }
 
 class _NavigationGlyphPainter extends CustomPainter {
@@ -192,6 +271,88 @@ class _NavigationGlyphPainter extends CustomPainter {
   final String id;
   final Color color;
   final double progress;
+
+  // 固定夹层轮廓和前片；透明度只在合成后的单一形状上应用一次。
+  static final Path _folderFront = Path()
+    ..moveTo(4.5, 10.8)
+    ..lineTo(19.5, 10.8)
+    ..quadraticBezierTo(21.7, 10.8, 21.3, 13)
+    ..lineTo(20.1, 19)
+    ..quadraticBezierTo(19.8, 21, 17.8, 21)
+    ..lineTo(6.2, 21)
+    ..quadraticBezierTo(4.2, 21, 3.9, 19)
+    ..lineTo(2.7, 13)
+    ..quadraticBezierTo(2.3, 10.8, 4.5, 10.8)
+    ..close();
+
+  static final Path _folderBack = Path.combine(
+    PathOperation.difference,
+    Path()
+      ..moveTo(3.1, 12.2)
+      ..lineTo(3.1, 7.1)
+      ..quadraticBezierTo(3.1, 4.7, 5.5, 4.7)
+      ..lineTo(9.4, 4.7)
+      ..quadraticBezierTo(10.1, 4.7, 10.6, 5.2)
+      ..lineTo(12.6, 7.3)
+      ..lineTo(18.8, 7.3)
+      ..quadraticBezierTo(21.1, 7.3, 21.1, 9.6)
+      ..lineTo(21.1, 12.2)
+      ..close(),
+    Path()
+      ..moveTo(4.8, 12.3)
+      ..lineTo(4.8, 7.1)
+      ..quadraticBezierTo(4.8, 6.4, 5.5, 6.4)
+      ..lineTo(9.3, 6.4)
+      ..lineTo(11.9, 9)
+      ..lineTo(18.8, 9)
+      ..quadraticBezierTo(19.4, 9, 19.4, 9.6)
+      ..lineTo(19.4, 12.3)
+      ..close(),
+  );
+
+  static final Path _folderClosed = Path.combine(
+    PathOperation.union,
+    _folderBack,
+    _folderFront,
+  );
+
+  static final Path _folderOpening = Path()
+    ..addRect(const Rect.fromLTRB(0, 0, 24, 11));
+
+  Path _folderShape() {
+    final lift = progress == 0 || progress == 1
+        ? 0.0
+        : math.sin(math.pi * progress);
+    final top = 11.9 - lift * 9.1;
+    if (top >= 10.8) return _folderClosed;
+    final rect = Rect.fromLTWH(8.6, top, 8.8, 10.4);
+    final paper = Path()
+      ..addRRect(RRect.fromRectAndRadius(rect, const Radius.circular(1.2)));
+    final paperHole = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(rect.deflate(1.4), const Radius.circular(.3)),
+      );
+    final outline = Path.combine(PathOperation.difference, paper, paperHole);
+    final ruledLine = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(10.9, top + 3.2, 4.2, 1.25),
+          const Radius.circular(.625),
+        ),
+      );
+    final visiblePaper = Path.combine(
+      PathOperation.intersect,
+      Path.combine(PathOperation.union, outline, ruledLine),
+      _folderOpening,
+    );
+    // 纸片遮住后夹层，但始终由实心前片遮住纸片下半部。
+    final rear = Path.combine(PathOperation.difference, _folderBack, paper);
+    return Path.combine(
+      PathOperation.union,
+      Path.combine(PathOperation.union, rear, visiblePaper),
+      _folderFront,
+    );
+  }
 
   double _wave(double delay) {
     final t = ((progress - delay) / (1 - delay)).clamp(0.0, 1.0);
@@ -228,62 +389,15 @@ class _NavigationGlyphPainter extends CustomPainter {
           canvas.restore();
         }
       case 'sources':
-        final pulse = progress == 0 || progress == 1
-            ? 0.0
-            : math.sin(math.pi * progress);
-        final shake = _wave(.25);
-        canvas.save();
-        canvas.translate(12, 20);
-        canvas.rotate(shake * .08);
-        canvas.translate(-12, -20);
-        final back = Path()
-          ..moveTo(3, 12)
-          ..lineTo(3, 7)
-          ..quadraticBezierTo(3, 4.5, 6, 4.5)
-          ..lineTo(9.5, 4.5)
-          ..lineTo(12, 7)
-          ..lineTo(19, 7)
-          ..quadraticBezierTo(21, 7, 21, 10)
-          ..lineTo(21, 13);
-        canvas.drawPath(back, stroke..strokeWidth = 1.7);
-        // 纸片先从夹层露出，再滑入前片后方。
-        final paperTop = 5.8 - pulse * 4.1;
-        canvas.drawRRect(
-          rr(9, paperTop, 17.5, 15, 1),
-          stroke..strokeWidth = 1.4,
-        );
-        canvas.drawLine(
-          Offset(11, paperTop + 3),
-          Offset(15.4, paperTop + 3),
-          stroke,
-        );
-        final lip = 11.5 + pulse * 1.7;
-        final front = Path()
-          ..moveTo(2.2, lip)
-          ..quadraticBezierTo(2.2, lip - 1.8, 4.2, lip - 1.8)
-          ..lineTo(19.8, lip - 1.8)
-          ..quadraticBezierTo(22, lip - 1.8, 21.8, lip)
-          ..lineTo(20.5, 19)
-          ..quadraticBezierTo(20.2, 21, 18.1, 21)
-          ..lineTo(5.9, 21)
-          ..quadraticBezierTo(3.8, 21, 3.5, 19)
-          ..close();
-        canvas.drawPath(front, fill);
-        canvas.restore();
+        canvas.drawPath(_folderShape(), fill);
       case 'history':
-        // 回溯箭头保持静止，分针顺时针走满一圈，时针同步从三点走到四点。
-        canvas.drawArc(
-          const Rect.fromLTWH(3.5, 3.5, 17, 17),
-          -2.6,
-          5.8,
-          false,
-          stroke,
-        );
-        final arrow = Path()
-          ..moveTo(2.5, 4)
-          ..lineTo(2.5, 9)
-          ..lineTo(7.5, 9);
-        canvas.drawPath(arrow, stroke);
+        // 圆弧和回溯箭头相连，时分针通过同一圆角轴心连续绘制。
+        final dial = Path()
+          ..moveTo(1.3, 7.6)
+          ..lineTo(3.5, 12)
+          ..arcTo(const Rect.fromLTWH(3.5, 3.5, 17, 17), math.pi, 5.35, false)
+          ..moveTo(3.5, 12)
+          ..lineTo(6.0, 8.0);
         final t = Curves.easeInOutCubic.transform(progress);
         const center = Offset(12, 12);
         final minute = progress == 1
@@ -292,8 +406,12 @@ class _NavigationGlyphPainter extends CustomPainter {
         final hour = math.pi / 6 * t;
         Offset tip(double angle, double length) =>
             center + Offset(math.cos(angle), math.sin(angle)) * length;
-        canvas.drawLine(center, tip(minute, 6), stroke);
-        canvas.drawLine(center, tip(hour, 4.5), stroke);
+        dial
+          ..moveTo(tip(minute, 5.5).dx, tip(minute, 5.5).dy)
+          ..lineTo(center.dx, center.dy)
+          ..lineTo(tip(hour, 4.2).dx, tip(hour, 4.2).dy);
+        canvas.drawPath(dial, stroke..strokeWidth = 1.9);
+
       case 'sync':
         final top = Path()
           ..moveTo(4, 9)

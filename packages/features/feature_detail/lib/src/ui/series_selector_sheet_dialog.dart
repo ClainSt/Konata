@@ -19,94 +19,75 @@ Future<void> showSeriesSelectorModal(
 }) {
   if (members.isEmpty) return Future<void>.value();
 
-  final title = _resolveModalTitle(
-    seriesGroup: seriesGroup,
-    members: members,
-  );
+  final title = _resolveModalTitle(seriesGroup: seriesGroup, members: members);
 
   if (useBottomSheet) {
     final screenH = MediaQuery.sizeOf(context).height;
     final sheetHeight = (screenH * 0.78).clamp(380.0, 660.0);
-    return Navigator.of(context, rootNavigator: true).push<void>(
-      RawDialogRoute<void>(
-        barrierDismissible: true,
-        barrierLabel: '关闭系列选择抽屉',
-        barrierColor: KonataTheme.scrimBlackMedium,
-        transitionDuration: KonataTheme.standardTransition,
-        pageBuilder: (dialogCtx, animation, secondaryAnimation) {
-          final p = dialogCtx.palette;
-          return Align(
-            alignment: Alignment.bottomCenter,
-            child: KonataFollowFingerSheetSurface(
-              surfaceKey: const Key('series_selector_bottom_sheet'),
-              height: sheetHeight,
-              maxHeight: screenH * 0.86,
-              onDismiss: () => Navigator.of(dialogCtx).pop(),
-              headerBuilder: (ctx) => Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.layers_rounded,
-                      size: 18,
-                      color: p.accent,
+    return showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      enableDrag: false,
+      showDragHandle: false,
+      backgroundColor: Colors.transparent,
+      barrierLabel: '关闭系列选择抽屉',
+      barrierColor: KonataTheme.glassModalBarrier(
+        Theme.of(context).brightness == Brightness.dark,
+      ),
+      sheetAnimationStyle: KonataOverlayStyle.animationStyle(context),
+      builder: (dialogCtx) {
+        final p = dialogCtx.palette;
+        return KonataFollowFingerSheetSurface(
+          surfaceKey: const Key('series_selector_bottom_sheet'),
+          height: sheetHeight,
+          maxHeight: screenH * 0.86,
+          onDismiss: () => Navigator.of(dialogCtx).pop(),
+          headerBuilder: (ctx) => Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Row(
+              children: [
+                Icon(Icons.layers_rounded, size: 18, color: p.accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: p.textPrimary,
+                      fontSize: KonataTheme.fontSizeSubtitle,
+                      fontWeight: FontWeight.w700,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: p.textPrimary,
-                          fontSize: KonataTheme.fontSizeSubtitle,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    _SeriesCountBadge(count: members.length),
-                    const SizedBox(width: 8),
-                    KonataGlassCloseButton(
-                      onPressed: () => Navigator.of(dialogCtx).pop(),
-                    ),
-                  ],
-                ),
-              ),
-              body: Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  child: _SeriesSelectorBody(
-                    seriesGroup: seriesGroup,
-                    members: members,
-                    activeWork: activeWork,
-                    imageLoader: imageLoader,
-                    compactGrid: false,
-                    onSelectWork: (id) {
-                      Navigator.of(dialogCtx).pop();
-                      onSelectWork(id);
-                    },
                   ),
                 ),
+                const SizedBox(width: 8),
+                _SeriesCountBadge(count: members.length),
+                const SizedBox(width: 8),
+                KonataGlassCloseButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(),
+                ),
+              ],
+            ),
+          ),
+          body: Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: _SeriesSelectorBody(
+                seriesGroup: seriesGroup,
+                members: members,
+                activeWork: activeWork,
+                imageLoader: imageLoader,
+                compactGrid: false,
+                onSelectWork: (id) {
+                  Navigator.of(dialogCtx).pop();
+                  onSelectWork(id);
+                },
               ),
             ),
-          );
-        },
-        transitionBuilder: (ctx, animation, secondaryAnimation, child) {
-          final curved = CurvedAnimation(
-            parent: animation,
-            curve: Curves.easeOutCubic,
-            reverseCurve: Curves.easeInCubic,
-          );
-          return SlideTransition(
-            position: Tween<Offset>(
-              begin: const Offset(0, 1),
-              end: Offset.zero,
-            ).animate(curved),
-            child: child,
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -381,7 +362,9 @@ class _MediaFilterPill extends StatelessWidget {
         key: ValueKey<String>('series_filter_${filter.name}'),
         onTap: onTap,
         child: AnimatedContainer(
-          duration: KonataTheme.motionMicro,
+          duration: KonataOverlayStyle.reduced(context)
+              ? Duration.zero
+              : KonataTheme.motionMicro,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
             color: selected ? p.primaryButtonBg : p.softFill,
@@ -461,7 +444,9 @@ class _SeriesMemberCard extends StatelessWidget {
         key: ValueKey<String>('series_member_item_${work.id}'),
         onTap: onTap,
         child: AnimatedContainer(
-          duration: KonataTheme.motionMicro,
+          duration: KonataOverlayStyle.reduced(context)
+              ? Duration.zero
+              : KonataTheme.motionMicro,
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: active ? p.accent.withValues(alpha: 0.14) : p.softFill,
@@ -555,11 +540,7 @@ class _SeriesMemberCard extends StatelessWidget {
                         ],
                         const Spacer(),
                         if (active)
-                          Icon(
-                            Icons.check_rounded,
-                            size: 16,
-                            color: p.accent,
-                          ),
+                          Icon(Icons.check_rounded, size: 16, color: p.accent),
                       ],
                     ),
                     const SizedBox(height: 6),

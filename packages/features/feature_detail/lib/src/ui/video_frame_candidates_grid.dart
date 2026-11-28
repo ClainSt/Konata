@@ -45,10 +45,16 @@ class _VideoFrameCandidateTileState extends State<VideoFrameCandidateTile> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: KonataTheme.motionFast,
+          duration: KonataOverlayStyle.reduced(context)
+              ? Duration.zero
+              : KonataTheme.motionFast,
           decoration: BoxDecoration(
             borderRadius: KonataTheme.borderRadiusControl,
             color: p.softFill,
+          ),
+          padding: const EdgeInsets.all(1),
+          foregroundDecoration: BoxDecoration(
+            borderRadius: KonataTheme.borderRadiusControl,
             border: Border.all(color: borderColor, width: selected ? 2.2 : 1.0),
           ),
           child: ClipRRect(

@@ -947,16 +947,26 @@ final class LibraryCatalogSyncSlice
       }
       return local;
     }
+    final differentOwners = local.workId != remote.workId;
+    final useRemoteWork =
+        differentOwners &&
+        (local.workLocked != remote.workLocked
+            ? remote.workLocked
+            : _compareVariantRelationVersion(remote, local) > 0);
+    final owner = useRemoteWork ? remote : local;
     final useRemoteMapping = remote.mappingLocked && !local.mappingLocked;
-    final useRemoteWork = remote.workLocked && !local.workLocked;
     final useRemoteScope = remote.scopeLocked && !local.scopeLocked;
+    // 作品归属改变时，分集和映射锁属于同一次归属选择，不能从旧作品继承。
+    final episodeId = differentOwners
+        ? owner.episodeId
+        : useRemoteMapping
+        ? (remote.episodeId ?? local.episodeId)
+        : (local.episodeId ?? remote.episodeId);
     return SyncLibraryVariantItem(
       id: local.id,
       canonicalKey: remote.canonicalKey ?? local.canonicalKey,
-      workId: useRemoteWork ? remote.workId : local.workId,
-      episodeId: useRemoteMapping
-          ? (remote.episodeId ?? local.episodeId)
-          : (local.episodeId ?? remote.episodeId),
+      workId: owner.workId,
+      episodeId: episodeId,
       sourceId: local.sourceId,
       relativePath: local.relativePath,
       fileName: local.fileName.isNotEmpty ? local.fileName : remote.fileName,
@@ -972,15 +982,33 @@ final class LibraryCatalogSyncSlice
       externalSubtitles: local.externalSubtitles.isNotEmpty
           ? local.externalSubtitles
           : remote.externalSubtitles,
-      mappingLocked: local.mappingLocked || remote.mappingLocked,
+      mappingLocked: differentOwners
+          ? owner.mappingLocked
+          : local.mappingLocked || remote.mappingLocked,
       workLocked: local.workLocked || remote.workLocked,
       assetScope: useRemoteScope ? remote.assetScope : local.assetScope,
       scopeLocked: local.scopeLocked || remote.scopeLocked,
-      updatedAtMs: math.max(local.updatedAtMs, remote.updatedAtMs),
-      sourceDeviceId: remote.sourceDeviceId.isNotEmpty
-          ? remote.sourceDeviceId
-          : local.sourceDeviceId,
+      // 不以败方的时间或设备覆盖归属版本，防止下一次双向同步反转已裁决的关系。
+      updatedAtMs: differentOwners
+          ? owner.updatedAtMs
+          : math.max(local.updatedAtMs, remote.updatedAtMs),
+      sourceDeviceId: differentOwners
+          ? owner.sourceDeviceId
+          : (remote.sourceDeviceId.isNotEmpty
+                ? remote.sourceDeviceId
+                : local.sourceDeviceId),
     );
+  }
+
+  static int _compareVariantRelationVersion(
+    SyncLibraryVariantItem a,
+    SyncLibraryVariantItem b,
+  ) {
+    final timeOrder = a.effectiveTimestampMs.compareTo(b.effectiveTimestampMs);
+    if (timeOrder != 0) return timeOrder;
+    final deviceOrder = a.sourceDeviceId.compareTo(b.sourceDeviceId);
+    if (deviceOrder != 0) return deviceOrder;
+    return a.workId.compareTo(b.workId);
   }
 
   static String _episodeSlotKey(String workId, SyncLibraryEpisodeItem ep) {

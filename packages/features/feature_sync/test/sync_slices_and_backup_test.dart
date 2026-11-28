@@ -615,6 +615,145 @@ void main() {
       await dbB.close();
     });
 
+    for (final oldWorkLocked in [false, true]) {
+      for (final scenario in [
+        (time: 3000, unbound: false),
+        (time: 2000, unbound: false),
+        (time: 3000, unbound: true),
+        if (!oldWorkLocked) (time: 1000, unbound: false),
+      ]) {
+        test('跨设备作品归属及分集必须成对收敛（旧归属锁：$oldWorkLocked，场景：$scenario）', () async {
+          const oldWork = WorkId.trusted('old-owner');
+          const newWork = WorkId.trusted('new-owner');
+          const oldEpisode = EpisodeId.trusted('old-episode');
+          const newEpisode = EpisodeId.trusted('new-episode');
+          const source = SourceId.trusted('shared-source');
+          const variant = VariantId.trusted('same-file');
+          for (final db in [dbA.library, dbB.library]) {
+            db.mediaSources.upsert(
+              const MediaSourceRecord(
+                id: source,
+                kind: MediaSourceKind.local,
+                label: '隔离来源',
+                location: 'D:/readonly',
+              ),
+            );
+            db.works.upsert(
+              const WorkRecord(id: oldWork, title: '旧作品', updatedAtMs: 1000),
+            );
+            db.works.upsert(
+              const WorkRecord(id: newWork, title: '新作品', updatedAtMs: 1000),
+            );
+            db.episodes.upsert(
+              const EpisodeRecord(
+                id: oldEpisode,
+                workId: oldWork,
+                seasonNumber: 1,
+                episodeNumber: 1,
+                updatedAtMs: 1000,
+              ),
+            );
+            db.episodes.upsert(
+              const EpisodeRecord(
+                id: newEpisode,
+                workId: newWork,
+                seasonNumber: 2,
+                episodeNumber: 7,
+                updatedAtMs: 1000,
+              ),
+            );
+          }
+          dbA.library.mediaVariants.upsert(
+            MediaVariantRecord(
+              id: variant,
+              workId: oldWork,
+              episodeId: oldEpisode,
+              sourceId: source,
+              relativePath: 'A/01.mkv',
+              fileName: '01.mkv',
+              fileSize: 100,
+              mappingLocked: true,
+              workLocked: oldWorkLocked,
+              updatedAtMs: 2000,
+              sourceDeviceId: 'dev-a',
+            ),
+          );
+          dbB.library.mediaVariants.upsert(
+            MediaVariantRecord(
+              id: variant,
+              workId: newWork,
+              episodeId: scenario.unbound ? null : newEpisode,
+              sourceId: source,
+              relativePath: 'A/01.mkv',
+              fileName: '01.mkv',
+              fileSize: 100,
+              mappingLocked: false,
+              workLocked: true,
+              updatedAtMs: scenario.time,
+              sourceDeviceId: 'dev-b',
+            ),
+          );
+          final a = await sliceA.exportSlice(localDeviceId: 'dev-a');
+          final b = await sliceB.exportSlice(localDeviceId: 'dev-b');
+          final planA = sliceA.planMerge(local: a, remote: b);
+          final planB = sliceB.planMerge(local: b, remote: a);
+          dbA.library.engine.runTransaction((tx) {
+            sliceA.applyMergePlan(
+              DatabaseBundleSyncTransactionContext(
+                localDeviceId: 'dev-a',
+                appliedAtMs: 5000,
+                libraryTx: tx,
+              ),
+              planA,
+            );
+          });
+          dbB.library.engine.runTransaction((tx) {
+            sliceB.applyMergePlan(
+              DatabaseBundleSyncTransactionContext(
+                localDeviceId: 'dev-b',
+                appliedAtMs: 5000,
+                libraryTx: tx,
+              ),
+              planB,
+            );
+          });
+          for (final db in [dbA.library, dbB.library]) {
+            final merged = db.mediaVariants.findById(variant)!;
+            expect(merged.workId, newWork);
+            expect(merged.episodeId, scenario.unbound ? null : newEpisode);
+            expect(merged.workLocked, isTrue);
+            expect(merged.mappingLocked, isFalse);
+            expect(merged.updatedAtMs, scenario.time);
+            expect(merged.sourceDeviceId, 'dev-b');
+            if (merged.episodeId != null) {
+              expect(
+                db.episodes.findById(merged.episodeId!)?.workId,
+                merged.workId,
+              );
+            }
+          }
+          final afterA = await sliceA.exportSlice(localDeviceId: 'dev-a');
+          final afterB = await sliceB.exportSlice(localDeviceId: 'dev-b');
+          expect(
+            sliceA.planMerge(local: afterA, remote: afterB).hasChanges,
+            isFalse,
+          );
+          expect(
+            sliceB.planMerge(local: afterB, remote: afterA).hasChanges,
+            isFalse,
+          );
+          expect(
+            sliceA.planMerge(local: afterA, remote: a).hasChanges,
+            isFalse,
+          );
+          expect(
+            sliceB.planMerge(local: afterB, remote: a).hasChanges,
+            isFalse,
+          );
+        });
+      }
+    }
+
     test('旧端仅发送作品墓碑时收敛本机子关系并保持同系列其他作品', () async {
       const work = WorkId.trusted('deleted-parent');
       const sibling = WorkId.trusted('kept-parent');

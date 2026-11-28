@@ -307,7 +307,8 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
     WorkRelationMergePlan edit,
   ) {
     final targetWorkId = edit.target.id;
-    final sourceIds = sourceVariants.map((v) => v.id).toSet();
+    final sourceById = {for (final v in sourceVariants) v.id: v};
+    final sourceIds = sourceById.keys.toSet();
     final movedIds = edit.variants.map((v) => v.id).toSet();
     final remaining = sourceVariants.where((v) => !movedIds.contains(v.id));
     final keptEpisodeIds = remaining.map((v) => v.episodeId).toSet();
@@ -325,6 +326,41 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
         !expectedRetired.containsAll(edit.retiredEpisodeIds) ||
         edit.retireSource != (movedIds.length == sourceIds.length)) {
       throw StateError('作品迁移计划与当前归属不一致');
+    }
+    final plannedEpisodeIds = <String>{};
+    final targetId = WorkId.trusted(targetWorkId);
+    for (final episode in edit.episodes) {
+      if (!plannedEpisodeIds.add(episode.id)) {
+        throw StateError('作品迁移计划包含重复分集');
+      }
+      final existing = _lib.episodes.findById(
+        EpisodeId.trusted(episode.id),
+        includeDeleted: true,
+      );
+      // 分集主键即使已软删除也属于原作品，不能被其他作品覆盖。
+      if (existing != null && existing.workId != targetId) {
+        throw StateError('目标分集主键已被其他作品占用');
+      }
+    }
+    final targetEpisodeIds = {
+      ...plannedEpisodeIds,
+      for (final episode in _lib.episodes.listByWork(targetId))
+        episode.id.value,
+    };
+    for (final variant in edit.variants) {
+      final original = sourceById[variant.id]!;
+      // 归属迁移不能改变媒体来源及其物理文件身份。
+      if (variant.sourceId != original.sourceId ||
+          variant.relativePath != original.relativePath ||
+          variant.remoteFileId != original.remoteFileId ||
+          variant.fileName != original.fileName ||
+          variant.fileSize != original.fileSize) {
+        throw StateError('作品迁移计划改变了物理文件身份');
+      }
+      if (variant.episodeId != null &&
+          !targetEpisodeIds.contains(variant.episodeId)) {
+        throw StateError('作品迁移计划引用了非目标作品有效分集');
+      }
     }
     final now = _nowMs();
     // 先写目标作品，支持拆包新建目标时的外键约束。

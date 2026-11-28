@@ -811,6 +811,7 @@ final class DetailWorkActionsService {
       forceCategory: forceCategory,
     );
     _publishWorkChanged(outcome.targetWork.id, 'merged');
+    _publishWorkChanged(sourceWorkId, 'deleted');
     return outcome;
   }
 
@@ -830,9 +831,10 @@ final class DetailWorkActionsService {
       targetCategory: targetCategory,
     );
     _publishWorkChanged(outcome.targetWork.id, 'merged');
-    if (!outcome.sourceWorkDeleted) {
-      _publishWorkChanged(sourceWorkId, 'edited');
-    }
+    _publishWorkChanged(
+      sourceWorkId,
+      outcome.sourceWorkDeleted ? 'deleted' : 'edited',
+    );
     return outcome;
   }
 

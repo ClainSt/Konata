@@ -25,22 +25,6 @@ final class _AsyncTxContext {
 typedef _SqlExec =
     void Function(String sql, List<Object?> params, Set<String> affectedTables);
 
-typedef WorkMergeSnapshot = ({
-  Work source,
-  Work target,
-  List<Episode> sourceEpisodes,
-  List<MediaVariant> sourceVariants,
-  List<Episode> targetEpisodes,
-});
-
-typedef WorkRelationMergePlan = ({
-  Work target,
-  List<Episode> episodes,
-  List<MediaVariant> variants,
-  List<String> retiredEpisodeIds,
-  bool retireSource,
-});
-
 /// 基于 `konata_storage` 三库合一实例（[KonataDatabaseBundle]）的 [LibraryRepository] 实现。
 ///
 /// - `library.db`：存储 `media_sources`、`series_groups`、`works`、`episodes`、`media_variants`、`ignored_folders`；
@@ -235,6 +219,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
   }
 
   /// 在同一同步事务内读取并提交作品归属关系；不在事务内等待网络或文件操作。
+  @override
   WorkRelationMergePlan applyWorkMerge({
     required String sourceWorkId,
     required String targetWorkId,
@@ -258,6 +243,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
         sourceEpisodes: sourceEpisodes,
         sourceVariants: sourceVariants,
         targetEpisodes: _readEpisodes(targetWorkId),
+        targetVariants: _readVariants(targetWorkId),
       ));
       if (edit.target.id != targetWorkId) {
         throw StateError('作品合并计划的目标不一致');
@@ -290,6 +276,9 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
           ) !=
           null) {
         throw StateError('拆包目标作品标识已经存在');
+      }
+      if (edit.variants.isEmpty) {
+        throw StateError('拆包必须选择有效文件');
       }
       _applyRelationMove(sourceWorkId, episodes, variants, edit);
       return edit;
@@ -326,7 +315,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
         .map((e) => e.id)
         .toSet();
     if (targetWorkId == sourceWorkId ||
-        edit.variants.isEmpty ||
+        (edit.variants.isEmpty && sourceVariants.isNotEmpty) ||
         movedIds.length != edit.variants.length ||
         !sourceIds.containsAll(movedIds) ||
         edit.variants.any((v) => v.workId != targetWorkId) ||
@@ -1164,8 +1153,10 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
 
   @override
   Future<void> recordPlayback(PlaybackRecord record) async {
-    final now = _nowMs();
-    _user.playbackRecords.upsert(
+    _user.playbackRecords.upsert(_playbackEntity(record, _nowMs()));
+  }
+
+  PlaybackRecordEntity _playbackEntity(PlaybackRecord record, int now) =>
       PlaybackRecordEntity(
         id: record.id,
         canonicalKey:
@@ -1183,8 +1174,74 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
         isCompleted: record.isCompleted,
         updatedAtMs: now,
         sourceDeviceId: sourceDeviceId,
-      ),
-    );
+      );
+
+  @override
+  bool migrateWorkPlaybackHistory({
+    required String sourceWorkId,
+    required String targetWorkId,
+    required Map<String, Episode?> movedVariantEpisodes,
+    required bool sourceRetired,
+  }) {
+    if (sourceWorkId == targetWorkId) {
+      throw ArgumentError('播放记录迁移的源作品与目标作品不能相同');
+    }
+    return _user.engine.runTransaction((tx) {
+      final targets = <String, PlaybackRecord>{};
+      for (final record in _readPlaybacksByWork(targetWorkId)) {
+        targets.putIfAbsent(record.episodeId, () => record);
+      }
+      var complete = true;
+      final now = _nowMs();
+      for (final record in _readPlaybacksByWork(sourceWorkId)) {
+        if (!movedVariantEpisodes.containsKey(record.variantId)) {
+          if (sourceRetired) complete = false;
+          continue;
+        }
+        final episode = movedVariantEpisodes[record.variantId];
+        final audio =
+            episode == null &&
+            record.episodeId.startsWith(PlaybackRecord.audioEpisodePrefix);
+        if (episode == null && !audio) {
+          complete = false;
+          continue;
+        }
+        final episodeId = episode?.id ?? record.episodeId;
+        final existing = targets[episodeId];
+        // 延续播放器按分集/音轨记录最新进度的规则，不创建额外的进度主键。
+        if (existing == null || record.playedAt.isAfter(existing.playedAt)) {
+          final moved = PlaybackRecord(
+            id:
+                existing?.id ??
+                (audio
+                    ? 'cd::$targetWorkId::${episodeId.substring(PlaybackRecord.audioEpisodePrefix.length)}'
+                    : '$targetWorkId::$episodeId'),
+            workId: targetWorkId,
+            episodeId: episodeId,
+            variantId: record.variantId,
+            seasonNumber: episode?.seasonNumber ?? record.seasonNumber,
+            episodeNumber: episode == null
+                ? record.episodeNumber
+                : episode.episodeNumber,
+            episodeTitle: episode?.title ?? record.episodeTitle,
+            sourceType: record.sourceType,
+            playedAt: record.playedAt,
+            positionSeconds: record.positionSeconds,
+            durationSeconds: record.durationSeconds,
+            isCompleted: record.isCompleted,
+          );
+          _user.playbackRecords.upsertInTx(tx, _playbackEntity(moved, now));
+          targets[episodeId] = moved;
+        }
+        // 仅在目标记录可靠写入（或已有较新记录）后保留源记录墓碑。
+        _user.playbackRecords.softDelete(
+          record.id,
+          deletedAtMs: now,
+          sourceDeviceId: sourceDeviceId,
+        );
+      }
+      return complete;
+    });
   }
 
   @override
@@ -1196,7 +1253,10 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
   }
 
   @override
-  Future<List<PlaybackRecord>> getPlaybacksByWork(String workId) async {
+  Future<List<PlaybackRecord>> getPlaybacksByWork(String workId) async =>
+      _readPlaybacksByWork(workId);
+
+  List<PlaybackRecord> _readPlaybacksByWork(String workId) {
     final rs = _user.engine.select(
       'SELECT * FROM ${PlaybackRecordsSchema.table} '
       'WHERE ${PlaybackRecordsSchema.colWorkId} = ? '

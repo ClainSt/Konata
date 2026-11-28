@@ -380,6 +380,30 @@ class _CountingSeriesRepo implements LibraryRepository {
   int getAllSeriesGroupsCalls = 0;
 
   @override
+  WorkRelationMergePlan applyWorkMerge({
+    required String sourceWorkId,
+    required String targetWorkId,
+    required WorkRelationMergePlan Function(WorkMergeSnapshot) plan,
+  }) => _inner.applyWorkMerge(
+    sourceWorkId: sourceWorkId,
+    targetWorkId: targetWorkId,
+    plan: plan,
+  );
+
+  @override
+  bool migrateWorkPlaybackHistory({
+    required String sourceWorkId,
+    required String targetWorkId,
+    required Map<String, Episode?> movedVariantEpisodes,
+    required bool sourceRetired,
+  }) => _inner.migrateWorkPlaybackHistory(
+    sourceWorkId: sourceWorkId,
+    targetWorkId: targetWorkId,
+    movedVariantEpisodes: movedVariantEpisodes,
+    sourceRetired: sourceRetired,
+  );
+
+  @override
   Future<List<SeriesGroup>> getAllSeriesGroups() {
     getAllSeriesGroupsCalls++;
     return _inner.getAllSeriesGroups();

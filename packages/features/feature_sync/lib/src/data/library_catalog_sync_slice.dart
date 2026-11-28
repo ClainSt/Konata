@@ -422,7 +422,7 @@ final class LibraryCatalogSyncSlice
         skippedCount++;
         continue;
       }
-      final merged = _mergeVariant(matched, incoming);
+      final merged = _mergeVariant(matched, incoming, localEpById);
       if (_variantChanged(matched, merged)) {
         if (!matched.isDeleted && merged.isDeleted) {
           deleteCount++;
@@ -915,6 +915,7 @@ final class LibraryCatalogSyncSlice
   static SyncLibraryVariantItem _mergeVariant(
     SyncLibraryVariantItem local,
     SyncLibraryVariantItem remote,
+    Map<String, SyncLibraryEpisodeItem> episodes,
   ) {
     if (local.isDeleted || remote.isDeleted) {
       if (remote.effectiveTimestampMs > local.effectiveTimestampMs) {
@@ -948,25 +949,19 @@ final class LibraryCatalogSyncSlice
       return local;
     }
     final differentOwners = local.workId != remote.workId;
-    final useRemoteWork =
-        differentOwners &&
-        (local.workLocked != remote.workLocked
-            ? remote.workLocked
-            : _compareVariantRelationVersion(remote, local) > 0);
-    final owner = useRemoteWork ? remote : local;
-    final useRemoteMapping = remote.mappingLocked && !local.mappingLocked;
+    final useRemoteRelation = differentOwners
+        ? (local.workLocked != remote.workLocked
+              ? remote.workLocked
+              : _compareVariantRelationVersion(remote, local) > 0)
+        : _compareSameWorkMapping(remote, local, episodes) > 0;
+    final relation = useRemoteRelation ? remote : local;
     final useRemoteScope = remote.scopeLocked && !local.scopeLocked;
-    // 作品归属改变时，分集和映射锁属于同一次归属选择，不能从旧作品继承。
-    final episodeId = differentOwners
-        ? owner.episodeId
-        : useRemoteMapping
-        ? (remote.episodeId ?? local.episodeId)
-        : (local.episodeId ?? remote.episodeId);
+    // 归属、分集与映射锁来自同一关系胜方，人工空绑定不能被旧映射补回。
     return SyncLibraryVariantItem(
       id: local.id,
       canonicalKey: remote.canonicalKey ?? local.canonicalKey,
-      workId: owner.workId,
-      episodeId: episodeId,
+      workId: relation.workId,
+      episodeId: relation.episodeId,
       sourceId: local.sourceId,
       relativePath: local.relativePath,
       fileName: local.fileName.isNotEmpty ? local.fileName : remote.fileName,
@@ -982,22 +977,41 @@ final class LibraryCatalogSyncSlice
       externalSubtitles: local.externalSubtitles.isNotEmpty
           ? local.externalSubtitles
           : remote.externalSubtitles,
-      mappingLocked: differentOwners
-          ? owner.mappingLocked
-          : local.mappingLocked || remote.mappingLocked,
+      mappingLocked: relation.mappingLocked,
       workLocked: local.workLocked || remote.workLocked,
       assetScope: useRemoteScope ? remote.assetScope : local.assetScope,
       scopeLocked: local.scopeLocked || remote.scopeLocked,
-      // 不以败方的时间或设备覆盖归属版本，防止下一次双向同步反转已裁决的关系。
-      updatedAtMs: differentOwners
-          ? owner.updatedAtMs
-          : math.max(local.updatedAtMs, remote.updatedAtMs),
-      sourceDeviceId: differentOwners
-          ? owner.sourceDeviceId
-          : (remote.sourceDeviceId.isNotEmpty
-                ? remote.sourceDeviceId
-                : local.sourceDeviceId),
+      // 不以败方的时间或设备覆盖关系版本，防止旧快照改变后续裁决。
+      updatedAtMs: relation.updatedAtMs,
+      sourceDeviceId: relation.sourceDeviceId,
     );
+  }
+
+  static int _compareSameWorkMapping(
+    SyncLibraryVariantItem a,
+    SyncLibraryVariantItem b,
+    Map<String, SyncLibraryEpisodeItem> episodes,
+  ) {
+    if (a.mappingLocked != b.mappingLocked) {
+      return a.mappingLocked ? 1 : -1;
+    }
+    // 未锁定的缺失映射不抹去已有分集，人工锁定的空映射则参与版本裁决。
+    if (!a.mappingLocked && (a.episodeId == null) != (b.episodeId == null)) {
+      return a.episodeId == null ? -1 : 1;
+    }
+    final versionOrder = _compareVariantRelationVersion(a, b);
+    if (versionOrder != 0) return versionOrder;
+    // 同时刻、同来源的冲突优先用语义槽位，避免本机分集主键差异影响裁决。
+    String slot(SyncLibraryVariantItem variant) {
+      final id = variant.episodeId;
+      if (id == null) return '';
+      final episode = episodes[id];
+      return episode == null ? id : _episodeSlotKey(variant.workId, episode);
+    }
+
+    final slotOrder = slot(a).compareTo(slot(b));
+    if (slotOrder != 0) return slotOrder;
+    return (a.episodeId ?? '').compareTo(b.episodeId ?? '');
   }
 
   static int _compareVariantRelationVersion(
@@ -1121,7 +1135,11 @@ final class LibraryCatalogSyncSlice
         a.workLocked != b.workLocked ||
         a.assetScope != b.assetScope ||
         a.scopeLocked != b.scopeLocked ||
-        a.deletedAtMs != b.deletedAtMs) {
+        a.deletedAtMs != b.deletedAtMs ||
+        (!a.isDeleted &&
+            !b.isDeleted &&
+            (a.updatedAtMs != b.updatedAtMs ||
+                a.sourceDeviceId != b.sourceDeviceId))) {
       return true;
     }
     if (a.externalSubtitles.length != b.externalSubtitles.length) return true;

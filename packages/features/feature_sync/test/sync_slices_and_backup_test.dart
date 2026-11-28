@@ -754,6 +754,216 @@ void main() {
       }
     }
 
+    for (final scenario in [
+      (
+        label: '双方人工锁按时间',
+        aLocked: true,
+        bLocked: true,
+        aEp: 'ep-one',
+        bEp: 'ep-two',
+        bTime: 3000,
+        bDevice: 'dev-b',
+        winnerB: true,
+      ),
+      (
+        label: '同时间按设备标识',
+        aLocked: true,
+        bLocked: true,
+        aEp: 'ep-one',
+        bEp: 'ep-two',
+        bTime: 2000,
+        bDevice: 'dev-b',
+        winnerB: true,
+      ),
+      (
+        label: '同时间同设备按分集槽位',
+        aLocked: true,
+        bLocked: true,
+        aEp: 'ep-one',
+        bEp: 'ep-two',
+        bTime: 2000,
+        bDevice: 'dev-a',
+        winnerB: true,
+      ),
+      (
+        label: '较旧人工锁优先',
+        aLocked: true,
+        bLocked: false,
+        aEp: 'ep-one',
+        bEp: 'ep-two',
+        bTime: 3000,
+        bDevice: 'dev-b',
+        winnerB: false,
+      ),
+      (
+        label: '较新人工锁明确空绑定',
+        aLocked: true,
+        bLocked: true,
+        aEp: 'ep-one',
+        bEp: null,
+        bTime: 3000,
+        bDevice: 'dev-b',
+        winnerB: true,
+      ),
+      (
+        label: '较旧人工空绑定优先',
+        aLocked: false,
+        bLocked: true,
+        aEp: 'ep-one',
+        bEp: null,
+        bTime: 1000,
+        bDevice: 'dev-b',
+        winnerB: true,
+      ),
+      (
+        label: '自动映射冲突按时间',
+        aLocked: false,
+        bLocked: false,
+        aEp: 'ep-one',
+        bEp: 'ep-two',
+        bTime: 3000,
+        bDevice: 'dev-b',
+        winnerB: true,
+      ),
+      (
+        label: '自动空映射不抹去有效分集',
+        aLocked: false,
+        bLocked: false,
+        aEp: 'ep-one',
+        bEp: null,
+        bTime: 3000,
+        bDevice: 'dev-b',
+        winnerB: false,
+      ),
+      (
+        label: '相同映射更新裁决版本',
+        aLocked: true,
+        bLocked: true,
+        aEp: 'ep-one',
+        bEp: 'ep-one',
+        bTime: 3000,
+        bDevice: 'dev-b',
+        winnerB: true,
+      ),
+    ]) {
+      test('同作品分集映射双向收敛：${scenario.label}', () async {
+        const work = WorkId.trusted('same-owner');
+        const source = SourceId.trusted('same-source');
+        const variant = VariantId.trusted('same-file');
+        for (final db in [dbA.library, dbB.library]) {
+          db.mediaSources.upsert(
+            const MediaSourceRecord(
+              id: source,
+              kind: MediaSourceKind.local,
+              label: '隔离来源',
+              location: 'D:/readonly',
+            ),
+          );
+          db.works.upsert(
+            const WorkRecord(id: work, title: '作品', updatedAtMs: 1000),
+          );
+          for (final (id, number) in [('ep-one', 1), ('ep-two', 2)]) {
+            db.episodes.upsert(
+              EpisodeRecord(
+                id: EpisodeId.trusted(id),
+                workId: work,
+                seasonNumber: 1,
+                episodeNumber: number,
+                updatedAtMs: 1000,
+              ),
+            );
+          }
+        }
+        for (final (db, ep, locked, time, device) in [
+          (dbA.library, scenario.aEp, scenario.aLocked, 2000, 'dev-a'),
+          (
+            dbB.library,
+            scenario.bEp,
+            scenario.bLocked,
+            scenario.bTime,
+            scenario.bDevice,
+          ),
+        ]) {
+          db.mediaVariants.upsert(
+            MediaVariantRecord(
+              id: variant,
+              workId: work,
+              episodeId: ep == null ? null : EpisodeId.trusted(ep),
+              sourceId: source,
+              relativePath: 'A/01.mkv',
+              fileName: '01.mkv',
+              fileSize: 100,
+              workLocked: true,
+              mappingLocked: locked,
+              updatedAtMs: time,
+              sourceDeviceId: device,
+            ),
+          );
+        }
+        final a = await sliceA.exportSlice(localDeviceId: 'dev-a');
+        final b = await sliceB.exportSlice(localDeviceId: 'dev-b');
+        final planA = sliceA.planMerge(local: a, remote: b);
+        final planB = sliceB.planMerge(local: b, remote: a);
+        dbA.library.engine.runTransaction((tx) {
+          sliceA.applyMergePlan(
+            DatabaseBundleSyncTransactionContext(
+              localDeviceId: 'dev-a',
+              appliedAtMs: 5000,
+              libraryTx: tx,
+            ),
+            planA,
+          );
+        });
+        dbB.library.engine.runTransaction((tx) {
+          sliceB.applyMergePlan(
+            DatabaseBundleSyncTransactionContext(
+              localDeviceId: 'dev-b',
+              appliedAtMs: 5000,
+              libraryTx: tx,
+            ),
+            planB,
+          );
+        });
+        final expectedEpisode = scenario.winnerB ? scenario.bEp : scenario.aEp;
+        for (final db in [dbA.library, dbB.library]) {
+          final merged = db.mediaVariants.findById(variant)!;
+          expect(merged.workId, work);
+          expect(merged.episodeId?.value, expectedEpisode);
+          expect(merged.workLocked, isTrue);
+          expect(
+            merged.mappingLocked,
+            scenario.winnerB ? scenario.bLocked : scenario.aLocked,
+          );
+          expect(merged.updatedAtMs, scenario.winnerB ? scenario.bTime : 2000);
+          expect(
+            merged.sourceDeviceId,
+            scenario.winnerB ? scenario.bDevice : 'dev-a',
+          );
+          expect(merged.relativePath, 'A/01.mkv');
+        }
+        final afterA = await sliceA.exportSlice(localDeviceId: 'dev-a');
+        final afterB = await sliceB.exportSlice(localDeviceId: 'dev-b');
+        expect(
+          sliceA.planMerge(local: afterA, remote: afterB).hasChanges,
+          isFalse,
+        );
+        expect(
+          sliceB.planMerge(local: afterB, remote: afterA).hasChanges,
+          isFalse,
+        );
+        for (final stale in [a, b]) {
+          expect(
+            sliceA.planMerge(local: afterA, remote: stale).hasChanges,
+            isFalse,
+          );
+          expect(
+            sliceB.planMerge(local: afterB, remote: stale).hasChanges,
+            isFalse,
+          );
+        }
+      });
+    }
+
     test('旧端仅发送作品墓碑时收敛本机子关系并保持同系列其他作品', () async {
       const work = WorkId.trusted('deleted-parent');
       const sibling = WorkId.trusted('kept-parent');

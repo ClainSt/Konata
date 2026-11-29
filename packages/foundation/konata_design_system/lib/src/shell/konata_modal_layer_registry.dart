@@ -12,6 +12,16 @@ class KonataModalLayerRegistry extends ChangeNotifier {
       LinkedHashSet<OverlayRoute<dynamic>>();
   bool _disposed = false;
 
+  /// 由宿主根 Navigator 注册，覆盖不使用公共弹窗组件的标准模态路由。
+  late final NavigatorObserver observer = _ModalLayerObserver(this);
+
+  /// 退场动画期间遮罩仍有效，直到路由实际完成才释放浮层。
+  bool get hasActiveModal =>
+      !_disposed &&
+      _modalRoutes.any(
+        (route) => route.navigator != null && route.overlayEntries.isNotEmpty,
+      );
+
   /// 当前已登记且仍处于挂载态的模态路由列表。
   List<OverlayRoute<dynamic>> routesFor(NavigatorState navigator) {
     if (_disposed) return const <OverlayRoute<dynamic>>[];
@@ -76,6 +86,104 @@ class KonataModalLayerRegistry extends ChangeNotifier {
     _disposed = true;
     _modalRoutes.clear();
     super.dispose();
+  }
+}
+
+final class _ModalLayerObserver extends NavigatorObserver {
+  _ModalLayerObserver(this.registry);
+
+  final KonataModalLayerRegistry registry;
+
+  void _register(Route<dynamic>? route) {
+    if (route is ModalRoute<dynamic> && route is! PageRoute<dynamic>) {
+      registry.registerRoute(route);
+    }
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _register(route);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    _register(newRoute);
+    if (oldRoute is ModalRoute<dynamic> && oldRoute is! PageRoute<dynamic>) {
+      registry.unregisterRoute(oldRoute);
+    }
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is ModalRoute<dynamic> && route is! PageRoute<dynamic>) {
+      registry.unregisterRoute(route);
+    }
+  }
+}
+
+/// 模态存在时只停用外层浮层的绘制和交互，保留内部组件及会话状态。
+class KonataModalOverlayGate extends StatefulWidget {
+  const KonataModalOverlayGate({
+    super.key,
+    required this.registry,
+    required this.child,
+  });
+
+  final KonataModalLayerRegistry registry;
+  final Widget child;
+
+  @override
+  State<KonataModalOverlayGate> createState() => _KonataModalOverlayGateState();
+}
+
+class _KonataModalOverlayGateState extends State<KonataModalOverlayGate> {
+  late bool _blocked;
+  bool _syncScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _blocked = widget.registry.hasActiveModal;
+    widget.registry.addListener(_scheduleSync);
+  }
+
+  @override
+  void didUpdateWidget(covariant KonataModalOverlayGate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.registry, widget.registry)) {
+      oldWidget.registry.removeListener(_scheduleSync);
+      widget.registry.addListener(_scheduleSync);
+      _blocked = widget.registry.hasActiveModal;
+    }
+  }
+
+  void _scheduleSync() {
+    if (_syncScheduled) return;
+    _syncScheduled = true;
+    // 路由作用域可能在构建期间登记；在同一帧结束后合并层级变化。
+    scheduleMicrotask(() {
+      _syncScheduled = false;
+      if (!mounted) return;
+      final next = widget.registry.hasActiveModal;
+      if (next != _blocked) setState(() => _blocked = next);
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.registry.removeListener(_scheduleSync);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Offstage(
+      offstage: _blocked,
+      child: TickerMode(
+        enabled: !_blocked,
+        child: ExcludeFocus(excluding: _blocked, child: widget.child),
+      ),
+    );
   }
 }
 

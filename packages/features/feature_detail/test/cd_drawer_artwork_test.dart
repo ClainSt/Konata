@@ -59,4 +59,47 @@ void main() {
     expect(find.byType(Image), findsWidgets);
     expect(tester.takeException(), isNull);
   });
+
+  for (final width in [96.0, 132.0, 148.0]) {
+    testWidgets('共享专辑格式与归属徽标不相交：$width', (tester) async {
+      const variant = MediaVariant(
+        id: 'shared-cd',
+        workId: 'work-test',
+        sourceId: 'src-test',
+        relativePath: 'CD/Track.flac',
+        fileName: 'Track.flac',
+        fileSize: 100,
+        assetKind: AssetKind.cdAlbum,
+        assetScope: SupplementaryAssetScope.seriesShared,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KonataTheme.darkTheme(),
+          home: Scaffold(
+            body: Center(
+              child: CdDrawerCard(
+                variant: variant,
+                cardWidth: width,
+                showSeriesSharedBadge: true,
+                onTap: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Rect badge(String label) => tester.getRect(
+        find
+            .ancestor(of: find.text(label), matching: find.byType(Container))
+            .first,
+      );
+      final format = badge('FLAC');
+      final scope = badge('系列共用');
+      final card = tester.getRect(find.byType(CdDrawerCard));
+      expect(format.overlaps(scope), isFalse);
+      expect(card.contains(format.topLeft), isTrue);
+      expect(card.contains(scope.topLeft), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

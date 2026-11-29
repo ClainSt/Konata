@@ -191,6 +191,9 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
     final v = widget.variant;
     final ext = MediaDisplayFormatter.fileExtensionUpper(v.fileName);
     final subLine = MediaDisplayFormatter.formatBytes(v.fileSize);
+    final shared =
+        widget.showSeriesSharedBadge &&
+        v.assetScope == SupplementaryAssetScope.seriesShared;
     final displayTitle =
         (widget.displayTitleOverride != null &&
             widget.displayTitleOverride!.trim().isNotEmpty)
@@ -254,19 +257,22 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
                                 color: KonataTheme.scrimBlackLight,
                               ),
                             ),
-                          if (ext.isNotEmpty)
+                          if (shared || ext.isNotEmpty)
                             Positioned(
                               top: 6,
-                              right: 6,
-                              child: _MiniTag(label: ext),
-                            ),
-                          if (widget.showSeriesSharedBadge &&
-                              v.assetScope ==
-                                  SupplementaryAssetScope.seriesShared)
-                            const Positioned(
-                              top: 6,
                               left: 6,
-                              child: _MiniTag(label: '系列共用'),
+                              right: 6,
+                              child: Wrap(
+                                alignment: shared
+                                    ? WrapAlignment.spaceBetween
+                                    : WrapAlignment.end,
+                                spacing: 4,
+                                runSpacing: 4,
+                                children: [
+                                  if (shared) const _MiniTag(label: '系列共用'),
+                                  if (ext.isNotEmpty) _MiniTag(label: ext),
+                                ],
+                              ),
                             ),
                           if (!KonataAdaptiveTokens.isAndroid && _hovered)
                             Center(
@@ -379,6 +385,8 @@ class _MiniTag extends StatelessWidget {
       ),
       child: Text(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: p.textPrimary,
           fontSize: KonataTheme.fontSizeBadge,

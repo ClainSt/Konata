@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -504,7 +505,8 @@ class TmdbService {
     // 1. 支持自定义 HTTP/HTTPS 图片链接（含官方域名 -> 备用图片镜像自动回退与非位图脏数据校验）
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       final cacheKey = 'url:$trimmed';
-      final cached = await requestCache?.read(
+      final cached = await _readRemoteArtworkCache(
+        requestCache,
         cacheKey,
         owner: ownerWorkId,
         subfolder: subfolder,
@@ -535,7 +537,8 @@ class TmdbService {
           priority: priority,
         );
       }
-      await requestCache?.write(
+      await _writeRemoteArtworkCache(
+        requestCache,
         cacheKey,
         bytes,
         owner: ownerWorkId,
@@ -567,7 +570,8 @@ class TmdbService {
     final normalizedPath = _normalizeTmdbRasterPath(rawNormalized);
     final cacheKey = buildSizedArtworkCacheKey(effectiveSize, normalizedPath);
 
-    final cached = await requestCache?.read(
+    final cached = await _readRemoteArtworkCache(
+      requestCache,
       cacheKey,
       minimumQuality: effectiveSize.qualityRank,
       owner: ownerWorkId,
@@ -606,7 +610,8 @@ class TmdbService {
         final writeQuality = writeAsRequestedTier
             ? effectiveSize.qualityRank
             : tier.qualityRank;
-        await requestCache?.write(
+        await _writeRemoteArtworkCache(
+          requestCache,
           writeCacheKey,
           bytes,
           owner: ownerWorkId,
@@ -620,7 +625,8 @@ class TmdbService {
     }
     // 全部网络清晰度档位失败（如大图超时或临时离线）时，按清晰度从高到低回退读取已落盘的同源本地缓存图。
     for (final tier in tiersToTry) {
-      final staleCached = await requestCache?.read(
+      final staleCached = await _readRemoteArtworkCache(
+        requestCache,
         buildSizedArtworkCacheKey(tier, normalizedPath),
         minimumQuality: 0,
         owner: ownerWorkId,
@@ -632,6 +638,57 @@ class TmdbService {
       }
     }
     throw lastError ?? StateError('图片加载失败');
+  }
+
+  /// 远程艺术图缓存属于可再生数据，读取故障按未命中处理。
+  static Future<Uint8List?> _readRemoteArtworkCache(
+    ArtworkCacheStore? cache,
+    String key, {
+    int minimumQuality = 0,
+    String? owner,
+    PhotoSubfolder? subfolder,
+  }) async {
+    try {
+      return await cache?.read(
+        key,
+        minimumQuality: minimumQuality,
+        owner: owner,
+        subfolder: subfolder,
+      );
+    } catch (error) {
+      developer.log(
+        '远程艺术图缓存读取失败，按未命中处理',
+        name: 'konata.tmdb_service',
+        error: error.runtimeType,
+      );
+      return null;
+    }
+  }
+
+  /// 缓存写入失败不得丢弃已经成功获取的图片或触发降档网络重试。
+  static Future<void> _writeRemoteArtworkCache(
+    ArtworkCacheStore? cache,
+    String key,
+    Uint8List bytes, {
+    int quality = 0,
+    String? owner,
+    PhotoSubfolder? subfolder,
+  }) async {
+    try {
+      await cache?.write(
+        key,
+        bytes,
+        quality: quality,
+        owner: owner,
+        subfolder: subfolder,
+      );
+    } catch (error) {
+      developer.log(
+        '远程艺术图缓存写入失败，保留已下载的图片',
+        name: 'konata.tmdb_service',
+        error: error.runtimeType,
+      );
+    }
   }
 
   /// 按资源类型构造 TMDB 容灾降档序列：原图（如 4K 背景）超时或缺失时自动回退至同源高清压缩档位。

@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:konata_contracts/konata_contracts.dart';
 import 'package:test/test.dart';
 
 import '../support/test_helpers.dart';
@@ -17,7 +19,90 @@ http.Response _jsonResponse(Object data, [int statusCode = 200]) {
   );
 }
 
+final class _FaultingArtworkCache implements ArtworkCacheStore {
+  _FaultingArtworkCache({required this.failRead, required this.failWrite});
+
+  final bool failRead;
+  final bool failWrite;
+  int readCount = 0;
+  int writeCount = 0;
+
+  @override
+  Future<Uint8List?> read(
+    String key, {
+    int minimumQuality = 0,
+    String? owner,
+    PhotoSubfolder? subfolder,
+  }) async {
+    readCount++;
+    if (failRead) throw const FileSystemException('模拟缓存读取失败');
+    return null;
+  }
+
+  @override
+  Future<void> write(
+    String key,
+    Uint8List bytes, {
+    String? owner,
+    int quality = 0,
+    PhotoSubfolder? subfolder,
+  }) async {
+    writeCount++;
+    if (failWrite) throw const FileSystemException('模拟缓存写入失败');
+  }
+
+  @override
+  Future<Uint8List?> readLocalWorkFile({
+    required String owner,
+    required PhotoSubfolder subfolder,
+    required String fileName,
+  }) async => null;
+}
+
 void main() {
+  for (final path in [
+    '/candidate.jpg',
+    'https://lain.bgm.tv/pic/cover/l/test.jpg',
+    'https://assets.fanart.tv/fanart/tv/42/tvposter/test.jpg',
+  ]) {
+    for (final readFailure in [false, true]) {
+      test('缓存异常不阻断合法远程图片且不重复请求：$path / $readFailure', () async {
+        final cache = _FaultingArtworkCache(
+          failRead: readFailure,
+          failWrite: !readFailure,
+        );
+        final requests = <Uri>[];
+        final png = base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6uoAAAAASUVORK5CYII=',
+        );
+        final client = TmdbHttpClient(
+          config: const TmdbNetworkConfig(credential: 'v3_test'),
+          scheduler: PriorityHttpScheduler(maxRetries: 0),
+          httpClient: MockClient((request) async {
+            requests.add(request.url);
+            return http.Response.bytes(
+              png,
+              200,
+              headers: {'content-type': 'image/png'},
+            );
+          }),
+        );
+        addTearDown(client.close);
+        final service = TmdbService(httpClient: client, artworkCache: cache);
+        expect(
+          await service.fetchImageBytes(
+            path,
+            ownerWorkId: 'work',
+            subfolder: PhotoSubfolder.posters,
+          ),
+          png,
+        );
+        expect(requests, hasLength(1));
+        expect(cache.readCount, 1);
+        expect(cache.writeCount, 1);
+      });
+    }
+  }
   group('TmdbService & PriorityHttpScheduler', () {
     test('缺少凭证时元数据不发请求，公开图片仍可读取', () async {
       final requests = <Uri>[];

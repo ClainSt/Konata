@@ -140,7 +140,15 @@ final class WebDavSyncTransport {
   Future<void> testConnection(WebDavSyncConfig config) async {
     await ensureSyncDirectories(config);
     final manifest = await fetchManifest(config);
-    manifest.requireWritable();
+    await verifyWriteCapabilities(config, expected: manifest);
+  }
+
+  /// 正式发布与连接测试共用独立文件探测，不触碰清单或业务分片。
+  Future<void> verifyWriteCapabilities(
+    WebDavSyncConfig config, {
+    required WebDavManifestSnapshot expected,
+  }) async {
+    expected.requireWritable();
     await _verifyWriteAccess(config, isShard: false);
     await _verifyWriteAccess(config, isShard: true);
   }

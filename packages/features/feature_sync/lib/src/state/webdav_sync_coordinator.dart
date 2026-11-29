@@ -221,7 +221,13 @@ final class WebDavSyncCoordinator {
         continue;
       }
 
-      initialSnapshot.requireWritable();
+      // 每轮只在首次实际发布前探测一次；完全未变的同步不产生探测写入。
+      if (pendingWatermarks.isEmpty) {
+        await _transport.verifyWriteCapabilities(
+          config,
+          expected: initialSnapshot,
+        );
+      }
       final shardPath = WebDavSyncTransport.buildShardRelativePath(
         sliceId: contributor.sliceId,
         deviceId: localDeviceId,

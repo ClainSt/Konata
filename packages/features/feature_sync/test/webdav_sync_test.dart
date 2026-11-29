@@ -200,7 +200,8 @@ final class _InMemoryWebDavServer {
           (createConflict &&
               !ignoreConditionalCreate &&
               !(ignoreShardConditionalCreate && path.endsWith('.json.gz')))) {
-        conflicts++;
+        // 仅统计正式清单的并发冲突；探测的预期拒绝不是发布冲突。
+        if (path.endsWith('/manifest.json')) conflicts++;
         return http.StreamedResponse(
           Stream<List<int>>.value(const <int>[]),
           412,
@@ -603,6 +604,77 @@ void main() {
       }
     });
 
+    test('实际同步首次发布前拒绝不安全的条件写入能力', () async {
+      for (final mode in ['root', 'shard', 'mutate', 'overwrite']) {
+        server.ignoreConditionalCreate = mode == 'root';
+        server.ignoreShardConditionalCreate = mode == 'shard';
+        server.mutateOnConditionalCreateConflict = mode == 'mutate';
+        server.rejectConditionalOverwrite = mode == 'overwrite';
+        server.requestLog.clear();
+        await expectLater(
+          coordinatorA.syncNow(webDavConfig),
+          throwsA(isA<WebDavSyncException>()),
+        );
+        expect(server.files, isEmpty);
+        expect(server.countRequests('PUT', pathContains: 'manifest.json'), 0);
+        expect(server.countRequests('PUT', pathContains: 'device_a_'), 0);
+        expect(
+          storeA.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs),
+          isNull,
+        );
+        expect(storeA.readLocalSliceSha256('prefs_slice'), isNull);
+      }
+    });
+
+    test('实际同步重新发布前重新验证能力且保留原有远端文件', () async {
+      await coordinatorA.syncNow(webDavConfig);
+      final previous = Map<String, Uint8List>.of(server.files);
+      prefsA.write(appearanceSlice, {'themeMode': 'dark'});
+      server.ignoreShardConditionalCreate = true;
+      server.requestLog.clear();
+      await expectLater(
+        coordinatorA.syncNow(webDavConfig),
+        throwsA(isA<WebDavSyncException>()),
+      );
+      expect(server.files, previous);
+      expect(server.countRequests('PUT', pathContains: 'manifest.json'), 0);
+      expect(server.countRequests('PUT', pathContains: 'device_a_'), 0);
+    });
+
+    test('实际同步每次发布只探测一次，无变更时零探测', () async {
+      final first = await coordinatorA.syncNow(webDavConfig);
+      expect(first.uploadedShards, 3);
+      expect(server.countRequests('PUT', pathContains: 'konata-probe-'), 6);
+      expect(server.countRequests('GET', pathContains: 'konata-probe-'), 3);
+      expect(server.countRequests('DELETE', pathContains: 'konata-probe-'), 2);
+      expect(
+        server.files.keys.where((path) => path.contains('konata-probe-')),
+        isEmpty,
+      );
+      server.requestLog.clear();
+      final unchanged = await coordinatorA.syncNow(webDavConfig);
+      expect(unchanged.uploadedShards, 0);
+      expect(server.countRequests('PUT'), 0);
+      expect(server.countRequests('GET', pathContains: '/slices/'), 0);
+      expect(server.countRequests('DELETE'), 0);
+    });
+
+    test('正式同步保留能力探测原始错误与清理错误', () async {
+      server.rejectConditionalOverwrite = true;
+      server.rejectProbeDelete = true;
+      await expectLater(
+        coordinatorA.syncNow(webDavConfig),
+        throwsA(
+          isA<WebDavSyncException>()
+              .having((e) => e.statusCode, 'status', 501)
+              .having((e) => e.message, 'message', contains('HTTP 403')),
+        ),
+      );
+      expect(server.files.keys.single, contains('konata-probe-'));
+      expect(server.countRequests('PUT', pathContains: 'manifest.json'), 0);
+      expect(storeA.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
+    });
+
     test('清单目录可写而分片目录拒绝创建时不得通过连接测试', () async {
       server.denyShardWrites = true;
       await expectLater(
@@ -879,7 +951,15 @@ void main() {
       server.requestLog.clear();
       final outcome = await coordinator().syncNow(webDavConfig);
       expect(outcome.downloadedShards, 0);
-      expect(server.countRequests('GET', pathContains: '.json.gz'), 0);
+      expect(
+        server.requestLog.where(
+          (entry) =>
+              entry.startsWith('GET ') &&
+              entry.endsWith('.json.gz') &&
+              !entry.contains('konata-probe-'),
+        ),
+        isEmpty,
+      );
       expect(target.library.works.listVisible(), hasLength(1));
       expect(store().readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), '6000');
       await Future<void>.delayed(Duration.zero);

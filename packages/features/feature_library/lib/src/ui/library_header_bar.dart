@@ -285,10 +285,11 @@ class LibraryFilterSortStrip extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
         Builder(
-          builder: (btnCtx) => _FilterChipMenuTrigger(
+          builder: (btnCtx) => KonataFilterPill(
+            compact: compact,
             label: '排序：${_sortModeLabel(prefs.sortMode)}',
             icon: Icons.sort_rounded,
-            active: prefs.sortMode != LibrarySortMode.libraryOrder,
+            selected: prefs.sortMode != LibrarySortMode.libraryOrder,
             onTap: () async {
               final picked = await showKonataGlassMenu<LibrarySortMode>(
                 anchorContext: btnCtx,
@@ -307,20 +308,22 @@ class LibraryFilterSortStrip extends StatelessWidget {
             },
           ),
         ),
-        _FilterChipMenuTrigger(
+        KonataFilterPill(
+          compact: compact,
           label: prefs.sortOrder == LibrarySortOrder.descending ? '降序' : '升序',
           icon: prefs.sortOrder == LibrarySortOrder.descending
               ? Icons.arrow_downward_rounded
               : Icons.arrow_upward_rounded,
-          active: prefs.sortOrder != LibrarySortOrder.ascending,
+          selected: prefs.sortOrder != LibrarySortOrder.ascending,
           onTap: controller.toggleSortOrder,
         ),
         if (years.isNotEmpty)
           Builder(
-            builder: (btnCtx) => _FilterChipMenuTrigger(
+            builder: (btnCtx) => KonataFilterPill(
+              compact: compact,
               label: prefs.yearFilter == null ? '年份' : '年份：${prefs.yearFilter}',
               icon: Icons.calendar_today_outlined,
-              active: prefs.yearFilter != null,
+              selected: prefs.yearFilter != null,
               onTap: () async {
                 final picked = await showKonataGlassMenu<int>(
                   anchorContext: btnCtx,
@@ -348,12 +351,13 @@ class LibraryFilterSortStrip extends StatelessWidget {
           ),
         if (groups.isNotEmpty)
           Builder(
-            builder: (btnCtx) => _FilterChipMenuTrigger(
+            builder: (btnCtx) => KonataFilterPill(
+              compact: compact,
               label: prefs.releaseGroupFilter == null
                   ? '压制/字幕组'
                   : prefs.releaseGroupFilter!,
               icon: Icons.subtitles_outlined,
-              active: prefs.releaseGroupFilter != null,
+              selected: prefs.releaseGroupFilter != null,
               onTap: () async {
                 final picked = await showKonataGlassMenu<String>(
                   anchorContext: btnCtx,
@@ -383,10 +387,11 @@ class LibraryFilterSortStrip extends StatelessWidget {
           ),
         if (sources.length > 1)
           Builder(
-            builder: (btnCtx) => _FilterChipMenuTrigger(
+            builder: (btnCtx) => KonataFilterPill(
+              compact: compact,
               label: sourceLabel == null ? '媒体源' : '源：$sourceLabel',
               icon: Icons.storage_rounded,
-              active: prefs.sourceIdFilter != null,
+              selected: prefs.sourceIdFilter != null,
               onTap: () async {
                 final picked = await showKonataGlassMenu<String>(
                   anchorContext: btnCtx,
@@ -412,10 +417,11 @@ class LibraryFilterSortStrip extends StatelessWidget {
               },
             ),
           ),
-        _FilterChipMenuTrigger(
+        KonataFilterPill(
+          compact: compact,
           label: '仅多版本',
           icon: Icons.layers_outlined,
-          active: prefs.onlyMultiSource,
+          selected: prefs.onlyMultiSource,
           onTap: () => controller.setOnlyMultiSource(!prefs.onlyMultiSource),
         ),
         if (prefs.hasActiveFilters ||
@@ -551,80 +557,6 @@ class _ReviewHeaderPillState extends State<_ReviewHeaderPill> {
                   fontSize: KonataTheme.fontSizeCaption,
                   weight: KonataTheme.weightActive,
                   tabularFigures: true,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FilterChipMenuTrigger extends StatefulWidget {
-  const _FilterChipMenuTrigger({
-    required this.label,
-    required this.icon,
-    required this.active,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  State<_FilterChipMenuTrigger> createState() => _FilterChipMenuTriggerState();
-}
-
-class _FilterChipMenuTriggerState extends State<_FilterChipMenuTrigger> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final bg = widget.active
-        ? p.accentBadge.bg
-        : (_hovered ? p.surfaceHover : p.softFill);
-    final border = widget.active
-        ? p.accentBadge.border
-        : (_hovered ? p.hoverBorder : p.hairline);
-    final fg = widget.active
-        ? p.accentBadge.fg
-        : (_hovered ? p.textPrimary : p.textSecondary);
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: KonataTheme.motionMicro,
-          height: 30,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: KonataTheme.borderRadiusPill,
-            border: Border.all(color: border),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(widget.icon, size: 14, color: fg),
-              const SizedBox(width: 5),
-              Text(
-                widget.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: KonataTheme.textStyle(
-                  color: fg,
-                  fontSize: KonataTheme.fontSizeCaption,
-                  weight: widget.active
-                      ? KonataTheme.weightActive
-                      : KonataTheme.weightRegularLabel,
                 ),
               ),
             ],

@@ -81,6 +81,7 @@ class AudioQueueDisplayRow {
     required this.kind,
     required this.queueIndex,
     required this.item,
+    required this.displayOrdinal,
     this.isActive = false,
   });
 
@@ -92,6 +93,9 @@ class AudioQueueDisplayRow {
 
   /// 关联曲目条目。
   final AudioQueueItem item;
+
+  /// 顶层专辑或单曲的显示序号；CUE 子轨无序号。
+  final int? displayOrdinal;
 
   /// 是否为当前正在播放的活动曲目。
   final bool isActive;

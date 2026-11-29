@@ -1388,6 +1388,10 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     expect(find.byKey(const ValueKey('desktop_tab_queue_chip')), findsNothing);
     final format = find.byKey(const ValueKey('audio_format_badge'));
     expect(format, findsOneWidget);
+    expect(
+      tester.getRect(find.byKey(const ValueKey('audio_track_heading'))).bottom,
+      lessThanOrEqualTo(tester.getRect(glassFinder).top),
+    );
     await tester.tap(format);
     await tester.pump();
     expect(find.text('音频安全设置'), findsNothing);
@@ -1611,6 +1615,16 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     );
     expect(badgeFinder, findsOneWidget);
     final badgeRect = tester.getRect(badgeFinder);
+    expect(
+      tester.getRect(find.byKey(const ValueKey('audio_track_heading'))).bottom,
+      lessThanOrEqualTo(
+        tester
+            .getRect(
+              find.byKey(const ValueKey('salt_portrait_bottom_controls')),
+            )
+            .top,
+      ),
+    );
     expect(badgeRect.left, greaterThanOrEqualTo(titleRect.right - 2.0));
     expect((badgeRect.center.dy - titleRect.center.dy).abs(), lessThan(24.0));
 

@@ -593,7 +593,6 @@ class AudioPlaybackCapsule extends StatelessWidget {
       );
     }
 
-    final currentTitle = snapshot.currentItem?.title ?? '未在播放';
     return Theme(
       data: KonataTheme.darkTheme(),
       child: LayoutBuilder(
@@ -602,8 +601,6 @@ class AudioPlaybackCapsule extends StatelessWidget {
               ? constraints.maxWidth
               : 880.0;
           final showVolume = maxW >= 600.0;
-          final showSpecPill =
-              maxW >= 680.0 && snapshot.formattedAudioSpec.isNotEmpty;
 
           return KonataGlassCapsule(
             key: const ValueKey('salt_smoke_playback_capsule'),
@@ -616,29 +613,15 @@ class AudioPlaybackCapsule extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(20, 10, 18, 10),
                   child: Row(
                     children: [
-                      // 左侧：精简曲名 + 叶子实时进度时钟。
+                      // 左侧仅保留叶子实时钟，曲目信息统一置于进度条之前。
                       Expanded(
                         flex: 3,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              currentTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.94),
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            _LeafCapsuleClock(
-                              positionListenable: controller.positionListenable,
-                              durationListenable: controller.durationListenable,
-                            ),
-                          ],
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: _LeafCapsuleClock(
+                            positionListenable: controller.positionListenable,
+                            durationListenable: controller.durationListenable,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -711,7 +694,7 @@ class AudioPlaybackCapsule extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(width: 12),
-                      // 右侧：音频规格、扩展侧栏按钮与音量滑块。
+                      // 右侧：扩展侧栏按钮与音量滑块。
                       Expanded(
                         flex: 3,
                         child: Align(
@@ -734,17 +717,6 @@ class AudioPlaybackCapsule extends StatelessWidget {
                                     onTap: () => onOpenSidePanel(panel),
                                   ),
                                   const SizedBox(width: 4),
-                                ],
-                                if (showSpecPill) ...[
-                                  KonataSpecBadge(
-                                    key: const ValueKey('audio_format_badge'),
-                                    label: snapshot.formattedAudioSpec,
-                                    highlighted: snapshot
-                                        .audiophilePlan
-                                        .safetyLimiterEngaged,
-                                    darkOverlay: true,
-                                  ),
-                                  const SizedBox(width: 8),
                                 ],
                                 if (onRelayToDesktop != null) ...[
                                   KonataCapsuleIconButton(

@@ -125,9 +125,7 @@ class DesktopAudioDualStage extends StatelessWidget {
     required this.snapshot,
     required this.alignmentCache,
     required this.rightTab,
-    required this.onRightTabChanged,
     this.lyricsViewportBuilder,
-    this.stageHeight,
   });
 
   /// 核心音频播放控制器。
@@ -142,36 +140,21 @@ class DesktopAudioDualStage extends StatelessWidget {
   /// 右栏当前展示模式（歌词或队列）。
   final AudioStageRightTab rightTab;
 
-  /// 右栏模式切换回调。
-  final ValueChanged<AudioStageRightTab> onRightTabChanged;
-
   /// 可选外部歌词视口构建器。
   final AudioLyricsViewportBuilder? lyricsViewportBuilder;
-
-  /// 舞台总高度参考（用于将封面尺寸稳定在舞台高度的 `46%~50%` 黄金比例）。
-  final double? stageHeight;
-
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final effectiveStageH = stageHeight ?? constraints.maxHeight;
-        final desiredCover = effectiveStageH * 0.42;
-        final maxByWidth = constraints.maxWidth * 0.38;
-        final maxByAvailH = math.max(120.0, constraints.maxHeight - 156.0);
-        final coverSize = desiredCover
-            .clamp(
-              math.min(160.0, maxByAvailH),
-              math.max(
-                160.0,
-                math.min(340.0, math.min(maxByWidth, maxByAvailH)),
-              ),
-            )
-            .toDouble();
-        final reflectionH = (coverSize * 0.24).clamp(32.0, 92.0);
         final hGap = (constraints.maxWidth * 0.032).clamp(22.0, 48.0);
         final hPad = (constraints.maxWidth * 0.038).clamp(24.0, 52.0);
-
+        final coverWidth = (constraints.maxWidth - hPad * 2 - hGap) * .46;
+        final coverHeight = math.max(0.0, constraints.maxHeight - 20) / 1.24;
+        final coverSize = math.max(
+          0.0,
+          math.min(460.0, math.min(coverWidth, coverHeight)),
+        );
+        final reflectionH = coverSize * .24;
         return Padding(
           padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 10),
           child: Row(
@@ -275,20 +258,20 @@ class PortraitPhoneAudioStage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final current = snapshot.currentItem;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxCoverCap = isTabletPortrait ? 380.0 : 320.0;
-        final maxByHeight = math.max(120.0, constraints.maxHeight - 138.0);
-        final coverSize = math.min(
-          maxCoverCap,
+        final pad = isTabletPortrait ? 48.0 : 24.0;
+        final coverSize = math.max(
+          0.0,
           math.min(
-            constraints.maxWidth * (isTabletPortrait ? 0.58 : 0.78),
-            math.min(constraints.maxHeight * 0.58, maxByHeight),
+            isTabletPortrait ? 460.0 : 380.0,
+            math.min(
+              constraints.maxWidth - pad * 2,
+              (constraints.maxHeight - 16) / 1.2,
+            ),
           ),
         );
-        final reflectionH = (coverSize * 0.16).clamp(18.0, 48.0);
-
+        final reflectionH = coverSize * .2;
         return AnimatedSwitcher(
           duration: const Duration(milliseconds: 260),
           switchInCurve: Curves.easeOutCubic,
@@ -326,71 +309,11 @@ class PortraitPhoneAudioStage extends StatelessWidget {
                               cover: snapshot.cover,
                               coverKey: snapshot.coverVariantTag,
                               alignmentCache: alignmentCache,
-                              size: math.max(132.0, coverSize),
+                              size: coverSize,
                               borderRadius: 14.0,
                               reflectionHeight: reflectionH,
                               showBorder: false,
                             ),
-                            const SizedBox(height: 18),
-                            // 曲名右侧紧邻显示音频格式与采样率徽标，不展示「作品详情」入口按钮。
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: math.max(240.0, coverSize + 40),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      current?.title ?? '未选择音轨',
-                                      textAlign: TextAlign.center,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.96,
-                                        ),
-                                        fontSize: 19.5,
-                                        fontWeight: FontWeight.w700,
-                                        height: 1.24,
-                                      ),
-                                    ),
-                                  ),
-                                  if (snapshot
-                                      .formattedAudioSpec
-                                      .isNotEmpty) ...[
-                                    const SizedBox(width: 8),
-                                    KonataSpecBadge(
-                                      key: const ValueKey(
-                                        'audio_portrait_format_badge',
-                                      ),
-                                      label: snapshot.formattedAudioSpec,
-                                      darkOverlay: true,
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            if (current != null &&
-                                (current.artist.isNotEmpty ||
-                                    current.album.isNotEmpty)) ...[
-                              const SizedBox(height: 6),
-                              Text(
-                                [
-                                  if (current.artist.isNotEmpty) current.artist,
-                                  if (current.album.isNotEmpty) current.album,
-                                ].join(' · '),
-                                textAlign: TextAlign.center,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.64),
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
                           ],
                         ),
                       ),
@@ -399,6 +322,93 @@ class PortraitPhoneAudioStage extends StatelessWidget {
                 ),
         );
       },
+    );
+  }
+}
+
+/// 三端共用播放信息区，随曲目低频更新，始终位于进度轨道之前。
+class AudioTrackHeading extends StatelessWidget {
+  const AudioTrackHeading({
+    super.key,
+    required this.snapshot,
+    required this.compact,
+  });
+
+  final AudioPlaybackSnapshot snapshot;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = snapshot.currentItem;
+    final byline = [
+      if (current?.artist.trim().isNotEmpty == true) current!.artist,
+      if (current?.album.trim().isNotEmpty == true) current!.album,
+    ].join(' · ');
+    return Column(
+      key: const ValueKey('audio_track_heading'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final title = Text(
+              current?.title ?? '未选择音轨',
+              key: const ValueKey('audio_track_heading_title'),
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: .96),
+                fontSize: compact ? 19.5 : 18,
+                fontWeight: FontWeight.w700,
+                height: 1.2,
+              ),
+            );
+            if (snapshot.formattedAudioSpec.isEmpty) return title;
+            final badge = KonataSpecBadge(
+              key: ValueKey(
+                compact ? 'audio_portrait_format_badge' : 'audio_format_badge',
+              ),
+              label: snapshot.formattedAudioSpec,
+              highlighted: snapshot.audiophilePlan.safetyLimiterEngaged,
+              darkOverlay: true,
+            );
+            final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+            if (constraints.maxWidth < 200 * scale) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [title, const SizedBox(height: 4), badge],
+              );
+            }
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Flexible(child: title),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * .6,
+                  ),
+                  child: badge,
+                ),
+              ],
+            );
+          },
+        ),
+        if (byline.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            byline,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: .66),
+              fontSize: 13,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

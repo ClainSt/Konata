@@ -217,7 +217,8 @@ abstract final class AudioPlaybackQueueBuilder {
     }
 
     final audioByLowerPath = <String, MediaVariantRecord>{
-      for (final a in audios) normalizeQueuePath(a.relativePath).toLowerCase(): a,
+      for (final a in audios)
+        normalizeQueuePath(a.relativePath).toLowerCase(): a,
     };
 
     for (final cue in cues) {
@@ -502,6 +503,7 @@ abstract final class AudioPlaybackQueueBuilder {
   }) {
     final rows = <AudioQueueDisplayRow>[];
     String? activeCueGroup;
+    var ordinal = 0;
     for (var i = 0; i < queue.length; i++) {
       final item = queue[i];
       if (!item.isCueTrack) {
@@ -513,15 +515,16 @@ abstract final class AudioPlaybackQueueBuilder {
                 : AudioQueueDisplayRowKind.singleTrack,
             queueIndex: i,
             item: item,
+            displayOrdinal: ++ordinal,
             isActive: i == currentIndex,
           ),
         );
         continue;
       }
 
-      final cueGroupKey =
-          normalizeQueuePath(item.cueSheetPath ?? item.relativePath)
-              .toLowerCase();
+      final cueGroupKey = normalizeQueuePath(
+        item.cueSheetPath ?? item.relativePath,
+      ).toLowerCase();
       if (cueGroupKey != activeCueGroup) {
         activeCueGroup = cueGroupKey;
         rows.add(
@@ -529,6 +532,7 @@ abstract final class AudioPlaybackQueueBuilder {
             kind: AudioQueueDisplayRowKind.cueHeader,
             queueIndex: i,
             item: item,
+            displayOrdinal: ++ordinal,
             isActive: false,
           ),
         );
@@ -538,6 +542,7 @@ abstract final class AudioPlaybackQueueBuilder {
           kind: AudioQueueDisplayRowKind.cueTrack,
           queueIndex: i,
           item: item,
+          displayOrdinal: null,
           isActive: i == currentIndex,
         ),
       );

@@ -81,7 +81,6 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
 
   AudioStageRightTab _rightTab = AudioStageRightTab.lyrics;
   bool _portraitShowLyrics = false;
-  bool _portraitQueueOpen = false;
   bool _menuOpen = false;
   bool _topChromeHovered = false;
   bool _relayBusy = false;
@@ -134,21 +133,12 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
         _activeSidePanel = null;
       } else {
         _rightTab = AudioStageRightTab.lyrics;
-        _portraitQueueOpen = false;
         _activeSidePanel = panel;
       }
     });
   }
 
-  void _handleToggleQueue(bool isVertical) {
-    if (isVertical) {
-      setState(() {
-        _menuOpen = false;
-        _activeSidePanel = null;
-        _portraitQueueOpen = !_portraitQueueOpen;
-      });
-      return;
-    }
+  void _handleToggleQueue() {
     setState(() {
       _menuOpen = false;
       _activeSidePanel = null;
@@ -197,13 +187,11 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
         }
         if (_menuOpen ||
             _activeSidePanel != null ||
-            _rightTab == AudioStageRightTab.queue ||
-            _portraitQueueOpen) {
+            _rightTab == AudioStageRightTab.queue) {
           setState(() {
             _menuOpen = false;
             _activeSidePanel = null;
             _rightTab = AudioStageRightTab.lyrics;
-            _portraitQueueOpen = false;
           });
           return KeyEventResult.handled;
         }
@@ -335,15 +323,18 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                   builder: (context, constraints) {
                     final width = constraints.maxWidth;
                     final height = constraints.maxHeight;
+                    final scale =
+                        MediaQuery.textScalerOf(context).scale(16) / 16;
                     final isVertical =
-                        widget.platform == KonataPlatform.androidPhone ||
-                        width < 720 ||
-                        (widget.platform == KonataPlatform.androidTablet &&
-                            width < height);
-                    final isTabletPortrait =
-                        isVertical &&
-                        widget.platform == KonataPlatform.androidTablet;
-
+                        !KonataLayoutSpace.fromConstraints(
+                          constraints,
+                          fallback: MediaQuery.sizeOf(context),
+                        ).fits(
+                          minWidth: 720 + 120 * (scale - 1).clamp(0, 1),
+                          minHeight: 440,
+                          minAspectRatio: 1,
+                        );
+                    final isTabletPortrait = isVertical && width >= 600;
                     return Stack(
                       children: [
                         Column(
@@ -367,7 +358,9 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                               child: isVertical
                                   ? AnimatedSwitcher(
                                       duration: KonataTheme.motionStandard,
-                                      child: _portraitQueueOpen
+                                      child:
+                                          (_rightTab ==
+                                              AudioStageRightTab.queue)
                                           ? Padding(
                                               key: const ValueKey(
                                                 'audio_portrait_queue_stage',
@@ -404,13 +397,22 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                                       snapshot: snap,
                                       alignmentCache: widget.alignmentCache,
                                       rightTab: _rightTab,
-                                      stageHeight: height,
-                                      onRightTabChanged: (t) =>
-                                          setState(() => _rightTab = t),
 
                                       lyricsViewportBuilder:
                                           widget.lyricsViewportBuilder,
                                     ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(24, 4, 24, 6),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 720,
+                                ),
+                                child: AudioTrackHeading(
+                                  snapshot: snap,
+                                  compact: isVertical,
+                                ),
+                              ),
                             ),
                             // 底部区：宽屏为超轻烟熏玻璃隐形胶囊，手机竖屏为纯白通透播控区。
                             isVertical
@@ -442,7 +444,7 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                                           activeSidePanelId:
                                               _activeSidePanel?.id,
                                           onToggleQueue: () =>
-                                              _handleToggleQueue(false),
+                                              _handleToggleQueue(),
 
                                           onOpenSidePanel: _handleSidePanelTap,
                                         ),
@@ -672,7 +674,8 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                 duration: const Duration(milliseconds: 220),
                 switchInCurve: Curves.easeOutCubic,
                 switchOutCurve: Curves.easeInCubic,
-                child: _portraitShowLyrics
+                child:
+                    _portraitShowLyrics && _rightTab != AudioStageRightTab.queue
                     ? GestureDetector(
                         key: const ValueKey('portrait_top_mini_cover_pill'),
                         behavior: HitTestBehavior.opaque,
@@ -727,7 +730,7 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
             size: 21,
             fixedSize: 44.0,
             onTap: () => setState(() {
-              _portraitQueueOpen = false;
+              _rightTab = AudioStageRightTab.lyrics;
               _menuOpen = !_menuOpen;
             }),
           ),
@@ -835,12 +838,14 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                 ),
                 KonataCapsuleIconButton(
                   key: const ValueKey('audio_portrait_queue_button'),
-                  icon: _portraitQueueOpen
+                  icon: (_rightTab == AudioStageRightTab.queue)
                       ? Icons.lyrics_outlined
                       : Icons.queue_music_rounded,
-                  tooltip: _portraitQueueOpen ? '歌词' : '播放队列',
+                  tooltip: (_rightTab == AudioStageRightTab.queue)
+                      ? '歌词'
+                      : '播放队列',
                   color: Colors.white.withValues(alpha: 0.84),
-                  onTap: () => _handleToggleQueue(true),
+                  onTap: _handleToggleQueue,
                   showHoverBackground: false,
                   size: 21,
                   fixedSize: 44.0,

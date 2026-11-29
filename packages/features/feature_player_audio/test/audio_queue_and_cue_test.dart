@@ -81,6 +81,8 @@ FILE "album.flac" WAVE
         currentIndex: targetIdx,
       );
       expect(rows.first.kind, AudioQueueDisplayRowKind.cueHeader);
+      expect(rows.map((row) => row.displayOrdinal), [1, null, null, null, 2]);
+      expect(rows.singleWhere((row) => row.isActive).queueIndex, targetIdx);
       expect(
         rows.where((r) => r.kind == AudioQueueDisplayRowKind.cueTrack).length,
         3,
@@ -96,6 +98,11 @@ FILE "album.flac" WAVE
       expect(collapsed.newCurrentIndex, 1);
       expect(collapsed.queue[0].isCueTrack, isFalse);
       expect(collapsed.queue[0].cueSheetPath, 'CD/album.cue');
+      final collapsedRows = AudioPlaybackQueueBuilder.buildDisplayRows(
+        queue: collapsed.queue,
+        currentIndex: collapsed.newCurrentIndex,
+      );
+      expect(collapsedRows.map((row) => row.displayOrdinal), [1, 2]);
     });
 
     test('随机洗牌播放序始终将当前曲目锁定在首位以防止切歌闪烁', () {

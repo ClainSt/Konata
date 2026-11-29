@@ -167,7 +167,7 @@ class _AudioQueueListViewState extends State<AudioQueueListView> {
               return _QueueRowTile(
                 title: item.isCueTrack ? item.album : item.title,
                 subtitle: null,
-                leadingIcon: Icons.album_outlined,
+                leadingText: row.displayOrdinal?.toString().padLeft(2, '0'),
                 trailingText: isCueExpanded ? '收起' : '展开',
                 isActive: isActive,
                 playing: widget.controller.playingListenable,
@@ -180,9 +180,7 @@ class _AudioQueueListViewState extends State<AudioQueueListView> {
             return _QueueRowTile(
               title: item.title,
               subtitle: item.artist.isNotEmpty ? item.artist : item.album,
-              leadingText: item.cueTrackIndex != null
-                  ? item.cueTrackIndex!.toString().padLeft(2, '0')
-                  : '${row.queueIndex + 1}'.padLeft(2, '0'),
+              leadingText: row.displayOrdinal?.toString().padLeft(2, '0'),
               trailingText: durSec > 0
                   ? PlaybackRecordHelper.formatClock(durSec)
                   : null,
@@ -450,7 +448,7 @@ class _QueueRowTile extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.leadingText,
-    this.leadingIcon,
+
     this.trailingText,
     required this.isActive,
     required this.onTap,
@@ -461,7 +459,7 @@ class _QueueRowTile extends StatelessWidget {
   final String title;
   final String? subtitle;
   final String? leadingText;
-  final IconData? leadingIcon;
+
   final String? trailingText;
   final bool isActive;
   final VoidCallback onTap;
@@ -486,14 +484,6 @@ class _QueueRowTile extends StatelessWidget {
                         playing: playing!,
                         color: Colors.white,
                       ),
-                    )
-                  : leadingIcon != null
-                  ? Icon(
-                      leadingIcon,
-                      size: 18,
-                      color: isActive
-                          ? Colors.white
-                          : Colors.white.withValues(alpha: 0.72),
                     )
                   : Text(
                       leadingText ?? '',

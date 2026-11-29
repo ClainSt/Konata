@@ -46,6 +46,7 @@ class DetailManagedImage extends StatelessWidget {
     this.filterQuality,
     this.errorBuilder,
     this.onImageResolved,
+    this.retryEpoch = 0,
   });
 
   /// 图片地址或相对路径。
@@ -90,6 +91,9 @@ class DetailManagedImage extends StatelessWidget {
   /// 加载失败兜底构建器。
   final ImageErrorWidgetBuilder? errorBuilder;
 
+  /// 显式重试只更换当前图片的解码缓存身份，不清空全局图片缓存。
+  final int retryEpoch;
+
   /// 首帧解码通知，异步读取须返回 Future，观察器在回调完成后释放图像。
   final FutureOr<void> Function(ui.Image image, ImageProvider provider)?
   onImageResolved;
@@ -121,7 +125,7 @@ class DetailManagedImage extends StatelessWidget {
         imageSize: size,
       ),
       loaderToken: loader,
-      variantKey: (owner, artwork, size, isHeroBackdrop),
+      variantKey: (owner, artwork, size, isHeroBackdrop, retryEpoch),
       width: width,
       height: height,
       fit: fit,

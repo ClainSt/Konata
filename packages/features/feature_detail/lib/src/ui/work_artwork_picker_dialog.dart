@@ -8,7 +8,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 import '../data/work_artwork_options.dart';
 import '../state/work_detail_controller.dart';
 import 'artwork_crop_dialog.dart';
-import 'detail_artwork_view.dart';
+import 'detail_artwork_candidate_image.dart';
 import 'video_frame_candidates_grid.dart';
 
 /// 作品艺术图编辑目标类型。
@@ -81,7 +81,6 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
   bool _saving = false;
   bool _extractingFrames = false;
   int _extractBatchCount = 0;
-  int _singlePreviewRetryEpoch = 0;
   bool _disposed = false;
 
   @override
@@ -663,6 +662,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
                 delegate: SliverChildBuilderDelegate((_, index) {
                   final item = _candidates[index];
                   return _ArtworkGridTile(
+                    key: ValueKey(item.filePath),
                     option: item,
                     kind: widget.kind,
                     workId: widget.work.id,
@@ -715,11 +715,9 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
               if (isLogo) const DarkLogoCheckerBackground(),
               Padding(
                 padding: isLogo ? const EdgeInsets.all(16) : EdgeInsets.zero,
-                child: DetailManagedImage(
-                  preview,
-                  key: ValueKey(
-                    'single_preview_${preview}_$_singlePreviewRetryEpoch',
-                  ),
+                child: DetailArtworkCandidateImage(
+                  previewPath: preview,
+                  keyPrefix: 'single_preview',
                   loader: widget.imageLoader,
                   owner: widget.work.id,
                   artwork: isLogo
@@ -729,13 +727,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
                             : ManagedArtwork.backdrop),
                   decodeWidth: isLogo ? 1200 : 780,
                   fit: isLogo ? BoxFit.contain : BoxFit.cover,
-                  errorBuilder: (_, _, _) => ArtworkErrorFallback(
-                    compact: false,
-                    onRetry: () {
-                      PaintingBinding.instance.imageCache.clear();
-                      setState(() => _singlePreviewRetryEpoch++);
-                    },
-                  ),
+                  compact: false,
                 ),
               ),
             ],
@@ -748,6 +740,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
 
 class _ArtworkGridTile extends StatefulWidget {
   const _ArtworkGridTile({
+    super.key,
     required this.option,
     required this.kind,
     required this.workId,
@@ -771,7 +764,6 @@ class _ArtworkGridTile extends StatefulWidget {
 
 class _ArtworkGridTileState extends State<_ArtworkGridTile> {
   bool _hovered = false;
-  int _retryEpoch = 0;
   Size? _resolvedSize;
 
   @override
@@ -825,9 +817,10 @@ class _ArtworkGridTileState extends State<_ArtworkGridTile> {
                 if (isLogo) const DarkLogoCheckerBackground(),
                 Padding(
                   padding: isLogo ? const EdgeInsets.all(12) : EdgeInsets.zero,
-                  child: DetailManagedImage(
-                    previewUrl,
-                    key: ValueKey('tile_${previewUrl}_$_retryEpoch'),
+                  child: DetailArtworkCandidateImage(
+                    previewPath: previewUrl,
+                    originalPath: option.filePath,
+                    keyPrefix: 'tile',
                     loader: widget.imageLoader,
                     owner: widget.workId,
                     artwork: isLogo
@@ -837,6 +830,7 @@ class _ArtworkGridTileState extends State<_ArtworkGridTile> {
                               : ManagedArtwork.backdrop),
                     decodeWidth: isLogo ? 720 : 480,
                     fit: isLogo ? BoxFit.contain : BoxFit.cover,
+                    compact: true,
                     onImageResolved: (ui.Image image, _) {
                       if (!mounted || _resolvedSize != null) return;
                       setState(() {
@@ -846,13 +840,6 @@ class _ArtworkGridTileState extends State<_ArtworkGridTile> {
                         );
                       });
                     },
-                    errorBuilder: (_, _, _) => ArtworkErrorFallback(
-                      compact: true,
-                      onRetry: () {
-                        PaintingBinding.instance.imageCache.clear();
-                        setState(() => _retryEpoch++);
-                      },
-                    ),
                   ),
                 ),
                 Positioned(

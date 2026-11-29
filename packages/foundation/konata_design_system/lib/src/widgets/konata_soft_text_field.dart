@@ -118,8 +118,8 @@ class _KonataSoftTextFieldState extends State<KonataSoftTextField> {
         ? null
         : (widget.hintText ?? (compactIme ? widget.label : null));
     final field = AnimatedContainer(
-      duration: KonataTheme.motionStandard,
-      curve: Curves.easeOutCubic,
+      duration: KonataTheme.motionDuration(context, KonataTheme.motionStandard),
+      curve: KonataTheme.interactionCurve,
       height: widget.height,
       alignment: widget.height != null ? Alignment.center : null,
       padding: EdgeInsets.symmetric(
@@ -127,7 +127,7 @@ class _KonataSoftTextFieldState extends State<KonataSoftTextField> {
         vertical: widget.height != null ? 0 : (effectiveDense ? 7 : 10),
       ),
       decoration: BoxDecoration(
-        color: p.softFill,
+        gradient: KonataTheme.controlSheenGradient(p, baseColor: p.softFill),
         borderRadius: widget.borderRadius ?? KonataTheme.borderRadiusControl,
         border: Border.all(
           color: _focused ? p.hoverBorder : Colors.transparent,

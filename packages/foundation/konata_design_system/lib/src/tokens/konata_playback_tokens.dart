@@ -34,6 +34,10 @@ abstract final class KonataPlaybackTokens {
   static Color softFill(KonataPalette p) =>
       p.isDark ? const Color(0x24FFFFFF) : const Color(0x120F172A);
 
+  /// 分段胶囊轨道控制白色透光层累积，保证原生光场上未选中文字对比度。
+  static Color segmentedTrackSurface(KonataPalette p) =>
+      p.isDark ? const Color(0x1CFFFFFF) : softFill(p);
+
   /// 分段切换胶囊外轨描边色（深浅主题均保持清晰 1px 轮廓与质感层次）。
   static Color segmentedTrackBorder(KonataPalette p) =>
       p.isDark ? const Color(0x24FFFFFF) : const Color(0x1A0F172A);

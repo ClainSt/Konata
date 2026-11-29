@@ -223,9 +223,16 @@ mixin _KonataDropdownHostMixin<W extends StatefulWidget> on State<W> {
             height: height,
             padding: padding,
             decoration: BoxDecoration(
-              color: !enabled
-                  ? p.softFill.withValues(alpha: 0.55)
-                  : (_isOpen || _hovered ? p.surfaceHover : p.softFill),
+              color: enabled ? null : p.softFill.withValues(alpha: 0.55),
+              gradient: enabled
+                  ? KonataTheme.controlSheenGradient(
+                      p,
+                      baseColor: _isOpen || _hovered
+                          ? p.surfaceHover
+                          : p.softFill,
+                      hovered: _isOpen || _hovered,
+                    )
+                  : null,
               borderRadius: borderRadius,
               border: Border.all(
                 color: _isOpen

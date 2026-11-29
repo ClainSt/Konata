@@ -382,9 +382,14 @@ abstract final class KonataTheme {
     KonataPalette p, {
     bool hovered = false,
     Color? baseColor,
+    double reflectionStrength = 1,
   }) {
-    Color compose(Color sheen) =>
-        baseColor != null ? Color.alphaBlend(sheen, baseColor) : sheen;
+    Color compose(Color sheen) => baseColor != null
+        ? Color.alphaBlend(
+            sheen.withValues(alpha: sheen.a * reflectionStrength),
+            baseColor,
+          )
+        : sheen.withValues(alpha: sheen.a * reflectionStrength);
     if (p.isDark) {
       return LinearGradient(
         begin: Alignment.topLeft,
@@ -407,6 +412,18 @@ abstract final class KonataTheme {
       stops: const [0.0, 0.55],
     );
   }
+
+  /// 内嵌控件共享大面板的反光方向，但降低反射强度，避免嵌套白色层累积过亮。
+  static LinearGradient controlSheenGradient(
+    KonataPalette p, {
+    required Color baseColor,
+    bool hovered = false,
+  }) => opticalSheenGradient(
+    p,
+    baseColor: baseColor,
+    hovered: hovered,
+    reflectionStrength: .4,
+  );
 
   /// 海报卡片 Bangumi 评分角标双主题毛玻璃填充色（对齐「N 部」计数胶囊视觉体系）。
   static Color bangumiBadgeFill(KonataPalette p) =>
@@ -460,7 +477,7 @@ abstract final class KonataTheme {
 
   /// 解析分段胶囊选中滑块填充色。
   static Color segmentedThumbSurface(KonataPalette p) =>
-      p.isDark ? const Color(0x2EFFFFFF) : overlayWhiteTextPeak;
+      p.isDark ? const Color(0xD94D515B) : overlayWhiteTextPeak;
 
   /// 解析分段胶囊选中滑块细边描边色。
   static Color segmentedThumbBorder(KonataPalette p) =>

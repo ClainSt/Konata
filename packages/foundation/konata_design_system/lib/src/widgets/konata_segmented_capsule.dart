@@ -169,7 +169,7 @@ class _KonataSegmentedCapsuleState<T> extends State<KonataSegmentedCapsule<T>> {
     _scheduleMeasure();
     final p = context.palette;
 
-    final trackBg = KonataPlaybackTokens.softFill(p);
+    final trackBg = KonataPlaybackTokens.segmentedTrackSurface(p);
     final trackBorder = KonataPlaybackTokens.segmentedTrackBorder(p);
     final thumbBg = KonataTheme.segmentedThumbSurface(p);
     final thumbBorder = KonataTheme.segmentedThumbBorder(p);
@@ -201,7 +201,7 @@ class _KonataSegmentedCapsuleState<T> extends State<KonataSegmentedCapsule<T>> {
       // 使用真实胶囊轮廓，内边距保留滑块的完整描边，避免裁剪绘制层。
       padding: EdgeInsets.all(trackPadding),
       decoration: ShapeDecoration(
-        color: trackBg,
+        gradient: KonataTheme.controlSheenGradient(p, baseColor: trackBg),
         shape: StadiumBorder(side: BorderSide(color: trackBorder)),
       ),
       child: widget.expand
@@ -365,7 +365,10 @@ class _SlidingThumbBox extends StatelessWidget {
     return IgnorePointer(
       child: DecoratedBox(
         decoration: ShapeDecoration(
-          color: bgColor,
+          gradient: KonataTheme.controlSheenGradient(
+            context.palette,
+            baseColor: bgColor,
+          ),
           shape: StadiumBorder(side: BorderSide(color: borderColor)),
           shadows: [
             BoxShadow(
@@ -425,7 +428,10 @@ class _SegmentChip<T> extends StatelessWidget {
         child: DecoratedBox(
           decoration: fallbackBoxColor != null
               ? ShapeDecoration(
-                  color: fallbackBoxColor,
+                  gradient: KonataTheme.controlSheenGradient(
+                    p,
+                    baseColor: fallbackBoxColor!,
+                  ),
                   shape: StadiumBorder(
                     side: BorderSide(
                       color: fallbackBorderColor ?? Colors.transparent,

@@ -151,16 +151,28 @@ class _KonataPillButtonState extends State<KonataPillButton> {
                   ? const EdgeInsets.symmetric(horizontal: 13, vertical: 7)
                   : const EdgeInsets.symmetric(horizontal: 18, vertical: 10)));
 
+    final duration = KonataTheme.motionDuration(
+      context,
+      KonataTheme.motionFast,
+    );
+    final secondary = widget.variant == KonataPillVariant.secondary;
     Widget visualPill = AnimatedOpacity(
-      duration: KonataTheme.motionFast,
+      duration: duration,
       opacity: enabled ? 1.0 : 0.45,
       child: AnimatedContainer(
-        duration: KonataTheme.motionFast,
-        curve: Curves.easeOutCubic,
+        duration: duration,
+        curve: KonataTheme.interactionCurve,
         height: widget.height,
         padding: padding,
         decoration: BoxDecoration(
-          color: bgColor,
+          color: secondary ? null : bgColor,
+          gradient: secondary
+              ? KonataTheme.controlSheenGradient(
+                  p,
+                  baseColor: bgColor,
+                  hovered: _hovered && enabled,
+                )
+              : null,
           borderRadius: KonataTheme.borderRadiusPill,
           border: borderColor == null
               ? null

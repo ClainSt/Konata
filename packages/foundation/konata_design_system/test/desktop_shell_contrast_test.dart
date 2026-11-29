@@ -143,6 +143,76 @@ void main() {
               );
             }
             final card = Color.alphaBlend(palette.surface, sample);
+            // 按真实表面层级检查反光端点，滑块必须叠在轨道上计算对比度。
+            final controls = [
+              (
+                base: palette.softFill,
+                hovered: false,
+                foreground: palette.textMuted,
+              ),
+              (
+                base: palette.secondaryButtonBg,
+                hovered: false,
+                foreground: palette.textPrimary,
+              ),
+              (
+                base: palette.secondaryButtonHoverBg,
+                hovered: true,
+                foreground: palette.textPrimary,
+              ),
+              (
+                base: palette.surfaceHover,
+                hovered: true,
+                foreground: palette.textSecondary,
+              ),
+            ];
+            for (final cardTint in KonataTheme.opticalSheenGradient(
+              palette,
+              baseColor: palette.surface,
+            ).colors) {
+              final controlBackdrop = Color.alphaBlend(cardTint, sample);
+              for (final control in controls) {
+                final sheen = KonataTheme.controlSheenGradient(
+                  palette,
+                  baseColor: control.base,
+                  hovered: control.hovered,
+                );
+                for (final tint in sheen.colors) {
+                  expect(
+                    contrast(
+                      control.foreground,
+                      Color.alphaBlend(tint, controlBackdrop),
+                    ),
+                    greaterThanOrEqualTo(4.5),
+                    reason: '控件底色:${control.base} 背景:$controlBackdrop',
+                  );
+                }
+              }
+              final track = KonataTheme.controlSheenGradient(
+                palette,
+                baseColor: KonataPlaybackTokens.segmentedTrackSurface(palette),
+              );
+              final thumb = KonataTheme.controlSheenGradient(
+                palette,
+                baseColor: KonataTheme.segmentedThumbSurface(palette),
+              );
+              for (final tint in track.colors) {
+                final trackBackground = Color.alphaBlend(tint, controlBackdrop);
+                expect(
+                  contrast(palette.textSecondary, trackBackground),
+                  greaterThanOrEqualTo(4.5),
+                );
+                for (final fill in thumb.colors) {
+                  expect(
+                    contrast(
+                      palette.textPrimary,
+                      Color.alphaBlend(fill, trackBackground),
+                    ),
+                    greaterThanOrEqualTo(4.5),
+                  );
+                }
+              }
+            }
             for (final background in [
               sample,
               card,

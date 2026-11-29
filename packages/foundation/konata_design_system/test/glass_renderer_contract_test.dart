@@ -3,6 +3,80 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  for (final dark in [false, true]) {
+    testWidgets('输入、次级按钮和分段胶囊共享光学反光且无额外模糊：$dark', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: dark ? KonataTheme.darkTheme() : KonataTheme.lightTheme(),
+          home: Scaffold(
+            body: MediaQuery(
+              data: const MediaQueryData(
+                disableAnimations: true,
+                size: Size(800, 600),
+              ),
+              child: Column(
+                children: [
+                  KonataPillButton.secondary(
+                    key: const ValueKey('secondary'),
+                    label: '次级操作',
+                    onPressed: () {},
+                  ),
+                  KonataPillButton.primary(
+                    key: const ValueKey('primary'),
+                    label: '主要操作',
+                    onPressed: () {},
+                  ),
+                  const KonataSoftTextField(key: ValueKey('field')),
+                  KonataDropdown<int>(
+                    key: const ValueKey('dropdown'),
+                    value: 1,
+                    options: const [
+                      KonataDropdownOption(value: 1, label: '下拉选项'),
+                    ],
+                    onChanged: (_) {},
+                  ),
+                  KonataSegmentedCapsule<int>(
+                    key: const ValueKey('segments'),
+                    selected: 1,
+                    options: const [
+                      KonataSegmentOption(value: 1, label: '一'),
+                      KonataSegmentOption(value: 2, label: '二'),
+                    ],
+                    onChanged: (_) {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final id in ['secondary', 'primary', 'field', 'dropdown']) {
+        final target = find.byKey(ValueKey(id));
+        final visual = tester.widget<AnimatedContainer>(
+          find
+              .descendant(of: target, matching: find.byType(AnimatedContainer))
+              .first,
+        );
+        expect(visual.duration, Duration.zero);
+        final decoration = visual.decoration! as BoxDecoration;
+        expect(decoration.gradient is LinearGradient, id != 'primary');
+      }
+      final segment = find.byKey(const ValueKey('segments'));
+      final shapes = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(of: segment, matching: find.byType(DecoratedBox)),
+          )
+          .map((w) => w.decoration)
+          .whereType<ShapeDecoration>()
+          .toList();
+      expect(shapes.length, greaterThanOrEqualTo(2));
+      expect(shapes.every((shape) => shape.gradient is LinearGradient), isTrue);
+      expect(find.byType(KonataAdaptiveBackdropBlur), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('面板描边只按显式契约参与内容布局', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

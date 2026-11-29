@@ -56,8 +56,43 @@ abstract final class SeriesMemberLabelResolver {
     return SeriesWorkMediaFilter.tv;
   }
 
-  /// 返回形态短标签（`TV` / `剧场版` / `OVA`）。
-  static String mediaKindBadge(Work work) => classifyMember(work).label;
+  /// 保留明确标注的发行形态；系列筛选仍沿用既有的大类。
+  static String mediaKindBadge(Work work) {
+    final kind = classifyMember(work);
+    if (kind != SeriesWorkMediaFilter.ova) return kind.label;
+    final labels = [
+      work.seriesLabel ?? '',
+      work.title,
+      work.originalTitle ?? '',
+    ];
+    for (final label in labels) {
+      final match = _ovaTokenPattern.firstMatch(label);
+      if (match != null) return match.group(2)!.toUpperCase();
+    }
+    for (final label in labels) {
+      final match = _ovaCjkPattern.firstMatch(label);
+      if (match != null) return match.group(0)!;
+    }
+    return kind.label;
+  }
+
+  /// 卡片上的额外标签只补充有效信息，不重复形态角标和通用特别篇描述。
+  static bool shouldShowExtraLabel(String memberLabel, String kindBadge) {
+    if (memberLabel.isEmpty ||
+        memberLabel == kindBadge ||
+        memberLabel.endsWith(' · $kindBadge')) {
+      return false;
+    }
+    if (const ['OVA', 'OAD', 'ONA'].contains(kindBadge)) {
+      final normalized = memberLabel.toUpperCase().trim();
+      if (normalized == '特别篇' ||
+          normalized == '$kindBadge 特别篇' ||
+          normalized == '$kindBadge · 特别篇') {
+        return false;
+      }
+    }
+    return true;
+  }
 
   /// 判断系列是否属于包含多形态或异构独立条目的大系列（禁止强加无意义 `第 1 季 · `）。
   static bool isHeterogeneousSeries(List<Work> members) {
@@ -91,7 +126,7 @@ abstract final class SeriesMemberLabelResolver {
       if (rawCustom.isNotEmpty && !_genericSeasonPattern.hasMatch(rawCustom)) {
         return rawCustom;
       }
-      return 'OVA';
+      return mediaKindBadge(work);
     }
     if (kind == SeriesWorkMediaFilter.movie) {
       if (rawCustom.isNotEmpty && !_genericSeasonPattern.hasMatch(rawCustom)) {

@@ -433,10 +433,10 @@ class _SeriesMemberCard extends StatelessWidget {
       seriesGroup: seriesGroup,
       fallbackOrder: orderIndex,
     );
-    final showExtraLabel =
-        memberLabel.isNotEmpty &&
-        memberLabel != kindBadge &&
-        !memberLabel.endsWith(' · $kindBadge');
+    final showExtraLabel = SeriesMemberLabelResolver.shouldShowExtraLabel(
+      memberLabel,
+      kindBadge,
+    );
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,

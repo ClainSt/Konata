@@ -48,7 +48,14 @@ void main() {
   });
 
   group('ClearLogoLegibility 透明徽标自适应可读性评估', () {
-    Uint8List buildSolidRgba(int width, int height, int r, int g, int b, int a) {
+    Uint8List buildSolidRgba(
+      int width,
+      int height,
+      int r,
+      int g,
+      int b,
+      int a,
+    ) {
       final out = Uint8List(width * height * 4);
       for (var i = 0; i < width * height; i++) {
         final offset = i * 4;
@@ -171,10 +178,13 @@ void main() {
         bitDepth: '10bit',
         audioCodec: 'FLAC',
       );
-      expect(
-        MediaDisplayFormatter.buildVariantTechTags(variant),
-        <String>['VCB-Studio', '1080p', 'HEVC', '10bit', 'FLAC'],
-      );
+      expect(MediaDisplayFormatter.buildVariantTechTags(variant), <String>[
+        'VCB-Studio',
+        '1080p',
+        'HEVC',
+        '10bit',
+        'FLAC',
+      ]);
     });
   });
 
@@ -285,6 +295,44 @@ void main() {
       );
     });
 
+    test('系列角标保留明确发行形态，只去除重复的特别篇描述', () {
+      const ova = Work(id: 'ova', title: '作品 OVA', seriesLabel: '特别篇');
+      const oad = Work(id: 'oad', title: '作品 OAD');
+      const special = Work(id: 'sp', title: '作品 特别篇');
+      const movie = Work(
+        id: 'movie',
+        title: '作品剧场版',
+        tmdbMediaType: TmdbMediaType.movie,
+      );
+      expect(SeriesMemberLabelResolver.mediaKindBadge(ova), 'OVA');
+      expect(SeriesMemberLabelResolver.mediaKindBadge(oad), 'OAD');
+      expect(SeriesMemberLabelResolver.mediaKindBadge(special), '特别篇');
+      expect(SeriesMemberLabelResolver.mediaKindBadge(movie), '剧场版');
+      expect(
+        SeriesMemberLabelResolver.shouldShowExtraLabel('特别篇', 'OVA'),
+        isFalse,
+      );
+      expect(
+        SeriesMemberLabelResolver.shouldShowExtraLabel('OVA · 特别篇', 'OVA'),
+        isFalse,
+      );
+      expect(
+        SeriesMemberLabelResolver.shouldShowExtraLabel('特别篇 2', 'OVA'),
+        isTrue,
+      );
+      expect(
+        SeriesMemberLabelResolver.shouldShowExtraLabel('OAD', 'OVA'),
+        isTrue,
+      );
+      expect(
+        SeriesMemberLabelResolver.resolveMemberLabel(
+          oad,
+          members: const [ova, oad, special, movie],
+        ),
+        'OAD',
+      );
+    });
+
     test('同质多季 TV 保留规范季号标签，并正确执行全部/TV/剧场版/OVA 筛选与搜索', () {
       const season1 = Work(
         id: 'tv_s1',
@@ -305,7 +353,10 @@ void main() {
         scrapeStatus: ScrapeStatus.matched,
       );
       expect(
-        SeriesMemberLabelResolver.isHeterogeneousSeries(const [season1, season2]),
+        SeriesMemberLabelResolver.isHeterogeneousSeries(const [
+          season1,
+          season2,
+        ]),
         isFalse,
       );
       expect(

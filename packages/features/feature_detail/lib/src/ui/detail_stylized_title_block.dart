@@ -10,7 +10,7 @@ import '../data/detail_title_typography.dart';
 import 'detail_artwork_view.dart';
 
 /// 详情页主舞台标题区：
-/// - 若存在官方透明标题徽标（ClearLogo），结合像素亮度采样自适应托底高对比渲染；
+/// - 若存在官方透明标题徽标（ClearLogo），根据透明前景像素生成必要的轮廓柔光，不添加矩形底衬；
 /// - 若无官方徽标或图片加载失败，自动降级为海报级排版字号与衬底文字标题。
 class DetailStylizedTitleBlock extends StatefulWidget {
   /// 创建详情页标题展示区。
@@ -51,7 +51,7 @@ class DetailStylizedTitleBlock extends StatefulWidget {
   /// 是否显示透明标题徽标。
   final bool showTitleLogo;
 
-  /// 是否处于深色原画护字遮罩之上（影响浅色模式下竖屏文字/徽标底衬对比度）。
+  /// 是否处于深色原画护字遮罩之上（用于前景对比度判断）。
   final bool onDarkBackdrop;
 
   @override
@@ -62,41 +62,49 @@ class DetailStylizedTitleBlock extends StatefulWidget {
 class _DetailStylizedTitleBlockState extends State<DetailStylizedTitleBlock> {
   String? _analyzedUrl;
   bool _logoLoadFailed = false;
-  ClearLogoLegibilityResult _legibility = ClearLogoLegibilityResult.neutral;
+  ClearLogoLumaStats? _logoStats;
+  ui.Image? _outlineImage;
+  int _analysisGeneration = 0;
 
   @override
   void didUpdateWidget(covariant DetailStylizedTitleBlock oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.work.id != widget.work.id ||
         oldWidget.work.logoPath != widget.work.logoPath ||
-        oldWidget.showTitleLogo != widget.showTitleLogo) {
+        oldWidget.showTitleLogo != widget.showTitleLogo ||
+        oldWidget.imageLoader != widget.imageLoader) {
       _analyzedUrl = null;
       _logoLoadFailed = false;
-      _legibility = ClearLogoLegibilityResult.neutral;
+      _analysisGeneration++;
+      _logoStats = null;
+      _outlineImage?.dispose();
+      _outlineImage = null;
     }
+  }
+
+  @override
+  void dispose() {
+    _outlineImage?.dispose();
+    super.dispose();
   }
 
   Future<void> _handleLogoResolved(ui.Image image, String url) async {
     if (_analyzedUrl == url) return;
     _analyzedUrl = url;
-    final surfaceBg = widget.onDarkBackdrop || context.palette.isDark
-        ? KonataTheme.cinemaObsidian
-        : KonataTheme.themePreviewLightCanvas;
-    final workId = widget.work.id;
+    final generation = _analysisGeneration;
     final stats = await ClearLogoLegibility.analyzeImage(image);
     if (!mounted ||
-        widget.work.id != workId ||
+        generation != _analysisGeneration ||
         !widget.showTitleLogo ||
-        widget.work.logoPath?.trim() != url) {
+        widget.work.logoPath?.trim() != url ||
+        _logoLoadFailed) {
       return;
     }
-    final next = ClearLogoLegibility.evaluateForSurface(
-      stats: stats,
-      estimatedBackground: surfaceBg,
-    );
+    final outline = stats.opaquePixelCount > 0 ? image.clone() : null;
     setState(() {
-      _legibility = next;
-      _logoLoadFailed = false;
+      _logoStats = stats;
+      _outlineImage?.dispose();
+      _outlineImage = outline;
     });
   }
 
@@ -116,58 +124,48 @@ class _DetailStylizedTitleBlockState extends State<DetailStylizedTitleBlock> {
     final maxW =
         widget.maxLogoWidth ?? (widget.isCompactViewport ? 280.0 : 520.0);
 
-    final Widget scrimContainer;
-    if (_legibility.needsLightScrim) {
-      scrimContainer = Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          borderRadius: KonataTheme.borderRadiusCard,
-          gradient: RadialGradient(
-            center: Alignment.center,
-            radius: 1.25,
-            colors: [
-              KonataTheme.pureWhite.withValues(
-                alpha: (_legibility.recommendedScrimStrength * 0.92).clamp(
-                  0.18,
-                  0.72,
+    final stats = _logoStats;
+    final outline = _outlineImage;
+    final darkSurface = widget.onDarkBackdrop || p.isDark;
+    final tint = stats == null
+        ? null
+        : ClearLogoLegibility.resolvePreviewGlowTint(
+            stats: stats,
+            isDarkSurface: darkSurface,
+          );
+    final rawLogo = _buildRawLogoImage(logoUrl, maxW: maxW, maxH: maxH);
+    // 轮廓只使用解码图像的透明通道，不改变原图像素或布局几何。
+    final logo = Stack(
+      fit: StackFit.passthrough,
+      clipBehavior: Clip.none,
+      children: [
+        if (tint != null && outline != null)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ImageFiltered(
+                key: const ValueKey('detail_title_logo_outline'),
+                imageFilter: ui.ImageFilter.blur(sigmaX: 2.5, sigmaY: 2.5),
+                child: RawImage(
+                  image: outline,
+                  fit: BoxFit.contain,
+                  alignment: widget.logoAlignment,
+                  color: tint,
+                  colorBlendMode: BlendMode.srcIn,
                 ),
               ),
-              KonataTheme.pureWhite.withValues(alpha: 0.0),
-            ],
+            ),
           ),
+        KeyedSubtree(
+          key: const ValueKey('detail_title_logo_image'),
+          child: rawLogo,
         ),
-        child: _buildRawLogoImage(logoUrl, maxW: maxW, maxH: maxH),
-      );
-    } else if (_legibility.needsDarkScrim && !p.isDark) {
-      scrimContainer = Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          borderRadius: KonataTheme.borderRadiusCard,
-          gradient: RadialGradient(
-            center: Alignment.center,
-            radius: 1.35,
-            colors: [
-              KonataTheme.cinemaObsidian.withValues(
-                alpha: (_legibility.recommendedScrimStrength * 0.85).clamp(
-                  0.22,
-                  0.68,
-                ),
-              ),
-              KonataTheme.cinemaObsidian.withValues(alpha: 0.0),
-            ],
-          ),
-        ),
-        child: _buildRawLogoImage(logoUrl, maxW: maxW, maxH: maxH),
-      );
-    } else {
-      scrimContainer = _buildRawLogoImage(logoUrl, maxW: maxW, maxH: maxH);
-    }
-
-    if (widget.onTapEditLogo == null) return scrimContainer;
+      ],
+    );
+    if (widget.onTapEditLogo == null) return logo;
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onSecondaryTap: widget.onTapEditLogo,
-      child: scrimContainer,
+      child: logo,
     );
   }
 
@@ -193,7 +191,13 @@ class _DetailStylizedTitleBlockState extends State<DetailStylizedTitleBlock> {
                 widget.showTitleLogo &&
                 widget.work.logoPath?.trim() == logoUrl &&
                 !_logoLoadFailed) {
-              setState(() => _logoLoadFailed = true);
+              setState(() {
+                _logoLoadFailed = true;
+                _analysisGeneration++;
+                _logoStats = null;
+                _outlineImage?.dispose();
+                _outlineImage = null;
+              });
             }
           });
           return _buildStylizedTextTitle(context);

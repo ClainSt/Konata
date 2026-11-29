@@ -369,7 +369,7 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
               ),
               KonataSegmentOption(
                 value: WorkManualEditSection.supplementary,
-                label: '特典/CD 作用域 (${_suppDrafts.length})',
+                label: '系列共享 (${_suppDrafts.length})',
               ),
             ],
           ),

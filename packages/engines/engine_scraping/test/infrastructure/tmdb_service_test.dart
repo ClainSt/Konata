@@ -6,7 +6,6 @@ import 'dart:typed_data';
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:konata_contracts/konata_contracts.dart';
 import 'package:test/test.dart';
 
 import '../support/test_helpers.dart';

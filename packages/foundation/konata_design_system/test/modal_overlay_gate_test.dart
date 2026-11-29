@@ -57,7 +57,7 @@ void main() {
     expect(registry.hasActiveModal, isTrue);
     expect(find.byKey(mini), findsNothing);
     expect(mini.currentContext, same(originalElement));
-    expect(TickerMode.of(mini.currentContext!), isFalse);
+    expect(TickerMode.valuesOf(mini.currentContext!).enabled, isFalse);
 
     push('第二层弹窗');
     await tester.pumpAndSettle();
@@ -74,7 +74,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(registry.hasActiveModal, isFalse);
     expect(mini.currentContext, same(originalElement));
-    expect(TickerMode.of(mini.currentContext!), isTrue);
+    expect(TickerMode.valuesOf(mini.currentContext!).enabled, isTrue);
     await tester.tap(find.byKey(mini));
     expect(taps, 2);
     expect(tester.takeException(), isNull);

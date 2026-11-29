@@ -10,8 +10,8 @@ import '../widgets/konata_keep_alive_tab_switcher.dart';
 import 'adaptive_capsule_layout.dart';
 import 'capsule_navigation.dart';
 import 'konata_bottom_clearance_scope.dart';
-import 'konata_top_nav_bar.dart';
 import 'konata_system_bars.dart';
+import 'konata_top_nav_bar.dart';
 
 /// Konata v3 三端同源自适应主壳层（严格 0 Riverpod、0 业务依赖）。
 ///

@@ -11,5 +11,5 @@ export 'konata_modal_layer_registry.dart';
 export 'konata_navigation_glyph.dart';
 export 'konata_root_back_gate.dart';
 export 'konata_scroll_behavior.dart';
-export 'konata_top_nav_bar.dart';
 export 'konata_system_bars.dart';
+export 'konata_top_nav_bar.dart';

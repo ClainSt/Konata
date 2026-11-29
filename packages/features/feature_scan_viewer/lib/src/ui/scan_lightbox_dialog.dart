@@ -1123,10 +1123,17 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
       ),
     );
 
+    final surfaceWithBars = _isAndroid
+        ? KonataSystemBars(
+            statusSurface: KonataTheme.cinemaObsidian,
+            navigationSurface: KonataTheme.cinemaObsidian,
+            child: dialogSurface,
+          )
+        : dialogSurface;
     if (ModalRoute.of(context) != null) {
-      return KonataModalRouteScope(child: dialogSurface);
+      return KonataModalRouteScope(child: surfaceWithBars);
     }
-    return dialogSurface;
+    return surfaceWithBars;
   }
 
   void _toggleFullscreen() => unawaited(_setFullscreen(!_fullscreen));

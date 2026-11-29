@@ -596,6 +596,17 @@ void main() {
             expect(viewer, findsOneWidget);
             final route = ModalRoute.of(tester.element(viewer))!;
             final isMobile = vp.konataPlatform != KonataPlatform.windows;
+            final bars = find.descendant(
+              of: viewer,
+              matching: find.byType(KonataSystemBars),
+            );
+            expect(bars, isMobile ? findsOneWidget : findsNothing);
+            if (isMobile) {
+              expect(
+                tester.widget<KonataSystemBars>(bars).statusSurface,
+                KonataTheme.cinemaObsidian,
+              );
+            }
             expect(route.opaque, isMobile);
             expect(
               route.transitionDuration,

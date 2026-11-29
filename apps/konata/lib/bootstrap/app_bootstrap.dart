@@ -488,74 +488,83 @@ final class _KonataBootstrapRootState
                     theme: _lightTheme,
                     darkTheme: _darkTheme,
                     themeMode: appearance.themeMode,
-                    builder: (context, child) => AndroidScrollCaptureScope(
-                      navigatorKey: widget.navigatorKey,
-                      child: buildHostDesktopAudioSurface(
-                        registry: registry,
-                        platform: platform,
-                        audioStageOpen: widget.audioStageOpen,
-                        onExpandAudioStage: () => unawaited(
-                          widget.hostNavigator.expandActiveAudioStage(),
-                        ),
-                        onCloseAudioStage: () =>
-                            unawaited(widget.hostNavigator.pop()),
-                        child: Stack(
-                          children: <Widget>[
-                            ?child,
-                            KonataModalOverlayGate(
-                              registry: modalRegistry,
-                              child: ValueListenableBuilder<bool>(
-                                valueListenable: widget.videoStageOpen,
-                                builder: (context, videoOpened, _) {
-                                  return ValueListenableBuilder<bool>(
-                                    valueListenable: widget.audioStageOpen,
-                                    builder: (context, audioOpened, _) {
-                                      return Material(
-                                        type: MaterialType.transparency,
-                                        child: buildHostFloatingPlaybackOverlay(
-                                          registry: registry,
-                                          platform: platform,
-                                          videoStageOpen: videoOpened,
-                                          audioStageOpen: audioOpened,
-                                          androidAudioFocusPort: widget
-                                              .bootstrap
-                                              .androidAudioFocusPort,
-                                          androidPipPort:
-                                              widget.bootstrap.androidPipPort,
-                                          onActiveMiniKindChanged: (kind) {
-                                            if (_activeMiniKind.value != kind) {
-                                              _activeMiniKind.value = kind;
-                                            }
-                                          },
-                                          onExpandVideoStage:
-                                              (workId, episodeId, variantId) {
-                                                unawaited(
-                                                  widget.hostNavigator
-                                                      .openVideoPlayer(
-                                                        workId: workId,
-                                                        episodeId: episodeId,
-                                                        variantId: variantId,
-                                                      ),
-                                                );
-                                              },
-                                          onExpandAudioStage: () {
-                                            unawaited(
-                                              widget.hostNavigator
-                                                  .expandActiveAudioStage(),
-                                            );
-                                          },
-                                        ),
-                                      );
-                                    },
-                                  );
-                                },
+                    builder: (context, child) {
+                      final captureScope = AndroidScrollCaptureScope(
+                        navigatorKey: widget.navigatorKey,
+                        child: buildHostDesktopAudioSurface(
+                          registry: registry,
+                          platform: platform,
+                          audioStageOpen: widget.audioStageOpen,
+                          onExpandAudioStage: () => unawaited(
+                            widget.hostNavigator.expandActiveAudioStage(),
+                          ),
+                          onCloseAudioStage: () =>
+                              unawaited(widget.hostNavigator.pop()),
+                          child: Stack(
+                            children: <Widget>[
+                              ?child,
+                              KonataModalOverlayGate(
+                                registry: modalRegistry,
+                                child: ValueListenableBuilder<bool>(
+                                  valueListenable: widget.videoStageOpen,
+                                  builder: (context, videoOpened, _) {
+                                    return ValueListenableBuilder<bool>(
+                                      valueListenable: widget.audioStageOpen,
+                                      builder: (context, audioOpened, _) {
+                                        return Material(
+                                          type: MaterialType.transparency,
+                                          child: buildHostFloatingPlaybackOverlay(
+                                            registry: registry,
+                                            platform: platform,
+                                            videoStageOpen: videoOpened,
+                                            audioStageOpen: audioOpened,
+                                            androidAudioFocusPort: widget
+                                                .bootstrap
+                                                .androidAudioFocusPort,
+                                            androidPipPort:
+                                                widget.bootstrap.androidPipPort,
+                                            onActiveMiniKindChanged: (kind) {
+                                              if (_activeMiniKind.value !=
+                                                  kind) {
+                                                _activeMiniKind.value = kind;
+                                              }
+                                            },
+                                            onExpandVideoStage:
+                                                (workId, episodeId, variantId) {
+                                                  unawaited(
+                                                    widget.hostNavigator
+                                                        .openVideoPlayer(
+                                                          workId: workId,
+                                                          episodeId: episodeId,
+                                                          variantId: variantId,
+                                                        ),
+                                                  );
+                                                },
+                                            onExpandAudioStage: () {
+                                              unawaited(
+                                                widget.hostNavigator
+                                                    .expandActiveAudioStage(),
+                                              );
+                                            },
+                                          ),
+                                        );
+                                      },
+                                    );
+                                  },
+                                ),
                               ),
-                            ),
-                            const KonataToastViewport(),
-                          ],
+                              const KonataToastViewport(),
+                            ],
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                      return KonataSystemBars(
+                        statusSurface: context.palette.canvas,
+                        navigationSurface: context.palette.canvas,
+                        paintSafeArea: false,
+                        child: captureScope,
+                      );
+                    },
                     home: ValueListenableBuilder<FloatingMiniPlayerKind>(
                       valueListenable: _activeMiniKind,
                       builder: (context, activeMiniKind, _) {

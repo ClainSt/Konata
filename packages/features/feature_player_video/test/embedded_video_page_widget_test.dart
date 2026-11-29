@@ -999,6 +999,12 @@ void main() {
         await tester.pump();
         expect(tester.takeException(), isNull);
 
+        final bars = tester.widget<KonataSystemBars>(
+          find.byType(KonataSystemBars),
+        );
+        expect(bars.statusSurface, KonataPlaybackTokens.cinemaPureBlack);
+        expect(bars.navigationSurface, KonataPlaybackTokens.cinemaPureBlack);
+        expect(bars.paintSafeArea, isFalse, reason: '不得覆盖视频画面');
         if (entry.platform != KonataPlatform.windows) {
           expect(harness.hostWindow.preferredLandscape, isTrue);
           expect(orientationCalls, isEmpty, reason: '页面不得重复控制系统方向');

@@ -154,7 +154,7 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
     final controller = _resolveController();
     final sidePanels = _resolveSidePanels();
 
-    return ColoredBox(
+    final stage = ColoredBox(
       key: const ValueKey('embedded_video_page'),
       color: KonataPlaybackTokens.cinemaPureBlack,
       child: ListenableBuilder(
@@ -348,6 +348,12 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
           );
         },
       ),
+    );
+    return KonataSystemBars(
+      statusSurface: KonataPlaybackTokens.cinemaPureBlack,
+      navigationSurface: KonataPlaybackTokens.cinemaPureBlack,
+      paintSafeArea: false,
+      child: stage,
     );
   }
 

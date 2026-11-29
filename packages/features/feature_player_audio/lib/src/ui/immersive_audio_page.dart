@@ -312,7 +312,7 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
           final sidePanels = _eligibleSidePanels;
 
           // 沉浸舞台保持独立暗光域，桌面小窗继承宿主实际主题。
-          return Theme(
+          final stage = Theme(
             data: KonataTheme.darkTheme(),
             child: AudioAuroraBackdrop(
               cover: snap.cover,
@@ -486,6 +486,11 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                 ),
               ),
             ),
+          );
+          return KonataSystemBars(
+            statusSurface: KonataTheme.cinemaObsidian,
+            navigationSurface: KonataTheme.cinemaObsidian,
+            child: stage,
           );
         },
       ),

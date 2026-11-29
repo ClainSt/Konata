@@ -142,7 +142,7 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
         : (work.bangumiPosterPath?.trim() ?? '');
     final bgPath = hasBackdrop ? effectiveBackdrop.path : fallbackPoster;
 
-    return KonataTheme.artworkOverlayScope(
+    final stage = KonataTheme.artworkOverlayScope(
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -251,6 +251,11 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
           ),
         ],
       ),
+    );
+    return KonataSystemBars(
+      statusSurface: KonataTheme.cinemaObsidian,
+      navigationSurface: KonataTheme.cinemaObsidian,
+      child: stage,
     );
   }
 }
@@ -404,7 +409,7 @@ class DetailPortraitStageLayout extends StatelessWidget {
         work.overview != null &&
         work.overview!.trim().isNotEmpty;
 
-    return Stack(
+    final stage = Stack(
       fit: StackFit.expand,
       children: [
         SingleChildScrollView(
@@ -526,6 +531,13 @@ class DetailPortraitStageLayout extends StatelessWidget {
           ),
         ),
       ],
+    );
+    return KonataSystemBars(
+      statusSurface: displayPreferences.showMainHeroBackdrop
+          ? KonataTheme.cinemaObsidian
+          : dissolveColor,
+      navigationSurface: dissolveColor,
+      child: stage,
     );
   }
 }

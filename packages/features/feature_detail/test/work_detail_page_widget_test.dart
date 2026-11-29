@@ -1469,6 +1469,11 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 260));
 
+        final bars = tester.widget<KonataSystemBars>(
+          find.byType(KonataSystemBars),
+        );
+        expect(bars.statusSurface, KonataTheme.cinemaObsidian);
+        expect(bars.paintSafeArea, isTrue);
         expect(
           find.byKey(const ValueKey<String>('detail_portrait_hero_artwork')),
           findsOneWidget,

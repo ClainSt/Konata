@@ -1583,6 +1583,10 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     );
     await tester.pump();
 
+    final bars = tester.widget<KonataSystemBars>(find.byType(KonataSystemBars));
+    expect(bars.statusSurface, KonataTheme.cinemaObsidian);
+    expect(bars.navigationSurface, KonataTheme.cinemaObsidian);
+    expect(bars.paintSafeArea, isTrue);
     final playPause = find.byKey(
       const ValueKey('audio_portrait_play_pause_button'),
     );

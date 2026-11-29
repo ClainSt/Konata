@@ -1407,6 +1407,18 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
       find.byKey(const ValueKey('audio_unified_menu_overlay')),
       findsOneWidget,
     );
+    final menuPanel = tester.widget<KonataGlassPanel>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('audio_unified_menu_overlay')),
+            matching: find.byType(KonataGlassPanel),
+          )
+          .first,
+    );
+    expect(menuPanel.backdropFilter, KonataTheme.blurFilterOverlay);
+    expect(menuPanel.insetContentForBorder, isFalse);
+    expect(menuPanel.surfaceColor, const Color(0xE014111C));
+    expect(menuPanel.corners, BorderRadius.circular(22));
     final openedMenu = tester.widget<KonataCapsuleIconButton>(menu);
     expect(openedMenu.highlighted, isFalse);
     expect(openedMenu.showHoverBackground, isFalse);
@@ -1619,6 +1631,20 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     expect(closedMenu.fixedSize, 44);
     await tester.tap(menu);
     await tester.pump(const Duration(milliseconds: 220));
+    final menuPanel = tester.widget<KonataGlassPanel>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('audio_unified_menu_overlay')),
+            matching: find.byType(KonataGlassPanel),
+          )
+          .first,
+    );
+    expect(menuPanel.backdropFilter, KonataTheme.blurFilterOverlay);
+    expect(menuPanel.insetContentForBorder, isFalse);
+    expect(
+      menuPanel.corners,
+      const BorderRadius.vertical(top: Radius.circular(24)),
+    );
     final openedMenu = tester.widget<KonataCapsuleIconButton>(menu);
     expect(openedMenu.highlighted, isFalse);
     expect(openedMenu.showHoverBackground, isFalse);

@@ -994,51 +994,39 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                   maxWidth: panelWidth,
                   maxHeight: panelMaxHeight,
                 ),
-                child: ClipRRect(
-                  borderRadius: isVertical
+                child: KonataGlassPanel(
+                  corners: isVertical
                       ? const BorderRadius.vertical(top: Radius.circular(24))
                       : BorderRadius.circular(22),
-                  child: KonataAdaptiveBackdropBlur(
-                    filter: KonataTheme.blurFilterOverlay,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: const Color(0xE014111C),
-                        borderRadius: isVertical
-                            ? const BorderRadius.vertical(
-                                top: Radius.circular(24),
-                              )
-                            : BorderRadius.circular(22),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.14),
+                  backdropFilter: KonataTheme.blurFilterOverlay,
+                  surfaceColor: const Color(0xE014111C),
+                  borderColor: Colors.white.withValues(alpha: 0.14),
+                  insetContentForBorder: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 14, 12, 8),
+                        child: Row(
+                          children: [
+                            const Text(
+                              '歌词与音频菜单',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const Spacer(),
+                            KonataGlassCloseButton(
+                              onPressed: () =>
+                                  setState(() => _menuOpen = false),
+                            ),
+                          ],
                         ),
                       ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(18, 14, 12, 8),
-                            child: Row(
-                              children: [
-                                const Text(
-                                  '歌词与音频菜单',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const Spacer(),
-                                KonataGlassCloseButton(
-                                  onPressed: () =>
-                                      setState(() => _menuOpen = false),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Flexible(child: menuBody),
-                        ],
-                      ),
-                    ),
+                      Flexible(child: menuBody),
+                    ],
                   ),
                 ),
               ),

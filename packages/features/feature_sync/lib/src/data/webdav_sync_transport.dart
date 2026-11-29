@@ -297,7 +297,7 @@ final class WebDavSyncTransport {
       config: config,
       method: 'DELETE',
       uri: uri,
-      headers: {if (etag != null) 'If-Match': etag},
+      headers: {'If-Match': ?etag},
     );
     if ((deleted.statusCode < 200 || deleted.statusCode >= 300) &&
         deleted.statusCode != 404) {

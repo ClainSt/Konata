@@ -39,7 +39,7 @@ final FeatureManifest featurePlayerAudioManifest = FeatureManifest(
   displayName: '沉浸式 CD 音乐舞台与小窗',
   legacyPreferenceMigrations: [legacyAudioPreferenceMigration],
   settingsSections: <SettingsSectionContribution>[
-    SettingsSectionContribution(
+    const SettingsSectionContribution(
       id: 'audio_playback',
       title: '音频',
       subtitle: '音频输出、回放增益与播放偏好',

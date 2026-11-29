@@ -123,8 +123,9 @@ void main() {
       policy: SyncPolicy.deviceLocal,
       keys: const {'legacy.permission'},
       convert: (owned) {
-        if (owned.values.single is! bool)
+        if (owned.values.single is! bool) {
           throw const FormatException('旧权限字段类型不合法');
+        }
         return null;
       },
     );

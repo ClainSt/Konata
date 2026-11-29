@@ -14,6 +14,7 @@ import 'konata_popover_option_tile.dart';
 abstract final class _GlassMenuGeometry {
   static const double outerPadding = 6;
   static const double rowPadding = 10;
+  static const double rowVerticalPadding = 4;
   static const double iconSize = 18;
   static const double iconGap = 8;
   static const double screenMargin = 12;
@@ -120,6 +121,81 @@ class _KonataGlassMenuOverlay<T> extends StatefulWidget {
 class _KonataGlassMenuOverlayState<T>
     extends State<_KonataGlassMenuOverlay<T>> {
   int? _hoveredIndex;
+  ({
+    TextStyle style,
+    TextScaler scaler,
+    TextDirection direction,
+    Locale? locale,
+    double maxWidth,
+    double minRowHeight,
+  })?
+  _measured;
+  double _menuWidth = 0;
+  List<double> _rowHeights = const [];
+  double _estimatedHeight = 0;
+
+  void _measure(BuildContext context, double maxWidth, double minRowHeight) {
+    final inputs = (
+      style: KonataTheme.bodyLabelStyle(
+        context.palette,
+        fontSize: KonataTheme.fontSizeBodySm,
+      ).copyWith(inherit: false),
+      scaler: MediaQuery.textScalerOf(context),
+      direction: Directionality.of(context),
+      locale: Localizations.maybeLocaleOf(context),
+      maxWidth: maxWidth,
+      minRowHeight: minRowHeight,
+    );
+    if (_measured == inputs) return;
+    _measured = inputs;
+
+    // 先测自然文字宽度，再按实际可用净宽计算换行高度。
+    final painters = [
+      for (final item in widget.items)
+        TextPainter(
+          text: TextSpan(text: item.label, style: inputs.style),
+          textDirection: inputs.direction,
+          textScaler: inputs.scaler,
+          locale: inputs.locale,
+        )..layout(),
+    ];
+    var preferredWidth = math.max(widget.minWidth, widget.anchorRect.width);
+    for (var i = 0; i < painters.length; i++) {
+      preferredWidth = math.max(
+        preferredWidth,
+        _GlassMenuGeometry.widthFor(
+          painters[i].width,
+          widget.items[i].icon != null,
+        ).ceilToDouble(),
+      );
+    }
+    _menuWidth = math.min(preferredWidth, maxWidth);
+    _rowHeights = [
+      for (var i = 0; i < painters.length; i++)
+        (() {
+          final painter = painters[i];
+          final hasIcon = widget.items[i].icon != null;
+          final textWidth = math.max(
+            0.0,
+            _menuWidth - _GlassMenuGeometry.widthFor(0, hasIcon),
+          );
+          painter.layout(maxWidth: textWidth);
+          final height = math.max(
+            painter.height,
+            hasIcon ? _GlassMenuGeometry.iconSize : 0.0,
+          );
+          painter.dispose();
+          return math.max(
+            minRowHeight,
+            height.ceilToDouble() + 2 * _GlassMenuGeometry.rowVerticalPadding,
+          );
+        })(),
+    ];
+    _estimatedHeight = _rowHeights.fold(
+      2 * _GlassMenuGeometry.outerPadding,
+      (a, b) => a + b,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -130,37 +206,13 @@ class _KonataGlassMenuOverlayState<T>
     final itemHeight = KonataAdaptiveTokens.isAndroid
         ? KonataAdaptiveTokens.touchTarget
         : _GlassMenuGeometry.desktopRowHeight;
-    final estimatedHeight =
-        widget.items.length * itemHeight + 2 * _GlassMenuGeometry.outerPadding;
-    final labelStyle = KonataTheme.bodyLabelStyle(
-      p,
-      fontSize: KonataTheme.fontSizeBodySm,
+    final maxWidth = math.max(
+      0.0,
+      viewport.width - safe.horizontal - 2 * _GlassMenuGeometry.screenMargin,
     );
-    double contentWidth = 0;
-    for (final item in widget.items) {
-      final painter = TextPainter(
-        text: TextSpan(text: item.label, style: labelStyle),
-        textDirection: Directionality.of(context),
-        textScaler: media.textScaler,
-        maxLines: 1,
-      )..layout();
-      contentWidth = math.max(
-        contentWidth,
-        _GlassMenuGeometry.widthFor(painter.width, item.icon != null),
-      );
-      painter.dispose();
-    }
-    final menuWidth = math.min(
-      math.max(
-        math.max(widget.minWidth, widget.anchorRect.width),
-        contentWidth.ceilToDouble(),
-      ),
-      math.max(
-        0.0,
-        viewport.width - safe.horizontal - 2 * _GlassMenuGeometry.screenMargin,
-      ),
-    );
-
+    _measure(context, maxWidth, itemHeight);
+    final menuWidth = _menuWidth;
+    final estimatedHeight = _estimatedHeight;
     final minLeft = safe.left + _GlassMenuGeometry.screenMargin;
     final maxLeft = math.max(
       minLeft,
@@ -240,7 +292,7 @@ class _KonataGlassMenuOverlayState<T>
                             for (var i = 0; i < widget.items.length; i++)
                               _KonataGlassMenuTile<T>(
                                 item: widget.items[i],
-                                height: itemHeight,
+                                height: _rowHeights[i],
                                 hovered: _hoveredIndex == i,
                                 onHoverEnter: () {
                                   if (_hoveredIndex != i) {
@@ -298,6 +350,7 @@ class _KonataGlassMenuTile<T> extends StatelessWidget {
       margin: EdgeInsets.zero,
       padding: const EdgeInsets.symmetric(
         horizontal: _GlassMenuGeometry.rowPadding,
+        vertical: _GlassMenuGeometry.rowVerticalPadding,
       ),
       minHeight: height,
       child: Row(
@@ -309,13 +362,12 @@ class _KonataGlassMenuTile<T> extends StatelessWidget {
           Expanded(
             child: Text(
               item.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              softWrap: true,
               style: KonataTheme.bodyLabelStyle(
                 p,
                 fontSize: KonataTheme.fontSizeBodySm,
                 color: fg,
-              ),
+              ).copyWith(inherit: false),
             ),
           ),
         ],

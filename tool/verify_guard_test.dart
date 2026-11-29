@@ -1,0 +1,147 @@
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+import 'verify.dart';
+
+void main() {
+  late Directory root;
+  const feature = 'packages/features/feature_a';
+  const peer = 'packages/features/feature_b';
+  const engine = 'packages/engines/engine_a';
+  const domain = '$feature/lib/src/domain/probe.dart';
+
+  void write(String relative, String content) {
+    final file = File('${root.path}/$relative');
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync(content);
+  }
+
+  setUp(() {
+    root = Directory.systemTemp.createTempSync('konata_guard_test_');
+    write(
+      'pubspec.yaml',
+      'name: guard_fixture\nworkspace:\n'
+          '  - $feature\n  - $peer\n  - $engine\n',
+    );
+    write('$feature/pubspec.yaml', 'name: feature_a\n');
+    write('$peer/pubspec.yaml', 'name: feature_b\n');
+    write('$engine/pubspec.yaml', 'name: engine_a\n');
+    write('$peer/lib/feature_b.dart', 'class Peer {}');
+    write('$engine/lib/engine_a.dart', 'class Engine {}');
+  });
+
+  tearDown(() => root.deleteSync(recursive: true));
+
+  final forbidden = <String, String>{
+    '条件导入':
+        "import 'dart:async' if (dart.library.io) 'package:feature_b/feature_b.dart';",
+    '条件导出':
+        "export 'dart:async' if (dart.library.io) 'package:feature_b/feature_b.dart';",
+    '跨包 part': "part '../../../../feature_b/lib/feature_b.dart';",
+    '跨包 part of': "part of 'package:feature_b/feature_b.dart';",
+    '同一行指令': "library probe; import 'package:feature_b/feature_b.dart';",
+    '条件引入框架':
+        "import 'dart:async' if (dart.library.io) 'package:flutter_riverpod/flutter_riverpod.dart';",
+    '转义 URI': r"import 'package:feature_\u0062/feature_b.dart';",
+    '框架变体': "import 'package:hooks_riverpod/hooks_riverpod.dart';",
+    '跨包内部路径': "import 'package:engine_a/src/private.dart';",
+  };
+  for (final entry in forbidden.entries) {
+    test('拒绝${entry.key}', () async {
+      write(domain, entry.value);
+      expect(await runArchitectureGuard(root), 1);
+    });
+  }
+
+  test('不把块注释及字符串当成指令', () async {
+    write(domain, """
+/* 模拟块注释中的伪指令
+import 'package:feature_b/feature_b.dart'; // 此行属于注释，不产生依赖
+/* 嵌套注释 */
+*/
+const message = '''
+import 'package:feature_b/feature_b.dart';
+''';
+""");
+    expect(await runArchitectureGuard(root), 0);
+  });
+
+  test('拒绝未声明的合法层级依赖', () async {
+    write(domain, "import 'package:engine_a/engine_a.dart';");
+    expect(await runArchitectureGuard(root), 1);
+  });
+
+  test('拒绝跨框架隔离路径的 part', () async {
+    write(
+      '$feature/lib/src/ui/root.dart',
+      "import 'package:flutter_riverpod/flutter_riverpod.dart'; part '../domain/probe.dart';",
+    );
+    write(domain, "part of '../ui/root.dart';");
+    expect(await runArchitectureGuard(root), 1);
+  });
+
+  test('拒绝 Flutter 内部 Material 实现入口', () async {
+    write(domain, "import 'package:flutter/src/material/button.dart';");
+    expect(await runArchitectureGuard(root), 1);
+  });
+
+  test('允许多条件分支与合法 UI 引用', () async {
+    write(
+      '$feature/pubspec.yaml',
+      'name: feature_a\ndependencies: {engine_a: any}\n',
+    );
+    write(
+      '$feature/lib/src/ui/entry.dart',
+      "import 'package:engine_a/engine_a.dart' if (dart.library.io) '../stub.dart' if (dart.library.js_interop) '../web.dart'; import 'package:flutter_riverpod/flutter_riverpod.dart';",
+    );
+    write('$feature/lib/src/stub.dart', 'class Stub {}');
+    write('$feature/lib/src/web.dart', 'class Web {}');
+    expect(await runArchitectureGuard(root), 0);
+  });
+
+  test('拒绝重复工作区包名', () async {
+    write('$peer/pubspec.yaml', 'name: feature_a\n');
+    expect(await runArchitectureGuard(root), 1);
+  });
+
+  test('允许同包 part 与合法公开入口', () async {
+    write(
+      '$feature/pubspec.yaml',
+      'name: feature_a\ndependencies:\n  engine_a: any\n',
+    );
+    write(
+      domain,
+      "import 'package:engine_a/engine_a.dart'; part 'models.dart';",
+    );
+    write(
+      '$feature/lib/src/domain/models.dart',
+      "part of 'probe.dart'; class Model {}",
+    );
+    expect(await runArchitectureGuard(root), 0);
+  });
+
+  test('拒绝声明层横向依赖，即使尚无导入', () async {
+    write(
+      '$feature/pubspec.yaml',
+      'name: feature_a\ndependencies: {feature_b: any}\n',
+    );
+    expect(await runArchitectureGuard(root), 1);
+  });
+
+  test('拒绝纯 Dart 包声明 Flutter SDK', () async {
+    write(
+      '$engine/pubspec.yaml',
+      'name: engine_a\ndependencies:\n  flutter:\n    sdk: flutter\n',
+    );
+    expect(await runArchitectureGuard(root), 1);
+  });
+
+  test('拒绝依赖覆盖中的代码生成器', () async {
+    write(
+      '$feature/pubspec.yaml',
+      'name: feature_a\ndependency_overrides: {build_runner: any}\n',
+    );
+    expect(await runArchitectureGuard(root), 1);
+  });
+}

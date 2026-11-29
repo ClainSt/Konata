@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-/// Konata v3 多包工作区统一门禁与增量验证运行器（纯 `dart:*` 零外部依赖）。
+import 'architecture_guard.dart';
+
+/// Konata v3 多包工作区统一门禁与增量验证运行器（语法树与 YAML 解析仅用于开发门禁）。
 ///
 /// 支持子命令：
 /// - `guard`：校验跨包单向 DAG、内部路径禁令、禁用依赖与车道写权限白名单
@@ -24,7 +26,7 @@ Future<void> main(List<String> args) async {
 
   switch (command) {
     case 'guard':
-      exitCode = await _runGuard(repoRoot);
+      exitCode = await runArchitectureGuard(repoRoot);
     case 'changed':
       exitCode = await _runChanged(repoRoot);
     case 'analyze':
@@ -70,7 +72,7 @@ final class _WorkspacePackage {
   final Set<String> dependencies;
 }
 
-/// 18 包分层枚举，用于硬拦截跨包单向依赖方向。
+/// 工作区包分层枚举，用于硬拦截跨包单向依赖方向。
 enum _PackageLayer {
   app,
   contracts,
@@ -84,7 +86,10 @@ enum _PackageLayer {
 /// 串行执行全套交付门禁流程，任一阶段失败立即终止。
 Future<int> _runAll(Directory repoRoot) async {
   final steps = <({String label, Future<int> Function() action})>[
-    (label: '阶段 1/4 · 架构边界守门 (guard)', action: () => _runGuard(repoRoot)),
+    (
+      label: '阶段 1/4 · 架构边界守门 (guard)',
+      action: () => runArchitectureGuard(repoRoot),
+    ),
     (
       label: '阶段 2/4 · 全仓静态分析 (analyze)',
       action: () => _runAnalyze(repoRoot, const []),
@@ -114,12 +119,15 @@ Future<int> _runAll(Directory repoRoot) async {
 }
 
 /// 执行架构边界与车道写权限硬拦截，并输出非阻断体量软提醒。
-Future<int> _runGuard(Directory repoRoot) async {
+Future<int> runArchitectureGuard(Directory repoRoot) async {
   final stopwatch = Stopwatch()..start();
   final packages = _discoverWorkspacePackages(repoRoot);
   final byName = {for (final pkg in packages) pkg.name: pkg};
   final errors = <String>[];
   final warnings = <String>[];
+  if (packages.isEmpty || byName.length != packages.length) {
+    errors.add('工作区必须包含成员包，且包名不得重复');
+  }
 
   // 1. 校验根与各包 pubspec.yaml 严禁引入代码生成依赖。
   const forbiddenDeps = {
@@ -137,7 +145,10 @@ Future<int> _runGuard(Directory repoRoot) async {
   ];
   for (final pubspec in pubspecTargets) {
     if (!pubspec.existsSync()) continue;
-    final deps = _extractDeclaredPackages(pubspec.readAsStringSync());
+    final deps = declaredDependencies(
+      parseManifest(pubspec.readAsStringSync()),
+      includeOverrides: true,
+    ).keys;
     final rel = _relativePosix(repoRoot.path, pubspec.path);
     for (final dep in deps) {
       if (forbiddenDeps.contains(dep)) {
@@ -151,18 +162,25 @@ Future<int> _runGuard(Directory repoRoot) async {
     final scanRoots = <Directory>[
       Directory(_join(pkg.absPath, 'lib')),
       Directory(_join(pkg.absPath, 'test')),
+      Directory(_join(pkg.absPath, 'integration_test')),
     ];
     for (final root in scanRoots) {
       if (!root.existsSync()) continue;
-      final isTestDir = root.path.endsWith('${Platform.pathSeparator}test');
+      final isTestDir = root.path != _join(pkg.absPath, 'lib');
       for (final entity in root.listSync(recursive: true, followLinks: false)) {
         if (entity is! File || !entity.path.endsWith('.dart')) continue;
         final relFile = _relativePosix(repoRoot.path, entity.path);
         final content = entity.readAsStringSync();
-        final uris = _extractDirectiveUris(content);
-
+        final List<DirectiveReference> references;
+        try {
+          references = extractDirectiveReferences(content);
+        } catch (error) {
+          errors.add('$relFile: 无法解析依赖指令：$error');
+          continue;
+        }
         var internalImportCount = 0;
-        for (final uri in uris) {
+        for (final reference in references) {
+          final uri = reference.uri;
           if (!uri.startsWith('dart:') && !uri.startsWith('package:')) {
             internalImportCount++;
           }
@@ -171,6 +189,7 @@ Future<int> _runGuard(Directory repoRoot) async {
             byName: byName,
             relFile: relFile,
             uri: uri,
+            isPart: reference.isPart,
             isTestDir: isTestDir,
             errors: errors,
           );
@@ -210,6 +229,30 @@ Future<int> _runGuard(Directory repoRoot) async {
   }
 
   for (final pkg in packages) {
+    final manifest = parseManifest(
+      File(_join(pkg.absPath, 'pubspec.yaml')).readAsStringSync(),
+    );
+    for (final entry in declaredDependencies(manifest).entries) {
+      final target = byName[entry.key];
+      if (target != null && !_allowsDependency(pkg.layer, target.layer)) {
+        errors.add(
+          '${pkg.relPath}/pubspec.yaml: 非法声明依赖 ${pkg.name} -> ${target.name}',
+        );
+      }
+      final flutterSdk =
+          entry.value is Map && (entry.value as Map)['sdk'] == 'flutter';
+      if (_isPureDart(pkg.layer) &&
+          (flutterSdk || isFlutterFrameworkPackage(entry.key))) {
+        errors.add('${pkg.relPath}/pubspec.yaml: 纯 Dart 包禁止声明 ${entry.key}');
+      }
+      if (isRiverpodPackage(entry.key) && _blocksRiverpod(pkg.layer)) {
+        errors.add('${pkg.relPath}/pubspec.yaml: 禁止声明 ${entry.key}');
+      }
+      if (pkg.layer == _PackageLayer.feature &&
+          const {'material_ui', 'cupertino_ui'}.contains(entry.key)) {
+        errors.add('${pkg.relPath}/pubspec.yaml: Feature 禁止声明 ${entry.key}');
+      }
+    }
     visit(pkg);
   }
 
@@ -240,109 +283,129 @@ void _validateImport({
   required Map<String, _WorkspacePackage> byName,
   required String relFile,
   required String uri,
+  required bool isPart,
   required bool isTestDir,
   required List<String> errors,
 }) {
-  // 纯 Dart 底座与无 UI 引擎严禁接触 Flutter UI 或图形上下文。
-  final isPureDartLayer =
-      pkg.layer == _PackageLayer.contracts ||
-      pkg.layer == _PackageLayer.storage ||
-      pkg.layer == _PackageLayer.engine;
-  if (isPureDartLayer) {
-    if (uri == 'dart:ui' ||
-        uri.startsWith('package:flutter/') ||
-        uri.startsWith('package:flutter_test/') ||
-        uri.startsWith('package:material_ui/') ||
-        uri.startsWith('package:cupertino_ui/')) {
-      errors.add('$relFile: 纯 Dart 包 `${pkg.name}` 禁止导入 `$uri`');
+  final parsed = Uri.tryParse(uri);
+  if (parsed == null ||
+      parsed.hasQuery ||
+      parsed.hasFragment ||
+      parsed.hasAuthority ||
+      uri.contains('\\') ||
+      (parsed.hasScheme &&
+          parsed.scheme != 'package' &&
+          parsed.scheme != 'dart')) {
+    errors.add('$relFile: 无效或越界依赖 URI $uri');
+    return;
+  }
+  final segments = parsed.pathSegments;
+  final packageName = parsed.scheme == 'package' && segments.length > 1
+      ? segments.first
+      : null;
+  if (parsed.scheme == 'package' && packageName == null) {
+    errors.add('$relFile: 无效 package URI $uri');
+    return;
+  }
+  if (_isPureDart(pkg.layer) &&
+      (uri == 'dart:ui' ||
+          (packageName != null && isFlutterFrameworkPackage(packageName)))) {
+    errors.add('$relFile: 纯 Dart 包 ${pkg.name} 禁止导入 $uri');
+    return;
+  }
+  if (packageName != null && isRiverpodPackage(packageName)) {
+    if (_blocksRiverpod(pkg.layer) ||
+        (pkg.layer == _PackageLayer.feature &&
+            !isTestDir &&
+            isRestrictedFeaturePath(relFile))) {
+      errors.add('$relFile: 禁止依赖 Riverpod（$uri）');
       return;
     }
   }
-
-  // 底座与引擎均禁止引入 Riverpod。
-  final isRiverpodUri =
-      uri.startsWith('package:flutter_riverpod/') ||
-      uri.startsWith('package:riverpod/');
-  if (isRiverpodUri) {
-    if (pkg.layer == _PackageLayer.contracts ||
-        pkg.layer == _PackageLayer.storage ||
-        pkg.layer == _PackageLayer.designSystem ||
-        pkg.layer == _PackageLayer.engine) {
-      errors.add('$relFile: 包 `${pkg.name}` 禁止依赖 Riverpod（`$uri`）');
-      return;
-    }
-    // Feature 业务状态机与数据层保持 0 Ref，Riverpod 仅留在外层 providers / manifest / ui。
-    if (pkg.layer == _PackageLayer.feature &&
-        !isTestDir &&
-        (relFile.contains('/lib/src/state/') ||
-            relFile.contains('/lib/src/data/') ||
-            relFile.contains('/lib/src/domain/'))) {
-      errors.add('$relFile: Feature 状态与数据层禁止依赖 Riverpod，请改用构造函数注入（`$uri`）');
-      return;
-    }
-  }
-
-  // Feature 业务界面隔离 Material / Cupertino 具体控件库。
   if (pkg.layer == _PackageLayer.feature &&
-      (uri == 'package:flutter/material.dart' ||
-          uri == 'package:flutter/cupertino.dart' ||
-          uri.startsWith('package:material_ui/') ||
-          uri.startsWith('package:cupertino_ui/'))) {
-    errors.add(
-      '$relFile: Feature 包禁止直接导入 `$uri`，请通过 `konata_design_system` 复用组件',
-    );
+      ((packageName == 'flutter' &&
+              (const {
+                    'material.dart',
+                    'cupertino.dart',
+                  }.contains(segments.last) ||
+                  (segments.length > 2 &&
+                      segments[1] == 'src' &&
+                      const {
+                        'material',
+                        'cupertino',
+                      }.contains(segments[2])))) ||
+          const {'material_ui', 'cupertino_ui'}.contains(packageName))) {
+    errors.add('$relFile: Feature 包禁止直接导入 $uri，请通过 konata_design_system 复用组件');
     return;
   }
-
-  if (!uri.startsWith('package:')) {
-    if (!uri.startsWith('dart:')) {
-      final target = Uri.parse(relFile).resolve(uri).normalizePath().path;
-      if (!target.startsWith('${pkg.relPath}/')) {
-        errors.add('$relFile: 禁止通过相对路径跨包引用 `$uri`');
-      }
+  if (isPart) {
+    String? target;
+    if (parsed.scheme == 'package' && packageName == pkg.name) {
+      target = Uri.parse(
+        '${pkg.relPath}/lib/',
+      ).resolve(segments.skip(1).join('/')).normalizePath().path;
+    } else if (!parsed.hasScheme) {
+      target = Uri.parse(relFile).resolveUri(parsed).normalizePath().path;
+    }
+    if (target == null || !target.startsWith('${pkg.relPath}/')) {
+      errors.add('$relFile: part/part of 不得跨包引用 $uri');
+    } else if (pkg.layer == _PackageLayer.feature &&
+        isRestrictedFeaturePath(relFile) != isRestrictedFeaturePath(target)) {
+      errors.add('$relFile: part 不得跨越 Feature 框架隔离边界 $uri');
     }
     return;
   }
-  final slashIndex = uri.indexOf('/');
-  if (slashIndex <= 'package:'.length) return;
-  final targetPkgName = uri.substring('package:'.length, slashIndex);
-  final targetSubPath = uri.substring(slashIndex + 1);
-  if (targetPkgName == pkg.name) return;
-
-  final targetPkg = byName[targetPkgName];
+  if (!parsed.hasScheme) {
+    final target = Uri.parse(relFile).resolveUri(parsed).normalizePath().path;
+    if (!target.startsWith('${pkg.relPath}/')) {
+      errors.add('$relFile: 禁止通过相对路径跨包引用 $uri');
+    }
+    return;
+  }
+  if (packageName == null || packageName == pkg.name) return;
+  final targetPkg = byName[packageName];
   if (targetPkg == null) return;
-
-  // 跨包仅允许通过唯一公开出口 `package:<pkg>/<pkg>.dart` 访问。
-  if (targetSubPath != '$targetPkgName.dart') {
+  final targetSubPath = segments.skip(1).join('/');
+  if (targetSubPath != '$packageName.dart') {
     errors.add(
-      '$relFile: 严禁跨包导入内部路径 `$uri`，请仅导入 `package:$targetPkgName/$targetPkgName.dart`',
+      '$relFile: 严禁跨包导入内部路径 $uri，请仅导入 package:$packageName/$packageName.dart',
     );
     return;
   }
-
-  // 校验包间单向 DAG。
-  final allowed = switch (pkg.layer) {
-    _PackageLayer.contracts => false,
-    _PackageLayer.storage => targetPkg.layer == _PackageLayer.contracts,
-    _PackageLayer.designSystem => targetPkg.layer == _PackageLayer.contracts,
-    _PackageLayer.engine =>
-      targetPkg.layer == _PackageLayer.contracts ||
-          targetPkg.layer == _PackageLayer.storage ||
-          targetPkg.layer == _PackageLayer.engine,
-    _PackageLayer.feature =>
-      targetPkg.layer == _PackageLayer.contracts ||
-          targetPkg.layer == _PackageLayer.storage ||
-          targetPkg.layer == _PackageLayer.designSystem ||
-          targetPkg.layer == _PackageLayer.engine,
-    _PackageLayer.app => true,
-    _PackageLayer.other => true,
-  };
-  if (!allowed) {
+  if (!_allowsDependency(pkg.layer, targetPkg.layer)) {
     errors.add(
-      '$relFile: 非法跨包依赖 `${pkg.name}` (${pkg.layer.name}) -> `${targetPkg.name}` (${targetPkg.layer.name})',
+      '$relFile: 非法跨包依赖 ${pkg.name} (${pkg.layer.name}) -> ${targetPkg.name} (${targetPkg.layer.name})',
     );
+  } else if (!pkg.dependencies.contains(packageName)) {
+    errors.add('$relFile: 未声明直接工作区依赖 $packageName');
   }
 }
+
+bool _isPureDart(_PackageLayer layer) => const {
+  _PackageLayer.contracts,
+  _PackageLayer.storage,
+  _PackageLayer.engine,
+}.contains(layer);
+bool _blocksRiverpod(_PackageLayer layer) =>
+    _isPureDart(layer) || layer == _PackageLayer.designSystem;
+bool _allowsDependency(_PackageLayer layer, _PackageLayer target) =>
+    switch (layer) {
+      _PackageLayer.contracts => false,
+      _PackageLayer.storage ||
+      _PackageLayer.designSystem => target == _PackageLayer.contracts,
+      _PackageLayer.engine => const {
+        _PackageLayer.contracts,
+        _PackageLayer.storage,
+        _PackageLayer.engine,
+      }.contains(target),
+      _PackageLayer.feature => const {
+        _PackageLayer.contracts,
+        _PackageLayer.storage,
+        _PackageLayer.designSystem,
+        _PackageLayer.engine,
+      }.contains(target),
+      _PackageLayer.app || _PackageLayer.other => true,
+    };
 
 /// 校验当前工作树私有白名单配置 `<git-dir>/konata-lane.json` 是否存在越界改动。
 Future<void> _validateLaneWhitelist(
@@ -388,7 +451,7 @@ Future<void> _validateLaneWhitelist(
 
 /// 仅对当前改动及直接下游受影响包执行 `guard -> analyze -> test`。
 Future<int> _runChanged(Directory repoRoot) async {
-  final guardCode = await _runGuard(repoRoot);
+  final guardCode = await runArchitectureGuard(repoRoot);
   if (guardCode != 0) return guardCode;
 
   final packages = _discoverWorkspacePackages(repoRoot);
@@ -473,6 +536,14 @@ Future<int> _runTest(Directory repoRoot, List<String> targets) async {
   final invocations = <({_WorkspacePackage pkg, List<String> extraArgs})>[];
 
   if (targets.isEmpty) {
+    final guardTestCode = await _runProcessStep(
+      executable: dartBin,
+      arguments: ['test', 'tool/verify_guard_test.dart'],
+      workingDirectory: repoRoot.path,
+      label: '架构守卫回归测试',
+      timeout: const Duration(seconds: 90),
+    );
+    if (guardTestCode != 0) return guardTestCode;
     for (final pkg in packages) {
       if (Directory(_join(pkg.absPath, 'test')).existsSync()) {
         invocations.add((pkg: pkg, extraArgs: const []));
@@ -563,24 +634,28 @@ List<_WorkspacePackage> _discoverWorkspacePackages(Directory repoRoot) {
     return const [];
   }
 
-  final memberPaths = <String>[];
-  var inWorkspaceBlock = false;
-  for (final rawLine in rootPubspec.readAsLinesSync()) {
-    final trimmed = rawLine.trim();
-    if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
-    if (!rawLine.startsWith(' ') && !rawLine.startsWith('\t')) {
-      inWorkspaceBlock = trimmed == 'workspace:';
-      continue;
-    }
-    if (inWorkspaceBlock && trimmed.startsWith('- ')) {
-      final path = trimmed
-          .substring(2)
-          .trim()
-          .replaceAll("'", '')
-          .replaceAll('"', '');
-      if (path.isNotEmpty) {
-        memberPaths.add(path.replaceAll('\\', '/'));
-      }
+  final workspace = parseManifest(rootPubspec.readAsStringSync())['workspace'];
+  if (workspace is! List || workspace.any((member) => member is! String)) {
+    throw const FormatException('workspace 必须是路径字符串列表');
+  }
+  final memberPaths = workspace.cast<String>();
+  for (final member in memberPaths) {
+    final uri = Uri.tryParse(member);
+    if (uri == null ||
+        uri.hasScheme ||
+        uri.hasAuthority ||
+        uri.hasFragment ||
+        uri.hasQuery ||
+        uri.path.startsWith('/') ||
+        uri.pathSegments.any(
+          (segment) =>
+              segment.isEmpty ||
+              segment == '.' ||
+              segment == '..' ||
+              segment.contains('/') ||
+              segment.contains('\\'),
+        )) {
+      throw FormatException('工作区成员必须是规范相对路径：$member');
     }
   }
 
@@ -588,19 +663,19 @@ List<_WorkspacePackage> _discoverWorkspacePackages(Directory repoRoot) {
   for (final relPath in memberPaths) {
     final absPath = _join(repoRoot.path, relPath);
     final pubspecFile = File(_join(absPath, 'pubspec.yaml'));
-    if (!pubspecFile.existsSync()) continue;
-    final content = pubspecFile.readAsStringSync();
-    final nameMatch = RegExp(
-      r'^name:\s*([a-zA-Z0-9_]+)',
-      multiLine: true,
-    ).firstMatch(content);
-    if (nameMatch == null) continue;
-    final name = nameMatch.group(1)!;
-    final deps = _extractDeclaredPackages(content);
-    final usesFlutter = RegExp(
-      r'^\s+sdk:\s*flutter\s*$',
-      multiLine: true,
-    ).hasMatch(content);
+    if (!pubspecFile.existsSync()) {
+      throw FormatException('工作区包缺少 pubspec.yaml：$relPath');
+    }
+    final manifest = parseManifest(pubspecFile.readAsStringSync());
+    final name = manifest['name'];
+    if (name is! String || name.isEmpty) {
+      throw FormatException('工作区包缺少有效名称：$relPath');
+    }
+    final declared = declaredDependencies(manifest);
+    final deps = declared.keys.toSet();
+    final usesFlutter = declared.values.any(
+      (value) => value is Map && value['sdk'] == 'flutter',
+    );
     result.add(
       _WorkspacePackage(
         name: name,
@@ -636,43 +711,6 @@ _PackageLayer _classifyLayer(String relPath) {
     return _PackageLayer.feature;
   }
   return _PackageLayer.other;
-}
-
-/// 从 `pubspec.yaml` 中提取 `dependencies` 与 `dev_dependencies` 顶层包名集合。
-Set<String> _extractDeclaredPackages(String pubspecContent) {
-  final deps = <String>{};
-  var inDepsSection = false;
-  for (final rawLine in pubspecContent.split('\n')) {
-    final trimmed = rawLine.trim();
-    if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
-    if (!rawLine.startsWith(' ') && !rawLine.startsWith('\t')) {
-      inDepsSection =
-          trimmed == 'dependencies:' || trimmed == 'dev_dependencies:';
-      continue;
-    }
-    if (!inDepsSection) continue;
-    final match = RegExp(r'^  ([a-zA-Z0-9_]+):').firstMatch(rawLine);
-    if (match != null) {
-      deps.add(match.group(1)!);
-    }
-  }
-  return deps;
-}
-
-/// 从 Dart 源码中提取所有 `import` / `export` 目标 URI。
-List<String> _extractDirectiveUris(String source) {
-  final uris = <String>[];
-  final pattern = RegExp(
-    r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''',
-    multiLine: true,
-  );
-  for (final match in pattern.allMatches(source)) {
-    final uri = match.group(1);
-    if (uri != null && uri.isNotEmpty) {
-      uris.add(uri);
-    }
-  }
-  return uris;
 }
 
 /// 判断文件是否属于刮削算法或大词表豁免清单（免于行数与扇出软提醒）。

@@ -65,6 +65,53 @@ void main() {
       KonataBootstrapApp(bootstrap: bootstrap, platformLabel: 'Windows'),
     );
     await _pumpFrames(tester);
+    final gateFinder = find.byType(KonataModalOverlayGate);
+    expect(gateFinder, findsOneWidget);
+    final gateElement = tester.element(gateFinder);
+    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(
+      app.navigatorObservers,
+      contains(
+        tester.widget<KonataModalOverlayGate>(gateFinder).registry.observer,
+      ),
+    );
+    final navigator = app.navigatorKey!.currentState!;
+    unawaited(
+      navigator.push<void>(
+        RawDialogRoute<void>(
+          pageBuilder: (_, _, _) => const Center(child: Text('模态回归验证')),
+        ),
+      ),
+    );
+    await _pumpFrames(tester);
+    expect(find.text('模态回归验证'), findsOneWidget);
+    expect(
+      tester
+          .widget<Offstage>(
+            find
+                .descendant(
+                  of: gateFinder,
+                  matching: find.byType(Offstage),
+                  skipOffstage: false,
+                )
+                .first,
+          )
+          .offstage,
+      isTrue,
+    );
+    navigator.pop();
+    await _pumpFrames(tester);
+    expect(tester.element(gateFinder), same(gateElement));
+    expect(
+      tester
+          .widget<Offstage>(
+            find
+                .descendant(of: gateFinder, matching: find.byType(Offstage))
+                .first,
+          )
+          .offstage,
+      isFalse,
+    );
     expect(find.byType(LibraryPage), findsNothing);
     expect(find.text('媒体库'), findsNothing);
     await tester.tap(find.text('播放记录').first);

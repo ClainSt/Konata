@@ -474,7 +474,10 @@ final class _KonataBootstrapRootState
                 builder: (context, appearance, _) {
                   return MaterialApp(
                     navigatorKey: widget.navigatorKey,
-                    navigatorObservers: <NavigatorObserver>[_routeObserver],
+                    navigatorObservers: <NavigatorObserver>[
+                      _routeObserver,
+                      modalRegistry.observer,
+                    ],
                     scrollBehavior: const KonataScrollBehavior(),
                     debugShowCheckedModeBanner: false,
                     title: KonataLaneConfig.resolveDesktopWindowTitle(),
@@ -499,51 +502,54 @@ final class _KonataBootstrapRootState
                         child: Stack(
                           children: <Widget>[
                             ?child,
-                            ValueListenableBuilder<bool>(
-                              valueListenable: widget.videoStageOpen,
-                              builder: (context, videoOpened, _) {
-                                return ValueListenableBuilder<bool>(
-                                  valueListenable: widget.audioStageOpen,
-                                  builder: (context, audioOpened, _) {
-                                    return Material(
-                                      type: MaterialType.transparency,
-                                      child: buildHostFloatingPlaybackOverlay(
-                                        registry: registry,
-                                        platform: platform,
-                                        videoStageOpen: videoOpened,
-                                        audioStageOpen: audioOpened,
-                                        androidAudioFocusPort: widget
-                                            .bootstrap
-                                            .androidAudioFocusPort,
-                                        androidPipPort:
-                                            widget.bootstrap.androidPipPort,
-                                        onActiveMiniKindChanged: (kind) {
-                                          if (_activeMiniKind.value != kind) {
-                                            _activeMiniKind.value = kind;
-                                          }
-                                        },
-                                        onExpandVideoStage:
-                                            (workId, episodeId, variantId) {
-                                              unawaited(
-                                                widget.hostNavigator
-                                                    .openVideoPlayer(
-                                                      workId: workId,
-                                                      episodeId: episodeId,
-                                                      variantId: variantId,
-                                                    ),
-                                              );
-                                            },
-                                        onExpandAudioStage: () {
-                                          unawaited(
-                                            widget.hostNavigator
-                                                .expandActiveAudioStage(),
-                                          );
-                                        },
-                                      ),
-                                    );
-                                  },
-                                );
-                              },
+                            KonataModalOverlayGate(
+                              registry: modalRegistry,
+                              child: ValueListenableBuilder<bool>(
+                                valueListenable: widget.videoStageOpen,
+                                builder: (context, videoOpened, _) {
+                                  return ValueListenableBuilder<bool>(
+                                    valueListenable: widget.audioStageOpen,
+                                    builder: (context, audioOpened, _) {
+                                      return Material(
+                                        type: MaterialType.transparency,
+                                        child: buildHostFloatingPlaybackOverlay(
+                                          registry: registry,
+                                          platform: platform,
+                                          videoStageOpen: videoOpened,
+                                          audioStageOpen: audioOpened,
+                                          androidAudioFocusPort: widget
+                                              .bootstrap
+                                              .androidAudioFocusPort,
+                                          androidPipPort:
+                                              widget.bootstrap.androidPipPort,
+                                          onActiveMiniKindChanged: (kind) {
+                                            if (_activeMiniKind.value != kind) {
+                                              _activeMiniKind.value = kind;
+                                            }
+                                          },
+                                          onExpandVideoStage:
+                                              (workId, episodeId, variantId) {
+                                                unawaited(
+                                                  widget.hostNavigator
+                                                      .openVideoPlayer(
+                                                        workId: workId,
+                                                        episodeId: episodeId,
+                                                        variantId: variantId,
+                                                      ),
+                                                );
+                                              },
+                                          onExpandAudioStage: () {
+                                            unawaited(
+                                              widget.hostNavigator
+                                                  .expandActiveAudioStage(),
+                                            );
+                                          },
+                                        ),
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
                             ),
                             const KonataToastViewport(),
                           ],

@@ -142,34 +142,63 @@ final class WebDavSyncTransport {
     await ensureSyncDirectories(config);
     final manifest = await fetchManifest(config);
     manifest.requireWritable();
-    await _verifyWriteAccess(config);
+    await _verifyWriteAccess(config, isShard: false);
+    await _verifyWriteAccess(config, isShard: true);
   }
 
-  /// 在清单所在目录验证条件创建、覆盖及冲突保护，不触碰正式清单或分片。
-  Future<void> _verifyWriteAccess(WebDavSyncConfig config) async {
+  /// 按实际清单和分片的目录及内容类型探测写入能力，不触碰正式数据。
+  Future<void> _verifyWriteAccess(
+    WebDavSyncConfig config, {
+    required bool isShard,
+  }) async {
     final random = Random.secure();
     final token = List.generate(
       16,
       (_) => random.nextInt(256),
     ).map((value) => value.toRadixString(16).padLeft(2, '0')).join();
-    final uri = resolveRelativeUri(config, 'konata-probe-$token.json');
-    final bytes = utf8.encode(jsonEncode({'probe': token, 'revision': 1}));
-    const contentType = 'application/json; charset=utf-8';
-    final uploaded = await _sendWithAuth(
+    final uri = resolveRelativeUri(
+      config,
+      isShard
+          ? '$slicesDirectoryName/konata-probe-$token.json.gz'
+          : 'konata-probe-$token.json',
+    );
+    List<int> revision(int value) {
+      final bytes = utf8.encode(
+        jsonEncode({'probe': token, 'revision': value}),
+      );
+      return isShard ? gzip.encode(bytes) : bytes;
+    }
+
+    final bytes = revision(1);
+    final updatedBytes = revision(2);
+    final contentType = isShard
+        ? 'application/gzip'
+        : 'application/json; charset=utf-8';
+    Future<http.Response> create(List<int> body) => _sendWithAuth(
       config: config,
       method: 'PUT',
       uri: uri,
-      headers: const {
+      headers: {
         HttpHeaders.contentTypeHeader: contentType,
         'If-None-Match': '*',
       },
-      body: bytes,
+      body: body,
     );
+    final uploaded = await create(bytes);
     if (uploaded.statusCode < 200 || uploaded.statusCode >= 300) {
       throw _buildHttpException('服务器不允许写入同步目录', uploaded.statusCode);
     }
     WebDavSyncException? probeFailure;
     try {
+      // 重复创建必须拒绝，并实际保留原字节；分片允许拒绝重复创建的 405。
+      final duplicate = await create(updatedBytes);
+      if (duplicate.statusCode != 412 &&
+          !(isShard && duplicate.statusCode == 405)) {
+        throw WebDavSyncException(
+          '服务器未正确拒绝重复条件创建，无法保证多设备同步安全（HTTP ${duplicate.statusCode}）',
+          statusCode: duplicate.statusCode,
+        );
+      }
       final downloaded = await _sendWithAuth(
         config: config,
         method: 'GET',
@@ -179,11 +208,10 @@ final class WebDavSyncTransport {
         throw _buildHttpException('无法读取同步测试文件', downloaded.statusCode);
       }
       _verifyProbeBody(downloaded, bytes);
+      if (isShard) return;
+
       final etag = _requireStrongEtag(
         _readCaseInsensitiveHeader(downloaded.headers, 'etag'),
-      );
-      final updatedBytes = utf8.encode(
-        jsonEncode({'probe': token, 'revision': 2}),
       );
       Future<http.Response> putRevision(List<int> body) => _sendWithAuth(
         config: config,

@@ -24,6 +24,10 @@ final class _InMemoryWebDavServer {
   bool denyWrites = false;
   bool denyDirectoryCreation = false;
   bool rejectConditionalOverwrite = false;
+  bool ignoreConditionalCreate = false;
+  bool ignoreShardConditionalCreate = false;
+  bool mutateOnConditionalCreateConflict = false;
+  bool denyShardWrites = false;
   bool rejectProbeDelete = false;
   bool rejectExistingShardsWith405 = false;
   Completer<void>? manifestBarrier;
@@ -104,7 +108,7 @@ final class _InMemoryWebDavServer {
       return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 204);
     }
     if (method == 'PUT') {
-      if (denyWrites) {
+      if (denyWrites || (denyShardWrites && path.endsWith('.json.gz'))) {
         return http.StreamedResponse(
           Stream<List<int>>.value(const <int>[]),
           405,
@@ -144,8 +148,14 @@ final class _InMemoryWebDavServer {
           501,
         );
       }
+      final createConflict = ifNoneMatch == '*' && old != null;
+      if (createConflict && mutateOnConditionalCreateConflict) {
+        files[path] = Uint8List.fromList(bytes);
+      }
       if ((ifMatch != null && (old == null || etag(old) != ifMatch)) ||
-          (ifNoneMatch == '*' && old != null)) {
+          (createConflict &&
+              !ignoreConditionalCreate &&
+              !(ignoreShardConditionalCreate && path.endsWith('.json.gz')))) {
         conflicts++;
         return http.StreamedResponse(
           Stream<List<int>>.value(const <int>[]),
@@ -351,9 +361,17 @@ void main() {
     test('连接测试验证真实文件读写并清理探测文件，拒绝只读服务端', () async {
       await coordinatorA.testConnection(webDavConfig);
       expect(server.files, isEmpty);
-      expect(server.countRequests('PUT', pathContains: 'konata-probe-'), 3);
-      expect(server.countRequests('GET', pathContains: 'konata-probe-'), 2);
-      expect(server.countRequests('DELETE', pathContains: 'konata-probe-'), 1);
+      expect(server.countRequests('PUT', pathContains: 'konata-probe-'), 6);
+      expect(server.countRequests('GET', pathContains: 'konata-probe-'), 3);
+      expect(server.countRequests('DELETE', pathContains: 'konata-probe-'), 2);
+      expect(
+        server.countRequests('PUT', pathContains: '/slices/konata-probe-'),
+        2,
+      );
+      expect(
+        server.countRequests('DELETE', pathContains: '/slices/konata-probe-'),
+        1,
+      );
       server.denyWrites = true;
       await expectLater(
         coordinatorA.testConnection(webDavConfig),
@@ -362,6 +380,42 @@ void main() {
         ),
       );
       expect(server.files, isEmpty);
+    });
+
+    test('分片拒绝重复创建的 405 与正式同步复用行为一致', () async {
+      server.rejectExistingShardsWith405 = true;
+      await coordinatorA.testConnection(webDavConfig);
+      expect(server.files, isEmpty);
+      expect(
+        server.countRequests('PUT', pathContains: '/slices/konata-probe-'),
+        2,
+      );
+    });
+
+    test('条件创建被忽略或冲突后内容被篡改时拒绝连接', () async {
+      for (final mode in ['root', 'shard', 'mutate']) {
+        server.ignoreConditionalCreate = mode == 'root';
+        server.ignoreShardConditionalCreate = mode == 'shard';
+        server.mutateOnConditionalCreateConflict = mode == 'mutate';
+        await expectLater(
+          coordinatorA.testConnection(webDavConfig),
+          throwsA(isA<WebDavSyncException>()),
+        );
+        expect(server.files, isEmpty);
+        expect(server.countRequests('PUT', pathContains: 'manifest.json'), 0);
+      }
+    });
+
+    test('清单目录可写而分片目录拒绝创建时不得通过连接测试', () async {
+      server.denyShardWrites = true;
+      await expectLater(
+        coordinatorA.testConnection(webDavConfig),
+        throwsA(
+          isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 405),
+        ),
+      );
+      expect(server.files, isEmpty);
+      expect(server.countRequests('PUT', pathContains: 'manifest.json'), 0);
     });
 
     test('拒绝不支持条件覆盖的 WebDAV，清理测试文件且不修改清单', () async {
@@ -1390,9 +1444,13 @@ void main() {
       );
       await a.testConnection(config);
       expect(backend.files, isEmpty);
-      expect(backend.countRequests('PUT', pathContains: 'konata-probe-'), 3);
-      expect(backend.countRequests('GET', pathContains: 'konata-probe-'), 2);
-      expect(backend.countRequests('DELETE', pathContains: 'konata-probe-'), 1);
+      expect(backend.countRequests('PUT', pathContains: 'konata-probe-'), 6);
+      expect(backend.countRequests('GET', pathContains: 'konata-probe-'), 3);
+      expect(backend.countRequests('DELETE', pathContains: 'konata-probe-'), 2);
+      expect(
+        backend.countRequests('PUT', pathContains: '/slices/konata-probe-'),
+        2,
+      );
       prefsA.write(
         appearanceSlice,
         {'themeMode': 'dark'},

@@ -80,6 +80,53 @@ final class SettingsAppearanceRepository {
         encode: (value) => value.toJson(),
       );
 
+  static const _legacyKeys = <String, String>{
+    'konata_v2_theme_mode': 'themeMode',
+    'konata_v2_window_material': 'windowMaterial',
+    'konata_v2_ambient_canvas_enabled': 'ambientBackdropEnabled',
+  };
+
+  /// 旧外观字段由本仓储的类型化偏好切片解释。
+  static final legacyPreferenceMigration =
+      LegacyPreferenceMigrationContribution(
+        namespace: slice.namespace,
+        schemaVersion: slice.schemaVersion,
+        syncPolicy: slice.syncPolicy,
+        section: LegacyPreferenceSection.flat,
+        keys: Set.unmodifiable(_legacyKeys.keys),
+        migrate: _migrateLegacy,
+      );
+
+  static Map<String, Object?>? _migrateLegacy(
+    Map<String, Object?> values,
+    Map<String, Object?>? previous,
+    int? previousSchemaVersion,
+  ) {
+    if (values.isEmpty) return null;
+    if (previousSchemaVersion != null &&
+        previousSchemaVersion != slice.schemaVersion) {
+      throw const FormatException('新版外观偏好结构版本未知');
+    }
+    final merged = <String, Object?>{
+      ...slice.encode(slice.defaultValue),
+      ...?previous,
+    };
+    for (final entry in _legacyKeys.entries) {
+      if (!values.containsKey(entry.key)) continue;
+      final value = values[entry.key];
+      final valid = switch (entry.value) {
+        'themeMode' => ThemeMode.values.any((mode) => mode.name == value),
+        'windowMaterial' => KonataWindowMaterial.values.any(
+          (mode) => mode.name == value,
+        ),
+        _ => value is bool,
+      };
+      if (!valid) throw FormatException('旧外观偏好字段类型或值不合法：${entry.key}');
+      merged[entry.value] = value;
+    }
+    return merged;
+  }
+
   final ScopedPrefsStore _scopedPrefs;
 
   /// 读取当前外观与显示设置。

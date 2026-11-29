@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:feature_detail/feature_detail.dart';
+import 'package:feature_settings/feature_settings.dart';
 import 'package:feature_sync/feature_sync.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -23,7 +24,10 @@ KonataBackupService _service(KonataDatabaseBundle db) => KonataBackupService(
   scopedPrefs: ScopedPrefsStore(db.userState),
   deviceStore: SyncDeviceStore(db.userState.syncMeta),
   nowMs: () => 1800000000000,
-  legacyPreferenceMigrations: featureDetailManifest.legacyPreferenceMigrations,
+  legacyPreferenceMigrations: [
+    ...featureDetailManifest.legacyPreferenceMigrations,
+    ...featureSettingsManifest.legacyPreferenceMigrations,
+  ],
 );
 Future<Uint8List> _fixture(int version, [String extension = 'konata']) => File(
   '../../packages/features/feature_sync/test/fixtures/legacy_backup/legacy-complete-v$version.$extension',

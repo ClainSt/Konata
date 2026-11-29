@@ -44,8 +44,7 @@ final class _NonSecretNetworkPrefs {
       tmdbBackupApiBase: (json['tmdbBackupApiBase'] ?? '').toString(),
       tmdbBackupImageBase: (json['tmdbBackupImageBase'] ?? '').toString(),
       bangumiBackupApiBase: (json['bangumiBackupApiBase'] ?? '').toString(),
-      bangumiBackupImageBase:
-          (json['bangumiBackupImageBase'] ?? '').toString(),
+      bangumiBackupImageBase: (json['bangumiBackupImageBase'] ?? '').toString(),
       fanartBackupApiBase: (json['fanartBackupApiBase'] ?? '').toString(),
       fanartBackupImageBase: (json['fanartBackupImageBase'] ?? '').toString(),
       proxyMode: mode,
@@ -86,6 +85,112 @@ final class SettingsNetworkRepository {
         decode: (json, _) => _NonSecretNetworkPrefs.fromJson(json),
         encode: (value) => value.toJson(),
       );
+
+  static const _legacyKeys = <String, String>{
+    'konata_v2_tmdb_backup_api': 'tmdbBackupApiBase',
+    'konata_v2_tmdb_backup_image': 'tmdbBackupImageBase',
+    'konata_v2_bangumi_backup_api': 'bangumiBackupApiBase',
+    'konata_v2_bangumi_backup_image': 'bangumiBackupImageBase',
+    'konata_v2_fanart_backup_api': 'fanartBackupApiBase',
+    'konata_v2_fanart_backup_image': 'fanartBackupImageBase',
+    'konata_v2_proxy_mode': 'proxyMode',
+    'konata_v2_proxy_url': 'proxyUrl',
+  };
+
+  /// 旧网络字段只允许迁移非敏感镜像与代理配置。
+  static final legacyPreferenceMigration =
+      LegacyPreferenceMigrationContribution(
+        namespace: _slice.namespace,
+        schemaVersion: _slice.schemaVersion,
+        syncPolicy: _slice.syncPolicy,
+        section: LegacyPreferenceSection.flat,
+        keys: Set.unmodifiable(_legacyKeys.keys),
+        migrate: _migrateLegacy,
+      );
+
+  static Map<String, Object?>? _migrateLegacy(
+    Map<String, Object?> values,
+    Map<String, Object?>? previous,
+    int? previousSchemaVersion,
+  ) {
+    if (values.isEmpty) return null;
+    if (previousSchemaVersion != null &&
+        previousSchemaVersion != _slice.schemaVersion) {
+      throw const FormatException('新版网络偏好结构版本未知');
+    }
+    final merged = <String, Object?>{
+      ..._slice.encode(_slice.defaultValue),
+      ...?previous,
+    };
+    for (final entry in _legacyKeys.entries) {
+      if (!values.containsKey(entry.key)) continue;
+      final key = entry.value;
+      final value = values[entry.key];
+      if (key == 'proxyMode') {
+        if (!ProxyMode.values.any((mode) => mode.name == value)) {
+          throw FormatException('旧网络偏好字段类型或值不合法：${entry.key}');
+        }
+        merged[key] = value;
+        continue;
+      }
+      final normalized = value is String
+          ? _legacyNetworkUrl(value, proxy: key == 'proxyUrl')
+          : null;
+      if (normalized == null) {
+        throw FormatException('旧网络偏好字段类型或值不合法：${entry.key}');
+      }
+      final retired = switch (key) {
+        'bangumiBackupApiBase' =>
+          KonataNetworkConfig.retiredBangumiBackupApiBases,
+        'bangumiBackupImageBase' =>
+          KonataNetworkConfig.retiredBangumiBackupImageBases,
+        _ => const <String>{},
+      };
+      merged[key] = retired.contains(normalized.replaceAll(RegExp(r'/+$'), ''))
+          ? (key == 'bangumiBackupApiBase'
+                ? KonataNetworkConfig.defaultBangumiBackupApiBase
+                : KonataNetworkConfig.defaultBangumiBackupImageBase)
+          : normalized;
+    }
+    if (merged['proxyMode'] == 'custom' &&
+        (merged['proxyUrl'] is! String ||
+            (_legacyNetworkUrl(merged['proxyUrl'] as String, proxy: true) ?? '')
+                .isEmpty)) {
+      throw const FormatException('旧版自定义代理缺少有效地址');
+    }
+    return merged;
+  }
+
+  /// 只接受无认证、查询或片段的网络地址，不把本机路径解释为代理。
+  static String? _legacyNetworkUrl(String raw, {required bool proxy}) {
+    final value = raw.trim();
+    if (value.isEmpty) return '';
+    if (RegExp(r'[\x00-\x20\x7f\\]').hasMatch(value) ||
+        RegExp(r'^[A-Za-z]:/').hasMatch(value) ||
+        value.startsWith('/')) {
+      return null;
+    }
+    final candidate = proxy && !value.contains('://') ? 'http://$value' : value;
+    final uri = Uri.tryParse(candidate);
+    if (uri == null ||
+        !uri.hasAuthority ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.authority.contains('@') ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      return null;
+    }
+    final schemes = proxy
+        ? {'http', 'https', 'socks', 'socks5'}
+        : {'http', 'https'};
+    if (!schemes.contains(uri.scheme.toLowerCase())) return null;
+    if (uri.hasPort && (uri.port <= 0 || uri.port > 65535)) return null;
+    if (proxy && (!uri.hasPort || (uri.path.isNotEmpty && uri.path != '/'))) {
+      return null;
+    }
+    return candidate;
+  }
 
   final ScopedPrefsStore _scopedPrefs;
   final SecureStoragePort _secureStorage;

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show ValueChanged;
 import 'package:konata_contracts/konata_contracts.dart';
 
+import 'data/settings_network_repository.dart';
+import 'data/settings_prefs.dart';
 import 'ui/settings_about_panel.dart';
 import 'ui/settings_appearance_panel.dart';
 import 'ui/settings_network_panel.dart';
@@ -11,6 +13,10 @@ import 'ui/settings_photos_storage_card.dart';
 final FeatureManifest featureSettingsManifest = FeatureManifest(
   id: 'feature_settings',
   displayName: '设置',
+  legacyPreferenceMigrations: [
+    SettingsAppearanceRepository.legacyPreferenceMigration,
+    SettingsNetworkRepository.legacyPreferenceMigration,
+  ],
   navSections: <NavSectionContribution>[
     NavSectionContribution(
       id: 'settings',

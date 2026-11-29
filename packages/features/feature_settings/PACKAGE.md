@@ -16,5 +16,6 @@ Konata 三端自适应纯声明式设置容器业务包，向上层提供聚合�
 - **纯粹声明式容器**：`SettingsPage` 仅消费经 `FeatureSettingsDependencies.sections` 传入的 `SettingsSectionContribution`，按 `currentPlatform` 过滤并按 `order` 升序排列，并将旧深链 `'storage'` 兼容映射至 `'display'`；绝不硬编码播放器、离线备份、歌词或追番同步等其他业务包的面板。
 - **显示与存储分区**：本包提供图片存储面板，其他模块可在自己的清单中贡献子面板。
 - **凭据与偏好严格隔离**：TMDB / Fanart API 密钥严格存入 `SecureStoragePort`，镜像与代理参数存入 `ScopedPrefsStore`。
+- 旧外观及网络偏好由本包的类型化切片贡献迁移，校验旧枚举、镜像和代理地址，保留未涉及的新配置；认证信息及本机路径不得迁入便携偏好。
 - **零原生桌面插件依赖**：外链与本地目录通过 `UrlOpenerPort`，脱敏诊断日志通过 `DiagnosticLogPort` 与 `BackupFilePort.saveFile` 导出落盘。
 - **状态零 Riverpod**：`lib/src/data/` 与 `lib/src/state/` 不引入 `flutter_riverpod`，界面层严禁直接导入 `material.dart` / `cupertino.dart` / `material_ui` / `cupertino_ui`。

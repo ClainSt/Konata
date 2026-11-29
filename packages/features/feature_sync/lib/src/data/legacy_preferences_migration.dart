@@ -17,34 +17,12 @@ abstract final class LegacyPreferencesMigration {
     String device, {
     List<LegacyPreferenceMigrationContribution> contributions = const [],
   }) {
-    const appearance = {
-      'konata_v2_theme_mode': 'themeMode',
-      'konata_v2_window_material': 'windowMaterial',
-      'konata_v2_ambient_canvas_enabled': 'ambientBackdropEnabled',
-    };
-    const network = {
-      'konata_v2_tmdb_backup_api': 'tmdbBackupApiBase',
-      'konata_v2_tmdb_backup_image': 'tmdbBackupImageBase',
-      'konata_v2_bangumi_backup_api': 'bangumiBackupApiBase',
-      'konata_v2_bangumi_backup_image': 'bangumiBackupImageBase',
-      'konata_v2_fanart_backup_api': 'fanartBackupApiBase',
-      'konata_v2_fanart_backup_image': 'fanartBackupImageBase',
-      'konata_v2_proxy_mode': 'proxyMode',
-      'konata_v2_proxy_url': 'proxyUrl',
-    };
     const playbackKey = 'konata.playback.preferences.v1';
     final flatContributions = contributions
         .where((item) => item.section == LegacyPreferenceSection.flat)
         .toList();
-    final namespaces = {
-      'feature_settings.appearance',
-      'feature_settings.network',
-    };
-    final claimedKeys = <String>{
-      ...appearance.keys,
-      ...network.keys,
-      playbackKey,
-    };
+    final namespaces = <String>{};
+    final claimedKeys = {playbackKey};
     for (final item in flatContributions) {
       if (item.schemaVersion < 1 ||
           !const PrefsSyncSlice.unbound().isNamespaceAllowed(item.namespace) ||
@@ -65,107 +43,10 @@ abstract final class LegacyPreferencesMigration {
         continue;
       }
       if (contributedKeys.contains(key)) continue;
-      if (!appearance.containsKey(key) && !network.containsKey(key)) {
-        failLegacyBackup('旧偏好含未映射项目：$key');
-      }
-      final valid = switch (key) {
-        'konata_v2_theme_mode' => {'dark', 'light', 'system'}.contains(value),
-        'konata_v2_window_material' => {
-          'acrylic',
-          'mica',
-          'tabbed',
-        }.contains(value),
-        'konata_v2_proxy_mode' => ProxyMode.values.any(
-          (mode) => mode.name == value,
-        ),
-        _ =>
-          network.containsKey(key)
-              ? value is String &&
-                    _safeLegacyNetworkUrl(
-                          value,
-                          proxy: key == 'konata_v2_proxy_url',
-                        ) !=
-                        null
-              : value is bool,
-      };
-      if (!valid) failLegacyBackup('旧偏好字段类型或值不合法：$key');
+      failLegacyBackup('旧偏好含未映射项目：$key');
     }
 
     final entries = <Map<String, Object?>>[];
-    void addDomain(
-      String namespace,
-      Map<String, String> mapping,
-      Map<String, Object?> defaults,
-    ) {
-      final imported = <String, Object?>{
-        for (final key in mapping.keys)
-          if (values.containsKey(key)) mapping[key]!: values[key],
-      };
-      if (imported.isEmpty) return;
-      final previous = localPrefs
-          .where((entry) => entry.namespace == namespace)
-          .firstOrNull;
-      if (previous != null && previous.schemaVersion != 1) {
-        failLegacyBackup('新版偏好结构版本未知，无法安全迁移 $namespace');
-      }
-      final merged = <String, Object?>{
-        ...defaults,
-        ...?previous?.payload,
-        ...imported,
-      };
-      if (namespace == 'feature_settings.network') {
-        for (final key in imported.keys) {
-          if (key == 'proxyMode') continue;
-          final normalized = _safeLegacyNetworkUrl(
-            imported[key] as String,
-            proxy: key == 'proxyUrl',
-          )!;
-          final retired = switch (key) {
-            'bangumiBackupApiBase' =>
-              KonataNetworkConfig.retiredBangumiBackupApiBases,
-            'bangumiBackupImageBase' =>
-              KonataNetworkConfig.retiredBangumiBackupImageBases,
-            _ => const <String>{},
-          };
-          merged[key] =
-              retired.contains(normalized.replaceAll(RegExp(r'/+$'), ''))
-              ? (key == 'bangumiBackupApiBase'
-                    ? KonataNetworkConfig.defaultBangumiBackupApiBase
-                    : KonataNetworkConfig.defaultBangumiBackupImageBase)
-              : normalized;
-        }
-        if (merged['proxyMode'] == 'custom' &&
-            (merged['proxyUrl'] is! String ||
-                (_safeLegacyNetworkUrl(
-                          merged['proxyUrl'] as String,
-                          proxy: true,
-                        ) ??
-                        '')
-                    .isEmpty)) {
-          failLegacyBackup('旧版自定义代理缺少有效地址');
-        }
-      }
-      // 禁止把本机敏感或不可移植字段带入迁移后的归档，也不能静默丢弃它们。
-      if (SyncSanitizer.canonicalJsonEncode(
-            PrefsSyncSlice.sanitizePayloadMap(merged),
-          ) !=
-          SyncSanitizer.canonicalJsonEncode(merged)) {
-        failLegacyBackup('目标偏好含不可移植字段，无法安全合并 $namespace');
-      }
-      entries.add({
-        'namespace': namespace,
-        'schemaVersion': 1,
-        'payload': merged,
-        'updatedAtMs': updatedAtMs,
-        'sourceDeviceId': device,
-      });
-    }
-
-    addDomain('feature_settings.appearance', appearance, {
-      'themeMode': 'dark',
-      'windowMaterial': 'acrylic',
-      'ambientBackdropEnabled': false,
-    });
     for (final item in flatContributions) {
       final owned = <String, Object?>{
         for (final key in item.keys)
@@ -196,16 +77,6 @@ abstract final class LegacyPreferencesMigration {
         'sourceDeviceId': device,
       });
     }
-    addDomain('feature_settings.network', network, {
-      'tmdbBackupApiBase': '',
-      'tmdbBackupImageBase': '',
-      'bangumiBackupApiBase': '',
-      'bangumiBackupImageBase': '',
-      'fanartBackupApiBase': '',
-      'fanartBackupImageBase': '',
-      'proxyMode': 'system',
-      'proxyUrl': '',
-    });
     final rawPlayback = values[playbackKey];
     if (rawPlayback is String) {
       entries.addAll(

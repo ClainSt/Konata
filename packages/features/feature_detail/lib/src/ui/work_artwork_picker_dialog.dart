@@ -598,13 +598,18 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
             crossAxisSpacing: 12,
             childAspectRatio: 2 / 3,
           )
-        : SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: isLogo
-                ? logoOrientation.maxCrossAxisExtent
-                : 260,
+        : isLogo
+        ? SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: logoOrientation.maxCrossAxisExtent,
             mainAxisSpacing: 12,
             crossAxisSpacing: 12,
-            childAspectRatio: isLogo ? logoOrientation.tileAspectRatio : 16 / 9,
+            childAspectRatio: logoOrientation.tileAspectRatio,
+          )
+        : const KonataMinTileWidthGridDelegate(
+            minTileWidth: 240,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 16 / 9,
           );
 
     return KonataDraggableScrollbar(
@@ -616,8 +621,8 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
               sliver: SliverGrid(
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 260,
+                gridDelegate: const KonataMinTileWidthGridDelegate(
+                  minTileWidth: 240,
                   mainAxisSpacing: 12,
                   crossAxisSpacing: 12,
                   childAspectRatio: 16 / 9,

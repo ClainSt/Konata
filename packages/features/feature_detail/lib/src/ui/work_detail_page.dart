@@ -56,6 +56,7 @@ class WorkDetailPage extends ConsumerStatefulWidget {
 }
 
 class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
+  final GlobalKey _drawerKey = GlobalKey();
   final ScrollController _portraitScrollCtrl = ScrollController();
   final ScrollController _wideHeroScrollCtrl = ScrollController();
   bool _rematching = false;
@@ -728,17 +729,26 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
                         : MediaQuery.sizeOf(ctx).height,
                   );
                   final isPhone = platform == KonataPlatform.androidPhone;
-                  final isTabletPortrait =
-                      platform == KonataPlatform.androidTablet &&
-                      size.height > size.width;
-                  final isNarrowWindowFallback = !isPhone && size.width < 760;
-                  final isShortLandscapeFallback =
-                      !isPhone && size.height < 540 && size.width >= 480;
+                  final space = KonataLayoutSpace.fromConstraints(
+                    constraints,
+                    fallback: MediaQuery.sizeOf(ctx),
+                    reserved: EdgeInsets.fromLTRB(
+                      safePad.left,
+                      safePad.top,
+                      safePad.right,
+                      bottomClearance > safePad.bottom
+                          ? bottomClearance
+                          : safePad.bottom,
+                    ),
+                  );
+                  final textScale = MediaQuery.textScalerOf(ctx).scale(16) / 16;
+                  final wide = space.fits(
+                    minWidth: 760 + 120 * (textScale - 1).clamp(0, 1),
+                    minHeight: 524 + 80 * (textScale - 1).clamp(0, 1),
+                    minAspectRatio: 1,
+                  );
 
-                  if (isPhone ||
-                      isTabletPortrait ||
-                      isNarrowWindowFallback ||
-                      isShortLandscapeFallback) {
+                  if (!wide) {
                     final portraitCanvas = p.elevatedSurface.withValues(
                       alpha: 1,
                     );
@@ -753,6 +763,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
                     return ColoredBox(
                       color: dissolveColor,
                       child: DetailPortraitStageLayout(
+                        drawerKey: _drawerKey,
                         cdCoverLoader: widget.controllerOverride == null
                             ? ref.watch(detailCdCoverLoaderProvider)
                             : null,
@@ -831,6 +842,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
                   return ColoredBox(
                     color: KonataTheme.cinemaObsidian,
                     child: DetailWideOverlayStageLayout(
+                      drawerKey: _drawerKey,
                       cdCoverLoader: widget.controllerOverride == null
                           ? ref.watch(detailCdCoverLoaderProvider)
                           : null,

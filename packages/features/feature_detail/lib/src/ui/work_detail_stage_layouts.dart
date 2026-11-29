@@ -47,6 +47,7 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
     required this.onOpenFullList,
     required this.reviewBanner,
     this.initialTabId,
+    this.drawerKey,
   });
 
   /// 作品详情聚合包。
@@ -79,6 +80,9 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
 
   /// 可选初始激活抽屉分类标识。
   final String? initialTabId;
+
+  /// 跨舞台迁移时保留抽屉内的分类、筛选与滚动状态。
+  final Key? drawerKey;
 
   /// 待复核横幅组件（无须显示时传 `null`）。
   final Widget? reviewBanner;
@@ -209,6 +213,7 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
                     math.max(12.0, bottomClearance),
                   ),
                   child: DetailBottomDrawer(
+                    key: drawerKey,
                     bundle: bundle,
                     imageLoader: imageLoader,
                     cdCoverLoader: cdCoverLoader,
@@ -285,6 +290,7 @@ class DetailPortraitStageLayout extends StatelessWidget {
     required this.onOpenFullList,
     required this.reviewBanner,
     this.initialTabId,
+    this.drawerKey,
   });
 
   /// 作品详情聚合包。
@@ -329,6 +335,9 @@ class DetailPortraitStageLayout extends StatelessWidget {
 
   /// 可选初始激活抽屉分类标识。
   final String? initialTabId;
+
+  /// 跨舞台迁移时保留抽屉内的分类、筛选与滚动状态。
+  final Key? drawerKey;
 
   /// 待复核横幅组件（无须显示时传 `null`）。
   final Widget? reviewBanner;
@@ -451,6 +460,7 @@ class DetailPortraitStageLayout extends StatelessWidget {
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: padH),
                 child: DetailBottomDrawer(
+                  key: drawerKey,
                   bundle: bundle,
                   imageLoader: imageLoader,
                   cdCoverLoader: cdCoverLoader,

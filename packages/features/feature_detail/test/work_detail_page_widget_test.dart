@@ -202,6 +202,59 @@ Future<void> _seedRichWork(DetailTestHarness harness) async {
 }
 
 void main() {
+  testWidgets('详情宽窄布局切换保留当前抽屉分类和组件身份', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.reset);
+    final (harness, ctrl) = (await tester.runAsync(() async {
+      final harness = await DetailTestHarness.create();
+      await _seedRichWork(harness);
+      final ctrl = harness.createController(
+        const WorkId.trusted('w_ui_1'),
+        platform: KonataPlatform.windows,
+      );
+      await ctrl.load();
+      return (harness, ctrl);
+    }))!;
+    await tester.pumpWidget(
+      wrapDetailTestApp(
+        dependencies: harness.buildDependencies(
+          platform: KonataPlatform.windows,
+        ),
+        child: WorkDetailPage(
+          workId: const WorkId.trusted('w_ui_1'),
+          controllerOverride: ctrl,
+          imageLoaderOverride: createStubImageLoader(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final wide = find.byKey(
+      const ValueKey<String>('detail_wide_backdrop_stage'),
+    );
+    final portrait = find.byKey(
+      const ValueKey<String>('detail_scrollable_stage'),
+    );
+    final cdTab = find.byKey(const ValueKey('detail_tab_cd'));
+    final cdCard = find.byKey(const ValueKey('cd_card_var_ui_cd1'));
+    expect(wide, findsOneWidget);
+    await tester.tap(cdTab);
+    await tester.pumpAndSettle();
+    expect(cdCard, findsOneWidget);
+    final drawer = tester.state(find.byType(DetailBottomDrawer));
+    for (final size in [const Size(560, 800), const Size(1280, 800)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expect(size.width < 760 ? portrait : wide, findsOneWidget);
+      expect(tester.state(find.byType(DetailBottomDrawer)), same(drawer));
+      expect(cdCard, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+    await tester.tap(cdTab);
+    await tester.pumpAndSettle();
+    expect(cdCard, findsNothing);
+  });
+
   for (final light in [false, true]) {
     testWidgets('详情管理菜单文字与图标的左右视觉留白对称：$light', (tester) async {
       DetailBuiltInGearAction? selected;

@@ -56,7 +56,7 @@ void main() {
       expect(
         image.image,
         const AssetImage(
-          'assets/konata_mark_mono.png',
+          'assets/konata_navigation_mark.png',
           package: 'konata_design_system',
         ),
       );

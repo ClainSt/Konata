@@ -82,18 +82,16 @@ class _KonataNavigationGlyphState extends State<KonataNavigationGlyph>
     final color = widget.color;
     final size = widget.size;
     if (id == 'settings') {
-      Widget mark({Color? tint}) => ClipPath(
-        clipper: const _MarkWithoutStars(),
-        child: Image.asset(
-          'assets/konata_mark_mono.png',
-          package: 'konata_design_system',
-          width: size,
-          height: size,
-          fit: BoxFit.contain,
-          color: tint,
-          colorBlendMode: tint == null ? null : BlendMode.srcIn,
-          excludeFromSemantics: true,
-        ),
+      // 专用导航原画已在资产中清理外围星点，静态轮廓不再依赖裁剪遮挡。
+      Widget mark({Color? tint}) => Image.asset(
+        'assets/konata_navigation_mark.png',
+        package: 'konata_design_system',
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        color: tint,
+        colorBlendMode: tint == null ? null : BlendMode.srcIn,
+        excludeFromSemantics: true,
       );
       final face = AnimatedBuilder(
         animation: _gesture,
@@ -104,22 +102,31 @@ class _KonataNavigationGlyphState extends State<KonataNavigationGlyph>
           child: child,
         ),
       );
-      // 原画黑发白脸保持不变；深色主题仅增加细轮廓。
+      // 缩放角色与飞星整体而非单独移动眼睛，保持统一的视觉基线。
       return Opacity(
         opacity: color.a,
-        child: Stack(
-          alignment: Alignment.center,
-          clipBehavior: Clip.none,
-          children: [
-            if (context.palette.isDark)
-              RepaintBoundary(
-                child: ImageFiltered(
-                  imageFilter: ui.ImageFilter.dilate(radiusX: .8, radiusY: .8),
-                  child: mark(tint: const Color(0xFFDADEE6)),
-                ),
-              ),
-            face,
-          ],
+        child: Transform.translate(
+          offset: Offset(0, -size * .8 / 24),
+          child: Transform.scale(
+            scale: 20.4 / 24,
+            child: Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.none,
+              children: [
+                if (context.palette.isDark)
+                  RepaintBoundary(
+                    child: ImageFiltered(
+                      imageFilter: ui.ImageFilter.dilate(
+                        radiusX: size * 1.35 / 128,
+                        radiusY: size * 1.35 / 128,
+                      ),
+                      child: mark(tint: const Color(0x998B939F)),
+                    ),
+                  ),
+                face,
+              ],
+            ),
+          ),
         ),
       );
     }
@@ -137,51 +144,6 @@ class _KonataNavigationGlyphState extends State<KonataNavigationGlyph>
       ),
     );
   }
-}
-
-class _MarkWithoutStars extends CustomClipper<Path> {
-  const _MarkWithoutStars();
-
-  @override
-  Path getClip(Size size) {
-    Path polygon(List<Offset> points) => Path()
-      ..addPolygon([
-        for (final p in points)
-          Offset(p.dx * size.width / 128, p.dy * size.height / 128),
-      ], true);
-    final left = polygon(const [
-      Offset(8, 12),
-      Offset(22, 12),
-      Offset(26, 17),
-      Offset(26, 21),
-      Offset(24, 24),
-      Offset(20, 27),
-      Offset(16, 30),
-      Offset(10, 30),
-      Offset(8, 25),
-    ]);
-    final right = polygon(const [
-      Offset(97, 0),
-      Offset(128, 0),
-      Offset(128, 35),
-      Offset(113, 34),
-      Offset(110, 31),
-      Offset(108, 28),
-      Offset(106, 25),
-      Offset(104, 23),
-      Offset(102, 21),
-      Offset(99, 18),
-      Offset(97, 16),
-    ]);
-    return Path.combine(
-      PathOperation.difference,
-      Path()..addRect(Offset.zero & size),
-      Path.combine(PathOperation.union, left, right),
-    );
-  }
-
-  @override
-  bool shouldReclip(covariant _MarkWithoutStars oldClipper) => false;
 }
 
 class _KonataWinkPainter extends CustomPainter {
@@ -209,14 +171,15 @@ class _KonataWinkPainter extends CustomPainter {
         ..moveTo(65.5, 67.7)
         ..lineTo(81.5, 64.8)
         ..lineTo(84.5, 69.1)
-        ..lineTo(84.3, 78.0)
-        ..quadraticBezierTo(80, 83, 75.4, 83)
+        ..lineTo(86.5, 77.0)
+        ..lineTo(87.0, 82.8)
+        ..quadraticBezierTo(82, 84, 75.4, 83)
         ..quadraticBezierTo(70, 82, 68, 76)
         ..lineTo(65.5, 70)
         ..close();
       canvas.drawPath(
         lid,
-        Paint()..color = Colors.white.withValues(alpha: close),
+        Paint()..color = const Color(0xFFF7F7F7).withValues(alpha: close),
       );
       final lash = Path()
         ..moveTo(82, 67.6)
@@ -281,85 +244,82 @@ class _NavigationGlyphPainter extends CustomPainter {
   final Color color;
   final double progress;
 
-  // 固定夹层轮廓和前片；透明度只在合成后的单一形状上应用一次。
-  static final Path _folderFront = Path()
-    ..moveTo(4.5, 10.8)
-    ..lineTo(19.5, 10.8)
-    ..quadraticBezierTo(21.7, 10.8, 21.3, 13)
-    ..lineTo(20.1, 19)
-    ..quadraticBezierTo(19.8, 21, 17.8, 21)
-    ..lineTo(6.2, 21)
-    ..quadraticBezierTo(4.2, 21, 3.9, 19)
-    ..lineTo(2.7, 13)
-    ..quadraticBezierTo(2.3, 10.8, 4.5, 10.8)
+  static final RRect _filmFrame = RRect.fromLTRBR(
+    2.65,
+    2.65,
+    21.35,
+    21.35,
+    const Radius.circular(3.15),
+  );
+  static final RRect _caseSpine = RRect.fromLTRBR(
+    -2.55,
+    -18,
+    2.55,
+    0,
+    const Radius.circular(1.65),
+  );
+  static final Path _playTriangle = Path()
+    ..moveTo(-2.65, -4.2)
+    ..quadraticBezierTo(-3.1, -4.45, -3.1, -3.65)
+    ..lineTo(-3.1, 3.65)
+    ..quadraticBezierTo(-3.1, 4.45, -2.35, 4)
+    ..lineTo(4, .65)
+    ..quadraticBezierTo(5.1, 0, 4, -.65)
     ..close();
 
-  static final Path _folderBack = Path.combine(
-    PathOperation.difference,
-    Path()
-      ..moveTo(3.1, 12.2)
-      ..lineTo(3.1, 7.1)
-      ..quadraticBezierTo(3.1, 4.7, 5.5, 4.7)
-      ..lineTo(9.4, 4.7)
-      ..quadraticBezierTo(10.1, 4.7, 10.6, 5.2)
-      ..lineTo(12.6, 7.3)
-      ..lineTo(18.8, 7.3)
-      ..quadraticBezierTo(21.1, 7.3, 21.1, 9.6)
-      ..lineTo(21.1, 12.2)
-      ..close(),
-    Path()
-      ..moveTo(4.8, 12.3)
-      ..lineTo(4.8, 7.1)
-      ..quadraticBezierTo(4.8, 6.4, 5.5, 6.4)
-      ..lineTo(9.3, 6.4)
-      ..lineTo(11.9, 9)
-      ..lineTo(18.8, 9)
-      ..quadraticBezierTo(19.4, 9, 19.4, 9.6)
-      ..lineTo(19.4, 12.3)
-      ..close(),
-  );
-
-  static final Path _folderClosed = Path.combine(
-    PathOperation.union,
-    _folderBack,
-    _folderFront,
-  );
-
-  static final Path _folderOpening = Path()
-    ..addRect(const Rect.fromLTRB(0, 0, 24, 11));
-
-  Path _folderShape() {
-    // 纸片先从上方弹出，再落到已插入的稳定位置，失选后才完全收纳。
-    final top = progress < .5
-        ? 11.9 - 9.1 * Curves.easeOutCubic.transform(progress * 2)
-        : 2.8 + 4.8 * Curves.easeInOut.transform((progress - .5) * 2);
-    if (top >= 10.8) return _folderClosed;
-    final rect = Rect.fromLTWH(5.1, top, 14.0, 10.4);
-    final paper = Path()
-      ..addRRect(RRect.fromRectAndRadius(rect, const Radius.circular(1.2)));
-    final paperHole = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(rect.deflate(1.4), const Radius.circular(.3)),
-      );
-    final outline = Path.combine(PathOperation.difference, paper, paperHole);
-    final ruledLine = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(8.0, top + 3.2, 8.2, 1.25),
-          const Radius.circular(.625),
-        ),
-      );
-    final visiblePaper = Path.combine(
-      PathOperation.intersect,
-      Path.combine(PathOperation.union, outline, ruledLine),
-      _folderOpening,
+  void _paintLibrary(Canvas canvas) {
+    const body = Color(0xFFE4E6EC);
+    const ink = Color(0xFF292D35);
+    final vanish = Curves.easeInOut.transform((progress / .42).clamp(0.0, 1.0));
+    final enter = Curves.easeOutCubic.transform(
+      ((progress - .24) / .76).clamp(0.0, 1.0),
     );
-    // 纸片遮住后夹层，但始终由实心前片遮住纸片下半部。
-    final rear = Path.combine(PathOperation.difference, _folderBack, paper);
-    return Path.combine(
-      PathOperation.union,
-      Path.combine(PathOperation.union, rear, visiblePaper),
-      _folderFront,
+    canvas.drawRRect(_filmFrame, Paint()..color = body);
+    canvas.save();
+    canvas.clipRRect(_filmFrame);
+    if (vanish < 1) {
+      canvas.save();
+      canvas.translate(12, 12);
+      final scale = 1 - .35 * vanish;
+      canvas.scale(scale, scale);
+      canvas.drawPath(
+        _playTriangle,
+        Paint()..color = ink.withValues(alpha: 1 - vanish),
+      );
+      canvas.restore();
+    }
+    if (enter > 0) {
+      // 整条胶片从右侧横向卷入，上下齿孔同步移动。
+      canvas.save();
+      canvas.translate(18.7 * (1 - enter), 0);
+      for (final y in [2.65, 17.2]) {
+        canvas.drawRect(
+          Rect.fromLTWH(2.65, y, 18.7, 4.15),
+          Paint()..color = ink,
+        );
+        for (var i = 0; i < 4; i++) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTWH(4.25 + i * 4, y + 1.1, 3, 1.95),
+              const Radius.circular(.45),
+            ),
+            Paint()..color = body,
+          );
+        }
+      }
+      canvas.drawRect(
+        const Rect.fromLTWH(4.3, 7.8, 15.4, 8.4),
+        Paint()..color = const Color(0xFFAFB7C4).withValues(alpha: .24),
+      );
+      canvas.restore();
+    }
+    canvas.restore();
+    canvas.drawRRect(
+      _filmFrame,
+      Paint()
+        ..color = ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.05,
     );
   }
 
@@ -380,13 +340,17 @@ class _NavigationGlyphPainter extends CustomPainter {
       ..strokeWidth = 2.2
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    RRect rr(double l, double t, double r, double b, double radius) =>
-        RRect.fromRectAndRadius(
-          Rect.fromLTRB(l, t, r, b),
-          Radius.circular(radius),
-        );
     switch (id) {
       case 'library':
+        if (color.a < 1) {
+          canvas.saveLayer(
+            const Rect.fromLTWH(0, 0, 24, 24),
+            Paint()..color = Colors.white.withValues(alpha: color.a),
+          );
+        }
+        _paintLibrary(canvas);
+        if (color.a < 1) canvas.restore();
+      case 'sources':
         // 三册盒体错峰摇摆，选中后保留轻微错落的收藏姿态。
         for (var i = 0; i < 3; i++) {
           final x = [4.55, 11.35, 18.6][i];
@@ -397,11 +361,9 @@ class _NavigationGlyphPainter extends CustomPainter {
           canvas.rotate(
             (i == 2 ? -.17 : 0) + w * .20 + [0.08, -.06, -.09][i] * pose,
           );
-          canvas.drawRRect(rr(-2.55, -18, 2.55, 0, 1.65), fill);
+          canvas.drawRRect(_caseSpine, fill);
           canvas.restore();
         }
-      case 'sources':
-        canvas.drawPath(_folderShape(), fill);
       case 'history':
         // 完整圆形表盘去除回溯箭头，时分针在同一圆角轴心连续绘制。
         final dial = Path()..addOval(const Rect.fromLTWH(3.5, 3.5, 17, 17));

@@ -2312,6 +2312,74 @@ void main() {
       );
     });
 
+    test('备份恢复首次提交失败时用户库和成功标记必须回滚', () async {
+      const appearanceSlice = TypedPrefsSlice<Map<String, Object?>>(
+        namespace: 'appearance',
+        schemaVersion: 1,
+        syncPolicy: SyncPolicy.portable,
+        defaultValue: <String, Object?>{},
+        encode: _identityEncode,
+        decode: _identityDecode,
+      );
+      prefsA.write(appearanceSlice, <String, Object?>{'themeMode': 'dark'});
+      dbA.library.works.upsert(
+        const WorkRecord(id: WorkId.trusted('commit-fixture'), title: '隔离作品'),
+      );
+      final source = KonataBackupService(
+        databases: dbA,
+        scopedPrefs: prefsA,
+        deviceStore: SyncDeviceStore(dbA.userState.syncMeta),
+      );
+      final targetStore = SyncDeviceStore(dbB.userState.syncMeta);
+      final target = KonataBackupService(
+        databases: dbB,
+        scopedPrefs: prefsB,
+        deviceStore: targetStore,
+        eventBus: eventBusB,
+      );
+      final archive = await source.exportArchiveBytes();
+      final events = <DomainEvent>[];
+      final sub = eventBusB.stream.listen(events.add);
+      addTearDown(sub.cancel);
+      dbB.library.engine.execute(
+        'CREATE TABLE commit_fixture(work_id TEXT NOT NULL REFERENCES works(id) DEFERRABLE INITIALLY DEFERRED);',
+      );
+      dbB.library.engine.execute(
+        "CREATE TRIGGER commit_fixture_trigger AFTER INSERT ON works BEGIN INSERT INTO commit_fixture VALUES ('missing-work'); END;",
+      );
+      await expectLater(
+        target.restoreFromArchiveBytes(archive),
+        throwsA(
+          predicate<Object>(
+            (error) =>
+                error.toString().contains('FOREIGN KEY constraint failed'),
+          ),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(dbB.library.works.listVisible(), isEmpty);
+      expect(prefsB.read(appearanceSlice), isEmpty);
+      expect(
+        targetStore.readMeta(SyncDeviceStore.metaKeyLocalBackupLastAtMs),
+        isNull,
+      );
+      expect(
+        targetStore.readMeta(SyncDeviceStore.metaKeyLocalBackupLastSummary),
+        isNull,
+      );
+      expect(events.whereType<SyncCompletedEvent>(), isEmpty);
+      dbB.library.engine.execute('DROP TRIGGER commit_fixture_trigger;');
+      await target.restoreFromArchiveBytes(archive);
+      await Future<void>.delayed(Duration.zero);
+      expect(dbB.library.works.listVisible().single.title, '隔离作品');
+      expect(prefsB.read(appearanceSlice)['themeMode'], 'dark');
+      expect(
+        targetStore.readMeta(SyncDeviceStore.metaKeyLocalBackupLastAtMs),
+        isNotNull,
+      );
+      expect(events.whereType<SyncCompletedEvent>(), hasLength(1));
+    });
+
     test('扩展切片同步失败不得留下已提交的双库内置表', () async {
       const appearanceSlice = TypedPrefsSlice<Map<String, Object?>>(
         namespace: 'appearance',

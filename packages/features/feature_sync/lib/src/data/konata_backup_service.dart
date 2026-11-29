@@ -281,7 +281,7 @@ final class KonataBackupService {
     );
   }
 
-  /// 在两个数据库各自的事务内应用选中的恢复切片，两库提交后记录元信息并发布同步完成事件。
+  /// 选中的恢复切片与成功元信息共同持久提交，两库完成后发布同步完成事件。
   Future<KonataSyncOutcome> restoreFromArchiveBytes(
     Uint8List rawBytes, {
     Set<String>? selectedSliceIds,
@@ -340,36 +340,34 @@ final class KonataBackupService {
       plannedRuns.add(_PlannedSliceApply(contributor: contributor, plan: plan));
     }
 
-    _databases.library.engine.runTransaction((libTx) {
-      _databases.userState.engine.runTransaction((userTx) {
-        final txCtx = DatabaseBundleSyncTransactionContext(
-          localDeviceId: deviceId,
-          appliedAtMs: now,
-          libraryTx: libTx,
-          userStateTx: userTx,
-        );
-        for (final item in plannedRuns) {
-          item.apply(txCtx);
-        }
-      });
-    });
-
     final result = KonataSyncOutcome(
       channel: SyncChannelIds.localBackup,
       updatedSliceIds: Set<String>.unmodifiable(updatedSliceIds),
       sliceOutcomes: List<KonataSlicePreview>.unmodifiable(outcomes),
     );
 
-    _deviceStore.writeMeta(
-      SyncDeviceStore.metaKeyLocalBackupLastAtMs,
-      '$now',
-      updatedAtMs: now,
-    );
-    _deviceStore.writeMeta(
-      SyncDeviceStore.metaKeyLocalBackupLastSummary,
-      result.toSummaryMessage(),
-      updatedAtMs: now,
-    );
+    _databases.runRecoverableWrite((libTx, userTx) {
+      final txCtx = DatabaseBundleSyncTransactionContext(
+        localDeviceId: deviceId,
+        appliedAtMs: now,
+        libraryTx: libTx,
+        userStateTx: userTx,
+      );
+      for (final item in plannedRuns) {
+        item.apply(txCtx);
+      }
+      // 恢复成功元信息必须与选中切片进入同一持久提交。
+      _deviceStore.writeMeta(
+        SyncDeviceStore.metaKeyLocalBackupLastAtMs,
+        '$now',
+        updatedAtMs: now,
+      );
+      _deviceStore.writeMeta(
+        SyncDeviceStore.metaKeyLocalBackupLastSummary,
+        result.toSummaryMessage(),
+        updatedAtMs: now,
+      );
+    });
 
     _diagnosticLog?.logEvent(
       subsystem: DiagnosticSubsystem.sync,

@@ -742,6 +742,150 @@ void main() {
       expect(dbB.userState.lyricUserOverrides.listAll(), hasLength(2));
       expect(events.whereType<SyncCompletedEvent>(), hasLength(1));
     });
+    test('WebDAV 首次提交失败时用户库和合并水位必须回滚', () async {
+      prefsA.write(appearanceSlice, {
+        'themeMode': 'dark',
+      }, sourceDeviceId: 'device_a');
+      dbA.library.works.upsert(
+        const WorkRecord(id: WorkId.trusted('commit-fixture'), title: '隔离作品'),
+      );
+      await coordinatorA.syncNow(webDavConfig);
+      final events = <DomainEvent>[];
+      final sub = eventBusB.stream.listen(events.add);
+      addTearDown(sub.cancel);
+      dbB.library.engine.execute(
+        'CREATE TABLE commit_fixture(work_id TEXT NOT NULL REFERENCES works(id) DEFERRABLE INITIALLY DEFERRED);',
+      );
+      dbB.library.engine.execute(
+        "CREATE TRIGGER commit_fixture_trigger AFTER INSERT ON works BEGIN INSERT INTO commit_fixture VALUES ('missing-work'); END;",
+      );
+      server.requestLog.clear();
+      await expectLater(
+        coordinatorB.syncNow(webDavConfig),
+        throwsA(
+          predicate<Object>(
+            (error) =>
+                error.toString().contains('FOREIGN KEY constraint failed'),
+          ),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(dbB.library.works.listVisible(), isEmpty);
+      expect(prefsB.read(appearanceSlice), isEmpty);
+      for (final slice in coordinatorA.registeredSlices) {
+        expect(storeB.readRemoteSliceSha256(slice.sliceId, 'device_a'), isNull);
+      }
+      expect(storeB.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
+      expect(events.whereType<SyncCompletedEvent>(), isEmpty);
+      expect(server.countRequests('PUT'), 0);
+      dbB.library.engine.execute('DROP TRIGGER commit_fixture_trigger;');
+      await coordinatorB.syncNow(webDavConfig);
+      await Future<void>.delayed(Duration.zero);
+      expect(dbB.library.works.listVisible().single.title, '隔离作品');
+      expect(prefsB.read(appearanceSlice)['themeMode'], 'dark');
+      expect(events.whereType<SyncCompletedEvent>(), hasLength(1));
+    });
+
+    test('合并水位失败整轮回滚，文件库恢复后跳过已合并远端分片', () async {
+      prefsA.write(appearanceSlice, {
+        'themeMode': 'dark',
+      }, sourceDeviceId: 'device_a');
+      dbA.library.works.upsert(
+        const WorkRecord(id: WorkId.trusted('durable-fixture'), title: '恢复作品'),
+      );
+      await coordinatorA.syncNow(webDavConfig);
+      final parent = Directory('.dart_tool/durable_webdav_fixture').absolute;
+      parent.createSync(recursive: true);
+      final root = parent.createTempSync('case_');
+      final paths = PortableStorageRootService(overrideRootPath: root.path);
+      var target = await KonataDatabaseBundle.openFromStorageRoot(paths);
+      addTearDown(() async {
+        await target.close();
+        root.deleteSync(recursive: true);
+      });
+      target.userState.syncMeta.put(
+        SyncDeviceStore.metaKeyDeviceId,
+        'device_durable_b',
+        updatedAtMs: 1,
+      );
+      final events = <DomainEvent>[];
+      final sub = eventBusB.stream.listen(events.add);
+      addTearDown(sub.cancel);
+
+      SyncDeviceStore store() =>
+          SyncDeviceStore(target.userState.syncMeta, nowMs: () => 6000);
+      WebDavSyncCoordinator coordinator() => WebDavSyncCoordinator(
+        databases: target,
+        scopedPrefs: ScopedPrefsStore(target.userState),
+        deviceStore: store(),
+        transport: WebDavSyncTransport(
+          clientFactory: (_) => server.createClient(),
+        ),
+        nowMs: () => 6000,
+        eventBus: eventBusB,
+      );
+
+      target.userState.engine.execute(
+        "CREATE TRIGGER fail_watermark BEFORE INSERT ON sync_meta "
+        "WHEN NEW.meta_key LIKE 'webdav_remote_sha256::%' "
+        "BEGIN SELECT RAISE(ABORT,'fixture watermark failure'); END;",
+      );
+      server.requestLog.clear();
+      await expectLater(
+        coordinator().syncNow(webDavConfig),
+        throwsA(
+          predicate<Object>(
+            (e) => e.toString().contains('fixture watermark failure'),
+          ),
+        ),
+      );
+      expect(target.library.works.listVisible(), isEmpty);
+      expect(ScopedPrefsStore(target.userState).read(appearanceSlice), isEmpty);
+      for (final slice in coordinatorA.registeredSlices) {
+        expect(
+          store().readRemoteSliceSha256(slice.sliceId, 'device_a'),
+          isNull,
+        );
+      }
+      expect(server.countRequests('PUT'), 0);
+      target.userState.engine.execute('DROP TRIGGER fail_watermark;');
+      target.userState.engine.execute(
+        'CREATE TEMP TRIGGER fail_marker BEFORE INSERT ON main.konata_pair_applied '
+        "BEGIN SELECT RAISE(ABORT,'fixture marker failure'); END;",
+      );
+      await expectLater(coordinator().syncNow(webDavConfig), throwsStateError);
+      expect(() => target.library.works.listVisible(), throwsStateError);
+      await Future<void>.delayed(Duration.zero);
+      expect(events.whereType<SyncCompletedEvent>(), isEmpty);
+      expect(server.countRequests('PUT'), 0);
+      await target.close();
+      target = await KonataDatabaseBundle.openFromStorageRoot(paths);
+      expect(target.library.works.listVisible().single.title, '恢复作品');
+      expect(
+        ScopedPrefsStore(target.userState).read(appearanceSlice)['themeMode'],
+        'dark',
+      );
+      for (final slice in coordinatorA.registeredSlices) {
+        expect(
+          store().readRemoteSliceSha256(slice.sliceId, 'device_a'),
+          isNotNull,
+        );
+      }
+      expect(store().readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
+      expect(
+        target.library.engine.select('SELECT * FROM konata_pair_decision;'),
+        isEmpty,
+      );
+      server.requestLog.clear();
+      final outcome = await coordinator().syncNow(webDavConfig);
+      expect(outcome.downloadedShards, 0);
+      expect(server.countRequests('GET', pathContains: '.json.gz'), 0);
+      expect(target.library.works.listVisible(), hasLength(1));
+      expect(store().readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), '6000');
+      await Future<void>.delayed(Duration.zero);
+      expect(events.whereType<SyncCompletedEvent>(), isEmpty);
+    });
+
     test('旧版或损坏远端清单拒绝同步且绝不上传覆盖', () async {
       const manifestPath = '/dav/konata-sync/manifest.json';
       for (final content in [

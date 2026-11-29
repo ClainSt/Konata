@@ -174,23 +174,25 @@ final class WebDavSyncCoordinator {
       if (plannedRuns.isEmpty) continue;
 
       final roundNow = _nowMs();
-      _databases.library.engine.runTransaction((libTx) {
-        _databases.userState.engine.runTransaction((userTx) {
-          final txCtx = DatabaseBundleSyncTransactionContext(
-            localDeviceId: localDeviceId,
-            appliedAtMs: roundNow,
-            libraryTx: libTx,
-            userStateTx: userTx,
+      _databases.runRecoverableWrite((libTx, userTx) {
+        final txCtx = DatabaseBundleSyncTransactionContext(
+          localDeviceId: localDeviceId,
+          appliedAtMs: roundNow,
+          libraryTx: libTx,
+          userStateTx: userTx,
+        );
+        for (final item in plannedRuns) {
+          item.apply(txCtx);
+        }
+        // 已合并摘要与对应切片一起恢复，避免中断后误跳过或重复应用。
+        for (final wm in roundWatermarks) {
+          _deviceStore.writeRemoteSliceSha256(
+            wm.sliceId,
+            wm.deviceId,
+            wm.sha256,
           );
-          for (final item in plannedRuns) {
-            item.apply(txCtx);
-          }
-        });
+        }
       });
-
-      for (final wm in roundWatermarks) {
-        _deviceStore.writeRemoteSliceSha256(wm.sliceId, wm.deviceId, wm.sha256);
-      }
     }
 
     // 第三阶段：导出本机最新切片并按 SHA-256 跳过未变分片，仅上传改动项并更新 manifest.json。

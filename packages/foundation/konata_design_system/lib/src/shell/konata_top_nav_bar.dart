@@ -9,7 +9,7 @@ import '../widgets/konata_tooltip.dart';
 import 'capsule_navigation.dart';
 import 'konata_desktop_navigation.dart';
 
-/// 透明桌面顶栏（高 52px，零桌面原生插件依赖），导航项独立共用玻璃胶囊。
+/// 透明桌面顶栏（高 52px，零桌面原生插件依赖），导航项融入原生顶栏。
 ///
 /// 左侧语义图形与文字横向排布并带连续滑动高亮胶囊；右侧保留展开式搜索框、亮/暗主题切换与可选窗口控制槽位；
 /// 窗口拖拽区与原生三键由桌面宿主壳通过 [windowDragBackground] 与 [trailingWindowControls] 注入，

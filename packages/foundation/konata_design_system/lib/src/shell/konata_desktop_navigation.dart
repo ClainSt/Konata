@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
-import '../widgets/konata_glass_capsule.dart';
 import 'capsule_navigation.dart';
 import 'konata_navigation_glyph.dart';
 import 'konata_navigation_target.dart';
@@ -29,7 +28,7 @@ class KonataDesktopNavigation extends StatefulWidget {
 
 class _KonataDesktopNavigationState extends State<KonataDesktopNavigation> {
   static const _height = 36.0;
-  static const _glassInset = 4.0;
+
   static const _gap = 4.0;
   static const _iconSize = KonataNavigationGlyph.desktopSize;
   static const _iconGap = 7.0;
@@ -114,93 +113,88 @@ class _KonataDesktopNavigationState extends State<KonataDesktopNavigation> {
         decoration: KonataNavigationVisuals.selection(p, _height),
       ),
     );
-    // 顶栏位于独立工作区，原生材质及柔化环境光直接透过玻璃表面。
-    return KonataGlassCapsule(
-      key: const ValueKey('desktop_navigation_glass'),
-      radius: (_height + _glassInset * 2) / 2,
-      padding: const EdgeInsets.all(_glassInset),
-      alreadySoftBackdrop: true,
-      child: SizedBox(
-        width: _bounds.last.right,
-        height: _height,
-        child: Stack(
-          children: [
-            if (reduced)
-              Positioned.fromRect(rect: _bounds[selected], child: indicator)
-            else
-              TweenAnimationBuilder<Rect?>(
-                duration: duration,
-                curve: Curves.easeOutQuart,
-                tween: RectTween(end: _bounds[selected]),
-                child: indicator,
-                builder: (context, rect, child) =>
-                    Positioned.fromRect(rect: rect!, child: child!),
-              ),
-            for (var i = 0; i < widget.items.length; i++)
-              Positioned.fromRect(
-                key: ValueKey('desktop_nav_${widget.items[i].id}'),
-                rect: _bounds[i],
-                child: KonataNavigationTarget(
-                  label: widget.items[i].label,
-                  size: _bounds[i].size,
-                  selected: selected == i,
-                  onTap: () => widget.onSelectedIndexChanged(i),
-                  child: TweenAnimationBuilder<double>(
-                    key: ValueKey(reduced),
-                    duration: duration,
-                    curve: Curves.easeOutQuart,
-                    tween: Tween(end: selected == i ? 1 : 0),
-                    builder: (context, weight, _) {
-                      final color = Color.lerp(
-                        p.textSecondary,
-                        p.textPrimary,
-                        weight,
-                      )!;
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: _horizontalPadding,
-                        ),
-                        child: Row(
-                          children: [
-                            Transform.scale(
-                              scale: lerpDouble(.96, 1, weight)!,
-                              child: KonataNavigationGlyph(
-                                id: widget.items[i].id,
-                                fallback: widget.items[i].icon,
-                                selected: selected == i,
-                                color: p.textPrimary.withValues(
-                                  alpha: lerpDouble(.80, 1, weight)!,
-                                ),
-                                size: _iconSize,
+    // 导航直接融入桌面原生材质，仅选中项保留共享高亮表面。
+    return SizedBox(
+      key: const ValueKey('desktop_navigation_integrated'),
+      width: _bounds.last.right,
+      height: _height,
+      child: Stack(
+        children: [
+          if (reduced)
+            Positioned.fromRect(rect: _bounds[selected], child: indicator)
+          else
+            TweenAnimationBuilder<Rect?>(
+              duration: duration,
+              curve: Curves.easeOutQuart,
+              tween: RectTween(end: _bounds[selected]),
+              child: indicator,
+              builder: (context, rect, child) =>
+                  Positioned.fromRect(rect: rect!, child: child!),
+            ),
+          for (var i = 0; i < widget.items.length; i++)
+            Positioned.fromRect(
+              key: ValueKey('desktop_nav_${widget.items[i].id}'),
+              rect: _bounds[i],
+              child: KonataNavigationTarget(
+                label: widget.items[i].label,
+                size: _bounds[i].size,
+                selected: selected == i,
+                onTap: () => widget.onSelectedIndexChanged(i),
+                child: TweenAnimationBuilder<double>(
+                  key: ValueKey(reduced),
+                  duration: duration,
+                  curve: Curves.easeOutQuart,
+                  tween: Tween(end: selected == i ? 1 : 0),
+                  builder: (context, weight, _) {
+                    final color = Color.lerp(
+                      p.textSecondary,
+                      p.textPrimary,
+                      weight,
+                    )!;
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: _horizontalPadding,
+                      ),
+                      child: Row(
+                        children: [
+                          Transform.scale(
+                            scale: lerpDouble(.96, 1, weight)!,
+                            child: KonataNavigationGlyph(
+                              id: widget.items[i].id,
+                              fallback: widget.items[i].icon,
+                              selected: selected == i,
+                              color: p.textPrimary.withValues(
+                                alpha: lerpDouble(.80, 1, weight)!,
                               ),
+                              size: _iconSize,
                             ),
-                            const SizedBox(width: _iconGap),
-                            Expanded(
-                              child: Text(
-                                widget.items[i].label,
-                                style: KonataTheme.textStyle(
-                                  color: color,
-                                  fontSize: KonataTheme.fontSizeBodyMd,
-                                  weight: lerpDouble(
-                                    KonataTheme.weightRegularLabel,
-                                    KonataTheme.weightActive,
-                                    weight,
-                                  )!,
-                                ),
-                                maxLines: 1,
-                                softWrap: false,
-                                overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(width: _iconGap),
+                          Expanded(
+                            child: Text(
+                              widget.items[i].label,
+                              style: KonataTheme.textStyle(
+                                color: color,
+                                fontSize: KonataTheme.fontSizeBodyMd,
+                                weight: lerpDouble(
+                                  KonataTheme.weightRegularLabel,
+                                  KonataTheme.weightActive,
+                                  weight,
+                                )!,
                               ),
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

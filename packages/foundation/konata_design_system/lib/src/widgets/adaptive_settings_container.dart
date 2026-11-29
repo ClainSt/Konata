@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../shell/konata_bottom_clearance_scope.dart';
 import '../tokens/konata_adaptive_tokens.dart';
+import '../tokens/konata_layout_space.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
 import 'konata_ambient_backdrop.dart';
@@ -41,7 +42,7 @@ class AdaptiveSettingsCategory<T> {
   final bool desktopOnly;
 }
 
-/// 宽视口（Windows / 平板）左右分栏与手机真实推栈二级路由的共用设置框架（0 Riverpod 依赖）。
+/// 按设置区域净宽选择左右分栏或二级路由，平台仅决定功能可用性。
 class AdaptiveSettingsContainer<T> extends StatefulWidget {
   /// 创建自适应设置容器。
   const AdaptiveSettingsContainer({
@@ -80,17 +81,18 @@ class AdaptiveSettingsContainer<T> extends StatefulWidget {
 class _AdaptiveSettingsContainerState<T>
     extends State<AdaptiveSettingsContainer<T>> {
   bool _detailOpen = false;
+  bool _compactLayout = false;
 
   @override
   void didUpdateWidget(covariant AdaptiveSettingsContainer<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     final selectedChanged = oldWidget.selected != widget.selected;
     final deepLinked = oldWidget.deepLinkPulse != widget.deepLinkPulse;
-    if ((selectedChanged || deepLinked) && !_detailOpen && _phone) {
+    if ((selectedChanged || deepLinked) && !_detailOpen) {
       final matches = _categories.where((c) => c.value == widget.selected);
       if (matches.isNotEmpty) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !_detailOpen) _open(matches.first);
+          if (mounted && !_detailOpen && _compactLayout) _open(matches.first);
         });
       }
     }
@@ -98,20 +100,15 @@ class _AdaptiveSettingsContainerState<T>
 
   bool get _android => KonataAdaptiveTokens.isAndroid;
 
-  bool get _phone =>
-      _android &&
-      MediaQuery.sizeOf(context).shortestSide <
-          KonataAdaptiveTokens.tabletBreakpoint;
-
   List<AdaptiveSettingsCategory<T>> get _categories =>
       widget.categories.where((c) => !_android || !c.desktopOnly).toList();
 
   Future<void> _open(AdaptiveSettingsCategory<T> category) async {
     if (_detailOpen) return;
-    final phone = _phone;
-    _detailOpen = phone;
+    final compact = _compactLayout;
+    _detailOpen = compact;
     widget.onSelected(category.value);
-    if (!phone) return;
+    if (!compact) return;
     widget.onDetailVisibilityChanged(true);
     try {
       await Navigator.of(context).push<void>(
@@ -143,27 +140,32 @@ class _AdaptiveSettingsContainerState<T>
       (c) => c.value == widget.selected,
       orElse: () => categories.first,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        const KonataPageHeader(title: '设置'),
-        Expanded(
-          child: _phone
-              ? _SettingsCategories<T>(
-                  categories: categories,
-                  selected: selected.value,
-                  onTap: _open,
-                  bottomClearance: widget.bottomClearance,
-                  summaries: true,
-                )
-              : _SettingsColumns<T>(
-                  categories: categories,
-                  selected: selected,
-                  onTap: _open,
-                  bottomClearance: widget.bottomClearance,
-                ),
-        ),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _compactLayout = !_settingsCanUseColumns(context, constraints);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            const KonataPageHeader(title: '设置'),
+            Expanded(
+              child: _compactLayout
+                  ? _SettingsCategories<T>(
+                      categories: categories,
+                      selected: selected.value,
+                      onTap: _open,
+                      bottomClearance: widget.bottomClearance,
+                      summaries: true,
+                    )
+                  : _SettingsColumns<T>(
+                      categories: categories,
+                      selected: selected,
+                      onTap: _open,
+                      bottomClearance: widget.bottomClearance,
+                    ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -198,9 +200,7 @@ class _SettingsDetailRouteState<T> extends State<_SettingsDetailRoute<T>> {
       (c) => c.value == _selected,
       orElse: () => widget.categories.first,
     );
-    final phone =
-        MediaQuery.sizeOf(context).shortestSide <
-        KonataAdaptiveTokens.tabletBreakpoint;
+
     return Scaffold(
       backgroundColor: context.palette.isDark
           ? KonataTheme.cinemaObsidian
@@ -236,20 +236,23 @@ class _SettingsDetailRouteState<T> extends State<_SettingsDetailRoute<T>> {
                   ),
                 ),
                 Expanded(
-                  child: phone
-                      ? _SettingsPanel<T>(
-                          category: category,
-                          bottomClearance: clearance,
-                        )
-                      : _SettingsColumns<T>(
-                          categories: widget.categories,
-                          selected: category,
-                          onTap: (c) {
-                            setState(() => _selected = c.value);
-                            widget.onSelected(c.value);
-                          },
-                          bottomClearance: clearance,
-                        ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) =>
+                        !_settingsCanUseColumns(context, constraints)
+                        ? _SettingsPanel<T>(
+                            category: category,
+                            bottomClearance: clearance,
+                          )
+                        : _SettingsColumns<T>(
+                            categories: widget.categories,
+                            selected: category,
+                            onTap: (c) {
+                              setState(() => _selected = c.value);
+                              widget.onSelected(c.value);
+                            },
+                            bottomClearance: clearance,
+                          ),
+                  ),
                 ),
               ],
             ),
@@ -258,6 +261,20 @@ class _SettingsDetailRouteState<T> extends State<_SettingsDetailRoute<T>> {
       ),
     );
   }
+}
+
+/// 侧栏和内容面板必须同时容纳各自最小可读宽度。
+bool _settingsCanUseColumns(BuildContext context, BoxConstraints constraints) {
+  final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+  final space = KonataLayoutSpace.fromConstraints(
+    constraints,
+    fallback: MediaQuery.sizeOf(context),
+  );
+  return space.fits(
+    minHeight: 420,
+    minWidth:
+        KonataAdaptiveTokens.settingsRailWidth + 360 * scale.clamp(1.0, 2.0),
+  );
 }
 
 class _SettingsColumns<T> extends StatelessWidget {

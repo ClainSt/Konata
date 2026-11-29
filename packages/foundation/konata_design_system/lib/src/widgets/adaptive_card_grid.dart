@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_adaptive_tokens.dart';
+import '../tokens/konata_layout_space.dart';
 
 /// 弹性网格布局计算快照。
 @immutable
@@ -80,10 +81,10 @@ class AdaptiveCardGrid extends StatelessWidget {
   /// 外围内边距。
   final EdgeInsets padding;
 
-  /// 手机端（`< 600dp`）最小卡片宽度（推荐 `108~125dp`）。
+  /// 紧凑内容视口最小卡片宽度（推荐 `108~125dp`）。
   final double minPhoneCardWidth;
 
-  /// 平板及桌面端最小卡片宽度。
+  /// 展开内容视口最小卡片宽度。
   final double minWideCardWidth;
 
   /// 封面主图宽高比（海报标准为 `2 / 3`）。
@@ -116,7 +117,6 @@ class AdaptiveCardGrid extends StatelessWidget {
   /// 计算指定视口宽度与文本缩放因子下的精确弹性网格参数。
   static AdaptiveGridMetrics computeMetrics({
     required double usableWidth,
-    required double shortestSide,
     required double textScaleFactor,
     double minPhoneCardWidth = 108.0,
     double minWideCardWidth = 158.0,
@@ -126,12 +126,13 @@ class AdaptiveCardGrid extends StatelessWidget {
     double crossAxisSpacing = 12.0,
     double mainAxisSpacing = 14.0,
   }) {
-    final isCompact = shortestSide < KonataAdaptiveTokens.tabletBreakpoint;
+    final isCompact = usableWidth < KonataAdaptiveTokens.compactContentWidth;
     final minWidth = isCompact ? minPhoneCardWidth : minWideCardWidth;
-    final safeWidth = math.max(180.0, usableWidth);
-    final columns = math.max(
-      2,
-      ((safeWidth + crossAxisSpacing) / (minWidth + crossAxisSpacing)).floor(),
+    final safeWidth = math.max(0.0, usableWidth);
+    final columns = KonataLayoutSpace.columnsFor(
+      usableWidth: safeWidth,
+      minTileWidth: minWidth,
+      spacing: crossAxisSpacing,
     );
     final cardWidth = (safeWidth - crossAxisSpacing * (columns - 1)) / columns;
     final coverHeight = cardWidth / coverAspectRatio;
@@ -154,7 +155,6 @@ class AdaptiveCardGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shortest = MediaQuery.sizeOf(context).shortestSide;
     final scale = MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
 
     return LayoutBuilder(
@@ -163,8 +163,7 @@ class AdaptiveCardGrid extends StatelessWidget {
             ? constraints.maxWidth
             : MediaQuery.sizeOf(context).width;
         final metrics = computeMetrics(
-          usableWidth: math.max(180.0, rawW - padding.horizontal),
-          shortestSide: shortest,
+          usableWidth: math.max(0.0, rawW - padding.horizontal),
           textScaleFactor: scale,
           minPhoneCardWidth: minPhoneCardWidth,
           minWideCardWidth: minWideCardWidth,

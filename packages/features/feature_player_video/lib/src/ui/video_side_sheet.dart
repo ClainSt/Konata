@@ -14,6 +14,7 @@ import '../state/video_playback_state.dart';
 
 import 'video_audio_route_controls.dart';
 import 'video_playback_capsule.dart';
+import 'video_track_selector.dart';
 
 part 'video_side_sheet_sections.dart';
 part 'video_side_sheet_track_widgets.dart';

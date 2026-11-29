@@ -164,145 +164,137 @@ class _SubtitlesSection extends StatelessWidget {
           s.isExternal &&
           (s.codec.toLowerCase() == 'ass' || s.codec.toLowerCase() == 'ssa'),
     );
-    return KonataDraggableScrollbar(
-      builder: (context, scrollController) => ListView(
-        controller: scrollController,
-        padding: EdgeInsets.zero,
-        children: [
-          _TrackSelectionRow(
-            title: '关闭字幕',
-            selected: state.subtitles.every((s) => !s.selected),
-            onTap: () => unawaited(controller.selectSubtitleChoice(null)),
+    return VideoTrackSelector(
+      key: ValueKey(('subtitle_track_selector', state.currentVariant.id)),
+      label: '字幕轨',
+      tracks: [
+        for (var i = 0; i < state.subtitles.length; i++)
+          VideoTrackRowData.subtitle(
+            state.subtitles[i],
+            i,
+            () =>
+                unawaited(controller.selectSubtitleChoice(state.subtitles[i])),
           ),
-          const SizedBox(height: 8),
-          for (final sub in state.subtitles)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _TrackSelectionRow(
-                title: sub.primaryTitle,
-                badge: sub.sourceFormatBadge,
-                selected: sub.selected,
-                onTap: () => unawaited(controller.selectSubtitleChoice(sub)),
-              ),
+      ],
+      disableSelected: state.subtitles.every((s) => !s.selected),
+      onDisable: () => unawaited(controller.selectSubtitleChoice(null)),
+      settings: [
+        KonataPillButton.secondary(
+          compact: true,
+          icon: Icons.add_rounded,
+          label: '添加外挂字幕',
+          onPressed: () => unawaited(controller.pickAndAddExternalSubtitle()),
+        ),
+        const SizedBox(height: 16),
+        Text('内存字幕增强（OpenCC）', style: KonataTheme.bodyLabelStyle(p)),
+        const SizedBox(height: 8),
+        KonataSegmentedCapsule<SubtitleOpenCcMode>(
+          expand: true,
+          compact: true,
+          selected: state.subtitleOpenCcMode,
+          options: const [
+            KonataSegmentOption(value: SubtitleOpenCcMode.none, label: '原文'),
+            KonataSegmentOption(
+              value: SubtitleOpenCcMode.toSimplified,
+              label: '转简体',
             ),
-          KonataPillButton.secondary(
-            compact: true,
-            icon: Icons.add_rounded,
-            label: '添加外挂字幕',
-            onPressed: () => unawaited(controller.pickAndAddExternalSubtitle()),
-          ),
-          const SizedBox(height: 16),
-          Text('内存字幕增强（OpenCC）', style: KonataTheme.bodyLabelStyle(p)),
-          const SizedBox(height: 8),
-          KonataSegmentedCapsule<SubtitleOpenCcMode>(
-            expand: true,
-            compact: true,
-            selected: state.subtitleOpenCcMode,
-            options: const [
-              KonataSegmentOption(value: SubtitleOpenCcMode.none, label: '原文'),
-              KonataSegmentOption(
-                value: SubtitleOpenCcMode.toSimplified,
-                label: '转简体',
-              ),
-              KonataSegmentOption(
-                value: SubtitleOpenCcMode.toTraditional,
-                label: '转繁体',
-              ),
-            ],
-            onChanged: (mode) =>
-                unawaited(controller.setSubtitleOpenCcMode(mode)),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '适用于外挂文本字幕，保留原始文件。',
-            style: TextStyle(color: p.textMuted, fontSize: 12),
-          ),
-          if (prefs.enableCloudSubset &&
-              prefs.fontInAssEndpoint.trim().isNotEmpty) ...[
-            const SizedBox(height: 8),
-            KonataPillButton.secondary(
-              compact: true,
-              icon: Icons.cloud_sync_outlined,
-              label: state.isApplyingCloudSubset ? '字库子集化中…' : '云端字库子集化',
-              onPressed: state.isApplyingCloudSubset || !hasAss
-                  ? null
-                  : () => unawaited(
-                      controller.applyCloudSubsetToCurrentSubtitle(),
-                    ),
+            KonataSegmentOption(
+              value: SubtitleOpenCcMode.toTraditional,
+              label: '转繁体',
             ),
           ],
-          const SizedBox(height: 16),
-          Text('字幕同步与样式', style: KonataTheme.bodyLabelStyle(p)),
+          onChanged: (mode) =>
+              unawaited(controller.setSubtitleOpenCcMode(mode)),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          '适用于外挂文本字幕，保留原始文件。',
+          style: TextStyle(color: p.textMuted, fontSize: 12),
+        ),
+        if (prefs.enableCloudSubset &&
+            prefs.fontInAssEndpoint.trim().isNotEmpty) ...[
           const SizedBox(height: 8),
-          _PlaybackValueStepper(
-            label: '字幕延迟',
-            value: '${state.subtitleDelaySeconds.toStringAsFixed(1)}s',
-            onDecrease: () => controller.adjustSubtitleDelay(-0.1),
-            onIncrease: () => controller.adjustSubtitleDelay(0.1),
-            onReset: () => controller.setSubtitleDelay(0),
-          ),
-          const SizedBox(height: 8),
-          KonataDropdown<SubtitleAssOverrideMode>(
-            value: q.subOverrideMode,
-            options: const [
-              KonataDropdownOption(
-                value: SubtitleAssOverrideMode.preserveAss,
-                label: '保留原始特效',
-              ),
-              KonataDropdownOption(
-                value: SubtitleAssOverrideMode.scaleOnly,
-                label: '仅缩放字号',
-              ),
-              KonataDropdownOption(
-                value: SubtitleAssOverrideMode.forceStyle,
-                label: '覆盖字幕样式',
-              ),
-            ],
-            onChanged: (mode) => store.updateQualityConfig(
-              (c) => c.copyWith(subOverrideMode: mode),
-            ),
-          ),
-          const SizedBox(height: 8),
-          _PlaybackValueStepper(
-            label: '字幕字号',
-            value: '${q.subFontSize}',
-            onDecrease: () => store.updateQualityConfig(
-              (c) => c.copyWith(subFontSize: (c.subFontSize - 2).clamp(24, 96)),
-            ),
-            onIncrease: () => store.updateQualityConfig(
-              (c) => c.copyWith(subFontSize: (c.subFontSize + 2).clamp(24, 96)),
-            ),
-            onReset: () => store.updateQualityConfig(
-              (c) => c.copyWith(
-                subFontSize: const PlaybackQualityConfig().subFontSize,
-              ),
-            ),
-          ),
-          _PlaybackValueStepper(
-            label: '底部边距',
-            value: '${q.subBottomMargin}',
-            onDecrease: () => store.updateQualityConfig(
-              (c) => c.copyWith(
-                subBottomMargin: (c.subBottomMargin - 2).clamp(0, 120),
-              ),
-            ),
-            onIncrease: () => store.updateQualityConfig(
-              (c) => c.copyWith(
-                subBottomMargin: (c.subBottomMargin + 2).clamp(0, 120),
-              ),
-            ),
-            onReset: () => store.updateQualityConfig(
-              (c) => c.copyWith(
-                subBottomMargin: const PlaybackQualityConfig().subBottomMargin,
-              ),
-            ),
-          ),
-          Text(
-            '保留原始特效时，ASS 字幕沿用原文件的样式。',
-            style: TextStyle(color: p.textMuted, fontSize: 12),
+          KonataPillButton.secondary(
+            compact: true,
+            icon: Icons.cloud_sync_outlined,
+            label: state.isApplyingCloudSubset ? '字库子集化中…' : '云端字库子集化',
+            onPressed: state.isApplyingCloudSubset || !hasAss
+                ? null
+                : () =>
+                      unawaited(controller.applyCloudSubsetToCurrentSubtitle()),
           ),
         ],
-      ),
+        const SizedBox(height: 16),
+        Text('字幕同步与样式', style: KonataTheme.bodyLabelStyle(p)),
+        const SizedBox(height: 8),
+        _PlaybackValueStepper(
+          label: '字幕延迟',
+          value: '${state.subtitleDelaySeconds.toStringAsFixed(1)}s',
+          onDecrease: () => controller.adjustSubtitleDelay(-0.1),
+          onIncrease: () => controller.adjustSubtitleDelay(0.1),
+          onReset: () => controller.setSubtitleDelay(0),
+        ),
+        const SizedBox(height: 8),
+        KonataDropdown<SubtitleAssOverrideMode>(
+          value: q.subOverrideMode,
+          options: const [
+            KonataDropdownOption(
+              value: SubtitleAssOverrideMode.preserveAss,
+              label: '保留原始特效',
+            ),
+            KonataDropdownOption(
+              value: SubtitleAssOverrideMode.scaleOnly,
+              label: '仅缩放字号',
+            ),
+            KonataDropdownOption(
+              value: SubtitleAssOverrideMode.forceStyle,
+              label: '覆盖字幕样式',
+            ),
+          ],
+          onChanged: (mode) => store.updateQualityConfig(
+            (c) => c.copyWith(subOverrideMode: mode),
+          ),
+        ),
+        const SizedBox(height: 8),
+        _PlaybackValueStepper(
+          label: '字幕字号',
+          value: '${q.subFontSize}',
+          onDecrease: () => store.updateQualityConfig(
+            (c) => c.copyWith(subFontSize: (c.subFontSize - 2).clamp(24, 96)),
+          ),
+          onIncrease: () => store.updateQualityConfig(
+            (c) => c.copyWith(subFontSize: (c.subFontSize + 2).clamp(24, 96)),
+          ),
+          onReset: () => store.updateQualityConfig(
+            (c) => c.copyWith(
+              subFontSize: const PlaybackQualityConfig().subFontSize,
+            ),
+          ),
+        ),
+        _PlaybackValueStepper(
+          label: '底部边距',
+          value: '${q.subBottomMargin}',
+          onDecrease: () => store.updateQualityConfig(
+            (c) => c.copyWith(
+              subBottomMargin: (c.subBottomMargin - 2).clamp(0, 120),
+            ),
+          ),
+          onIncrease: () => store.updateQualityConfig(
+            (c) => c.copyWith(
+              subBottomMargin: (c.subBottomMargin + 2).clamp(0, 120),
+            ),
+          ),
+          onReset: () => store.updateQualityConfig(
+            (c) => c.copyWith(
+              subBottomMargin: const PlaybackQualityConfig().subBottomMargin,
+            ),
+          ),
+        ),
+        Text(
+          '保留原始特效时，ASS 字幕沿用原文件的样式。',
+          style: TextStyle(color: p.textMuted, fontSize: 12),
+        ),
+      ],
     );
   }
 }
@@ -330,55 +322,47 @@ class _AudioSection extends StatelessWidget {
           : description;
     }
     final device = prefs.qualityConfig.audioDevice;
-    return KonataDraggableScrollbar(
-      builder: (context, scrollController) => ListView(
-        controller: scrollController,
-        padding: EdgeInsets.zero,
-        children: [
-          Text('音轨', style: KonataTheme.bodyLabelStyle(p)),
-          const SizedBox(height: 8),
-          for (final track in state.audioTracks)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _TrackSelectionRow(
-                title: track.primaryTitle,
-                badge: track.sourceFormatBadge,
-                selected: track.selected,
-                onTap: () => unawaited(controller.selectAudioTrack(track)),
-              ),
-            ),
-          const SizedBox(height: 12),
-          Text('音频输出设备', style: KonataTheme.bodyLabelStyle(p)),
-          const SizedBox(height: 8),
-          KonataDropdown<String>(
-            value: devices.containsKey(device) ? device : null,
-            hintText: '已选设备不可用，请重新选择',
-            options: [
-              for (final entry in devices.entries)
-                KonataDropdownOption(value: entry.key, label: entry.value),
-            ],
-            onChanged: (value) =>
-                unawaited(controller.selectAudioDevice(value)),
+    return VideoTrackSelector(
+      key: ValueKey(('audio_track_selector', state.currentVariant.id)),
+      label: '音轨',
+      tracks: [
+        for (var i = 0; i < state.audioTracks.length; i++)
+          VideoTrackRowData.audio(
+            state.audioTracks[i],
+            i,
+            () => unawaited(controller.selectAudioTrack(state.audioTracks[i])),
           ),
-          const SizedBox(height: 12),
-          _PlaybackValueStepper(
-            label: '音频延迟',
-            value: '${state.audioDelaySeconds.toStringAsFixed(1)}s',
-            onDecrease: () =>
-                controller.setAudioDelay(state.audioDelaySeconds - 0.1),
-            onIncrease: () =>
-                controller.setAudioDelay(state.audioDelaySeconds + 0.1),
-            onReset: () => controller.setAudioDelay(0),
-          ),
-          const SizedBox(height: 16),
-          VideoAudioRouteControls(
-            platform: controller.env.platform,
-            preferences: prefs,
-            store: controller.env.preferencesStore,
-            coordinator: controller.env.audiophileCoordinator,
-          ),
-        ],
-      ),
+      ],
+      settings: [
+        Text('音频输出设备', style: KonataTheme.bodyLabelStyle(p)),
+        const SizedBox(height: 8),
+        KonataDropdown<String>(
+          value: devices.containsKey(device) ? device : null,
+          hintText: '已选设备不可用，请重新选择',
+          options: [
+            for (final entry in devices.entries)
+              KonataDropdownOption(value: entry.key, label: entry.value),
+          ],
+          onChanged: (value) => unawaited(controller.selectAudioDevice(value)),
+        ),
+        const SizedBox(height: 12),
+        _PlaybackValueStepper(
+          label: '音频延迟',
+          value: '${state.audioDelaySeconds.toStringAsFixed(1)}s',
+          onDecrease: () =>
+              controller.setAudioDelay(state.audioDelaySeconds - 0.1),
+          onIncrease: () =>
+              controller.setAudioDelay(state.audioDelaySeconds + 0.1),
+          onReset: () => controller.setAudioDelay(0),
+        ),
+        const SizedBox(height: 16),
+        VideoAudioRouteControls(
+          platform: controller.env.platform,
+          preferences: prefs,
+          store: controller.env.preferencesStore,
+          coordinator: controller.env.audiophileCoordinator,
+        ),
+      ],
     );
   }
 }

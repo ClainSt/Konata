@@ -12,6 +12,76 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'support/video_test_harness.dart';
 
 void main() {
+  testWidgets('字幕搜索仅筛选界面，选择重复语言轨道后使用真实 MPV ID', (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final h = await VideoTestHarness.create();
+    addTearDown(h.dispose);
+    final seeded = await h.seedSampleAnime();
+    final clients = <FakeLibMpvClient>[];
+    final controller = h.createController(
+      libMpvClientFactory: () {
+        final created = FakeLibMpvClient();
+        clients.add(created);
+        return created;
+      },
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    final client = clients.first;
+    client.trackList = [
+      for (var i = 0; i < 30; i++)
+        MpvTrackInfo(
+          id: 101 + i,
+          type: MpvTrackType.subtitle,
+          lang: i.isEven ? 'spa' : 'fra',
+          title: i == 29 ? 'SDH unique' : 'Full $i',
+          codec: i == 29 ? 'hdmv_pgs_subtitle' : 'subrip',
+          selected: i == 0,
+        ),
+    ];
+    client.properties['sid'] = '101';
+    client.emitEvent(const MpvFileLoadedEvent());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(controller.state.subtitles.length, 30);
+    final commandsBefore = client.commands
+        .where((c) => c.first == 'loadfile')
+        .length;
+    client.stringWrites.clear();
+    await tester.pumpWidget(
+      wrapVideoTestApp(
+        child: VideoSideSheet(
+          controller: controller,
+          initialTab: VideoSideSheetTab.subtitles,
+          onClose: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final edit = find.descendant(
+      of: find.byKey(const ValueKey('video_track_search')),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(edit, 'fr pgs');
+    await tester.pumpAndSettle();
+    expect(client.stringWrites.where((w) => w.$1 == 'sid'), isEmpty);
+    expect(client.properties['sid'], '101');
+    await tester.tap(find.byKey(const ValueKey('video_track_id:130')));
+    await tester.pumpAndSettle();
+    expect(client.properties['sid'].toString(), '130');
+    expect(
+      client.commands.where((c) => c.first == 'loadfile').length,
+      commandsBefore,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+    await tester.pump(const Duration(seconds: 11));
+  });
+
   group('EmbeddedVideoPage 舞台渲染、控制层自隐与动态侧栏贡献', () {
     testWidgets('未注入自定义画面构建器时优雅展示占位舞台并在 3 秒播放无操作后隐藏控制层', (tester) async {
       tester.view.physicalSize = const Size(1280, 720);

@@ -1,0 +1,267 @@
+import 'package:engine_playback/engine_playback.dart';
+import 'package:feature_player_video/src/ui/video_track_selector.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:konata_design_system/konata_design_system.dart';
+
+const _languages = [
+  'jpn',
+  'eng',
+  'zh-Hans',
+  'zh-Hant',
+  'kor',
+  'fra',
+  'deu',
+  'spa',
+  'es-419',
+  'por',
+  'pt-BR',
+  'ita',
+  'rus',
+  'ukr',
+  'pol',
+  'nld',
+  'swe',
+  'dan',
+  'nor',
+  'fin',
+  'ces',
+  'hun',
+  'ron',
+  'ell',
+  'tur',
+  'ara',
+  'heb',
+  'hin',
+  'tha',
+  'vie',
+];
+
+Widget _host(Widget child, {bool dark = true}) => MaterialApp(
+  theme: dark ? KonataTheme.darkTheme() : KonataTheme.lightTheme(),
+  home: Scaffold(body: child),
+);
+
+void main() {
+  test('真实轨道语言、来源、格式和未知编码均可查询，重复语言保留 ID', () {
+    final a = VideoTrackRowData.subtitle(
+      const SubtitleChoice(
+        mpvTrackId: 31,
+        title: 'Full',
+        language: 'por',
+        codec: 'subrip',
+        isDefault: true,
+      ),
+      0,
+      () {},
+    );
+    final b = VideoTrackRowData.subtitle(
+      const SubtitleChoice(
+        mpvTrackId: 56,
+        title: 'SDH',
+        language: 'pt-BR',
+        codec: 'hdmv_pgs_subtitle',
+        isForced: true,
+      ),
+      1,
+      () {},
+    );
+    final unknown = VideoTrackRowData.subtitle(
+      const SubtitleChoice(
+        mpvTrackId: 99,
+        title: '',
+        language: 'qaa',
+        codec: 'ass',
+      ),
+      2,
+      () {},
+    );
+    expect(a.identity, 'id:31');
+    expect(b.identity, 'id:56');
+    expect(a.title, contains('葡萄牙语'));
+    expect(a.searchText, contains('português'));
+    expect(b.title, contains('巴西葡萄牙语'));
+    expect(b.format, '内封 PGS');
+    expect(b.detail, contains('强制'));
+    expect(b.searchText, contains('sdh'));
+    expect(unknown.title, contains('qaa'));
+    expect(unknown.format, '内封 ASS');
+  });
+
+  for (final (count, size, dark) in [
+    (30, const Size(390, 420), false),
+    (60, const Size(310, 190), true),
+    (60, const Size(460, 620), true),
+  ]) {
+    testWidgets('大量字幕保持原 ID 与本地搜索：$count / $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final selected = ValueNotifier<int>(100);
+      addTearDown(selected.dispose);
+      final actions = <int>[];
+      await tester.pumpWidget(
+        _host(
+          ValueListenableBuilder<int>(
+            valueListenable: selected,
+            builder: (_, active, _) => VideoTrackSelector(
+              label: '字幕轨',
+              tracks: [
+                for (var i = 0; i < count; i++)
+                  VideoTrackRowData.subtitle(
+                    SubtitleChoice(
+                      mpvTrackId: 100 + i,
+                      title: i >= 30 ? 'SDH' : 'Full',
+                      language: _languages[i % _languages.length],
+                      codec: i >= 30 ? 'hdmv_pgs_subtitle' : 'subrip',
+                      selected: active == 100 + i,
+                    ),
+                    i,
+                    () {
+                      actions.add(100 + i);
+                      selected.value = 100 + i;
+                    },
+                  ),
+              ],
+              onDisable: () => selected.value = -1,
+              disableSelected: active == -1,
+              settings: const [Text('字幕同步与样式')],
+            ),
+          ),
+          dark: dark,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final search = find.byKey(const ValueKey('video_track_search'));
+      final edit = find.descendant(
+        of: search,
+        matching: find.byType(EditableText),
+      );
+      final scroll = find
+          .descendant(
+            of: find.byKey(const ValueKey('video_track_scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      expect(search, findsOneWidget);
+      expect(find.byKey(const ValueKey('video_track_id:159')), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.enterText(edit, count == 60 ? 'vie pgs' : 'Tiếng Việt');
+      await tester.pumpAndSettle();
+      expect(actions, isEmpty);
+      final target = find.byKey(
+        ValueKey('video_track_id:${count == 60 ? 159 : 129}'),
+      );
+      await tester.scrollUntilVisible(target, 100, scrollable: scroll);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+      expect(actions, [count == 60 ? 159 : 129]);
+      expect(tester.takeException(), isNull);
+      await tester.enterText(edit, 'zzzz no-match');
+      await tester.pumpAndSettle();
+      final noMatch = find.text('没有匹配的轨道');
+      await tester.scrollUntilVisible(noMatch, 100, scrollable: scroll);
+      expect(noMatch, findsOneWidget);
+      expect(actions.length, 1);
+      await tester.drag(scroll, const Offset(0, 1000));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('收起列表'));
+      await tester.pumpAndSettle();
+      final settings = find.text('字幕同步与样式');
+      await tester.scrollUntilVisible(settings, 80, scrollable: scroll);
+      expect(settings, findsOneWidget);
+      expect(actions.length, 1);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('20 条音轨可按语言和编码查找，默认轨和声道信息保留', (tester) async {
+    tester.view.physicalSize = const Size(420, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final actions = <int>[];
+    await tester.pumpWidget(
+      _host(
+        VideoTrackSelector(
+          label: '音轨',
+          tracks: [
+            for (var i = 0; i < 20; i++)
+              VideoTrackRowData.audio(
+                AudioTrackChoice(
+                  mpvTrackId: i + 1,
+                  title: i.isOdd ? 'Commentary' : 'Main',
+                  language: _languages[i],
+                  codec: i.isOdd ? 'aac' : 'flac',
+                  channelCount: i.isOdd ? 2 : 6,
+                  sampleRateHz: 48000,
+                  isDefault: i == 0,
+                  selected: i == 0,
+                ),
+                i,
+                () => actions.add(i + 1),
+              ),
+          ],
+          settings: const [Text('音频输出设备')],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey('video_track_search')),
+        matching: find.byType(EditableText),
+      ),
+      'fr aac',
+    );
+    await tester.pumpAndSettle();
+    final target = find.byKey(const ValueKey('video_track_id:6'));
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+    expect(actions, [6]);
+    expect(find.textContaining('2ch'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('少量字幕直接呈现，无多余搜索与收起操作', (tester) async {
+    var id = 0;
+    await tester.pumpWidget(
+      _host(
+        VideoTrackSelector(
+          label: '字幕轨',
+          tracks: [
+            VideoTrackRowData.subtitle(
+              const SubtitleChoice(
+                mpvTrackId: 1,
+                title: 'Full',
+                language: 'eng',
+                codec: 'ass',
+              ),
+              0,
+              () => id = 1,
+            ),
+            VideoTrackRowData.subtitle(
+              const SubtitleChoice(
+                mpvTrackId: 2,
+                title: 'SDH',
+                language: 'eng',
+                codec: 'subrip',
+              ),
+              1,
+              () => id = 2,
+            ),
+          ],
+          onDisable: () => id = -1,
+          settings: const [],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('video_track_search')), findsNothing);
+    expect(find.text('收起列表'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('video_track_id:2')));
+    expect(id, 2);
+    await tester.tap(find.byKey(const ValueKey('video_track_disable')));
+    expect(id, -1);
+    expect(tester.takeException(), isNull);
+  });
+}

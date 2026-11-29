@@ -123,7 +123,7 @@ final class WebDavSyncTransport {
   /// 解析远程基准 URI 与归一化同步根目录，构造目标接口完整地址。
   static Uri resolveRelativeUri(WebDavSyncConfig config, String relativePath) {
     final baseUri = _requireBaseUri(config);
-    final remoteSegments = _validatedPathSegments(config.normalizedRemoteDir);
+    final remoteSegments = _requireRemoteSegments(config);
     final relSegments = _validatedPathSegments(
       SyncSanitizer.normalizeRelativePath(relativePath),
     );
@@ -331,7 +331,7 @@ final class WebDavSyncTransport {
         .where((s) => s.isNotEmpty)
         .toList();
     final syncSegments = <String>[
-      ..._validatedPathSegments(config.normalizedRemoteDir),
+      ..._requireRemoteSegments(config),
       slicesDirectoryName,
     ];
 
@@ -796,6 +796,14 @@ final class WebDavSyncTransport {
       throw const WebDavSyncException('请输入有效且不含内嵌认证或查询的 WebDAV 地址');
     }
     return uri;
+  }
+
+  static List<String> _requireRemoteSegments(WebDavSyncConfig config) {
+    final segments = config.validatedRemoteSegments;
+    if (segments == null) {
+      throw const WebDavSyncException('同步目录包含无效路径片段');
+    }
+    return segments;
   }
 
   static List<String> _validatedPathSegments(String path) {

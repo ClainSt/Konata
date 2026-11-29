@@ -778,6 +778,15 @@ final class WebDavSyncConfig {
     return trimmed.isEmpty ? defaultRemoteDir : trimmed;
   }
 
+  /// 验证归一化后的同步目录，保存与传输共用此边界。
+  List<String>? get validatedRemoteSegments {
+    final segments = normalizedRemoteDir
+        .split('/')
+        .where((s) => s.isNotEmpty)
+        .toList();
+    return segments.every(isSafePathSegment) ? segments : null;
+  }
+
   /// 基于 [availableSliceIds] 解析当前生效的勾选切片集合。
   Set<String> resolveActiveSliceIds(Iterable<String> availableSliceIds) {
     final available = availableSliceIds.toSet();

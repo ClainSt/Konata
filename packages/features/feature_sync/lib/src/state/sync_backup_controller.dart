@@ -451,8 +451,19 @@ final class SyncBackupController extends ChangeNotifier {
     final deviceId = _state.deviceId.isEmpty
         ? _deviceStore.getOrCreateDeviceId()
         : _state.deviceId;
-    await _configRepository.save(config, sourceDeviceId: deviceId);
-    final saved = await _configRepository.load();
+    final WebDavSyncConfig saved;
+    try {
+      await _configRepository.save(config, sourceDeviceId: deviceId);
+      saved = await _configRepository.load();
+    } catch (error) {
+      _setState(
+        _state.copyWith(
+          clearWebDavTestSuccessMessage: true,
+          lastErrorMessage: _toUserError(error),
+        ),
+      );
+      rethrow;
+    }
     _setState(
       _state.copyWith(
         deviceId: deviceId,

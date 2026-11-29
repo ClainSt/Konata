@@ -536,6 +536,31 @@ void main() {
         isNot(contains('widget-secret-password')),
       );
 
+      await tester.enterText(
+        find.byKey(const Key('webdav_url_field')),
+        'https://widget_user:fixture-secret@dav.example.com/root',
+      );
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('不含内嵌认证'), findsWidgets);
+      expect(
+        targetDb.userState.scopedPrefs
+            .findByNamespace('sync_webdav')!
+            .payloadJson,
+        webDavPrefRow.payloadJson,
+      );
+      expect(
+        await secureStorage.read(WebDavSyncConfigRepository.passwordSecretKey),
+        'widget-secret-password',
+      );
+      await tester.enterText(
+        find.byKey(const Key('webdav_url_field')),
+        'https://dav.example.com/root',
+      );
+      await tester.pumpAndSettle();
+
       final syncBtn = find.byKey(const Key('webdav_sync_now_button'));
       await tester.ensureVisible(syncBtn);
       await tester.tap(syncBtn);

@@ -56,6 +56,13 @@ final class WebDavSyncConfigRepository {
         config.autoSyncIntervalMinutes,
       ),
     );
+    if ((normalized.enabled || normalized.baseUrl.isNotEmpty) &&
+        !normalized.hasValidServerUrl) {
+      throw const FormatException('请输入有效且不含内嵌认证或查询的 WebDAV 地址');
+    }
+    if (normalized.validatedRemoteSegments == null) {
+      throw const FormatException('同步目录包含无效路径片段');
+    }
     _scopedPrefs.write(
       prefsSlice,
       normalized.copyWith(password: ''),
@@ -109,8 +116,9 @@ final class WebDavSyncConfigRepository {
     return WebDavSyncConfig(
       enabled: json['enabled'] == true,
       baseUrl: (json['baseUrl'] as String? ?? '').trim(),
-      remoteDir: (json['remoteDir'] as String? ?? WebDavSyncConfig.defaultRemoteDir)
-          .trim(),
+      remoteDir:
+          (json['remoteDir'] as String? ?? WebDavSyncConfig.defaultRemoteDir)
+              .trim(),
       username: (json['username'] as String? ?? '').trim(),
       password: '',
       autoSyncOnStartup: json['autoSyncOnStartup'] == true,

@@ -706,9 +706,13 @@ class _SettingsBackupSyncPanelState
     SyncBackupState state,
   ) async {
     final draft = _buildDraftConfig(state);
-    await controller.saveWebDavConfig(draft);
-    if (!context.mounted) return;
-    showKonataToast(context, 'WebDAV 配置已保存（密码已写入系统安全存储）');
+    try {
+      await controller.saveWebDavConfig(draft);
+      if (!context.mounted) return;
+      showKonataToast(context, 'WebDAV 配置已保存（密码已写入系统安全存储）');
+    } catch (_) {
+      // 控制器已记录错误，页面统一展示。
+    }
   }
 
   Future<void> _handleTestWebDavPressed(

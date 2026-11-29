@@ -262,6 +262,58 @@ void main() {
       await db.close();
     });
 
+    test('非法地址及路径保存前拒绝，不改动原偏好或安全凭据', () async {
+      const original = WebDavSyncConfig(
+        enabled: true,
+        baseUrl: 'https://dav.example.com/root',
+        remoteDir: 'konata-cloud',
+        username: 'alice',
+        password: 'original-secret',
+      );
+      await repo.save(original);
+      final before = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
+      for (final input in [
+        original.copyWith(
+          baseUrl: 'https://alice:fixture-secret@dav.example.com/root',
+        ),
+        original.copyWith(
+          baseUrl: 'https://dav.example.com/root?token=fixture-secret',
+        ),
+        original.copyWith(
+          baseUrl: 'https://dav.example.com/root#fixture-secret',
+        ),
+        original.copyWith(remoteDir: 'backup/../media'),
+        original.copyWith(remoteDir: 'backup/%2e%2e'),
+        original.copyWith(baseUrl: ''),
+      ]) {
+        await expectLater(
+          repo.save(input.copyWith(password: 'new-secret')),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message.toString(),
+              'message',
+              isNot(contains('fixture-secret')),
+            ),
+          ),
+        );
+        final after = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
+        expect(after.payloadJson, before.payloadJson);
+        expect(after.updatedAtMs, before.updatedAtMs);
+        expect(
+          await secureStorage.read(
+            WebDavSyncConfigRepository.passwordSecretKey,
+          ),
+          'original-secret',
+        );
+      }
+      await repo.save(const WebDavSyncConfig());
+      expect((await repo.load()).baseUrl, isEmpty);
+      expect(
+        await secureStorage.read(WebDavSyncConfigRepository.passwordSecretKey),
+        isNull,
+      );
+    });
+
     test(
       '将非敏感配置存 ScopedPrefsStore(sync_webdav)，密码严格隔离存 SecureStoragePort',
       () async {

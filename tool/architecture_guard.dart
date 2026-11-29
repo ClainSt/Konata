@@ -45,14 +45,15 @@ Map<String, Object?> parseManifest(String source) {
   return Map<String, Object?>.from(document);
 }
 
-Map<String, Object?> declaredDependencies(
+/// 分区保留重复声明，避免开发依赖或覆盖项掩盖生产声明中的违规值。
+Iterable<MapEntry<String, Object?>> dependencyDeclarations(
   Map<String, Object?> manifest, {
+  bool includeDevDependencies = true,
   bool includeOverrides = false,
-}) {
-  final result = <String, Object?>{};
+}) sync* {
   for (final key in [
     'dependencies',
-    'dev_dependencies',
+    if (includeDevDependencies) 'dev_dependencies',
     if (includeOverrides) 'dependency_overrides',
   ]) {
     final section = manifest[key];
@@ -60,10 +61,21 @@ Map<String, Object?> declaredDependencies(
     if (section is! Map) {
       throw FormatException('$key 必须是 YAML 映射');
     }
-    result.addAll(Map<String, Object?>.from(section));
+    yield* Map<String, Object?>.from(section).entries;
   }
-  return result;
 }
+
+Map<String, Object?> declaredDependencies(
+  Map<String, Object?> manifest, {
+  bool includeDevDependencies = true,
+  bool includeOverrides = false,
+}) => Map.fromEntries(
+  dependencyDeclarations(
+    manifest,
+    includeDevDependencies: includeDevDependencies,
+    includeOverrides: includeOverrides,
+  ),
+);
 
 bool isRiverpodPackage(String name) => const {
   'riverpod',

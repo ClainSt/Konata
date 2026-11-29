@@ -137,6 +137,70 @@ import 'package:feature_b/feature_b.dart';
     expect(await runArchitectureGuard(root), 1);
   });
 
+  test('禁止生产源码依赖仅在开发区声明的工作区包', () async {
+    write(
+      '$feature/pubspec.yaml',
+      'name: feature_a\ndev_dependencies: {engine_a: any}\n',
+    );
+    write(domain, "import 'package:engine_a/engine_a.dart';");
+    expect(await runArchitectureGuard(root), 1);
+  });
+
+  test('允许测试使用合法分层的开发依赖', () async {
+    write(
+      '$feature/pubspec.yaml',
+      'name: feature_a\ndev_dependencies: {engine_a: any}\n',
+    );
+    write(
+      '$feature/test/probe_test.dart',
+      "import 'package:engine_a/engine_a.dart';",
+    );
+    expect(await runArchitectureGuard(root), 0);
+  });
+
+  test('拒绝成员包覆盖声明中的非法横向依赖', () async {
+    write(
+      '$feature/pubspec.yaml',
+      'name: feature_a\ndependency_overrides: {feature_b: any}\n',
+    );
+    expect(await runArchitectureGuard(root), 1);
+  });
+
+  test('拒绝成员包覆盖声明中的纯 Dart 框架依赖', () async {
+    write(
+      '$engine/pubspec.yaml',
+      'name: engine_a\ndependency_overrides:\n  flutter:\n    sdk: flutter\n',
+    );
+    expect(await runArchitectureGuard(root), 1);
+  });
+
+  test('拒绝转义 SDK 名称绕过纯 Dart 隔离', () async {
+    write('$engine/lib/engine_a.dart', "import 'dart:%75i';");
+    expect(await runArchitectureGuard(root), 1);
+  });
+
+  for (final uri in [
+    'package:feature_a/../../feature_b/lib/feature_b.dart',
+    'package:feature_a/%2e%2e/feature_b.dart',
+    'package:feature_a/src/%2f..%2f..%2ffeature_b.dart',
+    '..%2f..%2f..%2f..%2ffeature_b/lib/feature_b.dart',
+  ]) {
+    test('拒绝非规范依赖路径 $uri', () async {
+      write(domain, "import '$uri';");
+      expect(await runArchitectureGuard(root), 1);
+    });
+  }
+
+  test('允许同包规范相对路径及命名 part', () async {
+    write(domain, "library probe; import '../model.dart'; part 'models.dart';");
+    write('$feature/lib/src/model.dart', 'class Model {}');
+    write(
+      '$feature/lib/src/domain/models.dart',
+      'part of probe; class Item {}',
+    );
+    expect(await runArchitectureGuard(root), 0);
+  });
+
   test('拒绝依赖覆盖中的代码生成器', () async {
     write(
       '$feature/pubspec.yaml',

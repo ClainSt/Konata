@@ -62,6 +62,7 @@ final class _WorkspacePackage {
     required this.layer,
     required this.usesFlutter,
     required this.dependencies,
+    required this.productionDependencies,
   });
 
   final String name;
@@ -70,6 +71,7 @@ final class _WorkspacePackage {
   final _PackageLayer layer;
   final bool usesFlutter;
   final Set<String> dependencies;
+  final Set<String> productionDependencies;
 }
 
 /// 工作区包分层枚举，用于硬拦截跨包单向依赖方向。
@@ -145,10 +147,10 @@ Future<int> runArchitectureGuard(Directory repoRoot) async {
   ];
   for (final pubspec in pubspecTargets) {
     if (!pubspec.existsSync()) continue;
-    final deps = declaredDependencies(
+    final deps = dependencyDeclarations(
       parseManifest(pubspec.readAsStringSync()),
       includeOverrides: true,
-    ).keys;
+    ).map((entry) => entry.key).toSet();
     final rel = _relativePosix(repoRoot.path, pubspec.path);
     for (final dep in deps) {
       if (forbiddenDeps.contains(dep)) {
@@ -232,7 +234,10 @@ Future<int> runArchitectureGuard(Directory repoRoot) async {
     final manifest = parseManifest(
       File(_join(pkg.absPath, 'pubspec.yaml')).readAsStringSync(),
     );
-    for (final entry in declaredDependencies(manifest).entries) {
+    for (final entry in dependencyDeclarations(
+      manifest,
+      includeOverrides: true,
+    )) {
       final target = byName[entry.key];
       if (target != null && !_allowsDependency(pkg.layer, target.layer)) {
         errors.add(
@@ -293,10 +298,24 @@ void _validateImport({
       parsed.hasFragment ||
       parsed.hasAuthority ||
       uri.contains('\\') ||
+      uri.contains('%') ||
       (parsed.hasScheme &&
           parsed.scheme != 'package' &&
           parsed.scheme != 'dart')) {
     errors.add('$relFile: 无效或越界依赖 URI $uri');
+    return;
+  }
+  // 包和 SDK 路径只接受规范拼写，防止 URI 归一化掩盖点目录、空段和编码分隔符。
+  if ((parsed.scheme == 'package' || parsed.scheme == 'dart') &&
+      (!uri.startsWith('${parsed.scheme}:') ||
+          uri
+              .substring(parsed.scheme.length + 1)
+              .split('/')
+              .any(
+                (segment) =>
+                    segment.isEmpty || segment == '.' || segment == '..',
+              ))) {
+    errors.add('$relFile: 非规范依赖 URI $uri');
     return;
   }
   final segments = parsed.pathSegments;
@@ -308,7 +327,7 @@ void _validateImport({
     return;
   }
   if (_isPureDart(pkg.layer) &&
-      (uri == 'dart:ui' ||
+      ((parsed.scheme == 'dart' && parsed.path == 'ui') ||
           (packageName != null && isFlutterFrameworkPackage(packageName)))) {
     errors.add('$relFile: 纯 Dart 包 ${pkg.name} 禁止导入 $uri');
     return;
@@ -376,7 +395,8 @@ void _validateImport({
     errors.add(
       '$relFile: 非法跨包依赖 ${pkg.name} (${pkg.layer.name}) -> ${targetPkg.name} (${targetPkg.layer.name})',
     );
-  } else if (!pkg.dependencies.contains(packageName)) {
+  } else if (!(isTestDir ? pkg.dependencies : pkg.productionDependencies)
+      .contains(packageName)) {
     errors.add('$relFile: 未声明直接工作区依赖 $packageName');
   }
 }
@@ -673,8 +693,8 @@ List<_WorkspacePackage> _discoverWorkspacePackages(Directory repoRoot) {
     }
     final declared = declaredDependencies(manifest);
     final deps = declared.keys.toSet();
-    final usesFlutter = declared.values.any(
-      (value) => value is Map && value['sdk'] == 'flutter',
+    final usesFlutter = dependencyDeclarations(manifest).any(
+      (entry) => entry.value is Map && (entry.value as Map)['sdk'] == 'flutter',
     );
     result.add(
       _WorkspacePackage(
@@ -684,6 +704,10 @@ List<_WorkspacePackage> _discoverWorkspacePackages(Directory repoRoot) {
         layer: _classifyLayer(relPath),
         usesFlutter: usesFlutter,
         dependencies: deps,
+        productionDependencies: declaredDependencies(
+          manifest,
+          includeDevDependencies: false,
+        ).keys.toSet(),
       ),
     );
   }

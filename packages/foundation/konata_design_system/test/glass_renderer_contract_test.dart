@@ -3,6 +3,41 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('面板描边只按显式契约参与内容布局', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KonataTheme.darkTheme(),
+        home: const Scaffold(
+          body: Row(
+            children: [
+              KonataGlassPanel(
+                width: 100,
+                height: 80,
+                padding: EdgeInsets.all(6),
+                child: SizedBox.expand(key: ValueKey('inset')),
+              ),
+              KonataGlassPanel(
+                width: 100,
+                height: 80,
+                padding: EdgeInsets.all(6),
+                insetContentForBorder: false,
+                child: SizedBox.expand(key: ValueKey('flush')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('inset'))),
+      const Size(86, 66),
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('flush'))),
+      const Size(88, 68),
+    );
+  });
+
   for (final dark in [false, true]) {
     testWidgets('公共光学面板统一材质且保留圆角与独立采样：$dark', (tester) async {
       const key = ValueKey('panel');

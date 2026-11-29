@@ -219,6 +219,7 @@ class _KonataGlassMenuOverlayState<T>
                 ),
                 child: KonataGlassPanel(
                   corners: radius,
+                  insetContentForBorder: false,
                   backdropFilter: KonataTheme.blurFilterCapsule,
                   child: MouseRegion(
                     onExit: (_) {

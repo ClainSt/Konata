@@ -20,6 +20,7 @@ class KonataGlassPanel extends StatelessWidget {
     this.surfaceColor,
     this.borderColor,
     this.bottomSheet = false,
+    this.insetContentForBorder = true,
     this.width,
     this.height,
     this.constraints,
@@ -32,6 +33,9 @@ class KonataGlassPanel extends StatelessWidget {
   final Color? surfaceColor;
   final Color? borderColor;
   final bool bottomSheet;
+
+  /// 是否让描边参与内容内边距；已有菜单测量包含完整留白，不应重复计入描边。
+  final bool insetContentForBorder;
   final double? width;
   final double? height;
   final BoxConstraints? constraints;
@@ -39,6 +43,16 @@ class KonataGlassPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final decoration = KonataOverlayStyle.panel(
+      context.palette,
+      corners: corners,
+      surfaceColor: surfaceColor,
+      borderColor: borderColor,
+      bottomSheet: bottomSheet,
+    );
+    final contentPadding = (padding ?? EdgeInsets.zero).add(
+      insetContentForBorder ? decoration.padding : EdgeInsets.zero,
+    );
     return ClipRRect(
       borderRadius: corners,
       child: KonataAdaptiveBackdropBlur(
@@ -48,15 +62,10 @@ class KonataGlassPanel extends StatelessWidget {
           width: width,
           height: height,
           constraints: constraints,
-          padding: padding,
-          decoration: KonataOverlayStyle.panel(
-            context.palette,
-            corners: corners,
-            surfaceColor: surfaceColor,
-            borderColor: borderColor,
-            bottomSheet: bottomSheet,
+          child: DecoratedBox(
+            decoration: decoration,
+            child: Padding(padding: contentPadding, child: child),
           ),
-          child: child,
         ),
       ),
     );

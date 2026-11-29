@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:engine_cloud_drives/engine_cloud_drives.dart';
 import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_scraping/engine_scraping.dart'
@@ -132,7 +134,7 @@ typedef DesktopRelayGatewayBuilder =
 /// 应用启动完成后的极薄底座与引擎装配上下文（供桌面端与移动端双入口共用）。
 final class KonataBootstrapContext {
   /// 创建启动装配上下文。
-  const KonataBootstrapContext({
+  KonataBootstrapContext({
     required this.platform,
     required this.storageRoot,
     required this.secureStorage,
@@ -303,23 +305,75 @@ final class KonataBootstrapContext {
   /// 可选自定义扫图原图流读取器（供离线端到端集成测试注入）。
   final Object? customScanStreamOpener;
 
-  /// 释放启动上下文托管的引擎、原生桥接与数据库资源。
-  Future<void> dispose() async {
-    cloudSubsetCoordinator.cancelAllCloudSubsetTasks();
-    audiophileCoordinator.dispose();
-    await desktopSurfaceBridge?.dispose();
-    await androidSurfacePort?.dispose();
-    androidAudioRoutePort?.dispose();
-    androidMediaSessionPort?.dispose();
-    androidAudioFocusPort?.dispose();
-    androidPipPort?.unbindCallbacks();
-    httpClient.close();
-    await streamBridge.close();
-    webDavPool.dispose();
-    await cloudDriveSessions.close();
-    cloudTransport.close();
-    await domainEventBus.dispose();
-    await databases.close();
+  Future<void>? _disposeFuture;
+
+  /// 并发退出共用同一释放过程，避免重复关闭原生通道或数据库。
+  Future<void> dispose() =>
+      _disposeFuture ??= Future<void>.microtask(_disposeResources);
+
+  Future<void> _disposeResources() async {
+    Object? firstError;
+    StackTrace? firstStack;
+    Future<void> release(
+      String resource,
+      FutureOr<void> Function() action,
+    ) async {
+      try {
+        await action();
+      } catch (error, stack) {
+        firstError ??= error;
+        firstStack ??= stack;
+        // 诊断仅记录资源标识和异常类型，避免底层异常携带敏感参数。
+        try {
+          diagnosticLog.logEvent(
+            subsystem: DiagnosticSubsystem.app,
+            code: 'HOST_RESOURCE_RELEASE_FAILED',
+            message: '宿主资源释放失败，继续释放其他资源',
+            severity: DiagnosticSeverity.error,
+            context: {
+              'resource': resource,
+              'errorType': error.runtimeType.toString(),
+            },
+          );
+        } catch (_) {
+          // 日志端口异常也不能打断剩余资源的释放。
+        }
+      }
+    }
+
+    await release(
+      'cloudSubset',
+      cloudSubsetCoordinator.cancelAllCloudSubsetTasks,
+    );
+    await release('audiophile', audiophileCoordinator.dispose);
+    if (desktopSurfaceBridge != null) {
+      await release('desktopSurface', desktopSurfaceBridge!.dispose);
+    }
+    if (androidSurfacePort != null) {
+      await release('androidSurface', androidSurfacePort!.dispose);
+    }
+    if (androidAudioRoutePort != null) {
+      await release('androidAudioRoute', androidAudioRoutePort!.dispose);
+    }
+    if (androidMediaSessionPort != null) {
+      await release('androidMediaSession', androidMediaSessionPort!.dispose);
+    }
+    if (androidAudioFocusPort != null) {
+      await release('androidAudioFocus', androidAudioFocusPort!.dispose);
+    }
+    if (androidPipPort != null) {
+      await release('androidPip', androidPipPort!.unbindCallbacks);
+    }
+    await release('httpClient', httpClient.close);
+    await release('streamBridge', streamBridge.close);
+    await release('webDavPool', webDavPool.dispose);
+    await release('cloudSessions', cloudDriveSessions.close);
+    await release('cloudTransport', cloudTransport.close);
+    await release('eventBus', domainEventBus.dispose);
+    await release('databases', databases.close);
+
+    final error = firstError;
+    if (error != null) Error.throwWithStackTrace(error, firstStack!);
   }
 
   /// 生成顶层依赖注入覆写列表（将宿主底座、引擎与全部已注册业务模块装配至根容器）。

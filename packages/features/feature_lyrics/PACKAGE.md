@@ -26,3 +26,5 @@ Konata 歌词解析、多源竞速、双语与罗马音对齐、三级时间轴�
 - **清单与离线基准**：
   - `featureLyricsManifest` 与 `createFeatureLyricsManifest`（声明播放侧栏 `lyrics_control`、设置分区、歌词源提供者与同步切片）；
   - `dart run packages/features/feature_lyrics/tool/lyric_bench.dart` 执行 70 首离线夹具评测。
+
+旧歌词偏好迁移由本包认领来源开关、注音与路由偏移，旧免责声明仅校验，不迁入授权；允许关闭非官方来源。

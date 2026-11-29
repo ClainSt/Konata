@@ -30,3 +30,5 @@ dart run tool/verify.dart analyze packages/features/feature_player_video
 dart run tool/verify.dart test packages/features/feature_player_video
 pwsh -NoProfile -File scripts/check_comments.ps1
 ```
+
+旧视频及画质偏好迁移由本包按类型化切片认领，严格校验旧值及字幕服务地址，不迁入外设授权或着色器本机路径；旧云端字幕开关不会重新授予上传权限。

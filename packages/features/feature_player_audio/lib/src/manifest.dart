@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 
+import 'data/legacy_audio_preferences.dart';
 import 'providers.dart';
 import 'ui/ui.dart';
 
@@ -30,12 +31,13 @@ Object _buildAudioSettingsSectionView(ViewSlotContext slotContext) {
   );
 }
 
-/// `feature_player_audio` 声明式扩展清单常量。
+/// `feature_player_audio` 声明式扩展清单。
 ///
 /// 对外壳层注册「音频」设置分区贡献；沉浸舞台与迷你小窗通过根出口组件显式装配。
-const FeatureManifest featurePlayerAudioManifest = FeatureManifest(
+final FeatureManifest featurePlayerAudioManifest = FeatureManifest(
   id: 'feature_player_audio',
   displayName: '沉浸式 CD 音乐舞台与小窗',
+  legacyPreferenceMigrations: [legacyAudioPreferenceMigration],
   settingsSections: <SettingsSectionContribution>[
     SettingsSectionContribution(
       id: 'audio_playback',

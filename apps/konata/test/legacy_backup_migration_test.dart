@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:feature_lyrics/feature_lyrics.dart';
+import 'package:feature_player_audio/feature_player_audio.dart';
+import 'package:feature_player_video/feature_player_video.dart';
 import 'package:feature_settings/feature_settings.dart';
 import 'package:feature_sync/feature_sync.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,8 +34,12 @@ KonataBackupService _service(KonataDatabaseBundle db) => KonataBackupService(
   scopedPrefs: ScopedPrefsStore(db.userState),
   deviceStore: SyncDeviceStore(db.userState.syncMeta),
   nowMs: () => 1800000000000,
-  legacyPreferenceMigrations:
-      featureSettingsManifest.legacyPreferenceMigrations,
+  legacyPreferenceMigrations: [
+    ...featureSettingsManifest.legacyPreferenceMigrations,
+    ...featurePlayerVideoManifest.legacyPreferenceMigrations,
+    ...featurePlayerAudioManifest.legacyPreferenceMigrations,
+    ...featureLyricsManifest.legacyPreferenceMigrations,
+  ],
 );
 Future<Uint8List> _fixture(int version, [String extension = 'konata']) => File(
   '../../packages/features/feature_sync/test/fixtures/legacy_backup/legacy-complete-v$version.$extension',
@@ -426,6 +433,76 @@ void main() {
       throwsFormatException,
     );
     expect(prefs.read(video), withLocalShader);
+  });
+
+  test('旧播放权限只校验不落盘，共享字段独立转换且非法值整体拒绝', () async {
+    final db = KonataDatabaseBundle.openInMemory();
+    addTearDown(db.close);
+    _seedV1(db);
+    final prefs = ScopedPrefsStore(db.userState);
+    final service = _service(db);
+    Future<Uint8List> archive(Map<String, Object?> fields) => _mutate(1, (p) {
+      p['preferences'] = {
+        'updatedAtMs': 1700000000000,
+        'values': {'konata.playback.preferences.v1': jsonEncode(fields)},
+      };
+    });
+    final permissions = {
+      'bitstreamPassthrough': true,
+      'androidBitPerfectUsb': true,
+      'exclusiveAudioOutput': true,
+      'audioDevice': 'wasapi/test',
+      'activeShaderPaths': ['D:/private/old.glsl'],
+      'qqLyricDisclaimerAccepted': true,
+      'lyricSourceQqEnabled': true,
+      'audioResamplerPrecision': 16,
+    };
+    for (final bad in [
+      {'bitstreamPassthrough': 1},
+      {'qqLyricDisclaimerAccepted': 'yes'},
+      {
+        'activeShaderPaths': [1],
+      },
+      {'audioResamplerPrecision': 34},
+      {'defaultVolume': 101},
+      {'lyricWiredOffsetMillis': 5001},
+      {'subFontName': 'D:/private/font.ttf'},
+      {'cloudSubsetEndpoint': 'https://example.invalid/?token=secret'},
+    ]) {
+      await expectLater(
+        service.restoreFromArchiveBytes(
+          await archive({...permissions, ...bad}),
+        ),
+        throwsFormatException,
+      );
+      expect(prefs.exportPortableEntries(), isEmpty);
+      expect(db.userState.playbackRecords.listAllWithTombstones(), isEmpty);
+    }
+    await service.restoreFromArchiveBytes(await archive(permissions));
+    expect(prefs.exportPortableEntries(), isEmpty);
+    await service.restoreFromArchiveBytes(
+      await archive({
+        ...permissions,
+        'defaultVolume': 50,
+        'audioResamplerPrecision': 28,
+        'keepPitch': false,
+        'lyricSourceQqEnabled': false,
+      }),
+    );
+    final entries = {
+      for (final item in prefs.exportPortableEntries())
+        item.namespace: item.payload,
+    };
+    expect(entries['playback_video'], {
+      'volume': 0.5,
+      'qualityConfig': {'audioResamplerPrecision': 28, 'keepPitch': false},
+    });
+    expect(entries['playback_audio'], {
+      'defaultVolume': 50.0,
+      'audioResamplerPrecision': 28,
+      'keepPitch': false,
+    });
+    expect(entries['lyrics'], {'qqEnabled': false});
   });
 
   test('真实黄金源 v2 压缩备份迁移空磁盘库，重开保留六类目录、锁及进度', () async {

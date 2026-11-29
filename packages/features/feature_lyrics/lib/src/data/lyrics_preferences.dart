@@ -93,6 +93,84 @@ class LyricsPreferences {
         decode: decodeJson,
       );
 
+  /// 旧歌词偏好由歌词切片解释，免责声明不迁入本机授权。
+  static final legacyPreferenceMigration =
+      LegacyPreferenceMigrationContribution(
+        namespace: prefsSlice.namespace,
+        schemaVersion: prefsSlice.schemaVersion,
+        syncPolicy: prefsSlice.syncPolicy,
+        section: LegacyPreferenceSection.playback,
+        keys: const {
+          'lyricSourceNeteaseEnabled',
+          'lyricSourceAmllEnabled',
+          'lyricSourceLrclibEnabled',
+          'lyricSourceQqEnabled',
+          'showLyricRomaji',
+          'lyricWiredOffsetMillis',
+          'lyricBluetoothOffsetMillis',
+          'qqLyricDisclaimerAccepted',
+        },
+        migrate: _migrateLegacy,
+      );
+
+  static Map<String, Object?>? _migrateLegacy(
+    Map<String, Object?> values,
+    Map<String, Object?>? previous,
+    int? previousSchemaVersion,
+  ) {
+    final imported = <String, Object?>{};
+    for (final entry in values.entries) {
+      final key = entry.key;
+      final value = entry.value;
+      void require(bool valid) {
+        if (!valid) {
+          throw FormatException('旧歌词偏好字段类型或值不合法：$key');
+        }
+      }
+
+      switch (key) {
+        case 'lyricSourceNeteaseEnabled':
+        case 'lyricSourceAmllEnabled':
+        case 'lyricSourceLrclibEnabled':
+        case 'showLyricRomaji':
+          require(value is bool);
+          imported[switch (key) {
+                'lyricSourceNeteaseEnabled' => 'neteaseEnabled',
+                'lyricSourceAmllEnabled' => 'amllEnabled',
+                'lyricSourceLrclibEnabled' => 'lrclibEnabled',
+                _ => 'showRomaji',
+              }] =
+              value;
+        case 'lyricSourceQqEnabled':
+          require(value is bool);
+          // 可关闭来源，但旧版免责声明不等于本机同意。
+          if (value == false) imported['qqEnabled'] = false;
+        case 'qqLyricDisclaimerAccepted':
+          require(value is bool);
+        case 'lyricWiredOffsetMillis':
+        case 'lyricBluetoothOffsetMillis':
+          require(
+            value is int &&
+                value >= -LyricOffsetSnapshot.maxRouteOffsetMillis &&
+                value <= LyricOffsetSnapshot.maxRouteOffsetMillis,
+          );
+          imported[key == 'lyricWiredOffsetMillis'
+                  ? 'wiredOffsetMillis'
+                  : 'bluetoothOffsetMillis'] =
+              value;
+        default:
+          throw const FormatException('旧歌词偏好含未认领字段');
+      }
+    }
+    if (imported.isEmpty) return null;
+    if (previousSchemaVersion != null &&
+        (previousSchemaVersion < 1 ||
+            previousSchemaVersion > prefsSlice.schemaVersion)) {
+      throw const FormatException('新版歌词偏好结构版本未知');
+    }
+    return {...?previous, ...imported};
+  }
+
   /// 序列化为结构化字典。
   static Map<String, Object?> encodeJson(LyricsPreferences value) =>
       <String, Object?>{

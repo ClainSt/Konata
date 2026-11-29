@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 
+import 'data/legacy_video_preferences.dart';
 import 'ui/settings_external_tools_panel.dart';
 import 'ui/settings_players_panel.dart';
 
@@ -10,6 +11,7 @@ import 'ui/settings_players_panel.dart';
 final FeatureManifest featurePlayerVideoManifest = FeatureManifest(
   id: 'feature_player_video',
   displayName: '视频播放与悬浮小窗',
+  legacyPreferenceMigrations: [legacyVideoPreferenceMigration],
   settingsSections: <SettingsSectionContribution>[
     SettingsSectionContribution(
       id: 'playback_settings',

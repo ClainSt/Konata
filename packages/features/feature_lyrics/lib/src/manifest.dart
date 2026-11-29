@@ -175,6 +175,7 @@ FeatureManifest _buildManifest({
     ],
     dataProviders: dataProviders,
     syncSlices: syncSlices,
+    legacyPreferenceMigrations: [LyricsPreferences.legacyPreferenceMigration],
   );
 }
 

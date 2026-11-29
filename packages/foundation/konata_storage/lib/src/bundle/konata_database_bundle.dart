@@ -1,6 +1,8 @@
 import 'package:konata_contracts/konata_contracts.dart';
 
 import '../cache/cache_database.dart';
+import '../engine/konata_sqlite_engine.dart';
+import '../engine/recoverable_pair_commit.dart';
 import '../library/library_database.dart';
 import '../user_state/user_state_database.dart';
 
@@ -35,6 +37,7 @@ final class KonataDatabaseBundle {
       StoragePathNames.cacheDbFile,
     );
 
+    RecoverablePairCommit.recoverExistingFiles(libraryPath, userStatePath);
     final libraryDb = LibraryDatabase.openFile(
       libraryPath,
       cacheSizeKib: libraryCacheSizeKib,
@@ -76,6 +79,19 @@ final class KonataDatabaseBundle {
   final bool _inMemory;
   CacheDatabase? _cache;
   bool _closed = false;
+
+  /// 同步低频双库写事务；两库完成持久提交后才发送表通知。
+  /// 回调必须同步、仅使用事务句柄进行业务 DML，禁止自管事务、迁移、外部副作用。
+  T runRecoverableWrite<T>(
+    T Function(SqliteTransaction libraryTx, SqliteTransaction userTx) action,
+  ) {
+    if (_closed) throw StateError('三库组合已关闭');
+    return KonataSqliteEngine.runRecoverablePair(
+      library.engine,
+      userState.engine,
+      action,
+    );
+  }
 
   /// `cache.db` 当前是否已被惰性打开。
   bool get isCacheOpen => _cache != null && !_cache!.engine.isClosed;

@@ -1,4 +1,5 @@
 import '../engine/konata_sqlite_engine.dart';
+import '../engine/recoverable_pair_commit.dart';
 import 'schema/episodes_schema.dart';
 import 'schema/ignored_folders_schema.dart';
 import 'schema/media_sources_schema.dart';
@@ -9,7 +10,7 @@ import 'schema/works_schema.dart';
 /// `library.db` 独立版本迁移脚本与索引清单。
 abstract final class LibraryMigrations {
   /// 当前 `library.db` 模式版本号。
-  static const int currentVersion = 4;
+  static const int currentVersion = 5;
 
   /// 按版本号递增排列的迁移步骤列表。
   static final List<SqliteMigration> steps = <SqliteMigration>[
@@ -67,6 +68,10 @@ abstract final class LibraryMigrations {
           }
         }
       },
+    ),
+    SqliteMigration(
+      targetVersion: 5,
+      migrate: (db) => db.execute(RecoverablePairCommit.createDecisionSql),
     ),
   ];
 

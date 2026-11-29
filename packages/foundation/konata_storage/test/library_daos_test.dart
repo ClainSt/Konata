@@ -404,7 +404,7 @@ void main() {
       addTearDown(migrated.close);
       expect(
         migrated.engine.select('PRAGMA user_version;').single.values.first,
-        4,
+        LibraryMigrations.currentVersion,
       );
       expect(
         migrated.works.listVisibleIdsInInsertionOrder().map((id) => id.value),

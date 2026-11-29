@@ -4,6 +4,7 @@ import 'dart:isolate';
 
 import 'package:sqlite3/sqlite3.dart';
 
+import 'recoverable_pair_commit.dart';
 import 'table_change_bus.dart';
 
 /// 单步数据库结构迁移定义（每库维护独立 `PRAGMA user_version` 序列）。
@@ -145,6 +146,9 @@ final class KonataSqliteEngine {
   final TableChangeBus _changeBus = TableChangeBus();
 
   bool _closed = false;
+  bool _recoveryRequired = false;
+  bool _pairActive = false;
+  int _pendingBackgroundWrites = 0;
   int _savepointSeq = 0;
   Set<String>? _activeTxDirtyTables;
 
@@ -231,6 +235,58 @@ final class KonataSqliteEngine {
     return result;
   }
 
+  /// 双库提交协调器只由数据库组合调用，阻止嵌套进入或与本连接后台写入交错。
+  static T runRecoverablePair<T>(
+    KonataSqliteEngine library,
+    KonataSqliteEngine user,
+    T Function(SqliteTransaction libraryTx, SqliteTransaction userTx) action,
+  ) {
+    library._ensureOpen();
+    user._ensureOpen();
+    if (library.databaseName != 'library' ||
+        user.databaseName != 'user_state' ||
+        (library.filePath == null) != (user.filePath == null)) {
+      throw ArgumentError('双库事务要求同一数据库组合');
+    }
+    for (final engine in [library, user]) {
+      if (engine._activeTxDirtyTables != null ||
+          engine._pendingBackgroundWrites != 0) {
+        throw StateError('数据库有活动写入，暂不能启动双库事务');
+      }
+    }
+    final libraryDirty = <String>{};
+    final userDirty = <String>{};
+    library._activeTxDirtyTables = libraryDirty;
+    user._activeTxDirtyTables = userDirty;
+    library._pairActive = true;
+    user._pairActive = true;
+    final T result;
+    try {
+      result = RecoverablePairCommit.run(
+        library: library._db,
+        user: user._db,
+        action: () => action(
+          SqliteTransaction._(library._db, libraryDirty),
+          SqliteTransaction._(user._db, userDirty),
+        ),
+        onRecoveryRequired: () {
+          library._recoveryRequired = true;
+          user._recoveryRequired = true;
+        },
+      );
+    } finally {
+      library._activeTxDirtyTables = null;
+      user._activeTxDirtyTables = null;
+      library._pairActive = false;
+      user._pairActive = false;
+    }
+    library._ensureOpen();
+    user._ensureOpen();
+    library._changeBus.notifyTables(libraryDirty);
+    user._changeBus.notifyTables(userDirty);
+    return result;
+  }
+
   /// 在后台 `Isolate` 中针对文件型数据库执行批量重写入事务，提交完成后自动向主线程总线广播。
   ///
   /// 若当前为 `:memory:` 数据库（无法跨 Isolate 共享内存库指针），则安全回退至当前线程事务执行。
@@ -239,6 +295,7 @@ final class KonataSqliteEngine {
     required T Function(Database db) action,
   }) async {
     _ensureOpen();
+    if (_pairActive) throw StateError('双库事务期间禁止启动后台写入');
     final path = filePath;
     if (path == null) {
       return runTransaction((tx) {
@@ -250,30 +307,36 @@ final class KonataSqliteEngine {
 
     final cacheKib = cacheSizeKib;
     final timeoutMs = busyTimeoutMs;
-    final result = await Isolate.run<T>(() {
-      final bgDb = sqlite3.open(path);
-      try {
-        _configurePragmas(
-          bgDb,
-          isMemory: false,
-          cacheSizeKib: cacheKib,
-          busyTimeoutMs: timeoutMs,
-        );
-        bgDb.execute('BEGIN IMMEDIATE;');
+    _pendingBackgroundWrites++;
+    final T result;
+    try {
+      result = await Isolate.run<T>(() {
+        final bgDb = sqlite3.open(path);
         try {
-          final value = action(bgDb);
-          bgDb.execute('COMMIT;');
-          return value;
-        } catch (_) {
-          bgDb.execute('ROLLBACK;');
-          rethrow;
+          _configurePragmas(
+            bgDb,
+            isMemory: false,
+            cacheSizeKib: cacheKib,
+            busyTimeoutMs: timeoutMs,
+          );
+          bgDb.execute('BEGIN IMMEDIATE;');
+          try {
+            final value = action(bgDb);
+            bgDb.execute('COMMIT;');
+            return value;
+          } catch (_) {
+            bgDb.execute('ROLLBACK;');
+            rethrow;
+          }
+        } finally {
+          bgDb.close();
         }
-      } finally {
-        bgDb.close();
-      }
-    });
+      });
+    } finally {
+      _pendingBackgroundWrites--;
+    }
 
-    if (!_closed && affectedTables.isNotEmpty) {
+    if (!_closed && !_recoveryRequired && affectedTables.isNotEmpty) {
       _changeBus.notifyTables(affectedTables);
     }
     return result;
@@ -292,6 +355,7 @@ final class KonataSqliteEngine {
     void emitSnapshot() {
       if (_closed || controller.isClosed) return;
       try {
+        _ensureOpen();
         controller.add(query(_db));
       } catch (error, stackTrace) {
         controller.addError(error, stackTrace);
@@ -326,12 +390,16 @@ final class KonataSqliteEngine {
   /// 关闭数据库连接与表变更总线。
   Future<void> close() async {
     if (_closed) return;
+    if (_pairActive) throw StateError('双库事务期间禁止关闭数据库');
     _closed = true;
     await _changeBus.dispose();
     _db.close();
   }
 
   void _ensureOpen() {
+    if (_recoveryRequired) {
+      throw StateError('数据库存在未完成双库提交，请重新启动以恢复');
+    }
     if (_closed) {
       throw StateError('数据库引擎 `$databaseName` 已关闭，无法继续执行操作');
     }

@@ -15,6 +15,7 @@ class KonataGlassCapsule extends StatelessWidget {
     this.radius,
     this.padding,
     this.enableBackdropBlur = true,
+    this.alreadySoftBackdrop = false,
     this.solidBackdropColor,
     this.showShadow = false,
     this.showBorder = true,
@@ -31,6 +32,9 @@ class KonataGlassCapsule extends StatelessWidget {
 
   /// 是否启用底层高斯模糊采样（在硬件视频层前景或纯色底画布避让区可关闭以省去离屏全幅拷贝）。
   final bool enableBackdropBlur;
+
+  /// 底层已是连续低频光场时直接透出原有背景，保持玻璃填充、反光和描边一致。
+  final bool alreadySoftBackdrop;
 
   /// 当底层为纯单色画布且关闭 `BackdropFilter` 时，以 `Color.alphaBlend` 预混出像素级等价毛玻璃底色。
   final Color? solidBackdropColor;
@@ -49,7 +53,7 @@ class KonataGlassCapsule extends StatelessWidget {
     final body = padding != null
         ? Padding(padding: padding!, child: child)
         : child;
-    final surfaceColor = enableBackdropBlur
+    final surfaceColor = enableBackdropBlur || alreadySoftBackdrop
         ? KonataPlaybackTokens.glassSurface(p)
         : (solidBackdropColor != null
               ? Color.alphaBlend(
@@ -70,7 +74,7 @@ class KonataGlassCapsule extends StatelessWidget {
       ),
       child: body,
     );
-    Widget capsule = enableBackdropBlur
+    Widget capsule = enableBackdropBlur && !alreadySoftBackdrop
         ? ClipRRect(
             borderRadius: borderRadius,
             child: KonataAdaptiveBackdropBlur(

@@ -170,6 +170,7 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
                 ),
                 if (!widget.navigationHidden)
                   AnimatedPositioned.fromRect(
+                    key: ValueKey(geometry.verticalNavigation),
                     duration: KonataTheme.motionDuration(
                       context,
                       KonataTheme.motionMedium,
@@ -179,6 +180,8 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
                     child: RepaintBoundary(
                       child: CapsuleNavigation(
                         vertical: geometry.verticalNavigation,
+                        // 平板左侧工作区已避让导航，底层仅有连续环境光场。
+                        alreadySoftBackdrop: geometry.verticalNavigation,
                         items: widget.navItems,
                         selectedIndex: widget.selectedIndex,
                         onSelected: widget.onSelectedIndexChanged,

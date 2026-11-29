@@ -50,6 +50,7 @@ class CapsuleNavigation extends StatefulWidget {
     required this.selectedIndex,
     required this.onSelected,
     this.items = KonataNavItem.defaults,
+    this.alreadySoftBackdrop = false,
   });
 
   /// 是否纵向排布（平板左侧悬浮胶囊为 `true`，手机底部悬浮胶囊为 `false`）。
@@ -63,6 +64,9 @@ class CapsuleNavigation extends StatefulWidget {
 
   /// 导航条目集合（缺省为标准四主页）。
   final List<KonataNavItem> items;
+
+  /// 由宿主保证导航仅覆盖连续低频光场时开启，独立使用时默认实时采样。
+  final bool alreadySoftBackdrop;
 
   @override
   State<CapsuleNavigation> createState() => _CapsuleNavigationState();
@@ -149,7 +153,7 @@ class _CapsuleNavigationState extends State<CapsuleNavigation>
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.15,
       child: KonataGlassCapsule(
-        // 两种导航位置均覆盖环境光晕，不能以纯色预混替代实时采样。
+        alreadySoftBackdrop: widget.alreadySoftBackdrop,
         showShadow: true,
         child: Padding(
           padding: EdgeInsets.all(

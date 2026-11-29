@@ -38,6 +38,11 @@ void main() {
         ),
       );
       final entry = find.byKey(const Key('series_switcher_capsule'));
+      final panel = tester.widget<KonataGlassPanel>(
+        find.descendant(of: entry, matching: find.byType(KonataGlassPanel)),
+      );
+      expect(panel.corners, KonataTheme.borderRadiusPill);
+      expect(panel.backdropFilter, KonataTheme.blurFilterControl);
       expect(
         find.descendant(
           of: entry,

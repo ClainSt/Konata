@@ -100,60 +100,50 @@ class DetailRescrapeProgressPill extends StatelessWidget {
     double? progressFraction,
     VoidCallback? onTap,
   }) {
-    final body = ClipRRect(
-      borderRadius: KonataTheme.borderRadiusCard,
-      child: KonataAdaptiveBackdropBlur(
-        filter: KonataTheme.blurFilterMedium,
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 420),
-          decoration: BoxDecoration(
-            color: KonataPlaybackTokens.popoverSurface(p),
-            borderRadius: KonataTheme.borderRadiusCard,
-            border: Border.all(
-              color: accentColor.withValues(alpha: 0.42),
-              width: 1,
-            ),
-          ),
-          padding: const EdgeInsets.fromLTRB(12, 7, 12, 7),
-          child: Column(
+    final body = KonataGlassPanel(
+      corners: KonataTheme.borderRadiusCard,
+      backdropFilter: KonataTheme.blurFilterMedium,
+      surfaceColor: KonataPlaybackTokens.popoverSurface(p),
+      borderColor: accentColor.withValues(alpha: 0.42),
+      constraints: const BoxConstraints(maxWidth: 420),
+      padding: const EdgeInsets.fromLTRB(12, 7, 12, 7),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  leading,
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: p.textPrimary,
-                        fontSize: KonataTheme.fontSizeCaption,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  if (trailing != null) ...[const SizedBox(width: 8), trailing],
-                ],
-              ),
-              if (progressFraction != null) ...[
-                const SizedBox(height: 5),
-                ClipRRect(
-                  borderRadius: KonataTheme.borderRadiusPill,
-                  child: LinearProgressIndicator(
-                    value: progressFraction,
-                    minHeight: 2.5,
-                    backgroundColor: accentColor.withValues(alpha: 0.16),
-                    valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+              leading,
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontSize: KonataTheme.fontSizeCaption,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-              ],
+              ),
+              if (trailing != null) ...[const SizedBox(width: 8), trailing],
             ],
           ),
-        ),
+          if (progressFraction != null) ...[
+            const SizedBox(height: 5),
+            ClipRRect(
+              borderRadius: KonataTheme.borderRadiusPill,
+              child: LinearProgressIndicator(
+                value: progressFraction,
+                minHeight: 2.5,
+                backgroundColor: accentColor.withValues(alpha: 0.16),
+                valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+              ),
+            ),
+          ],
+        ],
       ),
     );
 

@@ -59,21 +59,14 @@ class WorkDetailTopBar extends StatelessWidget {
               key: const ValueKey<String>('detail_back_button'),
               behavior: HitTestBehavior.opaque,
               onTap: onBack,
-              child: ClipOval(
-                child: KonataAdaptiveBackdropBlur(
-                  grouped: false,
-                  filter: KonataTheme.blurFilterControl,
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: bg,
-                      border: Border.all(color: border, width: 1),
-                    ),
-                    child: Icon(Icons.arrow_back_rounded, size: 20, color: fg),
-                  ),
-                ),
+              child: KonataGlassPanel(
+                corners: const BorderRadius.all(Radius.circular(20)),
+                backdropFilter: KonataTheme.blurFilterControl,
+                surfaceColor: bg,
+                borderColor: border,
+                width: 40,
+                height: 40,
+                child: Icon(Icons.arrow_back_rounded, size: 20, color: fg),
               ),
             ),
           ),

@@ -93,50 +93,38 @@ class SeriesSwitcherDropdown extends StatelessWidget {
             maxHeight: 44,
             maxWidth: compact ? 186 : 280,
           ),
-          child: ClipRRect(
-            borderRadius: KonataTheme.borderRadiusPill,
-            child: KonataAdaptiveBackdropBlur(
-              grouped: false,
-              filter: KonataTheme.blurFilterControl,
-              child: Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: compact ? 12 : 16,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: fillColor,
-                  borderRadius: KonataTheme.borderRadiusPill,
-                  border: Border.all(color: borderColor),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.layers_rounded, size: 16, color: muted),
-                    const SizedBox(width: 7),
-                    Flexible(
-                      child: Text(
-                        summaryLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: foreground,
-                          fontSize: compact
-                              ? KonataTheme.fontSizeCaption
-                              : KonataTheme.fontSizeBody,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.1,
-                        ),
-                      ),
+          child: KonataGlassPanel(
+            corners: KonataTheme.borderRadiusPill,
+            backdropFilter: KonataTheme.blurFilterControl,
+            surfaceColor: fillColor,
+            borderColor: borderColor,
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 12 : 16,
+              vertical: 10,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.layers_rounded, size: 16, color: muted),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    summaryLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: foreground,
+                      fontSize: compact
+                          ? KonataTheme.fontSizeCaption
+                          : KonataTheme.fontSizeBody,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.1,
                     ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 17,
-                      color: muted,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                const SizedBox(width: 4),
+                Icon(Icons.keyboard_arrow_down_rounded, size: 17, color: muted),
+              ],
             ),
           ),
         ),

@@ -104,6 +104,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       final search = find.byType(EditableText).last;
+      final panel = tester.widget<KonataGlassPanel>(
+        find
+            .ancestor(of: search, matching: find.byType(KonataGlassPanel))
+            .first,
+      );
+      expect(panel.backdropFilter, KonataTheme.blurFilterOverlay);
+      expect(panel.corners, KonataTheme.borderRadiusCard);
       expect(
         find.ancestor(
           of: search,

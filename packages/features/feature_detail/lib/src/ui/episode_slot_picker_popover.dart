@@ -390,119 +390,99 @@ class _SlotPopoverOverlayState extends State<_SlotPopoverOverlay> {
               ? Alignment.bottomLeft
               : Alignment.topLeft,
           offset: Offset(widget.horizontalShift, widget.openUpward ? -4 : 4),
-          child: ClipRRect(
-            borderRadius: KonataTheme.borderRadiusCard,
-            child: KonataAdaptiveBackdropBlur(
-              grouped: false,
-              filter: KonataTheme.blurFilterOverlay,
-              child: Container(
-                width: widget.width,
-                constraints: BoxConstraints(maxHeight: widget.maxHeight),
-                decoration: BoxDecoration(
-                  color: KonataTheme.glassDialogSurface(p),
-                  borderRadius: KonataTheme.borderRadiusCard,
-                  border: Border.all(
-                    color: KonataTheme.glassDialogBorder(p),
-                    width: 1,
+          child: KonataGlassPanel(
+            corners: KonataTheme.borderRadiusCard,
+            backdropFilter: KonataTheme.blurFilterOverlay,
+            width: widget.width,
+            constraints: BoxConstraints(maxHeight: widget.maxHeight),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+                  child: KonataSoftTextField(
+                    controller: _searchCtrl,
+                    dense: true,
+                    prefixIcon: Icons.search_rounded,
+                    hintText: '搜索集数、标题或特典...',
+                    onChanged: (v) => setState(() => _query = v),
                   ),
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
-                      child: KonataSoftTextField(
-                        controller: _searchCtrl,
-                        dense: true,
-                        prefixIcon: Icons.search_rounded,
-                        hintText: '搜索集数、标题或特典...',
-                        onChanged: (v) => setState(() => _query = v),
-                      ),
-                    ),
-                    Flexible(
-                      child: KonataDraggableScrollbar(
-                        controller: _scrollCtrl,
-                        builder: (_, ctrl) => ListView.builder(
-                          controller: ctrl,
-                          shrinkWrap: true,
-                          padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-                          itemCount: filtered.length,
-                          itemBuilder: (_, index) {
-                            final opt = filtered[index];
-                            final selected = opt.matches(widget.currentRow);
-                            final showHeader =
-                                index == 0 ||
-                                filtered[index - 1].groupHeader !=
-                                    opt.groupHeader;
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (showHeader)
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      8,
-                                      8,
-                                      8,
-                                      4,
-                                    ),
-                                    child: Text(
-                                      opt.groupHeader,
-                                      style: TextStyle(
-                                        color: p.textMuted,
-                                        fontSize: KonataTheme.fontSizeCaptionXs,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                KonataPopoverOptionTile(
-                                  hovered: _hoveredIndex == index,
-                                  selected: selected,
-                                  onHoverEnter: () =>
-                                      setState(() => _hoveredIndex = index),
-                                  onHoverExit: () {
-                                    if (_hoveredIndex == index) {
-                                      setState(() => _hoveredIndex = null);
-                                    }
-                                  },
-                                  onTap: () => widget.onPick(opt),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          opt.label,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: selected
-                                                ? p.accent
-                                                : p.textPrimary,
-                                            fontSize:
-                                                KonataTheme.fontSizeCaption,
-                                            fontWeight: selected
-                                                ? FontWeight.w600
-                                                : FontWeight.w400,
-                                          ),
-                                        ),
-                                      ),
-                                      if (selected)
-                                        Icon(
-                                          Icons.check_rounded,
-                                          size: 14,
-                                          color: p.accent,
-                                        ),
-                                    ],
+                Flexible(
+                  child: KonataDraggableScrollbar(
+                    controller: _scrollCtrl,
+                    builder: (_, ctrl) => ListView.builder(
+                      controller: ctrl,
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+                      itemCount: filtered.length,
+                      itemBuilder: (_, index) {
+                        final opt = filtered[index];
+                        final selected = opt.matches(widget.currentRow);
+                        final showHeader =
+                            index == 0 ||
+                            filtered[index - 1].groupHeader != opt.groupHeader;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (showHeader)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+                                child: Text(
+                                  opt.groupHeader,
+                                  style: TextStyle(
+                                    color: p.textMuted,
+                                    fontSize: KonataTheme.fontSizeCaptionXs,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
+                              ),
+                            KonataPopoverOptionTile(
+                              hovered: _hoveredIndex == index,
+                              selected: selected,
+                              onHoverEnter: () =>
+                                  setState(() => _hoveredIndex = index),
+                              onHoverExit: () {
+                                if (_hoveredIndex == index) {
+                                  setState(() => _hoveredIndex = null);
+                                }
+                              },
+                              onTap: () => widget.onPick(opt),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      opt.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: selected
+                                            ? p.accent
+                                            : p.textPrimary,
+                                        fontSize: KonataTheme.fontSizeCaption,
+                                        fontWeight: selected
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                      ),
+                                    ),
+                                  ),
+                                  if (selected)
+                                    Icon(
+                                      Icons.check_rounded,
+                                      size: 14,
+                                      color: p.accent,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ),

@@ -3,6 +3,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 import '../state/scrape_task_phase.dart';
+import 'scan_progress_tabs.dart';
 
 /// 媒体源页面顶部的后台扫描与刮削实时进度条横幅。
 class ScrapeProgressBanner extends StatelessWidget {
@@ -34,15 +35,7 @@ class ScrapeProgressBanner extends StatelessWidget {
     }
 
     final p = context.palette;
-    final compact = MediaQuery.sizeOf(context).width < 640;
     final isFailed = phase is ScrapeFailedPhase;
-    final rawSummary = phase is ScrapeFailedPhase
-        ? '扫描失败: ${NetworkErrorSanitizer.toUserMessage(phase.errorMessage ?? '')}'
-        : phase.bannerSummaryLabel;
-    final phaseLabel = phase.sourceLabel.isEmpty
-        ? rawSummary
-        : '${phase.sourceLabel} · $rawSummary';
-
     final actions = <Widget>[
       if (phase.isActive)
         KonataPillButton.ghost(
@@ -58,6 +51,24 @@ class ScrapeProgressBanner extends StatelessWidget {
       ),
       if (!phase.isActive) _BannerDismissButton(onPressed: onDismissTerminal),
     ];
+    final stats = <Widget>[
+      if (phase is ScrapeScanningPhase) ...[
+        ScanProgressStatChip(label: '目录 ${phase.scannedDirectories}'),
+        ScanProgressStatChip(label: '视频 ${phase.totalVideos}'),
+      ],
+      if (phase.totalWorks > 0 || !phase.isActive)
+        ScanProgressStatChip(
+          label: '作品 ${phase.processedWorks}/${phase.totalWorks}',
+        ),
+      if (phase is ScrapeRunningPhase || !phase.isActive) ...[
+        ScanProgressStatChip(label: '已匹配 ${phase.matchedWorks}'),
+        ScanProgressStatChip(
+          label: '待复核 ${phase.reviewWorks}',
+          badge: phase.reviewWorks > 0 ? p.warningBadge : null,
+        ),
+        ScanProgressStatChip(label: '未识别 ${phase.unmatchedWorks}'),
+      ],
+    ];
 
     return KonataSurfaceCard(
       padding: const EdgeInsets.all(16),
@@ -65,46 +76,57 @@ class ScrapeProgressBanner extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              _buildLeadingIndicator(p, isFailed: isFailed),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      phaseLabel,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: isFailed ? p.danger : p.textPrimary,
-                        fontSize: KonataTheme.fontSizeBody,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (phase.currentItemName.isNotEmpty) ...[
-                      const SizedBox(height: 3),
+          AdaptiveResponsiveRow(
+            minLeadingWidth: 200,
+            estimatedTrailingWidth: 250,
+            leading: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildLeadingIndicator(p, isFailed: isFailed),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (phase.sourceLabel.isNotEmpty)
+                        Text(
+                          phase.sourceLabel,
+                          key: const ValueKey('scan_result_source'),
+                          style: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: KonataTheme.fontSizeCaption,
+                          ),
+                        ),
                       Text(
-                        phase.currentItemName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        phase.statusLabel,
+                        key: const ValueKey('scan_result_status'),
                         style: TextStyle(
-                          color: p.textSecondary,
-                          fontSize: KonataTheme.fontSizeCaption,
+                          color: isFailed ? p.danger : p.textPrimary,
+                          fontSize: KonataTheme.fontSizeBody,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
+                      if (phase.isActive && phase.currentItemName.isNotEmpty)
+                        Text(
+                          phase.currentItemName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: KonataTheme.fontSizeCaption,
+                          ),
+                        ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              if (!compact) ...[
-                const SizedBox(width: 10),
-                ..._withHorizontalGaps(actions),
               ],
-            ],
+            ),
+            trailing: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: actions,
+            ),
           ),
           if (phase.isActive) ...[
             const SizedBox(height: 10),
@@ -122,15 +144,22 @@ class ScrapeProgressBanner extends StatelessWidget {
               ),
             ),
           ],
-          if (compact) ...[
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: actions,
+          if (stats.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              key: const ValueKey('scan_result_counts'),
+              spacing: 6,
+              runSpacing: 4,
+              children: stats,
+            ),
+          ],
+          if (phase.errorMessage?.trim().isNotEmpty == true) ...[
+            const SizedBox(height: 6),
+            Text(
+              NetworkErrorSanitizer.toUserMessage(phase.errorMessage!),
+              style: TextStyle(
+                color: isFailed ? p.danger : p.textSecondary,
+                fontSize: KonataTheme.fontSizeCaption,
               ),
             ),
           ],
@@ -165,15 +194,6 @@ class ScrapeProgressBanner extends StatelessWidget {
         _ => isFailed ? p.danger : p.accent,
       },
     );
-  }
-
-  List<Widget> _withHorizontalGaps(List<Widget> items) {
-    final result = <Widget>[];
-    for (var i = 0; i < items.length; i++) {
-      if (i > 0) result.add(const SizedBox(width: 8));
-      result.add(items[i]);
-    }
-    return result;
   }
 }
 

@@ -121,13 +121,8 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
       scanRootsOverride: scanRootsOverride,
     );
     if (!mounted) return;
-    if (phase is ScrapeCompletedPhase) {
-      showKonataToast(
-        context,
-        '「${source.label}」扫库完成：匹配 ${phase.matchedWorks} · 待复核 ${phase.reviewWorks}',
-      );
-    } else if (phase is ScrapeFailedPhase) {
-      showKonataToast(context, phase.errorMessage ?? '扫库失败', isError: true);
+    if (phase is ScrapeFailedPhase) {
+      showKonataToast(context, '扫描失败，请查看详情', isError: true);
     }
   }
 

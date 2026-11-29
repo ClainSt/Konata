@@ -835,7 +835,8 @@ void main() {
     await _pumpFrames(tester);
 
     expect(tester.takeException(), isNull);
-    expect(find.textContaining('正在刮削 (2/5)'), findsOneWidget);
+    expect(find.text('正在刮削'), findsOneWidget);
+    expect(find.text('作品 2/5'), findsOneWidget);
 
     await tester.tap(find.text('打开进度'));
     await _pumpFrames(tester);
@@ -856,7 +857,11 @@ void main() {
     allowFinish.complete();
     await scanFuture;
     await _pumpFrames(tester);
-    expect(find.textContaining('扫描刮削完成：已匹配 4'), findsOneWidget);
+    expect(find.text('扫描完成'), findsOneWidget);
+    expect(find.text('已匹配 4'), findsOneWidget);
+    expect(find.text('待复核 1'), findsOneWidget);
+    expect(find.text('未识别 0'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scan_result_source')), findsOneWidget);
 
     await tester.tap(find.text('打开目录'));
     await tester.pumpAndSettle();

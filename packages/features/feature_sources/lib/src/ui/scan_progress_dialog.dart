@@ -281,7 +281,7 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
                 fontWeight: FontWeight.w600,
               ),
             ),
-            trailing: phase.currentItemName.isNotEmpty
+            trailing: phase.isActive && phase.currentItemName.isNotEmpty
                 ? Text(
                     phase.currentItemName,
                     maxLines: 2,

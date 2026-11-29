@@ -284,43 +284,21 @@ sealed class ScrapeTaskPhase {
     return (processedWorks / totalWorks).clamp(0.0, 1.0);
   }
 
-  /// 适配进度弹窗标题卡的阶段标题文案。
+  /// 横幅与详情共同使用独立状态，不拼接媒体源名称、统计或错误细节。
   String get statusLabel => switch (this) {
     ScrapeIdlePhase() => '当前无活动扫描任务',
-    ScrapeCheckingIndexPhase() => '正在载入离线映射索引…',
-    ScrapeScanningPhase(:final isGrouping) =>
-      isGrouping ? '后台 Isolate 归组与 BDRip 词法解析中…' : '正在遍历媒体源目录…',
-    ScrapeRunningPhase() =>
-      cancelRequested
-          ? '正在安全中止当前扫描…'
-          : (totalWorks > 0 && processedWorks >= totalWorks
-                ? '正在收尾与系列归组 ($processedWorks/$totalWorks)'
-                : '正在匹配 TMDB 元数据 ($processedWorks/$totalWorks)'),
-    ScrapeCompletedPhase() => '本次扫描与刮削已完成',
-    ScrapeCancelledPhase() => '已根据请求中止扫描任务',
-    ScrapeFailedPhase() => '扫描或刮削过程中发生异常',
-  };
-
-  /// 适配进度横幅的简明单行摘要文案。
-  String get bannerSummaryLabel => switch (this) {
-    ScrapeIdlePhase() => '就绪',
     ScrapeCheckingIndexPhase(:final statusMessage) => statusMessage,
     ScrapeScanningPhase(:final isGrouping) =>
-      isGrouping
-          ? '后台 Isolate 归组解析中...'
-          : '正在遍历目录 ($scannedDirectories 目录 · $totalVideos 视频)',
+      isGrouping ? '正在整理作品归组' : '正在扫描目录',
     ScrapeRunningPhase() =>
       cancelRequested
-          ? '正在安全中止 ($processedWorks/$totalWorks)'
+          ? '正在取消扫描'
           : (totalWorks > 0 && processedWorks >= totalWorks
-                ? '正在收尾与系列归组 ($processedWorks/$totalWorks)'
-                : '正在刮削 ($processedWorks/$totalWorks)'),
-    ScrapeCompletedPhase() =>
-      '扫描刮削完成：已匹配 $matchedWorks，待复核 $reviewWorks，未识别 $unmatchedWorks',
-    ScrapeCancelledPhase() =>
-      '已取消扫描：已遍历 $scannedDirectories 目录，已处理 $processedWorks 部作品',
-    ScrapeFailedPhase(:final errorMessage) =>
-      '扫描失败: ${errorMessage ?? '未知错误'}',
+                ? '正在整理系列归组'
+                : '正在刮削'),
+    ScrapeCompletedPhase() => '扫描完成',
+    ScrapeCancelledPhase() => '扫描已取消',
+    ScrapeFailedPhase() => '扫描失败',
   };
 
   /// 适配进度副标题与详情卡的补充说明文本。

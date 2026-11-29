@@ -7,6 +7,7 @@ import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_playback_tokens.dart';
 import '../tokens/konata_theme.dart';
+import 'konata_adaptive_blur.dart';
 
 /// 音视频播控胶囊共用的紧凑音量控件与悬浮竖向音量胶囊。
 class KonataVolumeControl extends StatefulWidget {
@@ -314,7 +315,8 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
                       ),
                       child: ClipRRect(
                         borderRadius: KonataTheme.borderRadiusPill,
-                        child: BackdropFilter(
+                        child: KonataAdaptiveBackdropBlur(
+                          grouped: false,
                           filter: KonataTheme.blurFilterCapsule,
                           child: DecoratedBox(
                             decoration: BoxDecoration(
@@ -347,7 +349,8 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
                                               softWrap: false,
                                               style: TextStyle(
                                                 color: p.textPrimary,
-                                                fontSize: KonataTheme.fontSizeCaptionXs,
+                                                fontSize: KonataTheme
+                                                    .fontSizeCaptionXs,
                                                 fontWeight: FontWeight.w700,
                                                 fontFeatures:
                                                     KonataPlaybackTokens
@@ -456,8 +459,8 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
                                               height: trackHeight,
                                               decoration: BoxDecoration(
                                                 color: trackColor,
-                                                borderRadius:
-                                                    KonataTheme.borderRadiusPill,
+                                                borderRadius: KonataTheme
+                                                    .borderRadiusPill,
                                               ),
                                             ),
                                             Container(
@@ -466,8 +469,8 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
                                                   .clamp(0.0, trackHeight),
                                               decoration: BoxDecoration(
                                                 color: activeColor,
-                                                borderRadius:
-                                                    KonataTheme.borderRadiusPill,
+                                                borderRadius: KonataTheme
+                                                    .borderRadiusPill,
                                               ),
                                             ),
                                             Positioned(
@@ -492,7 +495,8 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
                                                   shape: BoxShape.circle,
                                                   boxShadow: [
                                                     BoxShadow(
-                                                      color: KonataTheme.pureBlack
+                                                      color: KonataTheme
+                                                          .pureBlack
                                                           .withValues(
                                                             alpha: 0.28,
                                                           ),

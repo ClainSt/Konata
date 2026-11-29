@@ -8,6 +8,7 @@ import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_overlay_style.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+import 'konata_adaptive_blur.dart';
 import 'konata_draggable_dialog.dart';
 import 'konata_tooltip.dart';
 
@@ -306,7 +307,8 @@ class _KonataFollowFingerSheetSurfaceState
 
     Widget surface = ClipRRect(
       borderRadius: corners,
-      child: BackdropFilter(
+      child: KonataAdaptiveBackdropBlur(
+        grouped: false,
         filter: KonataTheme.blurFilterOf(widget.blurSigma),
         child: Container(
           height: widget.height,
@@ -498,7 +500,8 @@ class KonataGlassDialog extends StatelessWidget {
             ),
             child: ClipRRect(
               borderRadius: KonataOverlayStyle.dialogCorners,
-              child: BackdropFilter(
+              child: KonataAdaptiveBackdropBlur(
+                grouped: false,
                 filter: KonataTheme.blurFilterSheet,
                 child: Container(
                   width: effectiveWidth,

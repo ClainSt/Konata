@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+import 'konata_adaptive_blur.dart';
 
 /// Bangumi 粉色斜体几何微标 + 评分数字组件（零外部字体/图片体积膨胀）。
 ///
@@ -92,7 +93,8 @@ class BangumiScoreWordmarkBadge extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: KonataTheme.borderRadiusPill,
-        child: BackdropFilter(
+        child: KonataAdaptiveBackdropBlur(
+          grouped: false,
           filter: KonataTheme.blurFilterSubtle,
           child: badgeSurface,
         ),

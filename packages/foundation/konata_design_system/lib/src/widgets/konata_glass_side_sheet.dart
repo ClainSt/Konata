@@ -7,6 +7,7 @@ import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_overlay_style.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+import 'konata_adaptive_blur.dart';
 import 'konata_glass_dialog.dart';
 
 /// 悬浮内嵌圆角毛玻璃侧栏（桌面距顶 56px 避开窗口控制键，触屏自适应安全区与矮屏高度）。
@@ -186,7 +187,8 @@ class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
                 ),
                 child: ClipRRect(
                   borderRadius: KonataOverlayStyle.dialogCorners,
-                  child: BackdropFilter(
+                  child: KonataAdaptiveBackdropBlur(
+                    grouped: false,
                     filter: KonataTheme.blurFilterSheet,
                     child: Container(
                       decoration: KonataOverlayStyle.panel(

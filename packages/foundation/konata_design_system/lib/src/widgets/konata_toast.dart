@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+import 'konata_adaptive_blur.dart';
 import 'konata_tooltip.dart';
 
 /// 单条悬浮轻提示载荷模型。
@@ -479,7 +480,8 @@ class _KonataGlassToastCapsule extends StatelessWidget {
                 borderRadius: BorderRadius.circular(
                   KonataAdaptiveTokens.capsuleRadius,
                 ),
-                child: BackdropFilter(
+                child: KonataAdaptiveBackdropBlur(
+                  grouped: false,
                   filter: KonataTheme.blurFilterControl,
                   child: DecoratedBox(
                     decoration: BoxDecoration(

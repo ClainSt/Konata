@@ -210,7 +210,8 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
                         : Alignment.topCenter,
                     child: ClipRRect(
                       borderRadius: KonataOverlayStyle.menuCorners,
-                      child: BackdropFilter(
+                      child: KonataAdaptiveBackdropBlur(
+                        grouped: false,
                         filter: KonataTheme.blurFilterCapsule,
                         child: Container(
                           width: widget.width,

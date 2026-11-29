@@ -10,6 +10,7 @@ import '../tokens/konata_palette.dart';
 import '../tokens/konata_playback_tokens.dart';
 import '../tokens/konata_theme.dart';
 import 'ellipsis_text_with_tooltip.dart';
+import 'konata_adaptive_blur.dart';
 import 'konata_draggable_scrollbar.dart';
 import 'konata_popover_option_tile.dart';
 

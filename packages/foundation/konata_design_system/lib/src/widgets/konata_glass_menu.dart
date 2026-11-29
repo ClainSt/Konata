@@ -7,6 +7,7 @@ import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_overlay_style.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+import 'konata_adaptive_blur.dart';
 import 'konata_popover_option_tile.dart';
 
 /// 全站统一毛玻璃弹出菜单项描述。
@@ -177,7 +178,8 @@ class _KonataGlassMenuOverlayState<T>
                 ),
                 child: ClipRRect(
                   borderRadius: radius,
-                  child: BackdropFilter(
+                  child: KonataAdaptiveBackdropBlur(
+                    grouped: false,
                     filter: KonataTheme.blurFilterCapsule,
                     child: DecoratedBox(
                       decoration: KonataOverlayStyle.panel(p, corners: radius),

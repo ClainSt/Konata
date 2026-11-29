@@ -145,7 +145,6 @@ final class KonataSqliteEngine {
   final TableChangeBus _changeBus = TableChangeBus();
 
   bool _closed = false;
-  int _txDepth = 0;
   int _savepointSeq = 0;
   Set<String>? _activeTxDirtyTables;
 
@@ -177,7 +176,7 @@ final class KonataSqliteEngine {
     _ensureOpen();
     _db.execute(sql, parameters);
     if (affectedTables.isNotEmpty) {
-      if (_txDepth > 0 && _activeTxDirtyTables != null) {
+      if (_activeTxDirtyTables != null) {
         _activeTxDirtyTables!.addAll(affectedTables);
       } else {
         _changeBus.notifyTables(affectedTables);
@@ -190,48 +189,46 @@ final class KonataSqliteEngine {
   /// 仅当最外层事务成功 `COMMIT` 后统一广播变动表名；任一异常触发 `ROLLBACK` 时绝不广播。
   T runTransaction<T>(T Function(SqliteTransaction tx) action) {
     _ensureOpen();
-    final isOuter = _txDepth == 0;
+    final parentDirty = _activeTxDirtyTables;
+    final isOuter = parentDirty == null;
     final savepointName = isOuter ? null : 'konata_sp_${++_savepointSeq}';
     final localDirty = <String>{};
 
     if (isOuter) {
       _db.execute('BEGIN IMMEDIATE;');
-      _activeTxDirtyTables = localDirty;
     } else {
       _db.execute('SAVEPOINT $savepointName;');
     }
-    _txDepth++;
-
+    // 每层事务独立收集变更，保存点回滚时丢弃本层记录。
+    _activeTxDirtyTables = localDirty;
     final tx = SqliteTransaction._(_db, localDirty);
+    final T result;
     try {
-      final result = action(tx);
-      _txDepth--;
+      result = action(tx);
       if (isOuter) {
         _db.execute('COMMIT;');
-        final toBroadcast = Set<String>.of(localDirty);
-        _activeTxDirtyTables = null;
-        if (toBroadcast.isNotEmpty) {
-          _changeBus.notifyTables(toBroadcast);
-        }
       } else {
         _db.execute('RELEASE SAVEPOINT $savepointName;');
-        _activeTxDirtyTables?.addAll(localDirty);
       }
-      return result;
     } catch (_) {
-      _txDepth--;
       if (isOuter) {
-        try {
-          _db.execute('ROLLBACK;');
-        } finally {
-          _activeTxDirtyTables = null;
-        }
+        _db.execute('ROLLBACK;');
       } else {
         _db.execute('ROLLBACK TO SAVEPOINT $savepointName;');
         _db.execute('RELEASE SAVEPOINT $savepointName;');
       }
       rethrow;
+    } finally {
+      // 提交或释放保存点失败也只恢复一次父事务状态。
+      _activeTxDirtyTables = parentDirty;
     }
+
+    if (parentDirty != null) {
+      parentDirty.addAll(localDirty);
+    } else if (localDirty.isNotEmpty) {
+      _changeBus.notifyTables(localDirty);
+    }
+    return result;
   }
 
   /// 在后台 `Isolate` 中针对文件型数据库执行批量重写入事务，提交完成后自动向主线程总线广播。
@@ -363,7 +360,8 @@ final class KonataSqliteEngine {
   ) {
     final sorted = List<SqliteMigration>.of(migrations)
       ..sort((a, b) => a.targetVersion.compareTo(b.targetVersion));
-    var currentVersion = db.select('PRAGMA user_version;').first.columnAt(0) as int;
+    var currentVersion =
+        db.select('PRAGMA user_version;').first.columnAt(0) as int;
 
     for (final step in sorted) {
       if (step.targetVersion <= 0) {

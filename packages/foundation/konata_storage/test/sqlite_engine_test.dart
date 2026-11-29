@@ -122,6 +122,122 @@ void main() {
       expect(snapshots.last, equals(<String>['轻音少女']));
     });
 
+    test('延迟外键导致提交失败后仍可正确回滚及重试事务', () async {
+      final engine = KonataSqliteEngine.openInMemory(
+        databaseName: 'test_commit_failure',
+        migrations: [
+          SqliteMigration(
+            targetVersion: 1,
+            migrate: (db) {
+              db.execute('CREATE TABLE parent (id INTEGER PRIMARY KEY);');
+              db.execute(
+                'CREATE TABLE child (id INTEGER PRIMARY KEY, '
+                'parent_id INTEGER REFERENCES parent(id) '
+                'DEFERRABLE INITIALLY DEFERRED);',
+              );
+            },
+          ),
+        ],
+      );
+      addTearDown(engine.close);
+      final events = <Set<String>>[];
+      final subscription = engine.changeBus.stream.listen(events.add);
+      addTearDown(subscription.cancel);
+
+      expect(
+        () => engine.runTransaction((tx) {
+          tx.execute('INSERT INTO child VALUES (1, 9);', [], {'child'});
+        }),
+        throwsA(isA<Object>()),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.select('SELECT * FROM child;'), isEmpty);
+      expect(events, isEmpty);
+
+      expect(
+        () => engine.runTransaction((tx) {
+          tx.execute('INSERT INTO parent VALUES (9);', [], {'parent'});
+          throw StateError('模拟重试过程失败');
+        }),
+        throwsStateError,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.select('SELECT * FROM parent;'), isEmpty);
+      expect(events, isEmpty);
+
+      engine.runTransaction((tx) {
+        tx.execute('INSERT INTO parent VALUES (9);', [], {'parent'});
+        tx.execute('INSERT INTO child VALUES (1, 9);', [], {'child'});
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.select('SELECT * FROM child;'), hasLength(1));
+      expect(
+        events,
+        equals([
+          {'parent', 'child'},
+        ]),
+      );
+    });
+
+    test('保存点回滚不将引擎直接写入的表名泄漏至外层提交', () async {
+      final engine = KonataSqliteEngine.openInMemory(
+        databaseName: 'test_savepoint',
+        migrations: [
+          SqliteMigration(
+            targetVersion: 1,
+            migrate: (db) {
+              db.execute('CREATE TABLE outer_items (id INTEGER PRIMARY KEY);');
+              db.execute('CREATE TABLE inner_items (id INTEGER PRIMARY KEY);');
+            },
+          ),
+        ],
+      );
+      addTearDown(engine.close);
+      final events = <Set<String>>[];
+      final subscription = engine.changeBus.stream.listen(events.add);
+      addTearDown(subscription.cancel);
+
+      engine.runTransaction((outer) {
+        outer.execute('INSERT INTO outer_items VALUES (1);', [], {
+          'outer_items',
+        });
+        expect(
+          () => engine.runTransaction((inner) {
+            engine.execute('INSERT INTO inner_items VALUES (1);', [], {
+              'inner_items',
+            });
+            throw StateError('模拟保存点回滚');
+          }),
+          throwsStateError,
+        );
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.select('SELECT * FROM inner_items;'), isEmpty);
+      expect(engine.select('SELECT * FROM outer_items;'), hasLength(1));
+      expect(
+        events,
+        equals([
+          {'outer_items'},
+        ]),
+      );
+
+      engine.runTransaction((outer) {
+        engine.runTransaction((inner) {
+          engine.execute('INSERT INTO inner_items VALUES (2);', [], {
+            'inner_items',
+          });
+        });
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        events,
+        equals([
+          {'outer_items'},
+          {'inner_items'},
+        ]),
+      );
+    });
+
     test('文件库启用 WAL 且后台 Isolate 批量写入后主线程 watchQuery 自动刷新', () async {
       final tempDir = await Directory.systemTemp.createTemp('konata_eng_');
       addTearDown(() async {

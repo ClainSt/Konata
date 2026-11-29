@@ -37,6 +37,8 @@ final class _InMemoryWebDavServer {
   int conflicts = 0;
   int forcedManifestConflicts = 0;
   String? redirectManifestTo;
+  String? redirectMethod;
+  String? redirectResourceTo;
   final List<Uri> requestUris = [];
 
   String etag(Uint8List bytes) => '"${base64Encode(bytes)}"';
@@ -48,6 +50,17 @@ final class _InMemoryWebDavServer {
     final method = request.method.toUpperCase();
     requestLog.add('$method $path');
     requestUris.add(request.url);
+    if (redirectMethod == method &&
+        redirectResourceTo != null &&
+        (method == 'MKCOL' ||
+            path.contains('konata-probe-') ||
+            path.endsWith('/manifest.json'))) {
+      return http.StreamedResponse(
+        Stream<List<int>>.value(const <int>[]),
+        307,
+        headers: {'location': redirectResourceTo!},
+      );
+    }
     final redirect = redirectManifestTo;
     if (method == 'GET' &&
         path.endsWith('/manifest.json') &&
@@ -1147,6 +1160,69 @@ void main() {
         manifest.slices.values.every((wm) => wm.deviceId == 'device_a'),
         isTrue,
       );
+    });
+
+    test('同源重定向不得将清单和探测写入或删除移至其他资源', () async {
+      const mediaPath = '/dav/media/real.mkv';
+      final original = Uint8List.fromList([7, 8, 9]);
+      server.files[mediaPath] = original;
+      for (final method in ['MKCOL', 'GET', 'PUT', 'DELETE']) {
+        server.redirectMethod = method;
+        server.redirectResourceTo = 'https://dav.example.com$mediaPath';
+        server.requestUris.clear();
+        await expectLater(
+          coordinatorA.testConnection(webDavConfig),
+          throwsA(
+            isA<WebDavSyncException>().having(
+              (e) => e.message,
+              'message',
+              contains('重定向'),
+            ),
+          ),
+        );
+        expect(server.requestUris.any((uri) => uri.path == mediaPath), isFalse);
+        expect(server.files[mediaPath], original);
+        server.files.removeWhere((path, _) => path.contains('konata-probe-'));
+      }
+    });
+
+    test('非法同步路径、认证内嵌地址及查询参数在联网前拒绝', () async {
+      final invalid = [
+        webDavConfig.copyWith(remoteDir: 'backup/../media'),
+        webDavConfig.copyWith(baseUrl: 'https://dav.example.com/dav/../media'),
+        webDavConfig.copyWith(
+          baseUrl: 'https://dav.example.com/dav/%2e%2e/media',
+        ),
+        webDavConfig.copyWith(baseUrl: 'https://dav.example.com/dav/%ff'),
+        webDavConfig.copyWith(remoteDir: 'backup/%2e%2e/media'),
+        webDavConfig.copyWith(remoteDir: 'backup/%2fmedia'),
+        webDavConfig.copyWith(baseUrl: 'https://dav.example.com/dav%2fmedia'),
+        webDavConfig.copyWith(baseUrl: 'https://dav.example.com/dav%5cmedia'),
+        webDavConfig.copyWith(
+          baseUrl: 'https://user:secret@dav.example.com/dav',
+        ),
+        webDavConfig.copyWith(
+          baseUrl: 'https://dav.example.com/dav?token=secret',
+        ),
+        webDavConfig.copyWith(baseUrl: 'https://dav.example.com/dav#fragment'),
+      ];
+      for (final config in invalid) {
+        server.requestUris.clear();
+        await expectLater(
+          coordinatorA.testConnection(config),
+          throwsA(isA<WebDavSyncException>()),
+        );
+        expect(server.requestUris, isEmpty);
+        expect(server.files, isEmpty);
+      }
+      final uri = WebDavSyncTransport.resolveRelativeUri(
+        webDavConfig.copyWith(
+          baseUrl: 'https://dav.example.com/共享%20资料/',
+          remoteDir: '备份/同步 文件',
+        ),
+        'manifest.json',
+      );
+      expect(uri.pathSegments, ['共享 资料', '备份', '同步 文件', 'manifest.json']);
     });
 
     test('跨站重定向不会发送第二个请求或泄漏凭据', () async {

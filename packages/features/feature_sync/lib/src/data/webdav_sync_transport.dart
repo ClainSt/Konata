@@ -122,13 +122,11 @@ final class WebDavSyncTransport {
 
   /// 解析远程基准 URI 与归一化同步根目录，构造目标接口完整地址。
   static Uri resolveRelativeUri(WebDavSyncConfig config, String relativePath) {
-    final baseUri = _parseValidatedBaseUri(config.baseUrl);
-    final remoteSegments = config.normalizedRemoteDir
-        .split('/')
-        .where((s) => s.isNotEmpty);
-    final relSegments = SyncSanitizer.normalizeRelativePath(
-      relativePath,
-    ).split('/').where((s) => s.isNotEmpty);
+    final baseUri = _requireBaseUri(config);
+    final remoteSegments = _validatedPathSegments(config.normalizedRemoteDir);
+    final relSegments = _validatedPathSegments(
+      SyncSanitizer.normalizeRelativePath(relativePath),
+    );
 
     final segments = <String>[
       ...baseUri.pathSegments.where((s) => s.isNotEmpty),
@@ -140,7 +138,6 @@ final class WebDavSyncTransport {
 
   /// 校验服务器配置并确保同步目录结构（`<remoteDir>` 与 `<remoteDir>/slices`）存在。
   Future<void> testConnection(WebDavSyncConfig config) async {
-    _parseValidatedBaseUri(config.baseUrl);
     await ensureSyncDirectories(config);
     final manifest = await fetchManifest(config);
     manifest.requireWritable();
@@ -329,12 +326,12 @@ final class WebDavSyncTransport {
 
   /// 逐级 `MKCOL` 创建同步根目录及 `slices/` 子目录（幂等容忍已存在）。
   Future<void> ensureSyncDirectories(WebDavSyncConfig config) async {
-    final baseUri = _parseValidatedBaseUri(config.baseUrl);
+    final baseUri = _requireBaseUri(config);
     final baseSegments = baseUri.pathSegments
         .where((s) => s.isNotEmpty)
         .toList();
     final syncSegments = <String>[
-      ...config.normalizedRemoteDir.split('/').where((s) => s.isNotEmpty),
+      ..._validatedPathSegments(config.normalizedRemoteDir),
       slicesDirectoryName,
     ];
 
@@ -588,7 +585,7 @@ final class WebDavSyncTransport {
     List<int>? body,
   }) async {
     final pool = _effectivePool;
-    final rootUri = _parseValidatedBaseUri(config.baseUrl);
+    final rootUri = _requireBaseUri(config);
     final username = config.username.trim();
     final password = config.password;
     final ownsClient = _clientFactory != null;
@@ -717,8 +714,12 @@ final class WebDavSyncTransport {
           if (nextUri.scheme != uri.scheme ||
               nextUri.host != uri.host ||
               nextUri.port != uri.port ||
-              nextUri.userInfo.isNotEmpty) {
-            throw const WebDavSyncException('拒绝跨站或协议变更的 WebDAV 重定向');
+              nextUri.authority.contains('@') ||
+              nextUri.hasQuery ||
+              nextUri.hasFragment ||
+              nextUri.path != uri.path ||
+              !nextUri.pathSegments.every(WebDavSyncConfig.isSafePathSegment)) {
+            throw const WebDavSyncException('拒绝改变同步资源身份的 WebDAV 重定向');
           }
           currentUri = nextUri;
           continue;
@@ -789,14 +790,20 @@ final class WebDavSyncTransport {
     }
   }
 
-  static Uri _parseValidatedBaseUri(String rawUrl) {
-    final uri = Uri.tryParse(rawUrl.trim());
-    if (uri == null ||
-        (uri.scheme != 'http' && uri.scheme != 'https') ||
-        uri.host.trim().isEmpty) {
-      throw const WebDavSyncException('请输入有效的 WebDAV 服务器地址（http 或 https）');
+  static Uri _requireBaseUri(WebDavSyncConfig config) {
+    final uri = config.validatedBaseUri;
+    if (uri == null) {
+      throw const WebDavSyncException('请输入有效且不含内嵌认证或查询的 WebDAV 地址');
     }
     return uri;
+  }
+
+  static List<String> _validatedPathSegments(String path) {
+    final segments = path.split('/').where((s) => s.isNotEmpty).toList();
+    if (!segments.every(WebDavSyncConfig.isSafePathSegment)) {
+      throw const WebDavSyncException('同步目录包含无效路径片段');
+    }
+    return segments;
   }
 
   static String _buildBasicAuthHeader(String username, String password) {

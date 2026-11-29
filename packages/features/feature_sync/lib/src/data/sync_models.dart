@@ -734,13 +734,43 @@ final class WebDavSyncConfig {
   /// 勾选参与同步的切片标识集合；为空时表示同步全部已注册切片。
   final Set<String>? selectedSliceIds;
 
-  /// 服务器地址是否合法。
-  bool get hasValidServerUrl {
-    final uri = Uri.tryParse(baseUrl.trim());
-    return uri != null &&
-        (uri.scheme == 'http' || uri.scheme == 'https') &&
-        uri.host.trim().isNotEmpty;
+  /// 服务器地址不允许内嵌认证、查询或可能被多次解码的路径。
+  Uri? get validatedBaseUri {
+    final raw = baseUrl.trim();
+    final uri = Uri.tryParse(raw);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.trim().isEmpty ||
+        uri.authority.contains('@') ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      return null;
+    }
+    if (RegExp(r'[\x00-\x1f\x7f\\]').hasMatch(raw)) return null;
+    final pathStart = raw.indexOf('/', raw.indexOf('://') + 3);
+    if (pathStart >= 0) {
+      // URI 解析会消除点目录，先核验原始路径中的点目录及其转义写法。
+      final dotSegment = RegExp(r'^(?:\.|%2e){1,2}$', caseSensitive: false);
+      if (raw.substring(pathStart).split('/').any(dotSegment.hasMatch)) {
+        return null;
+      }
+    }
+    try {
+      return uri.pathSegments.every(isSafePathSegment) ? uri : null;
+    } on FormatException {
+      return null;
+    }
   }
+
+  /// 服务器地址是否合法。
+  bool get hasValidServerUrl => validatedBaseUri != null;
+
+  /// 路径片段不得引入上级目录、分隔符、控制字符或歧义转义。
+  static bool isSafePathSegment(String segment) =>
+      segment != '.' &&
+      segment != '..' &&
+      !RegExp(r'[\x00-\x1f\x7f/\\]').hasMatch(segment) &&
+      !RegExp(r'%[0-9a-fA-F]{2}').hasMatch(segment);
 
   /// 归一化后的远端同步目录相对路径。
   String get normalizedRemoteDir {

@@ -41,3 +41,14 @@ typedef ManagedArtworkLoader =
 ManagedImageLoader bindManagedArtworkLoader(ManagedArtworkLoader extended) {
   return extended;
 }
+
+/// 显式图片重试可跳过该资源的远程磁盘缓存，基础加载签名保持兼容。
+typedef RefreshableManagedArtworkLoader =
+    Future<Uint8List> Function(
+      String url, {
+      int? targetWidth,
+      TmdbImageSize? imageSize,
+      String? ownerWorkId,
+      ManagedArtwork? artwork,
+      bool? forceRefresh,
+    });

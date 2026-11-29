@@ -62,6 +62,69 @@ final class _FaultingArtworkCache implements ArtworkCacheStore {
 void main() {
   for (final path in [
     '/candidate.jpg',
+    'https://lain.bgm.tv/pic/cover/l/retry.jpg',
+  ]) {
+    test('显式重试只回源目标图片并更新缓存：$path', () async {
+      final cache = TestArtworkCacheStore();
+      final key = path.startsWith('https://')
+          ? 'url:$path'
+          : buildSizedArtworkCacheKey(TmdbImageSize.w500, path);
+      final corrupt = Uint8List.fromList([1, 2, 3]);
+      final good = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6uoAAAAASUVORK5CYII=',
+      );
+      await cache.write(key, corrupt, quality: TmdbImageSize.w500.qualityRank);
+      await cache.write('unrelated', good);
+      var requests = 0;
+      var online = false;
+      final client = TmdbHttpClient(
+        config: const TmdbNetworkConfig(credential: 'v3_test'),
+        scheduler: PriorityHttpScheduler(maxRetries: 0),
+        httpClient: MockClient((_) async {
+          requests++;
+          return online
+              ? http.Response.bytes(good, 200)
+              : http.Response('not found', 404);
+        }),
+      );
+      addTearDown(client.close);
+      final service = TmdbService(httpClient: client, artworkCache: cache);
+      expect(
+        await service.fetchImageBytes(path, size: TmdbImageSize.w500),
+        corrupt,
+      );
+      expect(requests, 0);
+      await expectLater(
+        service.fetchImageBytes(
+          path,
+          size: TmdbImageSize.w500,
+          forceRefresh: true,
+        ),
+        throwsStateError,
+      );
+      expect(requests, greaterThan(0));
+      final failedRequests = requests;
+      online = true;
+      expect(
+        await service.fetchImageBytes(
+          path,
+          size: TmdbImageSize.w500,
+          forceRefresh: true,
+        ),
+        good,
+      );
+      expect(requests, greaterThan(failedRequests));
+      final refreshedRequests = requests;
+      expect(
+        await service.fetchImageBytes(path, size: TmdbImageSize.w500),
+        good,
+      );
+      expect(requests, refreshedRequests);
+      expect(await cache.read('unrelated'), good);
+    });
+  }
+  for (final path in [
+    '/candidate.jpg',
     'https://lain.bgm.tv/pic/cover/l/test.jpg',
     'https://assets.fanart.tv/fanart/tv/42/tvposter/test.jpg',
   ]) {

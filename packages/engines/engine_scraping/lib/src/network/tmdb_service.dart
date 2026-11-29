@@ -486,6 +486,7 @@ class TmdbService {
   }
 
   /// 按目标像素宽度或显式档位选择 TMDB 图片（或加载自定义 URL / 本地文件）拉取并写入隔离缓存。
+  /// 显式重试跳过远程缓存与失败后的旧缓存回退，本地自定义图片仍按原有路径读取。
   Future<Uint8List> fetchImageBytes(
     String imagePath, {
     TmdbImageSize? size,
@@ -493,6 +494,7 @@ class TmdbService {
     String? ownerWorkId,
     PhotoSubfolder? subfolder,
     RequestPriority priority = RequestPriority.interactive,
+    bool forceRefresh = false,
   }) async {
     final trimmed = imagePath.trim();
     if (trimmed.isEmpty) return Uint8List(0);
@@ -505,12 +507,14 @@ class TmdbService {
     // 1. 支持自定义 HTTP/HTTPS 图片链接（含官方域名 -> 备用图片镜像自动回退与非位图脏数据校验）
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       final cacheKey = 'url:$trimmed';
-      final cached = await _readRemoteArtworkCache(
-        requestCache,
-        cacheKey,
-        owner: ownerWorkId,
-        subfolder: subfolder,
-      );
+      final cached = forceRefresh
+          ? null
+          : await _readRemoteArtworkCache(
+              requestCache,
+              cacheKey,
+              owner: ownerWorkId,
+              subfolder: subfolder,
+            );
       if (cached != null &&
           !ImageHeaderParser.isObviouslyNonRasterPayload(cached)) {
         return cached;
@@ -570,13 +574,15 @@ class TmdbService {
     final normalizedPath = _normalizeTmdbRasterPath(rawNormalized);
     final cacheKey = buildSizedArtworkCacheKey(effectiveSize, normalizedPath);
 
-    final cached = await _readRemoteArtworkCache(
-      requestCache,
-      cacheKey,
-      minimumQuality: effectiveSize.qualityRank,
-      owner: ownerWorkId,
-      subfolder: subfolder,
-    );
+    final cached = forceRefresh
+        ? null
+        : await _readRemoteArtworkCache(
+            requestCache,
+            cacheKey,
+            minimumQuality: effectiveSize.qualityRank,
+            owner: ownerWorkId,
+            subfolder: subfolder,
+          );
     if (cached != null &&
         !ImageHeaderParser.isObviouslyNonRasterPayload(cached)) {
       return cached;
@@ -623,18 +629,20 @@ class TmdbService {
         lastError = e;
       }
     }
-    // 全部网络清晰度档位失败（如大图超时或临时离线）时，按清晰度从高到低回退读取已落盘的同源本地缓存图。
-    for (final tier in tiersToTry) {
-      final staleCached = await _readRemoteArtworkCache(
-        requestCache,
-        buildSizedArtworkCacheKey(tier, normalizedPath),
-        minimumQuality: 0,
-        owner: ownerWorkId,
-        subfolder: subfolder,
-      );
-      if (staleCached != null &&
-          !ImageHeaderParser.isObviouslyNonRasterPayload(staleCached)) {
-        return staleCached;
+    if (!forceRefresh) {
+      // 全部网络清晰度档位失败（如大图超时或临时离线）时，按清晰度从高到低回退读取已落盘的同源本地缓存图。
+      for (final tier in tiersToTry) {
+        final staleCached = await _readRemoteArtworkCache(
+          requestCache,
+          buildSizedArtworkCacheKey(tier, normalizedPath),
+          minimumQuality: 0,
+          owner: ownerWorkId,
+          subfolder: subfolder,
+        );
+        if (staleCached != null &&
+            !ImageHeaderParser.isObviouslyNonRasterPayload(staleCached)) {
+          return staleCached;
+        }
       }
     }
     throw lastError ?? StateError('图片加载失败');

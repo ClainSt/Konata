@@ -519,7 +519,7 @@ void main() {
       expect(find.text('外置播放器'), findsOneWidget);
       expect(find.text('面板_外观'), findsOneWidget);
 
-      // 2. Android 手机过滤 desktopOnly、一级仅见摘要、点击推入二级并可返回。
+      // 2. Android 手机过滤 desktopOnly、一级仅见入口名称、点击推入二级并可返回。
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       tester.view.physicalSize = const Size(390, 780);
       var detailVisible = false;
@@ -539,7 +539,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('外置播放器'), findsNothing);
       expect(find.text('面板_外观'), findsNothing);
-      expect(find.text('深色模式'), findsOneWidget);
+      expect(find.text('深色模式'), findsNothing);
+      expect(find.text('外观'), findsOneWidget);
+      expect(
+        tester
+            .widgetList<Semantics>(find.byType(Semantics))
+            .any((widget) => widget.properties.hint == '深色模式'),
+        isTrue,
+      );
 
       await tester.tap(
         find.byKey(const ValueKey('settings_category_appearance')),

@@ -188,4 +188,52 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('侧栏跟随父约束并仅扣除未消费的键盘占高', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(844, 390);
+    addTearDown(tester.view.reset);
+    final height = ValueNotifier<double>(390);
+    addTearDown(height.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KonataTheme.darkTheme(),
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              viewInsets: const EdgeInsets.only(bottom: 170),
+              padding: const EdgeInsets.only(top: 10, left: 22),
+            ),
+            child: Align(
+              alignment: Alignment.topRight,
+              child: ValueListenableBuilder<double>(
+                valueListenable: height,
+                builder: (_, h, _) => SizedBox(
+                  width: 320,
+                  height: h,
+                  child: KonataGlassSideSheet(
+                    title: '轨道选择',
+                    width: 420,
+                    bottomInset: 100,
+                    onClose: () {},
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final panel = find.byType(KonataGlassPanel);
+    final initial = tester.getRect(panel);
+    expect(initial.width, lessThanOrEqualTo(320));
+    expect(initial.bottom, lessThanOrEqualTo(220));
+    expect(initial.height, greaterThan(120));
+    height.value = 220;
+    await tester.pumpAndSettle();
+    expect(tester.getRect(panel), initial);
+    expect(tester.takeException(), isNull);
+  });
 }

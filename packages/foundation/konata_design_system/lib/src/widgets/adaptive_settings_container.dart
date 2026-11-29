@@ -32,7 +32,7 @@ class AdaptiveSettingsCategory<T> {
   /// 分类展示标题。
   final String title;
 
-  /// 手机一级分类页展示的简短状态摘要。
+  /// 可选的无障碍说明，不在一级分类列表重复显示。
   final String summary;
 
   /// 分类面板内容构建器。
@@ -154,7 +154,7 @@ class _AdaptiveSettingsContainerState<T>
                       selected: selected.value,
                       onTap: _open,
                       bottomClearance: widget.bottomClearance,
-                      summaries: true,
+                      opensDetailRoute: true,
                     )
                   : _SettingsColumns<T>(
                       categories: categories,
@@ -319,14 +319,14 @@ class _SettingsCategories<T> extends StatefulWidget {
     required this.selected,
     required this.onTap,
     required this.bottomClearance,
-    this.summaries = false,
+    this.opensDetailRoute = false,
   });
 
   final List<AdaptiveSettingsCategory<T>> categories;
   final T selected;
   final ValueChanged<AdaptiveSettingsCategory<T>> onTap;
   final double bottomClearance;
-  final bool summaries;
+  final bool opensDetailRoute;
 
   @override
   State<_SettingsCategories<T>> createState() => _SettingsCategoriesState<T>();
@@ -354,10 +354,10 @@ class _SettingsCategoriesState<T> extends State<_SettingsCategories<T>> {
           for (final c in widget.categories)
             DecoratedBox(
               decoration: BoxDecoration(
-                color: !widget.summaries && c.value == widget.selected
+                color: !widget.opensDetailRoute && c.value == widget.selected
                     ? null
                     : Colors.transparent,
-                gradient: !widget.summaries && c.value == widget.selected
+                gradient: !widget.opensDetailRoute && c.value == widget.selected
                     ? KonataTheme.opticalSheenGradient(
                         context.palette,
                         baseColor: context.palette.softFill,
@@ -366,22 +366,26 @@ class _SettingsCategoriesState<T> extends State<_SettingsCategories<T>> {
                 borderRadius: BorderRadius.circular(
                   KonataAdaptiveTokens.settingsRadius,
                 ),
-                border: !widget.summaries && c.value == widget.selected
+                border: !widget.opensDetailRoute && c.value == widget.selected
                     ? Border.all(color: context.palette.hairline, width: 0.9)
                     : null,
               ),
-              child: KonataListTile(
-                key: ValueKey('settings_category_${c.value}'),
-                title: c.title,
-                subtitle: widget.summaries ? c.summary : null,
-                leading: Icon(c.icon, color: context.palette.textSecondary),
-                trailing: widget.summaries
-                    ? Icon(
-                        Icons.chevron_right_rounded,
-                        color: context.palette.textSecondary,
-                      )
+              child: Semantics(
+                hint: c.summary.isNotEmpty && c.summary != c.title
+                    ? c.summary
                     : null,
-                onTap: () => widget.onTap(c),
+                child: KonataListTile(
+                  key: ValueKey('settings_category_${c.value}'),
+                  title: c.title,
+                  leading: Icon(c.icon, color: context.palette.textSecondary),
+                  trailing: widget.opensDetailRoute
+                      ? Icon(
+                          Icons.chevron_right_rounded,
+                          color: context.palette.textSecondary,
+                        )
+                      : null,
+                  onTap: () => widget.onTap(c),
+                ),
               ),
             ),
         ],

@@ -136,29 +136,55 @@ class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
   }
 
   @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final screen = MediaQuery.sizeOf(context);
-    final safe = MediaQuery.paddingOf(context);
-    final isAndroid = KonataAdaptiveTokens.isAndroid;
-    final isShort = screen.height < KonataAdaptiveTokens.shortViewportHeight;
+  Widget build(BuildContext context) => LayoutBuilder(builder: _buildSheet);
 
-    final rightInset = math.max(12.0, safe.right + 12.0);
+  Widget _buildSheet(BuildContext context, BoxConstraints constraints) {
+    final p = context.palette;
+    final media = MediaQuery.of(context);
+    final safe = media.padding;
+    final isAndroid = KonataAdaptiveTokens.isAndroid;
+    // 父级已缩去键盘时不重复扣减；全屏舞台不缩放时主动避让键盘。
+    final width = constraints.hasBoundedWidth
+        ? constraints.maxWidth
+        : media.size.width;
+    final height = constraints.hasBoundedHeight
+        ? constraints.maxHeight
+        : media.size.height;
+    final availableHeight = math.max(
+      0.0,
+      math.min(height, media.size.height - media.viewInsets.bottom),
+    );
+    final keyboardOverlap = height - availableHeight;
+    final isShort = availableHeight < KonataAdaptiveTokens.shortViewportHeight;
+    final rightInset = math.min(
+      math.max(isAndroid ? 12.0 : 16.0, safe.right + 12.0),
+      width / 4,
+    );
+    final leftInset = math.min(safe.left + 12.0, width / 4);
     final effectiveWidth = math.min(
       widget.width,
-      math.max(240.0, screen.width - safe.left - rightInset - 12.0),
+      math.max(0.0, width - leftInset - rightInset),
     );
-    final topInset = isAndroid
-        ? (isShort
-              ? math.max(8.0, safe.top + 8.0)
-              : math.max(
-                  KonataAdaptiveTokens.tabletTopSafeMin,
-                  safe.top + 12.0,
-                ))
-        : 56.0;
-    final bottomInset = isAndroid && isShort
-        ? math.max(8.0, safe.bottom + 8.0)
+    final desiredTop = isShort
+        ? math.max(8.0, safe.top + 8.0)
+        : isAndroid
+        ? math.max(KonataAdaptiveTokens.tabletTopSafeMin, safe.top + 12.0)
+        : math.max(56.0, safe.top + 12.0);
+    // 内容区不足时先让出宿主播控避让距离，再压缩外围留白。
+    final topInset = math.min(
+      desiredTop,
+      math.max(0.0, availableHeight - 96.0),
+    );
+    final minimumBottom = math.max(8.0, safe.bottom + 8.0);
+    final desiredBottom = media.viewInsets.bottom > 0
+        ? minimumBottom
         : math.max(safe.bottom + 12.0, widget.bottomInset);
+    final bottomInset =
+        keyboardOverlap +
+        math.min(
+          desiredBottom,
+          math.max(0.0, availableHeight - topInset - 96.0),
+        );
 
     final barrierColor = KonataTheme.glassSideSheetBarrier(p.isDark);
 
@@ -175,7 +201,7 @@ class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
         ),
         Positioned(
           top: topInset,
-          right: isAndroid ? rightInset : 16,
+          right: rightInset,
           bottom: bottomInset,
           width: effectiveWidth,
           child: ValueListenableBuilder<double>(

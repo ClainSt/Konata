@@ -1361,8 +1361,18 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     expect(find.byType(ImageFiltered), findsWidgets);
 
     // 3. 宽屏底部呈现超轻烟熏玻璃顶边发光进度胶囊，右侧一键切换歌词/队列。
+    final glassFinder = find.byKey(
+      const ValueKey('salt_smoke_playback_capsule'),
+    );
+    expect(glassFinder, findsOneWidget);
+    final glass = tester.widget<KonataGlassCapsule>(glassFinder);
+    expect(glass.backdropFilter, KonataTheme.blurFilterOverlay);
+    expect(glass.showBorder, isTrue);
     expect(
-      find.byKey(const ValueKey('salt_smoke_playback_capsule')),
+      find.descendant(
+        of: glassFinder,
+        matching: find.byType(KonataAdaptiveBackdropBlur),
+      ),
       findsOneWidget,
     );
     expect(

@@ -514,92 +514,80 @@ class AudioPlaybackCapsule extends StatelessWidget {
     if (compact) {
       return Theme(
         data: KonataTheme.darkTheme(),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: KonataAdaptiveBackdropBlur(
-            filter: KonataTheme.blurFilterOverlay,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.085),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+        child: KonataGlassCapsule(
+          key: const ValueKey('audio_compact_glass_capsule'),
+          radius: 24,
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
+          backdropFilter: KonataTheme.blurFilterOverlay,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AudioLeafDurationScrubber(
+                positionListenable: controller.positionListenable,
+                durationListenable: controller.durationListenable,
+                onSeekTo: controller.seekToTrackPosition,
+                compact: true,
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
-                  AudioLeafDurationScrubber(
-                    positionListenable: controller.positionListenable,
-                    durationListenable: controller.durationListenable,
-                    onSeekTo: controller.seekToTrackPosition,
-                    compact: true,
+                  KonataCapsuleIconButton(
+                    icon: loopIcon,
+                    tooltip: loopTooltip,
+                    color: Colors.white.withValues(
+                      alpha: loopActive ? 0.96 : 0.68,
+                    ),
+                    showHoverBackground: false,
+                    onTap: controller.cycleLoopMode,
+                    size: 18,
+                    fixedSize: 34.0,
                   ),
-                  const SizedBox(height: 6),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      KonataCapsuleIconButton(
-                        icon: loopIcon,
-                        tooltip: loopTooltip,
-                        color: Colors.white.withValues(
-                          alpha: loopActive ? 0.96 : 0.68,
-                        ),
-                        showHoverBackground: false,
-                        onTap: controller.cycleLoopMode,
-                        size: 18,
-                        fixedSize: 34.0,
-                      ),
-                      KonataCapsuleIconButton(
-                        icon: Icons.skip_previous_rounded,
-                        tooltip: '上一曲',
-                        color: Colors.white.withValues(alpha: 0.92),
-                        onTap: () => unawaited(controller.previous()),
-                        size: 24,
-                        fixedSize: 40.0,
-                      ),
-                      ValueListenableBuilder<bool>(
-                        valueListenable: controller.playingListenable,
-                        builder: (context, playing, _) =>
-                            KonataCapsuleIconButton(
-                              key: const ValueKey(
-                                'audio_compact_play_pause_button',
-                              ),
-                              icon: playing
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              tooltip: playing ? '暂停' : '继续播放',
-                              color: Colors.white,
-                              fixedSize: 46,
-                              size: 26,
-                              showHoverBackground: false,
-                              onTap: () =>
-                                  unawaited(controller.togglePlayPause()),
-                            ),
-                      ),
-                      KonataCapsuleIconButton(
-                        icon: Icons.skip_next_rounded,
-                        tooltip: '下一曲',
-                        color: Colors.white.withValues(alpha: 0.92),
-                        onTap: () => unawaited(controller.next(manual: true)),
-                        size: 24,
-                        fixedSize: 40.0,
-                      ),
-                      KonataCapsuleIconButton(
-                        icon: isQueueOpen
-                            ? Icons.lyrics_outlined
-                            : Icons.queue_music_rounded,
-                        tooltip: isQueueOpen ? '歌词' : '播放队列',
-                        color: Colors.white.withValues(alpha: 0.84),
-                        showHoverBackground: false,
-                        onTap: onToggleQueue,
-                        size: 18,
-                        fixedSize: 34.0,
-                      ),
-                    ],
+                  KonataCapsuleIconButton(
+                    icon: Icons.skip_previous_rounded,
+                    tooltip: '上一曲',
+                    color: Colors.white.withValues(alpha: 0.92),
+                    onTap: () => unawaited(controller.previous()),
+                    size: 24,
+                    fixedSize: 40.0,
+                  ),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: controller.playingListenable,
+                    builder: (context, playing, _) => KonataCapsuleIconButton(
+                      key: const ValueKey('audio_compact_play_pause_button'),
+                      icon: playing
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      tooltip: playing ? '暂停' : '继续播放',
+                      color: Colors.white,
+                      fixedSize: 46,
+                      size: 26,
+                      showHoverBackground: false,
+                      onTap: () => unawaited(controller.togglePlayPause()),
+                    ),
+                  ),
+                  KonataCapsuleIconButton(
+                    icon: Icons.skip_next_rounded,
+                    tooltip: '下一曲',
+                    color: Colors.white.withValues(alpha: 0.92),
+                    onTap: () => unawaited(controller.next(manual: true)),
+                    size: 24,
+                    fixedSize: 40.0,
+                  ),
+                  KonataCapsuleIconButton(
+                    icon: isQueueOpen
+                        ? Icons.lyrics_outlined
+                        : Icons.queue_music_rounded,
+                    tooltip: isQueueOpen ? '歌词' : '播放队列',
+                    color: Colors.white.withValues(alpha: 0.84),
+                    showHoverBackground: false,
+                    onTap: onToggleQueue,
+                    size: 18,
+                    fixedSize: 34.0,
                   ),
                 ],
               ),
-            ),
+            ],
           ),
         ),
       );
@@ -617,247 +605,205 @@ class AudioPlaybackCapsule extends StatelessWidget {
           final showSpecPill =
               maxW >= 680.0 && snapshot.formattedAudioSpec.isNotEmpty;
 
-          return Container(
+          return KonataGlassCapsule(
             key: const ValueKey('salt_smoke_playback_capsule'),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(999),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.34),
-                  blurRadius: 34,
-                  offset: const Offset(0, 14),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: KonataAdaptiveBackdropBlur(
-                filter: KonataTheme.blurFilterOverlay,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.30),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.14),
-                      width: 1.0,
-                    ),
-                  ),
-                  child: Stack(
+            radius: 999,
+            showShadow: true,
+            backdropFilter: KonataTheme.blurFilterOverlay,
+            child: Stack(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 18, 10),
+                  child: Row(
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 10, 18, 10),
-                        child: Row(
+                      // 左侧：精简曲名 + 叶子实时进度时钟。
+                      Expanded(
+                        flex: 3,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // 左侧：精简曲名 + 叶子实时进度时钟。
-                            Expanded(
-                              flex: 3,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    currentTitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.94,
-                                      ),
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  _LeafCapsuleClock(
-                                    positionListenable:
-                                        controller.positionListenable,
-                                    durationListenable:
-                                        controller.durationListenable,
-                                  ),
-                                ],
+                            Text(
+                              currentTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.94),
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                            const SizedBox(width: 12),
-                            // 居中：无框播控簇（播放模式、上一曲、播放/暂停、下一曲）。
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                KonataCapsuleIconButton(
-                                  icon: loopIcon,
-                                  tooltip: loopTooltip,
-                                  color: Colors.white.withValues(
-                                    alpha: loopActive ? 0.96 : 0.68,
-                                  ),
-                                  showHoverBackground: false,
-                                  onTap: controller.cycleLoopMode,
-                                  size: 18,
-                                  fixedSize: 34.0,
-                                ),
-                                const SizedBox(width: 4),
-                                KonataCapsuleIconButton(
-                                  icon: Icons.skip_previous_rounded,
-                                  tooltip: '上一曲',
-                                  color: Colors.white.withValues(alpha: 0.92),
-                                  onTap: () => unawaited(controller.previous()),
-                                  size: 22,
-                                  fixedSize: 38.0,
-                                ),
-                                const SizedBox(width: 6),
-                                ValueListenableBuilder<bool>(
-                                  valueListenable: controller.playingListenable,
-                                  builder: (context, playing, _) =>
-                                      KonataCapsuleIconButton(
-                                        key: const ValueKey(
-                                          'audio_desktop_play_pause_button',
-                                        ),
-                                        showHoverBackground: false,
-                                        icon: playing
-                                            ? Icons.pause_rounded
-                                            : Icons.play_arrow_rounded,
-                                        tooltip: playing ? '暂停' : '播放',
-                                        color: Colors.white,
-                                        fixedSize: 40,
-                                        size: 24,
-                                        onTap: () => unawaited(
-                                          controller.togglePlayPause(),
-                                        ),
-                                      ),
-                                ),
-                                const SizedBox(width: 6),
-                                KonataCapsuleIconButton(
-                                  icon: Icons.skip_next_rounded,
-                                  tooltip: '下一曲',
-                                  color: Colors.white.withValues(alpha: 0.92),
-                                  onTap: () =>
-                                      unawaited(controller.next(manual: true)),
-                                  size: 22,
-                                  fixedSize: 38.0,
-                                ),
-                                KonataCapsuleIconButton(
-                                  key: const ValueKey(
-                                    'audio_desktop_queue_button',
-                                  ),
-                                  icon: isQueueOpen
-                                      ? Icons.lyrics_outlined
-                                      : Icons.queue_music_rounded,
-                                  tooltip: isQueueOpen ? '歌词' : '播放队列',
-                                  color: Colors.white,
-                                  fixedSize: 34,
-                                  size: 19,
-                                  showHoverBackground: false,
-                                  onTap: onToggleQueue,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(width: 12),
-                            // 右侧：音频规格、扩展侧栏按钮与音量滑块。
-                            Expanded(
-                              flex: 3,
-                              child: Align(
-                                alignment: Alignment.centerRight,
-                                child: SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      for (final panel in quickSidePanels) ...[
-                                        KonataCapsuleIconButton(
-                                          icon: KonataIconRegistry.resolve(
-                                            panel.iconKey,
-                                          ),
-                                          tooltip: panel.label,
-                                          color: Colors.white.withValues(
-                                            alpha: 0.86,
-                                          ),
-                                          highlighted:
-                                              activeSidePanelId == panel.id,
-                                          size: 18,
-                                          fixedSize: 34.0,
-                                          onTap: () => onOpenSidePanel(panel),
-                                        ),
-                                        const SizedBox(width: 4),
-                                      ],
-                                      if (showSpecPill) ...[
-                                        KonataSpecBadge(
-                                          key: const ValueKey(
-                                            'audio_format_badge',
-                                          ),
-                                          label: snapshot.formattedAudioSpec,
-                                          highlighted: snapshot
-                                              .audiophilePlan
-                                              .safetyLimiterEngaged,
-                                          darkOverlay: true,
-                                        ),
-                                        const SizedBox(width: 8),
-                                      ],
-                                      if (onRelayToDesktop != null) ...[
-                                        KonataCapsuleIconButton(
-                                          icon: Icons.open_in_new_rounded,
-                                          tooltip: '外部播放器',
-                                          color: Colors.white.withValues(
-                                            alpha: 0.82,
-                                          ),
-                                          size: 18,
-                                          fixedSize: 34.0,
-                                          onTap: onRelayToDesktop,
-                                        ),
-                                        const SizedBox(width: 4),
-                                      ],
-                                      if (onToggleDesktopMini != null) ...[
-                                        KonataCapsuleIconButton(
-                                          icon: snapshot.layoutDesktopMiniWindow
-                                              ? Icons.open_in_full_rounded
-                                              : Icons
-                                                    .picture_in_picture_alt_rounded,
-                                          tooltip:
-                                              snapshot.layoutDesktopMiniWindow
-                                              ? '恢复窗口'
-                                              : '桌面小窗',
-                                          color: Colors.white.withValues(
-                                            alpha: 0.82,
-                                          ),
-                                          highlighted:
-                                              snapshot.layoutDesktopMiniWindow,
-                                          size: 18,
-                                          fixedSize: 34.0,
-                                          onTap: onToggleDesktopMini,
-                                        ),
-                                        const SizedBox(width: 4),
-                                      ],
-                                      if (showVolume)
-                                        KonataVolumeControl(
-                                          volume: snapshot.volume / 100.0,
-                                          isMuted: snapshot.isMuted,
-                                          onVolumeChanged: (v) => unawaited(
-                                            controller.setVolume(v * 100.0),
-                                          ),
-                                          onToggleMute: () => unawaited(
-                                            controller.toggleMute(),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ),
+                            const SizedBox(height: 2),
+                            _LeafCapsuleClock(
+                              positionListenable: controller.positionListenable,
+                              durationListenable: controller.durationListenable,
                             ),
                           ],
                         ),
                       ),
-                      // 顶边细白发光进度线。
-                      Positioned(
-                        left: 30,
-                        right: 30,
-                        top: 0,
-                        child: _TopEdgeGlowProgressBar(
-                          positionListenable: controller.positionListenable,
-                          durationListenable: controller.durationListenable,
-                          onSeekTo: controller.seekToTrackPosition,
+                      const SizedBox(width: 12),
+                      // 居中：无框播控簇（播放模式、上一曲、播放/暂停、下一曲）。
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          KonataCapsuleIconButton(
+                            icon: loopIcon,
+                            tooltip: loopTooltip,
+                            color: Colors.white.withValues(
+                              alpha: loopActive ? 0.96 : 0.68,
+                            ),
+                            showHoverBackground: false,
+                            onTap: controller.cycleLoopMode,
+                            size: 18,
+                            fixedSize: 34.0,
+                          ),
+                          const SizedBox(width: 4),
+                          KonataCapsuleIconButton(
+                            icon: Icons.skip_previous_rounded,
+                            tooltip: '上一曲',
+                            color: Colors.white.withValues(alpha: 0.92),
+                            onTap: () => unawaited(controller.previous()),
+                            size: 22,
+                            fixedSize: 38.0,
+                          ),
+                          const SizedBox(width: 6),
+                          ValueListenableBuilder<bool>(
+                            valueListenable: controller.playingListenable,
+                            builder: (context, playing, _) =>
+                                KonataCapsuleIconButton(
+                                  key: const ValueKey(
+                                    'audio_desktop_play_pause_button',
+                                  ),
+                                  showHoverBackground: false,
+                                  icon: playing
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  tooltip: playing ? '暂停' : '播放',
+                                  color: Colors.white,
+                                  fixedSize: 40,
+                                  size: 24,
+                                  onTap: () =>
+                                      unawaited(controller.togglePlayPause()),
+                                ),
+                          ),
+                          const SizedBox(width: 6),
+                          KonataCapsuleIconButton(
+                            icon: Icons.skip_next_rounded,
+                            tooltip: '下一曲',
+                            color: Colors.white.withValues(alpha: 0.92),
+                            onTap: () =>
+                                unawaited(controller.next(manual: true)),
+                            size: 22,
+                            fixedSize: 38.0,
+                          ),
+                          KonataCapsuleIconButton(
+                            key: const ValueKey('audio_desktop_queue_button'),
+                            icon: isQueueOpen
+                                ? Icons.lyrics_outlined
+                                : Icons.queue_music_rounded,
+                            tooltip: isQueueOpen ? '歌词' : '播放队列',
+                            color: Colors.white,
+                            fixedSize: 34,
+                            size: 19,
+                            showHoverBackground: false,
+                            onTap: onToggleQueue,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(width: 12),
+                      // 右侧：音频规格、扩展侧栏按钮与音量滑块。
+                      Expanded(
+                        flex: 3,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (final panel in quickSidePanels) ...[
+                                  KonataCapsuleIconButton(
+                                    icon: KonataIconRegistry.resolve(
+                                      panel.iconKey,
+                                    ),
+                                    tooltip: panel.label,
+                                    color: Colors.white.withValues(alpha: 0.86),
+                                    highlighted: activeSidePanelId == panel.id,
+                                    size: 18,
+                                    fixedSize: 34.0,
+                                    onTap: () => onOpenSidePanel(panel),
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                                if (showSpecPill) ...[
+                                  KonataSpecBadge(
+                                    key: const ValueKey('audio_format_badge'),
+                                    label: snapshot.formattedAudioSpec,
+                                    highlighted: snapshot
+                                        .audiophilePlan
+                                        .safetyLimiterEngaged,
+                                    darkOverlay: true,
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                if (onRelayToDesktop != null) ...[
+                                  KonataCapsuleIconButton(
+                                    icon: Icons.open_in_new_rounded,
+                                    tooltip: '外部播放器',
+                                    color: Colors.white.withValues(alpha: 0.82),
+                                    size: 18,
+                                    fixedSize: 34.0,
+                                    onTap: onRelayToDesktop,
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                                if (onToggleDesktopMini != null) ...[
+                                  KonataCapsuleIconButton(
+                                    icon: snapshot.layoutDesktopMiniWindow
+                                        ? Icons.open_in_full_rounded
+                                        : Icons.picture_in_picture_alt_rounded,
+                                    tooltip: snapshot.layoutDesktopMiniWindow
+                                        ? '恢复窗口'
+                                        : '桌面小窗',
+                                    color: Colors.white.withValues(alpha: 0.82),
+                                    highlighted:
+                                        snapshot.layoutDesktopMiniWindow,
+                                    size: 18,
+                                    fixedSize: 34.0,
+                                    onTap: onToggleDesktopMini,
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                                if (showVolume)
+                                  KonataVolumeControl(
+                                    volume: snapshot.volume / 100.0,
+                                    isMuted: snapshot.isMuted,
+                                    onVolumeChanged: (v) => unawaited(
+                                      controller.setVolume(v * 100.0),
+                                    ),
+                                    onToggleMute: () =>
+                                        unawaited(controller.toggleMute()),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
+                // 顶边细白发光进度线。
+                Positioned(
+                  left: 30,
+                  right: 30,
+                  top: 0,
+                  child: _TopEdgeGlowProgressBar(
+                    positionListenable: controller.positionListenable,
+                    durationListenable: controller.durationListenable,
+                    onSeekTo: controller.seekToTrackPosition,
+                  ),
+                ),
+              ],
             ),
           );
         },

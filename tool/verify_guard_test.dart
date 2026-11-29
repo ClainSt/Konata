@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -199,6 +200,95 @@ import 'package:feature_b/feature_b.dart';
       'part of probe; class Item {}',
     );
     expect(await runArchitectureGuard(root), 0);
+  });
+
+  group('车道白名单 Git 路径与失败关闭', () {
+    void git(List<String> args) {
+      final result = Process.runSync('git', args, workingDirectory: root.path);
+      expect(result.exitCode, 0, reason: result.stderr.toString());
+    }
+
+    void policy(Object allow, {String base = 'main'}) {
+      write(
+        '.git/konata-lane.json',
+        jsonEncode({'base': base, 'allow': allow}),
+      );
+    }
+
+    void commit(String message) {
+      git([
+        '-c',
+        'user.name=Konata Fixture',
+        '-c',
+        'user.email=fixture@example.invalid',
+        'commit',
+        '-m',
+        message,
+      ]);
+    }
+
+    setUp(() {
+      write('protected.txt', 'fixture');
+      write('tool/anchor.txt', 'fixture');
+      git(['init', '--initial-branch=main']);
+      git(['add', '--all']);
+      commit('fixture baseline');
+      git(['checkout', '-b', 'lane/fixture']);
+      policy(['tool/allowed.txt']);
+    });
+
+    test('拒绝暂存区重命名删除未授权旧路径', () async {
+      git(['mv', '--', 'protected.txt', 'tool/allowed.txt']);
+      expect(await runArchitectureGuard(root), 1);
+    });
+
+    test('拒绝已提交重命名删除未授权旧路径', () async {
+      git(['mv', '--', 'protected.txt', 'tool/allowed.txt']);
+      commit('fixture rename');
+      expect(await runArchitectureGuard(root), 1);
+    });
+
+    test('拒绝分离 HEAD 中已提交的越界修改', () async {
+      git(['checkout', '--detach', 'main']);
+      write('protected.txt', 'changed');
+      git(['add', '--', 'protected.txt']);
+      commit('fixture detached change');
+      expect(await runArchitectureGuard(root), 1);
+    });
+
+    test('允许精确授权的中文与空格文件路径', () async {
+      policy(['tool/空 格.txt']);
+      write('tool/空 格.txt', 'fixture');
+      expect(await runArchitectureGuard(root), 0);
+    });
+
+    test('拒绝无效基准引用而非静默跳过提交差异', () async {
+      policy(['tool/allowed.txt'], base: 'missing-fixture-ref');
+      expect(await runArchitectureGuard(root), 1);
+    });
+
+    test('拒绝空白名单而非默认放行', () async {
+      policy([]);
+      expect(await runArchitectureGuard(root), 1);
+    });
+
+    test('拒绝非字符串白名单项', () async {
+      policy([42]);
+      expect(await runArchitectureGuard(root), 1);
+    });
+
+    test('Git 状态查询失败时拒绝开放', () async {
+      write('.git/index', 'invalid fixture index');
+      expect(await runArchitectureGuard(root), 1);
+    });
+
+    test('允许精确授权路径的暂存及提交变更', () async {
+      write('tool/allowed.txt', 'fixture');
+      git(['add', '--', 'tool/allowed.txt']);
+      expect(await runArchitectureGuard(root), 0);
+      commit('fixture allowed');
+      expect(await runArchitectureGuard(root), 0);
+    });
   });
 
   test('拒绝依赖覆盖中的代码生成器', () async {

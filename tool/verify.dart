@@ -432,11 +432,19 @@ Future<void> _validateLaneWhitelist(
   Directory repoRoot,
   List<String> errors,
 ) async {
-  final gitDirRes = await Process.run('git', [
-    'rev-parse',
-    '--git-dir',
-  ], workingDirectory: repoRoot.path);
-  if (gitDirRes.exitCode != 0) return;
+  final gitDirRes = await Process.run(
+    'git',
+    ['rev-parse', '--git-dir'],
+    workingDirectory: repoRoot.path,
+    stdoutEncoding: utf8,
+  );
+  if (gitDirRes.exitCode != 0) {
+    if (FileSystemEntity.typeSync(_join(repoRoot.path, '.git')) !=
+        FileSystemEntityType.notFound) {
+      errors.add('无法定位当前 Git 工作树，拒绝跳过车道校验');
+    }
+    return;
+  }
 
   final rawGitDir = (gitDirRes.stdout as String).trim();
   final gitDir = Directory(rawGitDir).isAbsolute
@@ -445,27 +453,48 @@ Future<void> _validateLaneWhitelist(
   final laneFile = File(_join(gitDir.path, 'konata-lane.json'));
   if (!laneFile.existsSync()) return;
 
-  final decoded = jsonDecode(laneFile.readAsStringSync());
-  if (decoded is! Map<String, dynamic>) {
-    errors.add('车道白名单文件格式无效：${laneFile.path}');
-    return;
-  }
-  final allowList = (decoded['allow'] as List<dynamic>? ?? const [])
-      .map((item) => item.toString().replaceAll('\\', '/').trim())
-      .where((item) => item.isNotEmpty)
-      .toList();
-  if (allowList.isEmpty) return;
-
-  final baseRef = (decoded['base'] as String?)?.trim() ?? 'main';
-  final changedFiles = await _collectChangedPaths(repoRoot, baseRef: baseRef);
-  for (final path in changedFiles) {
-    final allowed = allowList.any((prefix) {
-      final normalized = prefix.endsWith('/') ? prefix : '$prefix/';
-      return path == prefix || path.startsWith(normalized);
-    });
-    if (!allowed) {
-      errors.add('车道白名单越界修改：$path（当前车道仅授权：${allowList.join(', ')}）');
+  try {
+    final decoded = jsonDecode(laneFile.readAsStringSync());
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('白名单必须是映射');
     }
+    final rawAllow = decoded['allow'];
+    if (rawAllow is! List ||
+        rawAllow.isEmpty ||
+        rawAllow.any((item) => item is! String)) {
+      throw const FormatException('白名单必须是非空路径字符串列表');
+    }
+    final allowList = <String>[];
+    for (final item in rawAllow.cast<String>()) {
+      final normalized = item
+          .replaceAll('\\', '/')
+          .replaceFirst(RegExp(r'/$'), '');
+      if (normalized.isEmpty ||
+          normalized.contains(':') ||
+          normalized
+              .split('/')
+              .any(
+                (segment) =>
+                    segment.isEmpty || segment == '.' || segment == '..',
+              )) {
+        throw const FormatException('白名单包含非法相对路径');
+      }
+      allowList.add(normalized);
+    }
+    final baseRef = decoded['base'];
+    if (baseRef is! String || baseRef.trim().isEmpty) {
+      throw const FormatException('白名单缺少有效基准引用');
+    }
+    final changedFiles = await _collectChangedPaths(repoRoot, baseRef: baseRef);
+    for (final path in changedFiles) {
+      if (!allowList.any(
+        (prefix) => path == prefix || path.startsWith('$prefix/'),
+      )) {
+        errors.add('车道白名单越界修改：$path（当前车道仅授权：${allowList.join(', ')}）');
+      }
+    }
+  } catch (error) {
+    errors.add('无法验证车道白名单：$error');
   }
 }
 
@@ -475,7 +504,13 @@ Future<int> _runChanged(Directory repoRoot) async {
   if (guardCode != 0) return guardCode;
 
   final packages = _discoverWorkspacePackages(repoRoot);
-  final changedFiles = await _collectChangedPaths(repoRoot, baseRef: 'main');
+  final Set<String> changedFiles;
+  try {
+    changedFiles = await _collectChangedPaths(repoRoot, baseRef: 'main');
+  } catch (error) {
+    stderr.writeln('无法确定增量验证范围：$error');
+    return 1;
+  }
   if (changedFiles.isEmpty) {
     stdout.writeln('✅ [增量验证 (changed)] 未检测到待验证改动文件。');
     return 0;
@@ -483,11 +518,17 @@ Future<int> _runChanged(Directory repoRoot) async {
 
   final affected = <String>{};
   var rootConfigTouched = false;
+  var toolTouched = false;
   for (final rel in changedFiles) {
-    if (rel == 'pubspec.yaml' || rel == 'analysis_options.yaml') {
+    if (const {
+      'pubspec.yaml',
+      'pubspec.lock',
+      'pubspec_overrides.yaml',
+      'analysis_options.yaml',
+    }.contains(rel)) {
       rootConfigTouched = true;
-      break;
     }
+    if (rel.startsWith('tool/')) toolTouched = true;
     for (final pkg in packages) {
       if (rel == pkg.relPath || rel.startsWith('${pkg.relPath}/')) {
         affected.add(pkg.name);
@@ -507,7 +548,8 @@ Future<int> _runChanged(Directory repoRoot) async {
     }
   }
 
-  if (affected.isEmpty) {
+  final verifyTools = rootConfigTouched || toolTouched;
+  if (affected.isEmpty && !verifyTools) {
     stdout.writeln('✅ [增量验证 (changed)] 仅改动非工作区包文件，边界守门已通过。');
     return 0;
   }
@@ -519,13 +561,16 @@ Future<int> _runChanged(Directory repoRoot) async {
     '==> [增量验证 (changed)] 受影响包：${targetPackages.map((p) => p.name).join(', ')}',
   );
 
-  final analyzeCode = await _runAnalyze(
-    repoRoot,
-    targetPackages.map((p) => p.relPath).toList(),
-  );
+  final analyzeCode = await _runAnalyze(repoRoot, [
+    ...targetPackages.map((p) => p.relPath),
+    if (verifyTools) 'tool',
+  ]);
   if (analyzeCode != 0) return analyzeCode;
 
-  return _runTest(repoRoot, targetPackages.map((p) => p.relPath).toList());
+  return _runTest(repoRoot, [
+    ...targetPackages.map((p) => p.relPath),
+    if (verifyTools) 'tool/verify_guard_test.dart',
+  ]);
 }
 
 /// 执行静态分析（统一使用同 SDK 下 `dart analyze`，90 秒超时）。
@@ -547,15 +592,16 @@ Future<int> _runAnalyze(Directory repoRoot, List<String> targets) async {
 Future<int> _runTest(Directory repoRoot, List<String> targets) async {
   final packages = _discoverWorkspacePackages(repoRoot);
   final dartBin = Platform.resolvedExecutable;
-  final flutterBin = _resolveFlutterExecutable();
-  if (flutterBin == null) {
-    stderr.writeln('错误：无法定位与当前 Dart 运行时同源的 flutter 可执行文件。');
-    return 1;
-  }
-
-  final invocations = <({_WorkspacePackage pkg, List<String> extraArgs})>[];
-
-  if (targets.isEmpty) {
+  final normalizedTargets = targets
+      .map(
+        (target) =>
+            target.replaceAll('\\', '/').replaceFirst(RegExp(r'^\./'), ''),
+      )
+      .toList();
+  bool isGuardTarget(String path) =>
+      path == 'tool' || path == 'tool/verify_guard_test.dart';
+  final runGuardTests = targets.isEmpty || normalizedTargets.any(isGuardTarget);
+  if (runGuardTests) {
     final guardTestCode = await _runProcessStep(
       executable: dartBin,
       arguments: ['test', 'tool/verify_guard_test.dart'],
@@ -564,19 +610,22 @@ Future<int> _runTest(Directory repoRoot, List<String> targets) async {
       timeout: const Duration(seconds: 90),
     );
     if (guardTestCode != 0) return guardTestCode;
+  }
+
+  final invocations = <({_WorkspacePackage pkg, List<String> extraArgs})>[];
+
+  if (targets.isEmpty) {
     for (final pkg in packages) {
       if (Directory(_join(pkg.absPath, 'test')).existsSync()) {
         invocations.add((pkg: pkg, extraArgs: const []));
       }
     }
   } else {
-    for (final rawTarget in targets) {
-      final normalized = rawTarget
-          .replaceAll('\\', '/')
-          .replaceFirst(RegExp(r'^\./'), '');
+    for (final normalized in normalizedTargets) {
+      if (isGuardTarget(normalized)) continue;
       final matched = _matchPackageForTarget(packages, normalized);
       if (matched == null) {
-        stderr.writeln('错误：无法将测试目标 `$rawTarget` 归属到任何工作区包。');
+        stderr.writeln('错误：无法将测试目标 `$normalized` 归属到任何工作区包。');
         return 64;
       }
       if (normalized == matched.relPath || normalized == matched.name) {
@@ -593,13 +642,20 @@ Future<int> _runTest(Directory repoRoot, List<String> targets) async {
   }
 
   if (invocations.isEmpty) {
-    stdout.writeln('提示：当前工作区尚无包含 `test/` 目录的目标包，跳过测试执行。');
+    if (!runGuardTests) {
+      stdout.writeln('提示：当前工作区尚无包含 `test/` 目录的目标包，跳过测试执行。');
+    }
     return 0;
   }
 
+  final flutterBin = _resolveFlutterExecutable();
+  if (flutterBin == null && invocations.any((item) => item.pkg.usesFlutter)) {
+    stderr.writeln('错误：无法定位与当前 Dart 运行时同源的 flutter 可执行文件。');
+    return 1;
+  }
   for (final item in invocations) {
     final useFlutter = item.pkg.usesFlutter;
-    final bin = useFlutter ? flutterBin : dartBin;
+    final bin = useFlutter ? flutterBin! : dartBin;
     final label = useFlutter
         ? 'Flutter 测试 [${item.pkg.name}]'
         : '纯 Dart 测试 [${item.pkg.name}]';
@@ -752,47 +808,55 @@ Future<Set<String>> _collectChangedPaths(
 }) async {
   final changed = <String>{};
 
-  final statusRes = await Process.run('git', [
+  Future<String> git(List<String> args, String failure) async {
+    final result = await Process.run(
+      'git',
+      args,
+      workingDirectory: repoRoot.path,
+      stdoutEncoding: utf8,
+    );
+    if (result.exitCode != 0) {
+      throw StateError('$failure（Git 退出码 ${result.exitCode}）');
+    }
+    return result.stdout as String;
+  }
+
+  // 禁用重命名折叠，将旧路径删除与新路径新增分别纳入授权检查。
+  // NUL 分隔保留中文、空格及原始路径边界，不解析面向用户的引号或箭头。
+  final status = await git([
     'status',
-    '--porcelain',
+    '--porcelain=v1',
+    '-z',
+    '--no-renames',
     '-uall',
-  ], workingDirectory: repoRoot.path);
-  if (statusRes.exitCode == 0) {
-    for (final line in (statusRes.stdout as String).split('\n')) {
-      if (line.length < 4) continue;
-      var pathPart = line.substring(3).trim();
-      final arrowIdx = pathPart.indexOf(' -> ');
-      if (arrowIdx >= 0) {
-        pathPart = pathPart.substring(arrowIdx + 4).trim();
-      }
-      pathPart = pathPart.replaceAll('"', '').replaceAll('\\', '/');
-      if (pathPart.isNotEmpty) {
-        changed.add(pathPart);
-      }
+  ], '无法读取工作树改动');
+  for (final record in status.split('\x00')) {
+    if (record.isEmpty) continue;
+    if (record.length < 4 || record[2] != ' ') {
+      throw StateError('Git 工作树状态格式无效');
     }
+    changed.add(record.substring(3));
   }
 
-  final branchRes = await Process.run('git', [
-    'branch',
-    '--show-current',
-  ], workingDirectory: repoRoot.path);
-  final currentBranch = (branchRes.stdout as String).trim();
-  if (currentBranch.isNotEmpty && currentBranch != baseRef) {
-    final diffRes = await Process.run('git', [
-      'diff',
-      '--name-only',
-      '$baseRef...HEAD',
-    ], workingDirectory: repoRoot.path);
-    if (diffRes.exitCode == 0) {
-      for (final line in (diffRes.stdout as String).split('\n')) {
-        final trimmed = line.trim().replaceAll('\\', '/');
-        if (trimmed.isNotEmpty) {
-          changed.add(trimmed);
-        }
-      }
-    }
+  // 显式解析基准提交并始终比较 HEAD，覆盖分离 HEAD 与无效基准引用。
+  final base = (await git([
+    'rev-parse',
+    '--verify',
+    '--end-of-options',
+    '$baseRef^{commit}',
+  ], '无法解析车道基准提交')).trim();
+  if (!RegExp(r'^(?:[0-9a-f]{40}|[0-9a-f]{64})$').hasMatch(base)) {
+    throw StateError('Git 基准提交标识无效');
   }
-
+  final committed = await git([
+    'diff',
+    '--name-only',
+    '-z',
+    '--no-renames',
+    '$base...HEAD',
+    '--',
+  ], '无法读取已提交的车道改动');
+  changed.addAll(committed.split('\x00').where((path) => path.isNotEmpty));
   return changed;
 }
 

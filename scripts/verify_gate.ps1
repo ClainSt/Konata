@@ -50,21 +50,36 @@ try {
         $before = @(& $adb -s $serial shell pm list packages -u com.anime.konata)
         if ($LASTEXITCODE -ne 0) { throw 'Android 设备探测失败' }
         Assert-AndroidAuditPackageInventory -Packages $before -TestPackage $package
-        $mappings = @(& $adb -s $serial reverse --list)
-        if ($LASTEXITCODE -ne 0 -or ($mappings -match 'tcp:48763')) { throw '隔离回环端口不可用' }
+        $storageAudit = $env:KONATA_STORAGE_AUDIT -eq 'true'
+        $detailAudit = $env:KONATA_DETAIL_AUDIT -eq 'true'
+        if ($storageAudit -and $detailAudit) { throw '存储和详情验收不可同时启用' }
+        if (!$storageAudit) {
+            $mappings = @(& $adb -s $serial reverse --list)
+            if ($LASTEXITCODE -ne 0 -or ($mappings -match 'tcp:48763')) { throw '隔离回环端口不可用' }
+        }
         $previousIsolated = $env:KONATA_ISOLATED_VALIDATION
         $mapped = $false
         $pushed = $false
         $primaryFailure = $null
         $cleanupFailures = [System.Collections.Generic.List[string]]::new()
         try {
-            Invoke-Checked $adb @('-s', $serial, 'reverse', 'tcp:48763', 'tcp:48763')
-            $mapped = $true
+            if (!$storageAudit) {
+                Invoke-Checked $adb @('-s', $serial, 'reverse', 'tcp:48763', 'tcp:48763')
+                $mapped = $true
+            }
             $env:KONATA_ISOLATED_VALIDATION = '1'
             Push-Location (Join-Path $root 'apps/konata')
             $pushed = $true
-            $androidTest = if ($env:KONATA_DETAIL_AUDIT -eq 'true') { 'integration_test/android_detail_runtime_test.dart' } else { 'integration_test/android_playback_runtime_test.dart' }
-            Invoke-Checked 'flutter' @('test',$androidTest,'-d',$serial,'--dart-define=KONATA_LANE=android_audit','--dart-define=KONATA_ANDROID_AUDIT_URL=http://127.0.0.1:48763')
+            $androidTest = if ($storageAudit) {
+                'integration_test/android_storage_runtime_test.dart'
+            } elseif ($detailAudit) {
+                'integration_test/android_detail_runtime_test.dart'
+            } else {
+                'integration_test/android_playback_runtime_test.dart'
+            }
+            $arguments = @('test',$androidTest,'-d',$serial,'--dart-define=KONATA_LANE=android_audit')
+            if (!$storageAudit) { $arguments += '--dart-define=KONATA_ANDROID_AUDIT_URL=http://127.0.0.1:48763' }
+            Invoke-Checked 'flutter' $arguments
         } catch {
             $primaryFailure = $_
         } finally {

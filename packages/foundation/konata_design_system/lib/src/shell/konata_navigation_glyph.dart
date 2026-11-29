@@ -233,13 +233,13 @@ class _KonataWinkPainter extends CustomPainter {
       );
     }
     if (starTime > 0 && starTime < 1) {
-      // 星星沿抛物线先升后落，峰值尺寸在小图标内也清晰可辨。
-      final travel = Curves.easeOutQuad.transform(starTime);
+      // 轨迹高度略低于水平跨度的一半，飞星沿浅弧先升后落。
+      final travel = starTime;
       final alpha = (math.sin(math.pi * starTime) * 1.55).clamp(0.0, 1.0);
       final radius = 16.0 * math.sin(math.pi * starTime);
       final center = Offset(
         88 + 28 * travel,
-        69 - 118 * starTime * (1 - starTime) - 2 * starTime,
+        69 - 48 * travel * (1 - travel) - 2 * travel,
       );
       final star = Path();
       for (var i = 0; i < 10; i++) {

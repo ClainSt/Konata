@@ -142,7 +142,7 @@ void main() {
         final result = [
           alpha(69, 74),
           alpha(44, 81),
-          alpha(106, 54),
+          alpha(96, 59),
           alpha(82, 68),
           alpha(81, 80),
         ];
@@ -240,11 +240,11 @@ void main() {
     await show(0);
     await tester.pumpAndSettle();
     await show(3);
-    await tester.pump(const Duration(milliseconds: 360));
+    await tester.pump(const Duration(milliseconds: 328));
     final rising = await starBounds();
-    await tester.pump(const Duration(milliseconds: 148));
+    await tester.pump(const Duration(milliseconds: 180));
     final apex = await starBounds();
-    await tester.pump(const Duration(milliseconds: 148));
+    await tester.pump(const Duration(milliseconds: 180));
     final falling = await starBounds();
     for (final bounds in [rising, apex, falling]) {
       expect(bounds.isEmpty, isFalse);
@@ -254,6 +254,7 @@ void main() {
     expect(apex.center.dy, lessThan(rising.center.dy - 5));
     expect(falling.center.dy, greaterThan(apex.center.dy + 5));
     expect(falling.center.dx, greaterThan(rising.center.dx));
+    expect(apex.center.dy, inInclusiveRange(53, 61), reason: '浅弧峰值不得高于半圆');
     expect(apex.width, greaterThanOrEqualTo(25));
     expect(apex.height, greaterThanOrEqualTo(25));
     await tester.pumpAndSettle();

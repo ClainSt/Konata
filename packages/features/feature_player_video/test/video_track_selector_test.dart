@@ -222,6 +222,78 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('横屏键盘压缩高度时，搜索结果仍可直接选取并恢复常规列表', (tester) async {
+    tester.view.physicalSize = const Size(820, 400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final height = ValueNotifier<double>(340);
+    addTearDown(height.dispose);
+    final selected = <int>[];
+    await tester.pumpWidget(
+      _host(
+        Align(
+          alignment: Alignment.topRight,
+          child: ValueListenableBuilder<double>(
+            valueListenable: height,
+            builder: (_, value, _) => SizedBox(
+              width: 340,
+              height: value,
+              child: VideoTrackSelector(
+                label: '字幕轨',
+                tracks: [
+                  for (var i = 0; i < 60; i++)
+                    VideoTrackRowData.subtitle(
+                      SubtitleChoice(
+                        mpvTrackId: i + 1,
+                        title: 'Unique ${i + 1}',
+                        language: _languages[i % 30],
+                        codec: 'subrip',
+                        selected: i == 0,
+                      ),
+                      i,
+                      () => selected.add(i + 1),
+                    ),
+                ],
+                onDisable: () => selected.add(-1),
+                settings: const [Text('字幕同步与样式')],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final edit = find.descendant(
+      of: find.byKey(const ValueKey('video_track_search')),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(edit, '法语');
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 210);
+    height.value = 90;
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(edit).controller.text, '法语');
+    expect(tester.widget<EditableText>(edit).focusNode.hasFocus, isTrue);
+    expect(selected, isEmpty);
+    final first = find.byKey(const ValueKey('video_track_id:6'));
+    final list = find.byKey(const ValueKey('video_track_scroll'));
+    expect(first.hitTestable(), findsOneWidget);
+    expect(
+      tester.getRect(first).bottom,
+      lessThanOrEqualTo(tester.getRect(list).bottom),
+    );
+    expect(find.text('找到 2 条轨道').hitTestable(), findsOneWidget);
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+    expect(selected, [6]);
+    tester.view.viewInsets = FakeViewPadding.zero;
+    height.value = 340;
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(edit).controller.text, '法语');
+    expect(find.text('收起列表'), findsOneWidget);
+    expect(find.byKey(const ValueKey('video_track_disable')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('少量字幕直接呈现，无多余搜索与收起操作', (tester) async {
     var id = 0;
     await tester.pumpWidget(

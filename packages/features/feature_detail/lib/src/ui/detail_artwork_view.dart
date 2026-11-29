@@ -11,8 +11,19 @@ KonataManagedImageLoader detailArtworkLoader(
   String? owner,
   ManagedArtwork artwork = ManagedArtwork.poster,
   TmdbImageSize? imageSize,
+  bool forceRefresh = false,
 }) {
   return (url, {required targetWidth, variantKey}) {
+    if (loader is RefreshableManagedArtworkLoader) {
+      return loader(
+        url,
+        targetWidth: targetWidth,
+        imageSize: imageSize,
+        ownerWorkId: owner,
+        artwork: artwork,
+        forceRefresh: forceRefresh,
+      );
+    }
     if (loader is ManagedArtworkLoader) {
       return loader(
         url,
@@ -91,7 +102,7 @@ class DetailManagedImage extends StatelessWidget {
   /// 加载失败兜底构建器。
   final ImageErrorWidgetBuilder? errorBuilder;
 
-  /// 显式重试只更换当前图片的解码缓存身份，不清空全局图片缓存。
+  /// 显式重试仅刷新当前图片的解码身份及可再生远程缓存，不清空全局缓存。
   final int retryEpoch;
 
   /// 首帧解码通知，异步读取须返回 Future，观察器在回调完成后释放图像。
@@ -123,6 +134,7 @@ class DetailManagedImage extends StatelessWidget {
         owner: owner,
         artwork: artwork,
         imageSize: size,
+        forceRefresh: retryEpoch > 0,
       ),
       loaderToken: loader,
       variantKey: (owner, artwork, size, isHeroBackdrop, retryEpoch),

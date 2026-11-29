@@ -287,6 +287,7 @@ final detailManagedImageLoaderProvider = Provider<ManagedImageLoader>((ref) {
     imageSize,
     ownerWorkId,
     artwork,
+    bool? forceRefresh,
   }) {
     final subfolder = switch (artwork) {
       ManagedArtwork.poster => PhotoSubfolder.posters,
@@ -302,6 +303,7 @@ final detailManagedImageLoaderProvider = Provider<ManagedImageLoader>((ref) {
       ownerWorkId: ownerWorkId,
       subfolder: subfolder,
       priority: RequestPriority.interactive,
+      forceRefresh: forceRefresh ?? false,
     );
   });
 });

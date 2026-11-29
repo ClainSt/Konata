@@ -21,11 +21,16 @@ void main() {
   testWidgets('预览解码失败回退同一候选原图而非改变选择身份', (tester) async {
     final requests = <String>[];
     final resolved = <String>[];
-    final ManagedImageLoader loader = (url, {targetWidth, imageSize}) async {
+    Future<Uint8List> loader(
+      String url, {
+      int? targetWidth,
+      TmdbImageSize? imageSize,
+    }) async {
       requests.add(url);
       if (url == 'preview') return Uint8List.fromList([1, 2, 3, 4]);
       return kMinimalValidPngBytes;
-    };
+    }
+
     await tester.pumpWidget(
       wrapDetailTestApp(
         child: Center(
@@ -59,10 +64,25 @@ void main() {
     var attempts = 0;
     var selected = 0;
     var decoded = 0;
-    final ManagedImageLoader loader = (url, {targetWidth, imageSize}) async {
-      if (++attempts == 1) throw StateError('模拟瞬态图片加载失败');
-      return kMinimalValidPngBytes;
-    };
+    final refreshes = <bool>[];
+    Future<Uint8List> loader(
+      String url, {
+      int? targetWidth,
+      TmdbImageSize? imageSize,
+      String? ownerWorkId,
+      ManagedArtwork? artwork,
+      bool? forceRefresh,
+    }) async {
+      expect(url, 'retry');
+      expect(ownerWorkId, 'work');
+      expect(artwork, ManagedArtwork.poster);
+      refreshes.add(forceRefresh ?? false);
+      attempts++;
+      return forceRefresh == true
+          ? kMinimalValidPngBytes
+          : Uint8List.fromList([1, 2, 3, 4]);
+    }
+
     final hostKey = GlobalKey();
     await tester.pumpWidget(
       wrapDetailTestApp(
@@ -102,6 +122,7 @@ void main() {
     await tester.pump();
     await _until(tester, () => decoded == 1);
     expect(attempts, 2);
+    expect(refreshes, [false, true]);
     expect(selected, 0);
     expect(retry, findsNothing);
     expect(cache.containsKey(sentinel), isTrue);

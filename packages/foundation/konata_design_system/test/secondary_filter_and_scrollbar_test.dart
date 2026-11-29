@@ -5,6 +5,84 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 void main() {
+  testWidgets('页面筛选与原画筛选共享光学材质且仅按需采样', (tester) async {
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+      debugDefaultTargetPlatformOverride = platform;
+      for (final dark in [true, false]) {
+        for (final selected in [true, false]) {
+          var taps = 0;
+          const directKey = ValueKey('direct');
+          const sampledKey = ValueKey('sampled');
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: dark ? KonataTheme.darkTheme() : KonataTheme.lightTheme(),
+              home: Scaffold(
+                body: Center(
+                  child: Column(
+                    children: [
+                      KonataFilterPill(
+                        key: directKey,
+                        label: '筛选',
+                        selected: selected,
+                        icon: Icons.tune_rounded,
+                        onTap: () => taps++,
+                      ),
+                      KonataFilterPill(
+                        key: sampledKey,
+                        label: '筛选',
+                        selected: selected,
+                        icon: Icons.tune_rounded,
+                        sampleBackdrop: true,
+                        onTap: () => taps++,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          BoxDecoration material(Key key) =>
+              tester
+                      .widget<AnimatedContainer>(
+                        find.descendant(
+                          of: find.byKey(key),
+                          matching: find.byType(AnimatedContainer),
+                        ),
+                      )
+                      .decoration!
+                  as BoxDecoration;
+          expect(material(directKey), material(sampledKey));
+          expect(material(directKey).gradient, isNotNull);
+          expect(
+            find.descendant(
+              of: find.byKey(directKey),
+              matching: find.byType(KonataAdaptiveBackdropBlur),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: find.byKey(sampledKey),
+              matching: find.byType(KonataAdaptiveBackdropBlur),
+            ),
+            findsOneWidget,
+          );
+          if (platform == TargetPlatform.android) {
+            expect(
+              tester.getSize(find.byKey(directKey)).height,
+              greaterThanOrEqualTo(48),
+            );
+          }
+          await tester.tap(find.byKey(directKey));
+          expect(taps, 1);
+          expect(tester.takeException(), isNull);
+        }
+      }
+    }
+  });
+
   testWidgets('二级筛选跨端可读且支持选中、长名称和滚轮', (tester) async {
     final previous = debugDefaultTargetPlatformOverride;
     addTearDown(() => debugDefaultTargetPlatformOverride = previous);

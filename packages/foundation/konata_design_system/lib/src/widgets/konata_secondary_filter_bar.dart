@@ -55,9 +55,6 @@ class _KonataSecondaryFilterBarState<T>
         (touch &&
             MediaQuery.sizeOf(context).shortestSide <
                 KonataAdaptiveTokens.tabletBreakpoint);
-    final palette = widget.onDarkBackdrop
-        ? KonataPalette.dark
-        : context.palette;
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.15,
       child: SizedBox(
@@ -88,12 +85,12 @@ class _KonataSecondaryFilterBarState<T>
               children: [
                 for (var i = 0; i < widget.items.length; i++) ...[
                   if (i > 0) SizedBox(width: compact ? 6 : 8),
-                  _FilterPill(
+                  KonataFilterPill(
                     label: widget.items[i].label,
                     selected: widget.selected == widget.items[i].value,
                     compact: compact,
-                    touch: touch,
-                    palette: palette,
+                    onDarkBackdrop: widget.onDarkBackdrop,
+                    sampleBackdrop: true,
                     onTap: () => widget.onSelected(widget.items[i].value),
                   ),
                 ],
@@ -106,82 +103,105 @@ class _KonataSecondaryFilterBarState<T>
   }
 }
 
-class _FilterPill extends StatefulWidget {
-  const _FilterPill({
+/// 共用筛选胶囊，页面背景直接透光，原画浮层按需实时采样。
+class KonataFilterPill extends StatefulWidget {
+  const KonataFilterPill({
+    super.key,
     required this.label,
     required this.selected,
-    required this.compact,
-    required this.touch,
-    required this.palette,
     required this.onTap,
+    this.icon,
+    this.compact = false,
+    this.onDarkBackdrop = false,
+    this.sampleBackdrop = false,
   });
 
   final String label;
   final bool selected;
-  final bool compact;
-  final bool touch;
-  final KonataPalette palette;
   final VoidCallback onTap;
+  final IconData? icon;
+  final bool compact;
+  final bool onDarkBackdrop;
+  final bool sampleBackdrop;
 
   @override
-  State<_FilterPill> createState() => _FilterPillState();
+  State<KonataFilterPill> createState() => _KonataFilterPillState();
 }
 
-class _FilterPillState extends State<_FilterPill> {
+class _KonataFilterPillState extends State<KonataFilterPill> {
   bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
-    final p = widget.palette;
-    final pill = ClipRRect(
-      borderRadius: KonataTheme.borderRadiusPill,
-      child: KonataAdaptiveBackdropBlur(
-        filter: KonataTheme.blurFilterMedium,
-        child: AnimatedContainer(
-          duration: KonataTheme.motionStandard,
-          curve: Curves.easeOutCubic,
-          constraints: BoxConstraints(
-            minWidth: widget.touch ? KonataAdaptiveTokens.touchTarget : 0,
-            maxWidth: widget.compact ? 210 : 280,
-          ),
-          padding: EdgeInsets.symmetric(
-            horizontal: widget.compact ? 11 : 13,
-            vertical: widget.compact ? 5.5 : 6,
-          ),
-          decoration: BoxDecoration(
-            color: KonataPlaybackTokens.secondaryFilterPillBg(
-              p,
-              selected: widget.selected,
-              hovered: _hovered,
-            ),
-            borderRadius: KonataTheme.borderRadiusPill,
-            border: Border.all(
-              color: KonataPlaybackTokens.secondaryFilterPillBorder(
-                p,
-                selected: widget.selected,
-              ),
-              width: widget.selected ? 1 : 0.85,
-            ),
-          ),
-          child: EllipsisTextWithTooltip(
-            text: widget.label,
-            maxLines: 1,
-            style: KonataTheme.detailTextStyle(
-              palette: p,
-              color: KonataPlaybackTokens.secondaryFilterPillText(
-                p,
-                selected: widget.selected,
-                hovered: _hovered,
-              ),
-              fontSize: widget.compact
-                  ? KonataTheme.fontSizeCaptionSm
-                  : KonataTheme.fontSizeCaption,
-              fontWeight: widget.selected ? FontWeight.w600 : FontWeight.w500,
-            ),
-          ),
-        ),
+    final p = widget.onDarkBackdrop ? KonataPalette.dark : context.palette;
+    final touch = KonataAdaptiveTokens.isAndroid;
+    final foreground = KonataPlaybackTokens.secondaryFilterPillText(
+      p,
+      selected: widget.selected,
+      hovered: _hovered,
+    );
+    final label = EllipsisTextWithTooltip(
+      text: widget.label,
+      maxLines: 1,
+      style: KonataTheme.detailTextStyle(
+        palette: p,
+        color: foreground,
+        fontSize: widget.compact
+            ? KonataTheme.fontSizeCaptionSm
+            : KonataTheme.fontSizeCaption,
+        fontWeight: widget.selected ? FontWeight.w600 : FontWeight.w500,
       ),
     );
+    final surface = AnimatedContainer(
+      duration: KonataTheme.motionDuration(context, KonataTheme.motionStandard),
+      curve: KonataTheme.interactionCurve,
+      constraints: BoxConstraints(
+        minWidth: touch ? KonataAdaptiveTokens.touchTarget : 0,
+        maxWidth: widget.compact ? 210 : 280,
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: widget.compact ? 11 : 13,
+        vertical: widget.compact ? 5.5 : 6,
+      ),
+      decoration: BoxDecoration(
+        gradient: KonataTheme.opticalSheenGradient(
+          p,
+          hovered: _hovered,
+          baseColor: KonataPlaybackTokens.secondaryFilterPillBg(
+            p,
+            selected: widget.selected,
+            hovered: _hovered,
+          ),
+        ),
+        borderRadius: KonataTheme.borderRadiusPill,
+        border: Border.all(
+          color: KonataPlaybackTokens.secondaryFilterPillBorder(
+            p,
+            selected: widget.selected,
+          ),
+          width: KonataAdaptiveTokens.borderWidth,
+        ),
+      ),
+      child: widget.icon == null
+          ? label
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(widget.icon, size: 14, color: foreground),
+                const SizedBox(width: 5),
+                Flexible(child: label),
+              ],
+            ),
+    );
+    final pill = widget.sampleBackdrop
+        ? ClipRRect(
+            borderRadius: KonataTheme.borderRadiusPill,
+            child: KonataAdaptiveBackdropBlur(
+              filter: KonataTheme.blurFilterMedium,
+              child: surface,
+            ),
+          )
+        : surface;
     return Semantics(
       button: true,
       selected: widget.selected,
@@ -192,7 +212,7 @@ class _FilterPillState extends State<_FilterPill> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
-          child: widget.touch
+          child: touch
               ? ConstrainedBox(
                   constraints: const BoxConstraints(
                     minWidth: KonataAdaptiveTokens.touchTarget,

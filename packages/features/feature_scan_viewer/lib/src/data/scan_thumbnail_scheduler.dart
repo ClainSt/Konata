@@ -271,6 +271,22 @@ final class ScanThumbnailScheduler {
     required MediaVariant variant,
   }) async {
     if (_disposed) return null;
+    final cached = await _readUsableCachedThumbnail(
+      workId: workId,
+      workTitle: workTitle,
+      variant: variant,
+    );
+    if (_disposed || cached == null) return null;
+    recordAspectRatio(variant.id, cached.ratio);
+    return cached.bytes;
+  }
+
+  // 缓存是可再生派生数据，不能让损坏缓存阻断原图的正常读取。
+  Future<({Uint8List bytes, double ratio})?> _readUsableCachedThumbnail({
+    required String workId,
+    String? workTitle,
+    required MediaVariant variant,
+  }) async {
     try {
       final cached = await _photosStorage.readScanThumbnail(
         workId: workId,
@@ -279,22 +295,32 @@ final class ScanThumbnailScheduler {
         relativePath: variant.relativePath,
         fileSize: variant.fileSize,
       );
-      if (cached != null && cached.isNotEmpty) {
-        final ratio = ImageHeaderParser.parseAspectRatio(cached);
-        if (ratio != null) {
-          recordAspectRatio(variant.id, ratio);
-        }
-        return cached;
+      if (cached == null || cached.isEmpty) return null;
+      final ratio = ImageHeaderParser.parseAspectRatio(cached);
+      final validContainer =
+          cached.length >= 16 &&
+          String.fromCharCodes(cached.sublist(0, 4)) == 'RIFF' &&
+          String.fromCharCodes(cached.sublist(8, 12)) == 'WEBP' &&
+          ByteData.sublistView(cached).getUint32(4, Endian.little) ==
+              cached.length - 8;
+      if (!validContainer || ratio == null) {
+        _logWarn(
+          code: 'SCAN_THUMB_CACHE_INVALID',
+          message: '扫图微缩图缓存无效，将重新生成',
+          error: StateError('微缩图缓存容器或尺寸无效'),
+        );
+        return null;
       }
+      return (bytes: cached, ratio: ratio);
     } catch (error, stackTrace) {
       _logWarn(
         code: 'SCAN_THUMB_CACHE_READ_FAIL',
-        message: '只读命中扫图微缩图缓存失败',
+        message: '读取扫图微缩图缓存出现可恢复异常',
         error: error,
         stackTrace: stackTrace,
       );
+      return null;
     }
-    return null;
   }
 
   /// 零远程请求预热一批扫图的自然宽高比：
@@ -426,44 +452,20 @@ final class ScanThumbnailScheduler {
     }
 
     // 优先命中本地落盘微缩图缓存（零网络请求）。
-    try {
-      final cached = await _photosStorage.readScanThumbnail(
-        workId: job.workId,
-        title: job.workTitle,
-        variantId: job.variant.id,
-        relativePath: job.variant.relativePath,
-        fileSize: job.variant.fileSize,
-      );
-      if (job.cancelled || _disposed) {
-        if (!job.completer.isCompleted) {
-          job.completer.complete(Uint8List(0));
-        }
-        return;
-      }
-      if (cached != null && cached.isNotEmpty) {
-        final ratio = ImageHeaderParser.parseAspectRatio(cached);
-        if (ratio != null) {
-          recordAspectRatio(job.variant.id, ratio);
-        }
-        if (!job.completer.isCompleted) {
-          job.completer.complete(cached);
-        }
-        return;
-      }
-    } catch (error, stackTrace) {
-      // 忽略读缓存瞬态故障，回退源流式生成路径。
-      _logWarn(
-        code: 'SCAN_THUMB_PRECHECK_FAIL',
-        message: '读取扫图微缩图缓存出现可恢复异常',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
-
+    final cached = await _readUsableCachedThumbnail(
+      workId: job.workId,
+      workTitle: job.workTitle,
+      variant: job.variant,
+    );
     if (job.cancelled || _disposed) {
       if (!job.completer.isCompleted) {
         job.completer.complete(Uint8List(0));
       }
+      return;
+    }
+    if (cached != null) {
+      recordAspectRatio(job.variant.id, cached.ratio);
+      if (!job.completer.isCompleted) job.completer.complete(cached.bytes);
       return;
     }
 
@@ -579,30 +581,23 @@ final class ScanThumbnailScheduler {
     Future<void> Function()? closeFn;
     try {
       // 二次查重：若同文件刚由前一请求写入磁盘则直接复用。
-      final secondCheck = await _photosStorage.readScanThumbnail(
+      final secondCheck = await _readUsableCachedThumbnail(
         workId: job.workId,
-        title: job.workTitle,
-        variantId: job.variant.id,
-        relativePath: job.variant.relativePath,
-        fileSize: job.variant.fileSize,
+        workTitle: job.workTitle,
+        variant: job.variant,
       );
       if (_isJobStale(job, epoch)) return;
-      if (secondCheck != null && secondCheck.isNotEmpty) {
-        final ratio = ImageHeaderParser.parseAspectRatio(secondCheck);
-        if (ratio != null) {
-          recordAspectRatio(job.variant.id, ratio);
-        }
-        if (!job.completer.isCompleted) {
-          job.completer.complete(secondCheck);
-        }
-        return;
-      }
-
       if (job.cancelled || _disposed) {
         if (!job.completer.isCompleted) job.completer.complete(Uint8List(0));
         return;
       }
-      if (_isJobStale(job, epoch)) return;
+      if (secondCheck != null) {
+        recordAspectRatio(job.variant.id, secondCheck.ratio);
+        if (!job.completer.isCompleted) {
+          job.completer.complete(secondCheck.bytes);
+        }
+        return;
+      }
 
       final opener = _customStreamOpener ?? _openWithGatewayFactory;
       final opened = await opener(job.source, job.variant, maxSourceBytes);
@@ -661,14 +656,24 @@ final class ScanThumbnailScheduler {
         return;
       }
 
-      await _photosStorage.writeScanThumbnail(
-        workId: job.workId,
-        title: job.workTitle,
-        variantId: job.variant.id,
-        relativePath: job.variant.relativePath,
-        fileSize: job.variant.fileSize,
-        webpBytes: webpBytes,
-      );
+      // 落盘失败不应丢弃已成功生成的微缩图。
+      try {
+        await _photosStorage.writeScanThumbnail(
+          workId: job.workId,
+          title: job.workTitle,
+          variantId: job.variant.id,
+          relativePath: job.variant.relativePath,
+          fileSize: job.variant.fileSize,
+          webpBytes: webpBytes,
+        );
+      } catch (error, stackTrace) {
+        _logWarn(
+          code: 'SCAN_THUMB_CACHE_WRITE_FAIL',
+          message: '微缩图已生成，缓存写入失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
       if (!_isJobStale(job, epoch) && !job.completer.isCompleted) {
         job.completer.complete(webpBytes);
       }

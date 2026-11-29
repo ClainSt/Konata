@@ -91,186 +91,241 @@ MediaSourceView _sourceView({
 }
 
 void main() {
+  for (final brokenCache in [true, false]) {
+    testWidgets('损坏缓存或缓存写入失败仍交付可解码缩略图：$brokenCache', (tester) async {
+      await tester.runAsync(() async {
+        final root = await Directory.systemTemp.createTemp(
+          'konata_scan_cache_recovery_',
+        );
+        addTearDown(() => root.delete(recursive: true));
+        final storage = PhotosStorage(overrideRoot: root);
+        final png = await _createSyntheticHighResPng(width: 600, height: 800);
+        final variant = _scanVariant(
+          'recover',
+          'Scans/cover.png',
+          size: png.length,
+        );
+        final source = _sourceView(
+          id: 'src_1',
+          kind: MediaSourceKind.webdav,
+          location: 'https://example.invalid/',
+        );
+        final file = await storage.scanThumbnailFile(
+          workId: 'w_scan',
+          variantId: variant.id,
+          relativePath: variant.relativePath,
+          fileSize: variant.fileSize,
+        );
+        if (brokenCache) {
+          await file.parent.create(recursive: true);
+          await file.writeAsBytes([1, 2, 3, 4]);
+        } else {
+          await Directory(file.path).create(recursive: true);
+        }
+        var opened = 0;
+        final scheduler = ScanThumbnailScheduler(
+          photosStorage: storage,
+          streamOpener: (_, _, _) async {
+            opened++;
+            return (stream: Stream<List<int>>.value(png), close: () async {});
+          },
+        );
+        addTearDown(scheduler.dispose);
+        final bytes = await scheduler
+            .schedule(workId: 'w_scan', variant: variant, source: source)
+            .future;
+        expect(opened, 1);
+        expect(bytes, isNotEmpty);
+        final codec = await ui.instantiateImageCodec(bytes);
+        try {
+          final frame = await codec.getNextFrame();
+          expect(frame.image.height, 360);
+          frame.image.dispose();
+        } finally {
+          codec.dispose();
+        }
+        if (brokenCache) {
+          expect(await file.readAsBytes(), bytes);
+        }
+      });
+    });
+  }
+
   group('ScanThumbnailScheduler 三级并发调度与帧头解析测试', () {
-    testWidgets(
-      '1600x2400 原图压缩生成 <=35KB 的 .webp 且原生可逆向解码还原并零原图落盘',
-      (tester) async {
-        await tester.runAsync(() async {
-          final tempPhotos = await Directory.systemTemp.createTemp(
-            'konata_scan_webp_',
-          );
-          final sourceDir = await Directory.systemTemp.createTemp(
-            'konata_scan_src_',
-          );
-          addTearDown(() async {
-            if (tempPhotos.existsSync()) {
-              await tempPhotos.delete(recursive: true);
-            }
-            if (sourceDir.existsSync()) {
-              await sourceDir.delete(recursive: true);
-            }
-          });
-
-          final pngBytes = await _createSyntheticHighResPng();
-          final scansFolder = Directory(p.join(sourceDir.path, 'Scans'));
-          scansFolder.createSync(recursive: true);
-          await File(p.join(scansFolder.path, 'booklet_01.png')).writeAsBytes(
-            pngBytes,
-            flush: true,
-          );
-
-          final storage = PhotosStorage(overrideRoot: tempPhotos);
-          final scheduler = ScanThumbnailScheduler(photosStorage: storage);
-          addTearDown(scheduler.dispose);
-
-          final source = _sourceView(
-            id: 'src_local',
-            kind: MediaSourceKind.local,
-            location: sourceDir.path,
-          );
-          final variant = _scanVariant(
-            'scan_1',
-            'Scans/booklet_01.png',
-            sourceId: 'src_local',
-            size: pngBytes.length,
-          );
-
-          final webpBytes = await scheduler
-              .schedule(
-                workId: 'work::scan::1',
-                workTitle: '测试画册作品',
-                variant: variant,
-                source: source,
-              )
-              .future;
-
-          expect(webpBytes.length, greaterThan(24));
-          expect(webpBytes.length, lessThanOrEqualTo(35 * 1024));
-          expect(String.fromCharCodes(webpBytes.sublist(0, 4)), 'RIFF');
-          expect(String.fromCharCodes(webpBytes.sublist(8, 16)), 'WEBPVP8L');
-
-          final codec = await ui.instantiateImageCodec(webpBytes);
-          try {
-            final frame = await codec.getNextFrame();
-            try {
-              expect(frame.image.width, lessThanOrEqualTo(360));
-              expect(frame.image.height, 360);
-              final rgba = await frame.image.toByteData(
-                format: ui.ImageByteFormat.rawRgba,
-              );
-              expect(rgba, isNotNull);
-              final raw = rgba!.buffer.asUint8List();
-              final distinctColors = <int>{};
-              for (var i = 0; i < raw.length; i += 64) {
-                distinctColors.add(
-                  (raw[i] << 16) | (raw[i + 1] << 8) | raw[i + 2],
-                );
-              }
-              expect(distinctColors.length, greaterThan(3));
-            } finally {
-              frame.image.dispose();
-            }
-          } finally {
-            codec.dispose();
+    testWidgets('1600x2400 原图压缩生成 <=35KB 的 .webp 且原生可逆向解码还原并零原图落盘', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        final tempPhotos = await Directory.systemTemp.createTemp(
+          'konata_scan_webp_',
+        );
+        final sourceDir = await Directory.systemTemp.createTemp(
+          'konata_scan_src_',
+        );
+        addTearDown(() async {
+          if (tempPhotos.existsSync()) {
+            await tempPhotos.delete(recursive: true);
           }
-
-          // 确认磁盘图片根目录中仅存放微缩图文件，零原图落盘。
-          final allDiskFiles = tempPhotos
-              .listSync(recursive: true)
-              .whereType<File>()
-              .toList(growable: false);
-          expect(allDiskFiles.length, 1);
-          expect(
-            allDiskFiles.single.path.replaceAll('\\', '/'),
-            contains('/scans/'),
-          );
-          expect(allDiskFiles.single.path.endsWith('.webp'), isTrue);
+          if (sourceDir.existsSync()) {
+            await sourceDir.delete(recursive: true);
+          }
         });
-      },
-    );
 
-    testWidgets(
-      'Local 源并发上限严格锁定为 4 且支持 LIFO 后入先出与取消',
-      (tester) async {
-        await tester.runAsync(() async {
-          final tempPhotos = await Directory.systemTemp.createTemp(
-            'konata_scan_local_limit_',
-          );
-          addTearDown(() async {
-            if (tempPhotos.existsSync()) {
-              await tempPhotos.delete(recursive: true);
-            }
-          });
+        final pngBytes = await _createSyntheticHighResPng();
+        final scansFolder = Directory(p.join(sourceDir.path, 'Scans'));
+        scansFolder.createSync(recursive: true);
+        await File(
+          p.join(scansFolder.path, 'booklet_01.png'),
+        ).writeAsBytes(pngBytes, flush: true);
 
-          final pngBytes = await _createSyntheticHighResPng(
-            width: 600,
-            height: 800,
-          );
-          final startedOrder = <String>[];
-          final controllers = <String, StreamController<List<int>>>{};
-          var activeCount = 0;
-          var peakActive = 0;
+        final storage = PhotosStorage(overrideRoot: tempPhotos);
+        final scheduler = ScanThumbnailScheduler(photosStorage: storage);
+        addTearDown(scheduler.dispose);
 
-          final scheduler = ScanThumbnailScheduler(
-            photosStorage: PhotosStorage(overrideRoot: tempPhotos),
-            streamOpener: (source, variant, maxBytes) async {
-              startedOrder.add(variant.id);
-              activeCount++;
-              if (activeCount > peakActive) peakActive = activeCount;
-              final ctrl = StreamController<List<int>>();
-              controllers[variant.id] = ctrl;
-              return (
-                stream: ctrl.stream,
-                close: () async {
-                  if (activeCount > 0) activeCount--;
-                  if (!ctrl.isClosed) await ctrl.close();
-                },
+        final source = _sourceView(
+          id: 'src_local',
+          kind: MediaSourceKind.local,
+          location: sourceDir.path,
+        );
+        final variant = _scanVariant(
+          'scan_1',
+          'Scans/booklet_01.png',
+          sourceId: 'src_local',
+          size: pngBytes.length,
+        );
+
+        final webpBytes = await scheduler
+            .schedule(
+              workId: 'work::scan::1',
+              workTitle: '测试画册作品',
+              variant: variant,
+              source: source,
+            )
+            .future;
+
+        expect(webpBytes.length, greaterThan(24));
+        expect(webpBytes.length, lessThanOrEqualTo(35 * 1024));
+        expect(String.fromCharCodes(webpBytes.sublist(0, 4)), 'RIFF');
+        expect(String.fromCharCodes(webpBytes.sublist(8, 16)), 'WEBPVP8L');
+
+        final codec = await ui.instantiateImageCodec(webpBytes);
+        try {
+          final frame = await codec.getNextFrame();
+          try {
+            expect(frame.image.width, lessThanOrEqualTo(360));
+            expect(frame.image.height, 360);
+            final rgba = await frame.image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            );
+            expect(rgba, isNotNull);
+            final raw = rgba!.buffer.asUint8List();
+            final distinctColors = <int>{};
+            for (var i = 0; i < raw.length; i += 64) {
+              distinctColors.add(
+                (raw[i] << 16) | (raw[i + 1] << 8) | raw[i + 2],
               );
-            },
-          );
-          addTearDown(scheduler.dispose);
+            }
+            expect(distinctColors.length, greaterThan(3));
+          } finally {
+            frame.image.dispose();
+          }
+        } finally {
+          codec.dispose();
+        }
 
-          final localSource = _sourceView(
-            id: 'src_local',
-            kind: MediaSourceKind.local,
-            location: r'D:\Anime',
-          );
+        // 确认磁盘图片根目录中仅存放微缩图文件，零原图落盘。
+        final allDiskFiles = tempPhotos
+            .listSync(recursive: true)
+            .whereType<File>()
+            .toList(growable: false);
+        expect(allDiskFiles.length, 1);
+        expect(
+          allDiskFiles.single.path.replaceAll('\\', '/'),
+          contains('/scans/'),
+        );
+        expect(allDiskFiles.single.path.endsWith('.webp'), isTrue);
+      });
+    });
 
-          final jobs = <({Future<Uint8List> future, ScanThumbnailTicket ticket})>[
-            for (var i = 0; i < 6; i++)
-              scheduler.schedule(
-                workId: 'w_local',
-                variant: _scanVariant(
-                  'loc_$i',
-                  'Scans/$i.png',
-                  sourceId: 'src_local',
-                ),
-                source: localSource,
-              ),
-          ];
-
-          await Future<void>.delayed(const Duration(milliseconds: 30));
-          expect(peakActive, 4);
-          expect(scheduler.activeLocalCount, 4);
-          expect(scheduler.pendingLocalCount, 2);
-          expect(startedOrder, ['loc_0', 'loc_1', 'loc_2', 'loc_3']);
-
-          // 完成第一个任务后，后入栈的 `loc_5` 应优先于 `loc_4` 启动。
-          controllers['loc_0']!.add(pngBytes);
-          await controllers['loc_0']!.close();
-          expect(await jobs[0].future, isNotEmpty);
-
-          await Future<void>.delayed(const Duration(milliseconds: 30));
-          expect(startedOrder, ['loc_0', 'loc_1', 'loc_2', 'loc_3', 'loc_5']);
-          expect(peakActive, 4);
-
-          scheduler.cancelAll();
-          await Future.wait([for (final j in jobs) j.future]);
-          expect(scheduler.activeLocalCount, 0);
-          expect(scheduler.pendingLocalCount, 0);
+    testWidgets('Local 源并发上限严格锁定为 4 且支持 LIFO 后入先出与取消', (tester) async {
+      await tester.runAsync(() async {
+        final tempPhotos = await Directory.systemTemp.createTemp(
+          'konata_scan_local_limit_',
+        );
+        addTearDown(() async {
+          if (tempPhotos.existsSync()) {
+            await tempPhotos.delete(recursive: true);
+          }
         });
-      },
-    );
+
+        final pngBytes = await _createSyntheticHighResPng(
+          width: 600,
+          height: 800,
+        );
+        final startedOrder = <String>[];
+        final controllers = <String, StreamController<List<int>>>{};
+        var activeCount = 0;
+        var peakActive = 0;
+
+        final scheduler = ScanThumbnailScheduler(
+          photosStorage: PhotosStorage(overrideRoot: tempPhotos),
+          streamOpener: (source, variant, maxBytes) async {
+            startedOrder.add(variant.id);
+            activeCount++;
+            if (activeCount > peakActive) peakActive = activeCount;
+            final ctrl = StreamController<List<int>>();
+            controllers[variant.id] = ctrl;
+            return (
+              stream: ctrl.stream,
+              close: () async {
+                if (activeCount > 0) activeCount--;
+                if (!ctrl.isClosed) await ctrl.close();
+              },
+            );
+          },
+        );
+        addTearDown(scheduler.dispose);
+
+        final localSource = _sourceView(
+          id: 'src_local',
+          kind: MediaSourceKind.local,
+          location: r'D:\Anime',
+        );
+
+        final jobs = <({Future<Uint8List> future, ScanThumbnailTicket ticket})>[
+          for (var i = 0; i < 6; i++)
+            scheduler.schedule(
+              workId: 'w_local',
+              variant: _scanVariant(
+                'loc_$i',
+                'Scans/$i.png',
+                sourceId: 'src_local',
+              ),
+              source: localSource,
+            ),
+        ];
+
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        expect(peakActive, 4);
+        expect(scheduler.activeLocalCount, 4);
+        expect(scheduler.pendingLocalCount, 2);
+        expect(startedOrder, ['loc_0', 'loc_1', 'loc_2', 'loc_3']);
+
+        // 完成第一个任务后，后入栈的 `loc_5` 应优先于 `loc_4` 启动。
+        controllers['loc_0']!.add(pngBytes);
+        await controllers['loc_0']!.close();
+        expect(await jobs[0].future, isNotEmpty);
+
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        expect(startedOrder, ['loc_0', 'loc_1', 'loc_2', 'loc_3', 'loc_5']);
+        expect(peakActive, 4);
+
+        scheduler.cancelAll();
+        await Future.wait([for (final j in jobs) j.future]);
+        expect(scheduler.activeLocalCount, 0);
+        expect(scheduler.pendingLocalCount, 0);
+      });
+    });
 
     testWidgets(
       'WebDAV 远程源严格串行 concurrency=1 + LIFO 抢占优先 + cancel/cancelAll 立即切断底层流',
@@ -286,8 +341,22 @@ void main() {
           });
 
           final tinyRgba = Uint8List.fromList([
-            255, 0, 0, 255, 0, 255, 0, 255,
-            0, 0, 255, 255, 255, 255, 0, 255,
+            255,
+            0,
+            0,
+            255,
+            0,
+            255,
+            0,
+            255,
+            0,
+            0,
+            255,
+            255,
+            255,
+            255,
+            0,
+            255,
           ]);
           final validTinyWebp = CompactWebpEncoder.encodeRgba(
             rgba: tinyRgba,
@@ -344,10 +413,26 @@ void main() {
             location: 'https://dav.example.com/anime',
           );
 
-          final v0 = _scanVariant('scan_0', 'Scans/00.png', sourceId: 'src_dav');
-          final v1 = _scanVariant('scan_1', 'Scans/01.png', sourceId: 'src_dav');
-          final v2 = _scanVariant('scan_2', 'Scans/02.png', sourceId: 'src_dav');
-          final v3 = _scanVariant('scan_3', 'Scans/03.png', sourceId: 'src_dav');
+          final v0 = _scanVariant(
+            'scan_0',
+            'Scans/00.png',
+            sourceId: 'src_dav',
+          );
+          final v1 = _scanVariant(
+            'scan_1',
+            'Scans/01.png',
+            sourceId: 'src_dav',
+          );
+          final v2 = _scanVariant(
+            'scan_2',
+            'Scans/02.png',
+            sourceId: 'src_dav',
+          );
+          final v3 = _scanVariant(
+            'scan_3',
+            'Scans/03.png',
+            sourceId: 'src_dav',
+          );
 
           final j0 = scheduler.schedule(
             workId: 'w_dav',
@@ -460,10 +545,9 @@ void main() {
 
           final localSub = Directory(p.join(localDir.path, 'Scans'));
           localSub.createSync(recursive: true);
-          await File(p.join(localSub.path, 'local_only.png')).writeAsBytes(
-            pngBytes,
-            flush: true,
-          );
+          await File(
+            p.join(localSub.path, 'local_only.png'),
+          ).writeAsBytes(pngBytes, flush: true);
 
           // 2. 验证 SMB 并发上限为 2，且 pauseRemote(abortActive: true) / resumeRemote 生效。
           final smbControllers = <String, StreamController<List<int>>>{};

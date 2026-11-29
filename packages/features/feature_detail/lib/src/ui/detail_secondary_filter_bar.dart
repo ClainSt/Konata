@@ -109,12 +109,9 @@ class DetailSecondaryFilterBar extends StatelessWidget {
     ];
 
     final useDarkGlass = onDarkBackdrop || p.isDark;
-    final capsuleBg = useDarkGlass
-        ? const Color(0x6612151D)
-        : KonataPlaybackTokens.glassSurface(p);
-    final capsuleBorder = useDarkGlass
-        ? KonataTheme.overlayWhiteBorderStrong
-        : KonataPlaybackTokens.glassBorder(p);
+    final capsuleTheme = useDarkGlass && !p.isDark
+        ? KonataTheme.darkTheme()
+        : Theme.of(context);
     final dividerColor = useDarkGlass
         ? KonataTheme.overlayWhiteBorderStrong
         : p.hairline;
@@ -132,19 +129,15 @@ class DetailSecondaryFilterBar extends StatelessWidget {
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 physics: const BouncingScrollPhysics(),
-                child: ClipRRect(
-                  borderRadius: KonataTheme.borderRadiusPill,
-                  child: KonataAdaptiveBackdropBlur(
-                    grouped: false,
-                    filter: KonataTheme.blurFilterControl,
-                    child: Container(
+                child: Theme(
+                  data: capsuleTheme,
+                  child: KonataGlassCapsule(
+                    radius: 999,
+                    groupBackdrop: false,
+                    backdropFilter: KonataTheme.blurFilterControl,
+                    child: Padding(
                       key: const Key('detail_category_capsule'),
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: capsuleBg,
-                        borderRadius: KonataTheme.borderRadiusPill,
-                        border: Border.all(color: capsuleBorder, width: 1.0),
-                      ),
+                      padding: const EdgeInsets.all(5),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [

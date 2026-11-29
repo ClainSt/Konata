@@ -229,6 +229,14 @@ void main() {
       );
       expect(tester.widget<AnimatedSwitcher>(progress).duration, Duration.zero);
       final capsule = find.byKey(const Key('detail_category_capsule'));
+      final shared = find.ancestor(
+        of: capsule,
+        matching: find.byType(KonataGlassCapsule),
+      );
+      expect(shared, findsOneWidget);
+      final glass = tester.widget<KonataGlassCapsule>(shared);
+      expect(glass.backdropFilter, KonataTheme.blurFilterControl);
+      expect(glass.groupBackdrop, isFalse);
       expect(
         find.ancestor(
           of: capsule,

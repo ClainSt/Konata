@@ -8,8 +8,8 @@ import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_overlay_style.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
-import 'konata_adaptive_blur.dart';
 import 'konata_draggable_dialog.dart';
+import 'konata_glass_panel.dart';
 import 'konata_tooltip.dart';
 
 /// 全站统一悬浮毛玻璃弹窗呼出入口（默认加深外部遮罩以突出前景弹窗并抑制底层穿透）。
@@ -305,23 +305,14 @@ class _KonataFollowFingerSheetSurfaceState
       content = SafeArea(top: false, child: content);
     }
 
-    Widget surface = ClipRRect(
-      borderRadius: corners,
-      child: KonataAdaptiveBackdropBlur(
-        grouped: false,
-        filter: KonataTheme.blurFilterOf(widget.blurSigma),
-        child: Container(
-          height: widget.height,
-          decoration: KonataOverlayStyle.panel(
-            p,
-            corners: corners,
-            surfaceColor: widget.surfaceColor,
-            borderColor: widget.borderColor,
-            bottomSheet: true,
-          ),
-          child: Material(type: MaterialType.transparency, child: content),
-        ),
-      ),
+    Widget surface = KonataGlassPanel(
+      corners: corners,
+      backdropFilter: KonataTheme.blurFilterOf(widget.blurSigma),
+      surfaceColor: widget.surfaceColor,
+      borderColor: widget.borderColor,
+      bottomSheet: true,
+      height: widget.height,
+      child: Material(type: MaterialType.transparency, child: content),
     );
 
     if (widget.maxHeight != null) {
@@ -498,146 +489,128 @@ class KonataGlassDialog extends StatelessWidget {
               borderRadius: KonataOverlayStyle.dialogCorners,
               boxShadow: KonataOverlayStyle.shadows(p),
             ),
-            child: ClipRRect(
-              borderRadius: KonataOverlayStyle.dialogCorners,
-              child: KonataAdaptiveBackdropBlur(
-                grouped: false,
-                filter: KonataTheme.blurFilterSheet,
-                child: Container(
-                  width: effectiveWidth,
-                  height: effectiveHeight,
-                  constraints: effectiveMaxHeight != null
-                      ? BoxConstraints(maxHeight: effectiveMaxHeight)
-                      : null,
-                  padding: landscapeCompactInput
-                      ? const EdgeInsets.symmetric(horizontal: 10, vertical: 4)
-                      : (shortViewport
-                            ? const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 10,
-                              )
-                            : EdgeInsets.all(compact ? 16 : 22)),
-                  decoration: KonataOverlayStyle.panel(
-                    p,
-                    corners: KonataOverlayStyle.dialogCorners,
-                  ),
-                  // 在毛玻璃表面内部建立本地透明 Material 与重绘边界，隔离内部滚动与水波纹绘制；
-                  // 同时使用 Offstage 而非条件增删节点，保持主体槽位深度恒定，防止软键盘切换时输入框卸载丢焦点。
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: RepaintBoundary(
-                      child: Column(
-                        mainAxisSize: effectiveHeight != null
-                            ? MainAxisSize.max
-                            : MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Offstage(
-                            offstage:
-                                landscapeCompactInput &&
-                                !(inlineHeaderTrailing &&
-                                    headerTrailing != null),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
+            child: KonataGlassPanel(
+              corners: KonataOverlayStyle.dialogCorners,
+              backdropFilter: KonataTheme.blurFilterSheet,
+              width: effectiveWidth,
+              height: effectiveHeight,
+              constraints: effectiveMaxHeight != null
+                  ? BoxConstraints(maxHeight: effectiveMaxHeight)
+                  : null,
+              padding: landscapeCompactInput
+                  ? const EdgeInsets.symmetric(horizontal: 10, vertical: 4)
+                  : (shortViewport
+                        ? const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          )
+                        : EdgeInsets.all(compact ? 16 : 22)),
+              // 在毛玻璃表面内部建立本地透明 Material 与重绘边界，隔离内部滚动与水波纹绘制；
+              // 同时使用 Offstage 而非条件增删节点，保持主体槽位深度恒定，防止软键盘切换时输入框卸载丢焦点。
+              child: Material(
+                type: MaterialType.transparency,
+                child: RepaintBoundary(
+                  child: Column(
+                    mainAxisSize: effectiveHeight != null
+                        ? MainAxisSize.max
+                        : MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Offstage(
+                        offstage:
+                            landscapeCompactInput &&
+                            !(inlineHeaderTrailing && headerTrailing != null),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
                               children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: KonataDialogDragHandle(
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 4,
-                                          ),
-                                          child: Text(
-                                            title,
-                                            maxLines: inlineHeaderTrailing
-                                                ? 1
-                                                : 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: p.textPrimary,
-                                              fontSize: compact ? 16.5 : 18,
-                                              fontWeight: FontWeight.w700,
-                                              letterSpacing: -0.2,
-                                            ),
-                                          ),
+                                Expanded(
+                                  child: KonataDialogDragHandle(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 4,
+                                      ),
+                                      child: Text(
+                                        title,
+                                        maxLines: inlineHeaderTrailing ? 1 : 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: p.textPrimary,
+                                          fontSize: compact ? 16.5 : 18,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: -0.2,
                                         ),
                                       ),
                                     ),
-                                    if (headerTrailing != null &&
-                                        (!narrowWidth ||
-                                            inlineHeaderTrailing)) ...[
-                                      const SizedBox(width: 8),
-                                      headerTrailing!,
-                                    ],
-                                    const SizedBox(width: 8),
-                                    KonataGlassCloseButton(
-                                      onPressed:
-                                          onClose ??
-                                          () =>
-                                              Navigator.of(context).maybePop(),
-                                    ),
-                                  ],
+                                  ),
                                 ),
                                 if (headerTrailing != null &&
-                                    narrowWidth &&
-                                    !inlineHeaderTrailing) ...[
-                                  const SizedBox(height: 8),
+                                    (!narrowWidth || inlineHeaderTrailing)) ...[
+                                  const SizedBox(width: 8),
                                   headerTrailing!,
                                 ],
-                                SizedBox(
-                                  height: landscapeCompactInput
-                                      ? 2
-                                      : (headerBottomSpacing ??
-                                            (shortViewport
-                                                ? 6
-                                                : (compact ? 12 : 16))),
+                                const SizedBox(width: 8),
+                                KonataGlassCloseButton(
+                                  onPressed:
+                                      onClose ??
+                                      () => Navigator.of(context).maybePop(),
                                 ),
                               ],
                             ),
-                          ),
-                          if (effectiveHeight != null ||
-                              effectiveMaxHeight != null)
-                            Flexible(child: body)
-                          else
-                            body,
-                          if (actions != null && actions!.isNotEmpty)
-                            Offstage(
-                              offstage: landscapeCompactInput,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                            if (headerTrailing != null &&
+                                narrowWidth &&
+                                !inlineHeaderTrailing) ...[
+                              const SizedBox(height: 8),
+                              headerTrailing!,
+                            ],
+                            SizedBox(
+                              height: landscapeCompactInput
+                                  ? 2
+                                  : (headerBottomSpacing ??
+                                        (shortViewport
+                                            ? 6
+                                            : (compact ? 12 : 16))),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (effectiveHeight != null || effectiveMaxHeight != null)
+                        Flexible(child: body)
+                      else
+                        body,
+                      if (actions != null && actions!.isNotEmpty)
+                        Offstage(
+                          offstage: landscapeCompactInput,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(
+                                height: shortViewport ? 8 : (compact ? 12 : 18),
+                              ),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  SizedBox(
-                                    height: shortViewport
-                                        ? 8
-                                        : (compact ? 12 : 18),
-                                  ),
-                                  Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      if (actionsLeading != null) ...[
-                                        actionsLeading!,
-                                        const SizedBox(width: 8),
-                                      ],
-                                      Expanded(
-                                        child: Wrap(
-                                          alignment: WrapAlignment.end,
-                                          spacing: 10,
-                                          runSpacing: 8,
-                                          children: actions!,
-                                        ),
-                                      ),
-                                    ],
+                                  if (actionsLeading != null) ...[
+                                    actionsLeading!,
+                                    const SizedBox(width: 8),
+                                  ],
+                                  Expanded(
+                                    child: Wrap(
+                                      alignment: WrapAlignment.end,
+                                      spacing: 10,
+                                      runSpacing: 8,
+                                      children: actions!,
+                                    ),
                                   ),
                                 ],
                               ),
-                            ),
-                        ],
-                      ),
-                    ),
+                            ],
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),

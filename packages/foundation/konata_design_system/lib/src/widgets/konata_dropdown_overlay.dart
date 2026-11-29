@@ -208,155 +208,128 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
                     alignment: widget.openUpward
                         ? Alignment.bottomCenter
                         : Alignment.topCenter,
-                    child: ClipRRect(
-                      borderRadius: KonataOverlayStyle.menuCorners,
-                      child: KonataAdaptiveBackdropBlur(
-                        grouped: false,
-                        filter: KonataTheme.blurFilterCapsule,
-                        child: Container(
-                          width: widget.width,
-                          constraints: BoxConstraints(
-                            maxHeight: widget.maxHeight,
-                          ),
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          decoration: KonataOverlayStyle.panel(
-                            p,
-                            corners: KonataOverlayStyle.menuCorners,
-                            surfaceColor: panelBg,
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (widget.searchable) ...[
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    8,
-                                    2,
-                                    8,
-                                    6,
+                    child: KonataGlassPanel(
+                      corners: KonataOverlayStyle.menuCorners,
+                      backdropFilter: KonataTheme.blurFilterCapsule,
+                      surfaceColor: panelBg,
+                      width: widget.width,
+                      constraints: BoxConstraints(maxHeight: widget.maxHeight),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (widget.searchable) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
+                              child: TextField(
+                                controller: _searchCtrl,
+                                focusNode: _searchFocus,
+                                style: TextStyle(
+                                  color: p.textPrimary,
+                                  fontSize: KonataTheme.fontSizeBodyXs,
+                                ),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  prefixIcon: Icon(
+                                    Icons.search_rounded,
+                                    size: 16,
+                                    color: p.textMuted,
                                   ),
-                                  child: TextField(
-                                    controller: _searchCtrl,
-                                    focusNode: _searchFocus,
-                                    style: TextStyle(
-                                      color: p.textPrimary,
-                                      fontSize: KonataTheme.fontSizeBodyXs,
+                                  prefixIconConstraints: const BoxConstraints(
+                                    minWidth: 32,
+                                    minHeight: 30,
+                                  ),
+                                  suffixIcon: _query.isNotEmpty
+                                      ? IconButton(
+                                          icon: const Icon(
+                                            Icons.close_rounded,
+                                            size: 14,
+                                          ),
+                                          color: p.textSecondary,
+                                          padding: EdgeInsets.zero,
+                                          constraints: BoxConstraints.tightFor(
+                                            width:
+                                                defaultTargetPlatform ==
+                                                    TargetPlatform.android
+                                                ? KonataAdaptiveTokens
+                                                      .touchTarget
+                                                : 28,
+                                            height:
+                                                defaultTargetPlatform ==
+                                                    TargetPlatform.android
+                                                ? KonataAdaptiveTokens
+                                                      .touchTarget
+                                                : 28,
+                                          ),
+                                          onPressed: () {
+                                            _searchCtrl.clear();
+                                            setState(() {
+                                              _query = '';
+                                              _hoveredIndex = null;
+                                            });
+                                            if (_scrollCtrl.hasClients) {
+                                              _scrollCtrl.jumpTo(0);
+                                            }
+                                          },
+                                        )
+                                      : null,
+                                  filled: true,
+                                  fillColor: p.softFill,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  border: OutlineInputBorder(
+                                    borderRadius:
+                                        KonataTheme.borderRadiusControl,
+                                    borderSide: BorderSide(color: p.hairline),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius:
+                                        KonataTheme.borderRadiusControl,
+                                    borderSide: BorderSide(color: p.hairline),
+                                  ),
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius:
+                                        KonataTheme.borderRadiusControl,
+                                    borderSide: BorderSide(
+                                      color: p.accent.withValues(alpha: 0.65),
                                     ),
-                                    decoration: InputDecoration(
-                                      isDense: true,
-                                      prefixIcon: Icon(
-                                        Icons.search_rounded,
-                                        size: 16,
-                                        color: p.textMuted,
-                                      ),
-                                      prefixIconConstraints:
-                                          const BoxConstraints(
-                                            minWidth: 32,
-                                            minHeight: 30,
-                                          ),
-                                      suffixIcon: _query.isNotEmpty
-                                          ? IconButton(
-                                              icon: const Icon(
-                                                Icons.close_rounded,
-                                                size: 14,
-                                              ),
-                                              color: p.textSecondary,
-                                              padding: EdgeInsets.zero,
-                                              constraints:
-                                                  BoxConstraints.tightFor(
-                                                    width:
-                                                        defaultTargetPlatform ==
-                                                            TargetPlatform
-                                                                .android
-                                                        ? KonataAdaptiveTokens
-                                                              .touchTarget
-                                                        : 28,
-                                                    height:
-                                                        defaultTargetPlatform ==
-                                                            TargetPlatform
-                                                                .android
-                                                        ? KonataAdaptiveTokens
-                                                              .touchTarget
-                                                        : 28,
-                                                  ),
-                                              onPressed: () {
-                                                _searchCtrl.clear();
-                                                setState(() {
-                                                  _query = '';
-                                                  _hoveredIndex = null;
-                                                });
-                                                if (_scrollCtrl.hasClients) {
-                                                  _scrollCtrl.jumpTo(0);
-                                                }
-                                              },
-                                            )
-                                          : null,
-                                      filled: true,
-                                      fillColor: p.softFill,
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 8,
-                                          ),
-                                      border: OutlineInputBorder(
-                                        borderRadius:
-                                            KonataTheme.borderRadiusControl,
-                                        borderSide: BorderSide(
-                                          color: p.hairline,
-                                        ),
-                                      ),
-                                      enabledBorder: OutlineInputBorder(
-                                        borderRadius:
-                                            KonataTheme.borderRadiusControl,
-                                        borderSide: BorderSide(
-                                          color: p.hairline,
-                                        ),
-                                      ),
-                                      focusedBorder: OutlineInputBorder(
-                                        borderRadius:
-                                            KonataTheme.borderRadiusControl,
-                                        borderSide: BorderSide(
-                                          color: p.accent.withValues(
-                                            alpha: 0.65,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    onChanged: (v) {
-                                      setState(() {
-                                        _query = v;
-                                        _hoveredIndex = null;
-                                      });
-                                      if (_scrollCtrl.hasClients) {
-                                        _scrollCtrl.jumpTo(0);
-                                      }
-                                    },
                                   ),
                                 ),
-                                Divider(height: 1, color: p.hairline),
-                              ],
-                              if (filtered.isEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 18,
+                                onChanged: (v) {
+                                  setState(() {
+                                    _query = v;
+                                    _hoveredIndex = null;
+                                  });
+                                  if (_scrollCtrl.hasClients) {
+                                    _scrollCtrl.jumpTo(0);
+                                  }
+                                },
+                              ),
+                            ),
+                            Divider(height: 1, color: p.hairline),
+                          ],
+                          if (filtered.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 18,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  widget.emptyText,
+                                  style: TextStyle(
+                                    color: p.textMuted,
+                                    fontSize: KonataTheme.fontSizeBodyXs,
                                   ),
-                                  child: Center(
-                                    child: Text(
-                                      widget.emptyText,
-                                      style: TextStyle(
-                                        color: p.textMuted,
-                                        fontSize: KonataTheme.fontSizeBodyXs,
-                                      ),
-                                    ),
-                                  ),
-                                )
-                              else
-                                Flexible(child: listContent),
-                            ],
-                          ),
-                        ),
+                                ),
+                              ),
+                            )
+                          else
+                            Flexible(child: listContent),
+                        ],
                       ),
                     ),
                   ),

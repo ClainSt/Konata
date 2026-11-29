@@ -14,6 +14,8 @@
 
 - `KonataNavigationGlyph` 三端共享横向卷片、实体盒错峰摇摆、时钟与角色动作，选中定格、失选复位；专用角色资源清理外围星点，原始图像保留。
 
+- `KonataGlassPanel` 统一弹窗、下拉、菜单、抽屉及业务浮层的裁剪、独立采样与光学材质；允许保留既有色面、圆角、描边和采样强度，不拥有路由、焦点或交互状态。
+
 - `KonataFilterPill` 统一筛选胶囊的玻璃反光、描边、状态、长文本和触控热区，默认直接透光，原画上按需启用实时采样；`KonataSecondaryFilterBar` 复用该控件并提供横向滚动与滚轮交互；`KonataDraggableScrollbar` 按滑块最大宽度保留稳定独立轨道，不覆盖正文。
 
 - 全局 Toast 支持位于 Navigator Overlay 外部；关闭按钮保留语义标签与触控交互，仅在可用 Overlay 内启用 Tooltip。

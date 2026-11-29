@@ -7,7 +7,7 @@ import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_overlay_style.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
-import 'konata_adaptive_blur.dart';
+import 'konata_glass_panel.dart';
 import 'konata_popover_option_tile.dart';
 
 /// 菜单测量与绘制共用几何参数。
@@ -217,48 +217,42 @@ class _KonataGlassMenuOverlayState<T>
                   borderRadius: radius,
                   boxShadow: KonataOverlayStyle.shadows(p),
                 ),
-                child: ClipRRect(
-                  borderRadius: radius,
-                  child: KonataAdaptiveBackdropBlur(
-                    grouped: false,
-                    filter: KonataTheme.blurFilterCapsule,
-                    child: DecoratedBox(
-                      decoration: KonataOverlayStyle.panel(p, corners: radius),
-                      child: MouseRegion(
-                        onExit: (_) {
-                          if (_hoveredIndex != null) {
-                            setState(() => _hoveredIndex = null);
-                          }
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: _GlassMenuGeometry.outerPadding,
-                            horizontal: _GlassMenuGeometry.outerPadding,
-                          ),
-                          child: SingleChildScrollView(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                for (var i = 0; i < widget.items.length; i++)
-                                  _KonataGlassMenuTile<T>(
-                                    item: widget.items[i],
-                                    height: itemHeight,
-                                    hovered: _hoveredIndex == i,
-                                    onHoverEnter: () {
-                                      if (_hoveredIndex != i) {
-                                        setState(() => _hoveredIndex = i);
-                                      }
-                                    },
-                                    onHoverExit: () {
-                                      if (_hoveredIndex == i) {
-                                        setState(() => _hoveredIndex = null);
-                                      }
-                                    },
-                                  ),
-                              ],
-                            ),
-                          ),
+                child: KonataGlassPanel(
+                  corners: radius,
+                  backdropFilter: KonataTheme.blurFilterCapsule,
+                  child: MouseRegion(
+                    onExit: (_) {
+                      if (_hoveredIndex != null) {
+                        setState(() => _hoveredIndex = null);
+                      }
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: _GlassMenuGeometry.outerPadding,
+                        horizontal: _GlassMenuGeometry.outerPadding,
+                      ),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var i = 0; i < widget.items.length; i++)
+                              _KonataGlassMenuTile<T>(
+                                item: widget.items[i],
+                                height: itemHeight,
+                                hovered: _hoveredIndex == i,
+                                onHoverEnter: () {
+                                  if (_hoveredIndex != i) {
+                                    setState(() => _hoveredIndex = i);
+                                  }
+                                },
+                                onHoverExit: () {
+                                  if (_hoveredIndex == i) {
+                                    setState(() => _hoveredIndex = null);
+                                  }
+                                },
+                              ),
+                          ],
                         ),
                       ),
                     ),

@@ -7,8 +7,8 @@ import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_overlay_style.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
-import 'konata_adaptive_blur.dart';
 import 'konata_glass_dialog.dart';
+import 'konata_glass_panel.dart';
 
 /// 悬浮内嵌圆角毛玻璃侧栏（桌面距顶 56px 避开窗口控制键，触屏自适应安全区与矮屏高度）。
 class KonataGlassSideSheet extends StatefulWidget {
@@ -189,61 +189,49 @@ class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
                   borderRadius: KonataOverlayStyle.dialogCorners,
                   boxShadow: KonataOverlayStyle.shadows(p),
                 ),
-                child: ClipRRect(
-                  borderRadius: KonataOverlayStyle.dialogCorners,
-                  child: KonataAdaptiveBackdropBlur(
-                    grouped: false,
-                    filter: KonataTheme.blurFilterSheet,
-                    child: Container(
-                      decoration: KonataOverlayStyle.panel(
-                        p,
-                        corners: KonataOverlayStyle.dialogCorners,
-                      ),
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onHorizontalDragUpdate:
-                                  _onHeaderHorizontalDragUpdate,
-                              onHorizontalDragEnd: _onHeaderHorizontalDragEnd,
-                              child: Padding(
-                                padding: EdgeInsets.fromLTRB(
-                                  isShort ? 16 : 22,
-                                  isShort ? 10 : 16,
-                                  isShort ? 10 : 14,
-                                  isShort ? 6 : 10,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child:
-                                          widget.header ??
-                                          Text(
-                                            widget.title,
-                                            style: TextStyle(
-                                              color: p.textPrimary,
-                                              fontSize: isShort ? 17 : 20,
-                                              fontWeight: FontWeight.w700,
-                                              letterSpacing: -0.2,
-                                            ),
-                                          ),
-                                    ),
-                                    if (widget.header != null)
-                                      const SizedBox(width: 8),
-                                    KonataGlassCloseButton(
-                                      onPressed: _handleClose,
-                                    ),
-                                  ],
-                                ),
-                              ),
+                child: KonataGlassPanel(
+                  corners: KonataOverlayStyle.dialogCorners,
+                  backdropFilter: KonataTheme.blurFilterSheet,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onHorizontalDragUpdate: _onHeaderHorizontalDragUpdate,
+                          onHorizontalDragEnd: _onHeaderHorizontalDragEnd,
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              isShort ? 16 : 22,
+                              isShort ? 10 : 16,
+                              isShort ? 10 : 14,
+                              isShort ? 6 : 10,
                             ),
-                            Expanded(child: widget.child),
-                          ],
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child:
+                                      widget.header ??
+                                      Text(
+                                        widget.title,
+                                        style: TextStyle(
+                                          color: p.textPrimary,
+                                          fontSize: isShort ? 17 : 20,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: -0.2,
+                                        ),
+                                      ),
+                                ),
+                                if (widget.header != null)
+                                  const SizedBox(width: 8),
+                                KonataGlassCloseButton(onPressed: _handleClose),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
+                        Expanded(child: widget.child),
+                      ],
                     ),
                   ),
                 ),

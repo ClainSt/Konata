@@ -4,6 +4,88 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   for (final dark in [false, true]) {
+    testWidgets('公共光学面板统一材质且保留圆角与独立采样：$dark', (tester) async {
+      const key = ValueKey('panel');
+      const corners = BorderRadius.vertical(top: Radius.circular(24));
+      const tint = Color(0xCC242733);
+      const edge = Color(0x66778899);
+      final resizing = ValueNotifier(false);
+      addTearDown(resizing.dispose);
+      await tester.pumpWidget(
+        KonataWindowResizeScope(
+          resizingListenable: resizing,
+          child: MaterialApp(
+            theme: dark ? KonataTheme.darkTheme() : KonataTheme.lightTheme(),
+            home: Scaffold(
+              body: Center(
+                child: KonataGlassPanel(
+                  key: key,
+                  width: 180,
+                  height: 120,
+                  corners: corners,
+                  surfaceColor: tint,
+                  borderColor: edge,
+                  bottomSheet: true,
+                  backdropFilter: KonataTheme.blurFilterControl,
+                  child: const Text('公共面板'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final panel = find.byKey(key);
+      expect(tester.getSize(panel), const Size(180, 120));
+      final blur = tester.widget<KonataAdaptiveBackdropBlur>(
+        find.descendant(
+          of: panel,
+          matching: find.byType(KonataAdaptiveBackdropBlur),
+        ),
+      );
+      expect(blur.grouped, isFalse);
+      expect(blur.filter, KonataTheme.blurFilterControl);
+      final decoration = tester
+          .widget<DecoratedBox>(
+            find.descendant(of: panel, matching: find.byType(DecoratedBox)),
+          )
+          .decoration;
+      final palette = tester.element(panel).palette;
+      expect(
+        decoration,
+        KonataOverlayStyle.panel(
+          palette,
+          corners: corners,
+          surfaceColor: tint,
+          borderColor: edge,
+          bottomSheet: true,
+        ),
+      );
+      expect(
+        tester
+            .widget<ClipRRect>(
+              find.descendant(of: panel, matching: find.byType(ClipRRect)),
+            )
+            .borderRadius,
+        corners,
+      );
+      resizing.value = true;
+      await tester.pump();
+      expect(
+        tester.widget<BackdropFilter>(find.byType(BackdropFilter)).enabled,
+        isFalse,
+      );
+      resizing.value = false;
+      await tester.pump();
+      expect(
+        tester.widget<BackdropFilter>(find.byType(BackdropFilter)).enabled,
+        isTrue,
+      );
+      expect(find.text('公共面板'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final dark in [false, true]) {
     testWidgets('已柔化光场与实时采样共享透明玻璃材质：$dark', (tester) async {
       const liveKey = ValueKey('live_glass');
       const softKey = ValueKey('soft_glass');

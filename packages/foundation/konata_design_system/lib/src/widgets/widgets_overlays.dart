@@ -7,6 +7,7 @@ export 'konata_dropdown.dart';
 export 'konata_glass_capsule.dart';
 export 'konata_glass_dialog.dart';
 export 'konata_glass_menu.dart';
+export 'konata_glass_panel.dart';
 export 'konata_glass_side_sheet.dart';
 export 'konata_popover_option_tile.dart';
 export 'konata_soft_text_field.dart';

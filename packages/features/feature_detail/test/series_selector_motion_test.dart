@@ -102,4 +102,80 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  for (final bottomSheet in [true, false]) {
+    testWidgets('长系列筛选从完整首卡重新开始：$bottomSheet', (tester) async {
+      tester.view.physicalSize = bottomSheet
+          ? const Size(390, 844)
+          : const Size(1000, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final members = [
+        for (var i = 0; i < 40; i++)
+          Work(id: 'member-$i', title: i.isEven ? '目标 $i' : '其他 $i'),
+      ];
+      final selected = <String>[];
+      await tester.pumpWidget(
+        wrapDetailTestApp(
+          child: Center(
+            child: SeriesSwitcherDropdown(
+              seriesGroup: null,
+              members: members,
+              activeWork: members.first,
+              imageLoader: createStubImageLoader(),
+              onSelectWork: selected.add,
+              compact: bottomSheet,
+              useBottomSheet: bottomSheet,
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('series_switcher_capsule')));
+      await tester.pumpAndSettle();
+      final list = bottomSheet ? find.byType(ListView) : find.byType(GridView);
+      final scroll = find.descendant(
+        of: list,
+        matching: find.byType(Scrollable),
+      );
+      final position = tester.state<ScrollableState>(scroll).position;
+      final initialId = SeriesMemberLabelResolver.filterMembers(
+        members: members,
+      ).first.id;
+      final filteredId = SeriesMemberLabelResolver.filterMembers(
+        members: members,
+        query: '目标',
+      ).first.id;
+      final initial = find.byKey(
+        ValueKey<String>('series_member_item_$initialId'),
+      );
+      final first = find.byKey(
+        ValueKey<String>('series_member_item_$filteredId'),
+      );
+      expect(initial, findsOneWidget);
+      expect(
+        tester.getRect(list).contains(tester.getRect(initial).center),
+        isTrue,
+      );
+      position.jumpTo(400);
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(300));
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const Key('series_selector_search_field')),
+          matching: find.byType(EditableText),
+        ),
+        '目标',
+      );
+      await tester.pumpAndSettle();
+      expect(position.pixels, closeTo(0, 1));
+      expect(first, findsOneWidget);
+      final bounds = tester.getRect(first);
+      expect(bounds.top, greaterThanOrEqualTo(tester.getRect(list).top));
+      expect(bounds.bottom, lessThanOrEqualTo(tester.getRect(list).bottom));
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      expect(selected, [filteredId]);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

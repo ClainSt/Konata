@@ -188,6 +188,19 @@ class _SeriesSelectorBodyState extends State<_SeriesSelectorBody> {
   final ScrollController _scrollCtrl = ScrollController();
 
   SeriesWorkMediaFilter _mediaFilter = SeriesWorkMediaFilter.all;
+
+  /// 筛选结果是新的阅读集合，回到首行而不继承旧集合的滚动偏移。
+  void _updateFilters({SeriesWorkMediaFilter? filter, String? query}) {
+    final nextFilter = filter ?? _mediaFilter;
+    final nextQuery = query ?? _query;
+    if (nextFilter == _mediaFilter && nextQuery == _query) return;
+    if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
+    setState(() {
+      _mediaFilter = nextFilter;
+      _query = nextQuery;
+    });
+  }
+
   String _query = '';
 
   @override
@@ -220,9 +233,8 @@ class _SeriesSelectorBodyState extends State<_SeriesSelectorBody> {
                   filter: SeriesWorkMediaFilter.values[i],
                   count: counts[SeriesWorkMediaFilter.values[i]] ?? 0,
                   selected: _mediaFilter == SeriesWorkMediaFilter.values[i],
-                  onTap: () => setState(
-                    () => _mediaFilter = SeriesWorkMediaFilter.values[i],
-                  ),
+                  onTap: () =>
+                      _updateFilters(filter: SeriesWorkMediaFilter.values[i]),
                 ),
               ],
             ],
@@ -236,13 +248,13 @@ class _SeriesSelectorBodyState extends State<_SeriesSelectorBody> {
           height: 38,
           prefixIcon: Icons.search_rounded,
           hintText: '搜索系列作品标题、原名或年份...',
-          onChanged: (value) => setState(() => _query = value),
+          onChanged: (value) => _updateFilters(query: value),
           suffix: _query.isNotEmpty
               ? GestureDetector(
-                  onTap: () => setState(() {
+                  onTap: () {
                     _searchCtrl.clear();
-                    _query = '';
-                  }),
+                    _updateFilters(query: '');
+                  },
                   child: Icon(
                     Icons.close_rounded,
                     size: 16,
@@ -286,11 +298,10 @@ class _SeriesSelectorBodyState extends State<_SeriesSelectorBody> {
           KonataPillButton.ghost(
             label: '重置筛选',
             compact: true,
-            onPressed: () => setState(() {
-              _mediaFilter = SeriesWorkMediaFilter.all;
+            onPressed: () {
               _searchCtrl.clear();
-              _query = '';
-            }),
+              _updateFilters(filter: SeriesWorkMediaFilter.all, query: '');
+            },
           ),
         ],
       ),
@@ -302,6 +313,7 @@ class _SeriesSelectorBodyState extends State<_SeriesSelectorBody> {
       controller: _scrollCtrl,
       builder: (_, ctrl) => GridView.builder(
         controller: ctrl,
+        padding: const EdgeInsets.symmetric(vertical: 4),
         itemCount: items.length,
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
@@ -325,6 +337,7 @@ class _SeriesSelectorBodyState extends State<_SeriesSelectorBody> {
   Widget _buildMobileList(List<Work> items) {
     return ListView.separated(
       controller: _scrollCtrl,
+      padding: const EdgeInsets.symmetric(vertical: 4),
       itemCount: items.length,
       separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (ctx, index) => _SeriesMemberCard(

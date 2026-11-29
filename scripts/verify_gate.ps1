@@ -52,7 +52,10 @@ try {
         Assert-AndroidAuditPackageInventory -Packages $before -TestPackage $package
         $storageAudit = $env:KONATA_STORAGE_AUDIT -eq 'true'
         $detailAudit = $env:KONATA_DETAIL_AUDIT -eq 'true'
-        if ($storageAudit -and $detailAudit) { throw '存储和详情验收不可同时启用' }
+        $multitrackAudit = $env:KONATA_MULTITRACK_AUDIT -eq 'true'
+        if (@($storageAudit, $detailAudit, $multitrackAudit).Where({ $_ }).Count -gt 1) {
+            throw '存储、详情和多轨验收不可同时启用'
+        }
         if (!$storageAudit) {
             $mappings = @(& $adb -s $serial reverse --list)
             if ($LASTEXITCODE -ne 0 -or ($mappings -match 'tcp:48763')) { throw '隔离回环端口不可用' }
@@ -74,6 +77,8 @@ try {
                 'integration_test/android_storage_runtime_test.dart'
             } elseif ($detailAudit) {
                 'integration_test/android_detail_runtime_test.dart'
+            } elseif ($multitrackAudit) {
+                'integration_test/android_multitrack_runtime_test.dart'
             } else {
                 'integration_test/android_playback_runtime_test.dart'
             }
@@ -117,7 +122,16 @@ try {
         try {
             $pipeline = if ([string]::IsNullOrWhiteSpace($env:KONATA_PLAYBACK_PIPELINE)) { 'texture_fallback' } else { $env:KONATA_PLAYBACK_PIPELINE }
             if ($pipeline -notin @('texture_fallback','comp_10bit','comp_fp16','gpu_next')) { throw '未知测试渲染后端' }
-            $integrationTest = if ($env:KONATA_DETAIL_AUDIT -eq 'true') { 'integration_test/detail_runtime_test.dart' } else { 'integration_test/playback_runtime_test.dart' }
+            if ($env:KONATA_DETAIL_AUDIT -eq 'true' -and $env:KONATA_MULTITRACK_AUDIT -eq 'true') {
+                throw '详情和多轨验收不可同时启用'
+            }
+            $integrationTest = if ($env:KONATA_DETAIL_AUDIT -eq 'true') {
+                'integration_test/detail_runtime_test.dart'
+            } elseif ($env:KONATA_MULTITRACK_AUDIT -eq 'true') {
+                'integration_test/multitrack_runtime_test.dart'
+            } else {
+                'integration_test/playback_runtime_test.dart'
+            }
             Invoke-Checked 'flutter' @('test', $integrationTest, '-d', 'windows', "--dart-define=KONATA_PLAYBACK_FIXTURE=$fixture", "--dart-define=KONATA_PLAYBACK_PIPELINE=$pipeline", "--dart-define=KONATA_PLAYBACK_EXPECT_HDR=$(([string]($env:KONATA_PLAYBACK_EXPECT_HDR -eq 'true')).ToLowerInvariant())", "--dart-define=KONATA_PLAYBACK_CAPTURE_SCRIPT=$env:KONATA_PLAYBACK_CAPTURE_SCRIPT", "--dart-define=KONATA_PLAYBACK_DOCK_SCRIPT=$env:KONATA_PLAYBACK_DOCK_SCRIPT", "--dart-define=KONATA_PLAYBACK_WEBDAV=$(([string]($env:KONATA_PLAYBACK_WEBDAV -eq 'true')).ToLowerInvariant())")
         } finally {
             Pop-Location

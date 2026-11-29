@@ -54,7 +54,9 @@ final class WebDavManifestSnapshot {
 
 /// 条件覆盖只接受强实体标记，连接探测与正式清单共用此规则。
 String _requireStrongEtag(String? tag) {
-  if (tag == null || !RegExp(r'^"[^"]*"$').hasMatch(tag)) {
+  if (tag == null ||
+      RegExp(r'^"[\x21\x23-\x7E\x80-\xFF]*"$').firstMatch(tag)?.end !=
+          tag.length) {
     throw const WebDavSyncException('服务器未提供强 ETag，无法安全更新同步清单');
   }
   return tag;
@@ -184,9 +186,22 @@ final class WebDavSyncTransport {
       },
       body: body,
     );
-    final uploaded = await create(bytes);
-    if (uploaded.statusCode < 200 || uploaded.statusCode >= 300) {
-      throw _buildHttpException('服务器不允许写入同步目录', uploaded.statusCode);
+    try {
+      final uploaded = await create(bytes);
+      if (uploaded.statusCode < 200 || uploaded.statusCode >= 300) {
+        throw _buildHttpException('服务器不允许写入同步目录', uploaded.statusCode);
+      }
+    } on WebDavSyncException catch (primary) {
+      // 无明确成功响应或服务端异常时，写入可能已经生效。
+      final status = primary.statusCode;
+      if (status == null || status >= 500) {
+        try {
+          await _recoverUncertainProbeCreate(config, uri, bytes);
+        } on WebDavSyncException catch (cleanupFailure) {
+          throw _probeCleanupFailure(primary, cleanupFailure);
+        }
+      }
+      rethrow;
     }
     WebDavSyncException? probeFailure;
     try {
@@ -245,25 +260,61 @@ final class WebDavSyncTransport {
       rethrow;
     } finally {
       try {
-        final deleted = await _sendWithAuth(
-          config: config,
-          method: 'DELETE',
-          uri: uri,
-        );
-        if ((deleted.statusCode < 200 || deleted.statusCode >= 300) &&
-            deleted.statusCode != 404) {
-          throw _buildHttpException('无法清理独立的同步测试文件', deleted.statusCode);
-        }
+        await _deleteProbe(config, uri);
       } on WebDavSyncException catch (cleanupFailure) {
         final primary = probeFailure;
         if (primary == null) rethrow;
-        throw WebDavSyncException(
-          '${primary.message}；清理测试文件也失败：${cleanupFailure.message}',
-          statusCode: primary.statusCode,
-        );
+        throw _probeCleanupFailure(primary, cleanupFailure);
       }
     }
   }
+
+  /// 首次写入结果不明时，仅在原字节及强标记均核实后删除。
+  Future<void> _recoverUncertainProbeCreate(
+    WebDavSyncConfig config,
+    Uri uri,
+    List<int> expected,
+  ) async {
+    final readback = await _sendWithAuth(
+      config: config,
+      method: 'GET',
+      uri: uri,
+    );
+    if (readback.statusCode == 404) return;
+    if (readback.statusCode != 200) {
+      throw _buildHttpException('无法确认同步测试文件归属', readback.statusCode);
+    }
+    _verifyProbeBody(readback, expected);
+    final etag = _requireStrongEtag(
+      _readCaseInsensitiveHeader(readback.headers, 'etag'),
+    );
+    await _deleteProbe(config, uri, etag: etag);
+  }
+
+  Future<void> _deleteProbe(
+    WebDavSyncConfig config,
+    Uri uri, {
+    String? etag,
+  }) async {
+    final deleted = await _sendWithAuth(
+      config: config,
+      method: 'DELETE',
+      uri: uri,
+      headers: {if (etag != null) 'If-Match': etag},
+    );
+    if ((deleted.statusCode < 200 || deleted.statusCode >= 300) &&
+        deleted.statusCode != 404) {
+      throw _buildHttpException('无法清理独立的同步测试文件', deleted.statusCode);
+    }
+  }
+
+  static WebDavSyncException _probeCleanupFailure(
+    WebDavSyncException primary,
+    WebDavSyncException cleanup,
+  ) => WebDavSyncException(
+    '${primary.message}；清理测试文件也失败：${cleanup.message}',
+    statusCode: primary.statusCode,
+  );
 
   static void _verifyProbeBody(http.Response response, List<int> expected) {
     final actual = response.bodyBytes;

@@ -28,6 +28,8 @@ final class _InMemoryWebDavServer {
   bool ignoreShardConditionalCreate = false;
   bool mutateOnConditionalCreateConflict = false;
   bool denyShardWrites = false;
+  String? initialProbeFailure;
+  bool failShardProbeOnly = false;
   bool rejectProbeDelete = false;
   bool rejectExistingShardsWith405 = false;
   Completer<void>? manifestBarrier;
@@ -98,6 +100,14 @@ final class _InMemoryWebDavServer {
     }
 
     if (method == 'DELETE') {
+      final current = files[path];
+      final ifMatch = request.headers['if-match'];
+      if (ifMatch != null && (current == null || etag(current) != ifMatch)) {
+        return http.StreamedResponse(
+          Stream<List<int>>.value(const <int>[]),
+          412,
+        );
+      }
       if (rejectProbeDelete && path.contains('konata-probe-')) {
         return http.StreamedResponse(
           Stream<List<int>>.value(const <int>[]),
@@ -147,6 +157,27 @@ final class _InMemoryWebDavServer {
           Stream<List<int>>.value(const <int>[]),
           501,
         );
+      }
+      if (path.contains('konata-probe-') &&
+          ifNoneMatch == '*' &&
+          old == null &&
+          (!failShardProbeOnly || path.endsWith('.json.gz'))) {
+        switch (initialProbeFailure) {
+          case 'before':
+            throw http.ClientException('模拟首次创建请求中断');
+          case 'after':
+            files[path] = Uint8List.fromList(bytes);
+            throw http.ClientException('模拟首次创建响应丢失');
+          case 'foreign':
+            files[path] = Uint8List.fromList([1, 2, 3]);
+            throw http.ClientException('模拟首次创建响应丢失');
+          case 'conflict':
+            files[path] = Uint8List.fromList([1, 2, 3]);
+            return http.StreamedResponse(
+              Stream<List<int>>.value(const <int>[]),
+              412,
+            );
+        }
       }
       final createConflict = ifNoneMatch == '*' && old != null;
       if (createConflict && mutateOnConditionalCreateConflict) {
@@ -380,6 +411,107 @@ void main() {
         ),
       );
       expect(server.files, isEmpty);
+    });
+
+    test('首次探测响应丢失时仅清理能够确认归属的文件', () async {
+      for (final mode in ['before', 'after']) {
+        for (final shard in [false, true]) {
+          server.initialProbeFailure = mode;
+          server.failShardProbeOnly = shard;
+          server.requestLog.clear();
+          await expectLater(
+            coordinatorA.testConnection(webDavConfig),
+            throwsA(
+              isA<WebDavSyncException>().having(
+                (e) => e.statusCode,
+                'status',
+                isNull,
+              ),
+            ),
+          );
+          expect(server.files, isEmpty);
+          expect(
+            server.countRequests('DELETE', pathContains: 'konata-probe-'),
+            (shard ? 1 : 0) + (mode == 'after' ? 1 : 0),
+          );
+        }
+      }
+      server.failShardProbeOnly = false;
+      for (final mode in ['foreign', 'conflict']) {
+        server.initialProbeFailure = mode;
+        server.requestLog.clear();
+        await expectLater(
+          coordinatorA.testConnection(webDavConfig),
+          throwsA(isA<WebDavSyncException>()),
+        );
+        expect(server.files.values.single, [1, 2, 3]);
+        expect(
+          server.countRequests('DELETE', pathContains: 'konata-probe-'),
+          0,
+        );
+        server.files.clear();
+      }
+    });
+
+    test('首次响应丢失且缺少强标记时不冒险删除测试文件', () async {
+      server.initialProbeFailure = 'after';
+      server.includeEtags = false;
+      await expectLater(
+        coordinatorA.testConnection(webDavConfig),
+        throwsA(
+          isA<WebDavSyncException>()
+              .having((e) => e.statusCode, 'status', isNull)
+              .having((e) => e.message, 'message', contains('ETag')),
+        ),
+      );
+      expect(server.files, hasLength(1));
+      expect(server.countRequests('DELETE', pathContains: 'konata-probe-'), 0);
+    });
+
+    test('首次创建响应丢失且归属已确认但清理失败时保留双重错误', () async {
+      server.initialProbeFailure = 'after';
+      server.rejectProbeDelete = true;
+      await expectLater(
+        coordinatorA.testConnection(webDavConfig),
+        throwsA(
+          isA<WebDavSyncException>()
+              .having((e) => e.statusCode, 'status', isNull)
+              .having((e) => e.message, 'message', contains('HTTP 403')),
+        ),
+      );
+      expect(server.files, hasLength(1));
+    });
+
+    test('强实体标记拒绝空白、控制字符及组合标记', () {
+      for (final tag in [
+        null,
+        'W/"weak"',
+        '"a b"',
+        '"a\t"',
+        '"a"\n',
+        '"a","b"',
+        '"a\u0000"',
+        '"中文"',
+      ]) {
+        expect(
+          () => WebDavManifestSnapshot(
+            const WebDavSyncManifest(),
+            exists: true,
+            etag: tag,
+          ).requireWritable(),
+          throwsA(isA<WebDavSyncException>()),
+        );
+      }
+      for (final tag in ['""', '"a-1:~"', '"\u0080\u00ff"']) {
+        expect(
+          () => WebDavManifestSnapshot(
+            const WebDavSyncManifest(),
+            exists: true,
+            etag: tag,
+          ).requireWritable(),
+          returnsNormally,
+        );
+      }
     });
 
     test('分片拒绝重复创建的 405 与正式同步复用行为一致', () async {

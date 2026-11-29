@@ -58,6 +58,32 @@ void main() {
             .backgroundColor!;
         expect(canvas.a, lessThan(1), reason: '必须保留原生材质透光');
         expect(palette.canvas, Colors.transparent, reason: '不改变全局视频挖空与透明路由');
+        final glass = find.byKey(const ValueKey('desktop_navigation_glass'));
+        expect(glass, findsOneWidget);
+        final capsule = tester.widget<KonataGlassCapsule>(glass);
+        expect(capsule.alreadySoftBackdrop, isTrue);
+        expect(capsule.showBorder, isTrue);
+        final material = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(of: glass, matching: find.byType(DecoratedBox)),
+            )
+            .map((widget) => widget.decoration)
+            .whereType<BoxDecoration>()
+            .singleWhere((decoration) => decoration.gradient != null);
+        final gradient = material.gradient! as LinearGradient;
+        expect(gradient.colors.every((color) => color.a < 1), isTrue);
+        expect(material.border, isNotNull);
+        expect(
+          find.descendant(
+            of: glass,
+            matching: find.byType(KonataAdaptiveBackdropBlur),
+          ),
+          findsNothing,
+        );
+        expect(
+          tester.getSize(glass).height,
+          lessThanOrEqualTo(KonataTheme.topNavHeight),
+        );
         expect(
           find.byType(KonataAmbientShellBackdrop),
           ambient ? findsOneWidget : findsNothing,
@@ -101,6 +127,21 @@ void main() {
             samples.add(combined);
           }
           for (final sample in samples) {
+            for (final tint in gradient.colors) {
+              final glassBackground = Color.alphaBlend(tint, sample);
+              final selectionBackground = Color.alphaBlend(
+                palette.textPrimary.withValues(alpha: dark ? .13 : .09),
+                glassBackground,
+              );
+              expect(
+                contrast(palette.textSecondary, glassBackground),
+                greaterThanOrEqualTo(4.5),
+              );
+              expect(
+                contrast(palette.textPrimary, selectionBackground),
+                greaterThanOrEqualTo(4.5),
+              );
+            }
             final card = Color.alphaBlend(palette.surface, sample);
             for (final background in [
               sample,

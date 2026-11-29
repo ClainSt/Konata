@@ -201,6 +201,66 @@ void main() {
     expect(tester.binding.transientCallbackCount, 0);
   });
 
+  testWidgets('飞星在图标边界内先上升后下落且峰值足够大', (tester) async {
+    Future<void> show(int index) => tester.pumpWidget(
+      _host(index: index, vertical: false, reduce: false, onSelected: (_) {}),
+    );
+    Future<Rect> starBounds() async {
+      final art = find.byKey(const ValueKey('nav_glyph_art_settings'));
+      final painter = tester.widget<CustomPaint>(art).foregroundPainter!;
+      return (await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        painter.paint(Canvas(recorder), const Size(128, 128));
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(128, 128);
+        final data = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        var left = 128, top = 128, right = 0, bottom = 0;
+        for (var y = 0; y < 128; y++) {
+          for (var x = 86; x < 128; x++) {
+            if (data.getUint8((y * 128 + x) * 4 + 3) < 100) continue;
+            if (x < left) left = x;
+            if (y < top) top = y;
+            if (x > right) right = x;
+            if (y > bottom) bottom = y;
+          }
+        }
+        image.dispose();
+        picture.dispose();
+        return Rect.fromLTRB(
+          left.toDouble(),
+          top.toDouble(),
+          right + 1.0,
+          bottom + 1.0,
+        );
+      }))!;
+    }
+
+    await show(0);
+    await tester.pumpAndSettle();
+    await show(3);
+    await tester.pump(const Duration(milliseconds: 360));
+    final rising = await starBounds();
+    await tester.pump(const Duration(milliseconds: 148));
+    final apex = await starBounds();
+    await tester.pump(const Duration(milliseconds: 148));
+    final falling = await starBounds();
+    for (final bounds in [rising, apex, falling]) {
+      expect(bounds.isEmpty, isFalse);
+      expect(bounds.right, lessThan(128));
+      expect(bounds.top, greaterThan(0));
+    }
+    expect(apex.center.dy, lessThan(rising.center.dy - 5));
+    expect(falling.center.dy, greaterThan(apex.center.dy + 5));
+    expect(falling.center.dx, greaterThan(rising.center.dx));
+    expect(apex.width, greaterThanOrEqualTo(25));
+    expect(apex.height, greaterThanOrEqualTo(25));
+    await tester.pumpAndSettle();
+    expect((await starBounds()).isEmpty, isTrue);
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
   testWidgets('泉此方明暗主题都保留原画的深色头发和明亮脸部', (tester) async {
     for (final light in [false, true]) {
       const boundaryKey = ValueKey('mark_visual_boundary');
@@ -304,9 +364,15 @@ void main() {
         Offset(120, 120),
         Offset(120, 85),
         Offset(120, 35),
+        Offset(35, 120),
+        Offset(205, 120),
+        Offset(120, 205),
+        Offset(13, 76),
       ]);
       expect(clock[0], clock[1], reason: '指针轴心不能重复叠加透明度');
       expect(clock[1], clock[2], reason: '时钟应使用一致颜色');
+      expect(clock.sublist(2, 6), everyElement(greaterThan(100)));
+      expect(clock[6], 0, reason: '圆形表盘外不得残留箭头');
       await show(1, light: light);
       for (var i = 0; i < 8; i++) {
         await tester.pump(const Duration(milliseconds: 100));
@@ -314,8 +380,18 @@ void main() {
         expect(frame[1], frame[2], reason: '纸片运动不能穿过前片');
         expect(frame[3], frame[4], reason: '前片在每帧保持统一颜色');
         if (i == 3) {
-          final top = await samples('sources', const [Offset(130, 29)]);
-          expect(top.single, greaterThan(100), reason: '纸片需要从文件夹上方露出');
+          final top = await samples('sources', const [
+            Offset(130, 29),
+            Offset(57, 42),
+            Offset(185, 42),
+            Offset(43, 42),
+            Offset(200, 42),
+          ]);
+          expect(top[0], greaterThan(100), reason: '纸片需要从文件夹上方露出');
+          expect(top[1], greaterThan(100), reason: '纸片左边紧贴夹层');
+          expect(top[2], greaterThan(100), reason: '纸片右边紧贴夹层');
+          expect(top[3], 0, reason: '左侧保留少量间隙');
+          expect(top[4], 0, reason: '右侧保留少量间隙');
         }
       }
       await tester.pumpAndSettle();

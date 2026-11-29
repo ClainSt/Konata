@@ -233,11 +233,14 @@ class _KonataWinkPainter extends CustomPainter {
       );
     }
     if (starTime > 0 && starTime < 1) {
-      // 从眼角向外上方弹出，先长大，再收小淡出，不占用布局空间。
-      final travel = Curves.easeOutCubic.transform(starTime);
+      // 星星沿抛物线先升后落，峰值尺寸在小图标内也清晰可辨。
+      final travel = Curves.easeOutQuad.transform(starTime);
       final alpha = (math.sin(math.pi * starTime) * 1.55).clamp(0.0, 1.0);
-      final radius = 8.2 * math.sin(math.pi * starTime);
-      final center = Offset(88 + 30 * travel, 70 - 25 * travel);
+      final radius = 16.0 * math.sin(math.pi * starTime);
+      final center = Offset(
+        88 + 28 * travel,
+        69 - 118 * starTime * (1 - starTime) - 2 * starTime,
+      );
       final star = Path();
       for (var i = 0; i < 10; i++) {
         final angle = -math.pi / 2 + i * math.pi / 5 + travel * .38;
@@ -331,7 +334,7 @@ class _NavigationGlyphPainter extends CustomPainter {
         ? 11.9 - 9.1 * Curves.easeOutCubic.transform(progress * 2)
         : 2.8 + 4.8 * Curves.easeInOut.transform((progress - .5) * 2);
     if (top >= 10.8) return _folderClosed;
-    final rect = Rect.fromLTWH(8.6, top, 8.8, 10.4);
+    final rect = Rect.fromLTWH(5.1, top, 14.0, 10.4);
     final paper = Path()
       ..addRRect(RRect.fromRectAndRadius(rect, const Radius.circular(1.2)));
     final paperHole = Path()
@@ -342,7 +345,7 @@ class _NavigationGlyphPainter extends CustomPainter {
     final ruledLine = Path()
       ..addRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(10.9, top + 3.2, 4.2, 1.25),
+          Rect.fromLTWH(8.0, top + 3.2, 8.2, 1.25),
           const Radius.circular(.625),
         ),
       );
@@ -400,13 +403,8 @@ class _NavigationGlyphPainter extends CustomPainter {
       case 'sources':
         canvas.drawPath(_folderShape(), fill);
       case 'history':
-        // 圆弧和回溯箭头相连，时分针通过同一圆角轴心连续绘制。
-        final dial = Path()
-          ..moveTo(1.3, 7.6)
-          ..lineTo(3.5, 12)
-          ..arcTo(const Rect.fromLTWH(3.5, 3.5, 17, 17), math.pi, 5.35, false)
-          ..moveTo(3.5, 12)
-          ..lineTo(6.0, 8.0);
+        // 完整圆形表盘去除回溯箭头，时分针在同一圆角轴心连续绘制。
+        final dial = Path()..addOval(const Rect.fromLTWH(3.5, 3.5, 17, 17));
         final t = Curves.easeInOutCubic.transform(progress);
         const center = Offset(12, 12);
         final minute = progress == 1

@@ -315,6 +315,7 @@ final class KonataBootstrapContext {
     androidPipPort?.unbindCallbacks();
     httpClient.close();
     await streamBridge.close();
+    webDavPool.dispose();
     await cloudDriveSessions.close();
     cloudTransport.close();
     await domainEventBus.dispose();

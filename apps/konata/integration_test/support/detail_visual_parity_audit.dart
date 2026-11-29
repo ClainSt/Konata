@@ -218,14 +218,19 @@ Future<Map<String, Object?>> auditDetailVisualParity({
           }
         }
         if (id == 'settings') {
-          final brand = tester.widget<Image>(
-            find.descendant(of: target, matching: find.byType(Image)),
-          );
-          expect(brand.image, isA<AssetImage>());
-          expect(
-            (brand.image as AssetImage).assetName,
-            'assets/konata_mark_mono.png',
-          );
+          final marks = tester
+              .widgetList<Image>(
+                find.descendant(of: target, matching: find.byType(Image)),
+              )
+              .toList();
+          expect(marks, isNotEmpty);
+          for (final mark in marks) {
+            expect(mark.image, isA<AssetImage>());
+            expect(
+              (mark.image as AssetImage).assetName,
+              'assets/konata_navigation_mark.png',
+            );
+          }
         }
         if (!mainNavigation.containsKey(id)) {
           mainNavigation[id] = [rect.left, rect.top, rect.width, rect.height];

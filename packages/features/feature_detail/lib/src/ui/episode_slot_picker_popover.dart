@@ -392,7 +392,8 @@ class _SlotPopoverOverlayState extends State<_SlotPopoverOverlay> {
           offset: Offset(widget.horizontalShift, widget.openUpward ? -4 : 4),
           child: ClipRRect(
             borderRadius: KonataTheme.borderRadiusCard,
-            child: BackdropFilter(
+            child: KonataAdaptiveBackdropBlur(
+              grouped: false,
               filter: KonataTheme.blurFilterOverlay,
               child: Container(
                 width: widget.width,

@@ -60,7 +60,8 @@ class WorkDetailTopBar extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onTap: onBack,
               child: ClipOval(
-                child: BackdropFilter(
+                child: KonataAdaptiveBackdropBlur(
+                  grouped: false,
                   filter: KonataTheme.blurFilterControl,
                   child: Container(
                     width: 40,

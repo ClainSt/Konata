@@ -134,7 +134,8 @@ class DetailSecondaryFilterBar extends StatelessWidget {
                 physics: const BouncingScrollPhysics(),
                 child: ClipRRect(
                   borderRadius: KonataTheme.borderRadiusPill,
-                  child: BackdropFilter(
+                  child: KonataAdaptiveBackdropBlur(
+                    grouped: false,
                     filter: KonataTheme.blurFilterControl,
                     child: Container(
                       key: const Key('detail_category_capsule'),

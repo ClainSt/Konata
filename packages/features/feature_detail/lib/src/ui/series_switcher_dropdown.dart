@@ -65,9 +65,7 @@ class SeriesSwitcherDropdown extends StatelessWidget {
     final muted = onDarkBackdrop
         ? KonataTheme.overlayWhiteTextSub
         : p.textSecondary;
-    final fillColor = onDarkBackdrop
-        ? const Color(0x36141820)
-        : p.glassOverlay;
+    final fillColor = onDarkBackdrop ? const Color(0x36141820) : p.glassOverlay;
     final borderColor = onDarkBackdrop
         ? KonataTheme.overlayWhiteBorderStrong
         : p.hoverBorder;
@@ -97,7 +95,8 @@ class SeriesSwitcherDropdown extends StatelessWidget {
           ),
           child: ClipRRect(
             borderRadius: KonataTheme.borderRadiusPill,
-            child: BackdropFilter(
+            child: KonataAdaptiveBackdropBlur(
+              grouped: false,
               filter: KonataTheme.blurFilterControl,
               child: Container(
                 padding: EdgeInsets.symmetric(
@@ -112,11 +111,7 @@ class SeriesSwitcherDropdown extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.layers_rounded,
-                      size: 16,
-                      color: muted,
-                    ),
+                    Icon(Icons.layers_rounded, size: 16, color: muted),
                     const SizedBox(width: 7),
                     Flexible(
                       child: Text(

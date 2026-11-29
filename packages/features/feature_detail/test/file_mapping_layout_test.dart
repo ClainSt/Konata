@@ -104,6 +104,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       final search = find.byType(EditableText).last;
+      expect(
+        find.ancestor(
+          of: search,
+          matching: find.byType(KonataAdaptiveBackdropBlur),
+        ),
+        findsOneWidget,
+      );
       await tester.enterText(search, '第 03 集');
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

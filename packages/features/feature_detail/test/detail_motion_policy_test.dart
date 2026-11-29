@@ -229,6 +229,13 @@ void main() {
       );
       expect(tester.widget<AnimatedSwitcher>(progress).duration, Duration.zero);
       final capsule = find.byKey(const Key('detail_category_capsule'));
+      expect(
+        find.ancestor(
+          of: capsule,
+          matching: find.byType(KonataAdaptiveBackdropBlur),
+        ),
+        findsOneWidget,
+      );
       final drawer = find.byType(DetailBottomDrawer);
       final collapsed = tester.getSize(drawer);
       final collapsedWidth = tester.getSize(capsule).width;

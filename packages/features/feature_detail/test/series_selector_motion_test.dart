@@ -38,6 +38,13 @@ void main() {
         ),
       );
       final entry = find.byKey(const Key('series_switcher_capsule'));
+      expect(
+        find.descendant(
+          of: entry,
+          matching: find.byType(KonataAdaptiveBackdropBlur),
+        ),
+        findsOneWidget,
+      );
       expect(MediaQuery.disableAnimationsOf(tester.element(entry)), reduced);
       await tester.tap(entry);
       await tester.pump();

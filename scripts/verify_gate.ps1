@@ -19,6 +19,15 @@ function Invoke-Checked([string]$Program, [string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "验证失败：$Program $($Arguments -join ' ')，退出码 $LASTEXITCODE" }
 }
 
+# 只匹配完整包名，允许原有其他隔离验收包继续保留。
+function Assert-AndroidAuditPackageInventory([string[]]$Packages, [string]$TestPackage) {
+    foreach ($protected in @($TestPackage, 'com.anime.konata', 'com.anime.konata.debug')) {
+        if ($Packages -contains "package:$protected") {
+            throw "设备存在不可覆盖的包：$protected，禁止运行自动安装工具"
+        }
+    }
+}
+
 try {
     Invoke-Checked 'dart' @('run', 'tool/verify.dart', 'guard')
     Invoke-Checked 'dart' @('run', 'tool/verify.dart', 'analyze')
@@ -36,30 +45,52 @@ try {
         if ([string]::IsNullOrWhiteSpace($serial)) { throw '缺少独立真机验收设备序列号' }
         $adb = Join-Path 'D:\AndroidSDK' 'platform-tools/adb.exe'
         $package = 'com.anime.konata.android_audit.validation'
-        $existing = @(& $adb -s $serial shell pm list packages $package)
+        # Flutter 测试工具的自动清理可能指向基础包名或默认调试包，而不是实际隔离包。
+        # 包管理器的已知包清单包含其他用户可能保留的安装，无法确认隔离时一律拒绝运行。
+        $before = @(& $adb -s $serial shell pm list packages -u com.anime.konata)
         if ($LASTEXITCODE -ne 0) { throw 'Android 设备探测失败' }
-        if ($existing -contains "package:$package") { throw '独立测试包已存在，禁止覆盖' }
-        # Flutter 工具在安装失败后可能尝试卸载默认调试包；若设备已有该包，直接阻断验收。
-        $defaultDebug = @(& $adb -s $serial shell pm list packages com.anime.konata.debug)
-        if ($LASTEXITCODE -ne 0 -or $defaultDebug -contains 'package:com.anime.konata.debug') { throw '设备已有正式调试包或无法确认隔离，禁止运行自动安装工具' }
+        Assert-AndroidAuditPackageInventory -Packages $before -TestPackage $package
         $mappings = @(& $adb -s $serial reverse --list)
         if ($LASTEXITCODE -ne 0 -or ($mappings -match 'tcp:48763')) { throw '隔离回环端口不可用' }
-        Invoke-Checked $adb @('-s', $serial, 'reverse', 'tcp:48763', 'tcp:48763')
         $previousIsolated = $env:KONATA_ISOLATED_VALIDATION
-        $env:KONATA_ISOLATED_VALIDATION = '1'
-        Push-Location (Join-Path $root 'apps/konata')
+        $mapped = $false
+        $pushed = $false
+        $primaryFailure = $null
+        $cleanupFailures = [System.Collections.Generic.List[string]]::new()
         try {
+            Invoke-Checked $adb @('-s', $serial, 'reverse', 'tcp:48763', 'tcp:48763')
+            $mapped = $true
+            $env:KONATA_ISOLATED_VALIDATION = '1'
+            Push-Location (Join-Path $root 'apps/konata')
+            $pushed = $true
             $androidTest = if ($env:KONATA_DETAIL_AUDIT -eq 'true') { 'integration_test/android_detail_runtime_test.dart' } else { 'integration_test/android_playback_runtime_test.dart' }
             Invoke-Checked 'flutter' @('test',$androidTest,'-d',$serial,'--dart-define=KONATA_LANE=android_audit','--dart-define=KONATA_ANDROID_AUDIT_URL=http://127.0.0.1:48763')
+        } catch {
+            $primaryFailure = $_
         } finally {
-            Pop-Location
+            if ($pushed) { Pop-Location }
             $env:KONATA_ISOLATED_VALIDATION = $previousIsolated
-            & $adb -s $serial reverse --remove tcp:48763
+            if ($mapped) {
+                & $adb -s $serial reverse --remove tcp:48763
+                if ($LASTEXITCODE -ne 0) { $cleanupFailures.Add('隔离回环端口清理失败') }
+            }
             $installed = @(& $adb -s $serial shell pm list packages $package)
-            if ($installed -contains "package:$package") {
+            if ($LASTEXITCODE -ne 0) {
+                $cleanupFailures.Add('无法核验隔离测试包安装状态')
+            } elseif ($installed -contains "package:$package") {
                 & $adb -s $serial uninstall $package
+                if ($LASTEXITCODE -ne 0) { $cleanupFailures.Add('隔离测试包清理失败') }
+            }
+            $after = @(& $adb -s $serial shell pm list packages -u com.anime.konata)
+            if ($LASTEXITCODE -ne 0 -or (($before | Sort-Object) -join '|') -ne (($after | Sort-Object) -join '|')) {
+                $cleanupFailures.Add('设备原有包清单发生变化或无法核验')
             }
         }
+        if ($cleanupFailures.Count -gt 0) {
+            if ($null -ne $primaryFailure) { [Console]::Error.WriteLine($primaryFailure) }
+            throw ($cleanupFailures -join '；')
+        }
+        if ($null -ne $primaryFailure) { throw $primaryFailure }
         exit 0
     }
     if ($Mode -eq 'Playback') {

@@ -65,6 +65,30 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+  testWidgets('胶囊保持已有滤镜强度并支持浮层独立采样', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KonataTheme.darkTheme(),
+        home: Scaffold(
+          body: Center(
+            child: KonataGlassCapsule(
+              backdropFilter: KonataTheme.blurFilterOverlay,
+              groupBackdrop: false,
+              child: const SizedBox(width: 100, height: 40),
+            ),
+          ),
+        ),
+      ),
+    );
+    final filter = tester.widget<KonataAdaptiveBackdropBlur>(
+      find.byType(KonataAdaptiveBackdropBlur),
+    );
+    expect(filter.filter, KonataTheme.blurFilterOverlay);
+    expect(filter.grouped, isFalse);
+    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     for (final dark in [false, true]) {
       testWidgets('菜单和导航玻璃统一响应缩放且保留独立采样 ${platform.name} $dark', (

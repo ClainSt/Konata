@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_adaptive_tokens.dart';
@@ -19,6 +21,8 @@ class KonataGlassCapsule extends StatelessWidget {
     this.solidBackdropColor,
     this.showShadow = false,
     this.showBorder = true,
+    this.backdropFilter,
+    this.groupBackdrop = true,
   });
 
   /// 子内容。
@@ -44,6 +48,12 @@ class KonataGlassCapsule extends StatelessWidget {
 
   /// 是否由胶囊容器自身绘制静态外描边（当子级需自绘与边框浑然一体的进度轮廓时可关闭避免双层白边）。
   final bool showBorder;
+
+  /// 可选择已有滤镜令牌，在统一表面材质时保持原采样强度。
+  final ImageFilter? backdropFilter;
+
+  /// 与其他采样区域重叠的浮层应独立采样。
+  final bool groupBackdrop;
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +88,8 @@ class KonataGlassCapsule extends StatelessWidget {
         ? ClipRRect(
             borderRadius: borderRadius,
             child: KonataAdaptiveBackdropBlur(
-              filter: KonataTheme.blurFilterCapsule,
+              filter: backdropFilter ?? KonataTheme.blurFilterCapsule,
+              grouped: groupBackdrop,
               child: decorated,
             ),
           )

@@ -68,6 +68,52 @@ import 'package:feature_b/feature_b.dart';
     expect(await runArchitectureGuard(root), 0);
   });
 
+  for (final expression in [
+    'BackdropFilter(child: child, filter: filter)',
+    'BackdropFilter.grouped(child: child, filter: filter)',
+    'ui.BackdropFilter.new',
+    'RenderBackdropFilter(filter: filter)',
+  ]) {
+    test('生产界面禁止绕过公共玻璃渲染器：$expression', () async {
+      write('$feature/lib/src/ui/probe.dart', 'Object build() => $expression;');
+      expect(await runArchitectureGuard(root), 1);
+    });
+  }
+
+  test('玻璃门禁允许公共组件、注释、字符串及测试断言', () async {
+    write('$feature/lib/src/ui/probe.dart', '''
+// BackdropFilter 仅由公共组件实现。
+const message = 'BackdropFilter.grouped';
+Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
+''');
+    write('$feature/test/probe_test.dart', 'Object probe() => BackdropFilter;');
+    expect(await runArchitectureGuard(root), 0);
+  });
+
+  test('仅公共玻璃实现文件可直接引用底层背景滤镜', () async {
+    const design = 'packages/foundation/konata_design_system';
+    const app = 'apps/konata';
+    write(
+      'pubspec.yaml',
+      'name: guard_fixture\nworkspace:\n  - $design\n  - $app\n',
+    );
+    write('$design/pubspec.yaml', 'name: konata_design_system\n');
+    write('$app/pubspec.yaml', 'name: konata\n');
+    write(
+      '$design/lib/src/widgets/konata_adaptive_blur.dart',
+      'Object build() => BackdropFilter.grouped(filter: filter);',
+    );
+    expect(await runArchitectureGuard(root), 0);
+    write(
+      '$design/lib/src/widgets/other.dart',
+      'Object build() => BackdropFilter.new;',
+    );
+    expect(await runArchitectureGuard(root), 1);
+    File('${root.path}/$design/lib/src/widgets/other.dart').deleteSync();
+    write('$app/lib/main.dart', 'Object build() => BackdropFilter.new;');
+    expect(await runArchitectureGuard(root), 1);
+  });
+
   test('拒绝未声明的合法层级依赖', () async {
     write(domain, "import 'package:engine_a/engine_a.dart';");
     expect(await runArchitectureGuard(root), 1);

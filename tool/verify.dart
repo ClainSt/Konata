@@ -180,6 +180,18 @@ Future<int> runArchitectureGuard(Directory repoRoot) async {
           errors.add('$relFile: 无法解析依赖指令：$error');
           continue;
         }
+        // 应用与业务界面共享唯一背景滤镜入口，测试仍可检查底层组件。
+        if (!isTestDir &&
+            (relFile.startsWith('apps/konata/lib/') ||
+                relFile.startsWith('packages/features/') ||
+                relFile.startsWith(
+                  'packages/foundation/konata_design_system/lib/',
+                )) &&
+            relFile !=
+                'packages/foundation/konata_design_system/lib/src/widgets/konata_adaptive_blur.dart' &&
+            containsDirectBackdropFilterReference(content)) {
+          errors.add('$relFile: 背景滤镜必须经过 KonataAdaptiveBackdropBlur');
+        }
         var internalImportCount = 0;
         for (final reference in references) {
           final uri = reference.uri;

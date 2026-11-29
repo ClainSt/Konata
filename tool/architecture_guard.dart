@@ -36,6 +36,20 @@ List<DirectiveReference> extractDirectiveReferences(String source) {
   return references;
 }
 
+/// 仅在实际代码记号中识别原生背景滤镜，避免注释与普通字符串误报。
+bool containsDirectBackdropFilterReference(String source) {
+  if (!source.contains('BackdropFilter')) return false;
+  var token = parseString(content: source).unit.beginToken;
+  while (!token.isEof) {
+    if (token.lexeme == 'BackdropFilter' ||
+        token.lexeme == 'RenderBackdropFilter') {
+      return true;
+    }
+    token = token.next!;
+  }
+  return false;
+}
+
 /// 使用 YAML 映射解析声明，覆盖块式与行内语法。
 Map<String, Object?> parseManifest(String source) {
   final document = loadYaml(source);

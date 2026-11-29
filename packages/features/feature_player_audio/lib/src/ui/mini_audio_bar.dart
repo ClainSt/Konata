@@ -395,67 +395,27 @@ class _MiniAudioBarState extends State<MiniAudioBar>
   Widget build(BuildContext context) {
     if (!widget.visible) return const SizedBox.shrink();
 
-    return Theme(
-      data: KonataTheme.darkTheme(),
-      child: ValueListenableBuilder<bool>(
-        valueListenable: widget.controller.activeListenable,
-        builder: (context, isActive, _) {
-          if (!isActive) return const SizedBox.shrink();
-          return ValueListenableBuilder<AudioPlaybackSnapshot>(
-            valueListenable: widget.controller.snapshotListenable,
-            builder: (context, snap, _) => LayoutBuilder(
-              builder: (context, constraints) {
-                final viewport = constraints.biggest;
-                final safe = MediaQuery.paddingOf(context);
-                if (snap.layoutDesktopMiniWindow) {
-                  return Center(
-                    key: const ValueKey('audio_desktop_mini_stage'),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: SizedBox.fromSize(
-                        size: _currentBoxSize(_desktopVisualState),
-                        child: KonataDesktopWindowChromeScope.wrapDragToMove(
-                          context,
-                          child: RepaintBoundary(
-                            child: switch (_desktopVisualState) {
-                              FloatingMiniVisualState.collapsed =>
-                                _buildCollapsedDisc(snap, viewport, safe),
-                              FloatingMiniVisualState.expanded =>
-                                _buildExpandedCapsule(snap, viewport, safe),
-                              FloatingMiniVisualState.tucked => _buildTuckedTab(
-                                viewport,
-                                safe,
-                              ),
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }
-                _ensureInitialPosition(viewport, safe);
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ValueListenableBuilder<Offset>(
-                      valueListenable: _dragOffset,
-                      builder: (context, offset, child) => Positioned(
-                        left: offset.dx,
-                        top: offset.dy,
-                        child: child!,
-                      ),
-                      child: RepaintBoundary(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          dragStartBehavior: DragStartBehavior.down,
-                          onPanStart: _onPanStart,
-                          onPanUpdate: (d) => _onPanUpdate(d, viewport, safe),
-                          onPanEnd: (d) => _onPanEnd(d, viewport, safe),
-                          onPanCancel: () {
-                            _panOrigin = null;
-                            _panOffset = null;
-                          },
-                          child: switch (_visualState) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: widget.controller.activeListenable,
+      builder: (context, isActive, _) {
+        if (!isActive) return const SizedBox.shrink();
+        return ValueListenableBuilder<AudioPlaybackSnapshot>(
+          valueListenable: widget.controller.snapshotListenable,
+          builder: (context, snap, _) => LayoutBuilder(
+            builder: (context, constraints) {
+              final viewport = constraints.biggest;
+              final safe = MediaQuery.paddingOf(context);
+              if (snap.layoutDesktopMiniWindow) {
+                return Center(
+                  key: const ValueKey('audio_desktop_mini_stage'),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: SizedBox.fromSize(
+                      size: _currentBoxSize(_desktopVisualState),
+                      child: KonataDesktopWindowChromeScope.wrapDragToMove(
+                        context,
+                        child: RepaintBoundary(
+                          child: switch (_desktopVisualState) {
                             FloatingMiniVisualState.collapsed =>
                               _buildCollapsedDisc(snap, viewport, safe),
                             FloatingMiniVisualState.expanded =>
@@ -468,13 +428,50 @@ class _MiniAudioBarState extends State<MiniAudioBar>
                         ),
                       ),
                     ),
-                  ],
+                  ),
                 );
-              },
-            ),
-          );
-        },
-      ),
+              }
+              _ensureInitialPosition(viewport, safe);
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  ValueListenableBuilder<Offset>(
+                    valueListenable: _dragOffset,
+                    builder: (context, offset, child) => Positioned(
+                      left: offset.dx,
+                      top: offset.dy,
+                      child: child!,
+                    ),
+                    child: RepaintBoundary(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        dragStartBehavior: DragStartBehavior.down,
+                        onPanStart: _onPanStart,
+                        onPanUpdate: (d) => _onPanUpdate(d, viewport, safe),
+                        onPanEnd: (d) => _onPanEnd(d, viewport, safe),
+                        onPanCancel: () {
+                          _panOrigin = null;
+                          _panOffset = null;
+                        },
+                        child: switch (_visualState) {
+                          FloatingMiniVisualState.collapsed =>
+                            _buildCollapsedDisc(snap, viewport, safe),
+                          FloatingMiniVisualState.expanded =>
+                            _buildExpandedCapsule(snap, viewport, safe),
+                          FloatingMiniVisualState.tucked => _buildTuckedTab(
+                            viewport,
+                            safe,
+                          ),
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+      },
     );
   }
 
@@ -541,6 +538,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
     Size viewport,
     EdgeInsets safe,
   ) {
+    final palette = context.palette;
     const discSize = KonataPlaybackTokens.floatingMiniAudioDiscSize;
     return GestureDetector(
       key: const ValueKey('mini_audio_disc_surface'),
@@ -555,10 +553,12 @@ class _MiniAudioBarState extends State<MiniAudioBar>
         child: DecoratedBox(
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: const Color(0xFF141820),
+            color: KonataPlaybackTokens.popoverSurface(
+              palette,
+            ).withValues(alpha: 1),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.36),
+                color: KonataPlaybackTokens.shadowColor(palette),
                 blurRadius: 16,
                 offset: const Offset(0, 6),
               ),
@@ -620,7 +620,9 @@ class _MiniAudioBarState extends State<MiniAudioBar>
               showShadow: false,
               showBorder: false,
               enableBackdropBlur: false,
-              solidBackdropColor: const Color(0xFF22252B),
+              solidBackdropColor: KonataPlaybackTokens.popoverSurface(
+                context.palette,
+              ).withValues(alpha: 1),
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Row(
                 children: [
@@ -754,6 +756,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
   }
 
   Widget _buildTuckedTab(Size viewport, EdgeInsets safe) {
+    final palette = context.palette;
     final isLeft = _edgeSide == FloatingMiniEdgeSide.left;
     return GestureDetector(
       key: const ValueKey('mini_audio_tucked_tab'),
@@ -763,13 +766,15 @@ class _MiniAudioBarState extends State<MiniAudioBar>
         width: KonataPlaybackTokens.floatingMiniEarTabWidth,
         height: KonataPlaybackTokens.floatingMiniEarTabHeight,
         decoration: BoxDecoration(
-          color: const Color(0xCC181C26),
+          color: KonataPlaybackTokens.popoverSurface(
+            palette,
+          ).withValues(alpha: 1),
           borderRadius: BorderRadius.horizontal(
             left: Radius.circular(isLeft ? 0 : 12),
             right: Radius.circular(isLeft ? 12 : 0),
           ),
           border: Border.all(
-            color: Colors.white.withValues(alpha: 0.24),
+            color: KonataPlaybackTokens.glassBorder(palette),
             width: 0.8,
           ),
         ),
@@ -779,12 +784,12 @@ class _MiniAudioBarState extends State<MiniAudioBar>
             Icon(
               isLeft ? Icons.chevron_right_rounded : Icons.chevron_left_rounded,
               size: 18,
-              color: Colors.white.withValues(alpha: 0.88),
+              color: palette.textPrimary,
             ),
             const SizedBox(height: 5),
             AudioPlayingBars(
               playing: widget.controller.playingListenable,
-              color: Colors.white,
+              color: palette.textPrimary,
             ),
           ],
         ),
@@ -822,7 +827,15 @@ class _MiniCircularProgressRing extends StatelessWidget {
                 ? (position.inMilliseconds / totalMs).clamp(0.0, 1.0)
                 : 0.0;
             return CustomPaint(
-              painter: _CircularProgressPainter(progress: ratio),
+              painter: _CircularProgressPainter(
+                progress: ratio,
+                fill: KonataPlaybackTokens.capsuleProgressFillFor(
+                  context.palette,
+                ),
+                track: KonataPlaybackTokens.capsuleProgressTrackFor(
+                  context.palette,
+                ),
+              ),
             );
           },
         );
@@ -832,9 +845,15 @@ class _MiniCircularProgressRing extends StatelessWidget {
 }
 
 class _CircularProgressPainter extends CustomPainter {
-  const _CircularProgressPainter({required this.progress});
+  const _CircularProgressPainter({
+    required this.progress,
+    required this.fill,
+    required this.track,
+  });
 
   final double progress;
+  final Color fill;
+  final Color track;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -843,7 +862,7 @@ class _CircularProgressPainter extends CustomPainter {
     final trackPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
-      ..color = Colors.white.withValues(alpha: 0.22);
+      ..color = track;
     canvas.drawArc(rect, 0, math.pi * 2, false, trackPaint);
 
     if (progress > 0.0) {
@@ -851,7 +870,7 @@ class _CircularProgressPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke
         ..strokeCap = StrokeCap.round
-        ..color = Colors.white;
+        ..color = fill;
       canvas.drawArc(
         rect,
         -math.pi * 0.5,
@@ -864,7 +883,9 @@ class _CircularProgressPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CircularProgressPainter oldDelegate) =>
-      oldDelegate.progress != progress;
+      oldDelegate.progress != progress ||
+      oldDelegate.fill != fill ||
+      oldDelegate.track != track;
 }
 
 class _MiniCapsuleContourProgress extends StatelessWidget {
@@ -889,7 +910,15 @@ class _MiniCapsuleContourProgress extends StatelessWidget {
                 ? (position.inMilliseconds / totalMs).clamp(0.0, 1.0)
                 : 0.0;
             return CustomPaint(
-              painter: _CapsuleBottomProgressPainter(progress: ratio),
+              painter: _CapsuleBottomProgressPainter(
+                progress: ratio,
+                fill: KonataPlaybackTokens.capsuleProgressFillFor(
+                  context.palette,
+                ),
+                track: KonataPlaybackTokens.capsuleProgressTrackFor(
+                  context.palette,
+                ),
+              ),
             );
           },
         );
@@ -899,9 +928,15 @@ class _MiniCapsuleContourProgress extends StatelessWidget {
 }
 
 class _CapsuleBottomProgressPainter extends CustomPainter {
-  const _CapsuleBottomProgressPainter({required this.progress});
+  const _CapsuleBottomProgressPainter({
+    required this.progress,
+    required this.fill,
+    required this.track,
+  });
 
   final double progress;
+  final Color fill;
+  final Color track;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -913,10 +948,10 @@ class _CapsuleBottomProgressPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.round
-      ..color = Colors.white.withValues(alpha: 0.18);
+      ..color = track;
     canvas.drawPath(path, paint);
     if (progress <= 0) return;
-    paint.color = Colors.white.withValues(alpha: 0.85);
+    paint.color = fill;
     for (final metric in path.computeMetrics()) {
       canvas.drawPath(metric.extractPath(0, metric.length * progress), paint);
     }
@@ -924,5 +959,7 @@ class _CapsuleBottomProgressPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CapsuleBottomProgressPainter oldDelegate) =>
-      oldDelegate.progress != progress;
+      oldDelegate.progress != progress ||
+      oldDelegate.fill != fill ||
+      oldDelegate.track != track;
 }

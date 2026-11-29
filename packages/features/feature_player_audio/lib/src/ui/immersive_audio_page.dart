@@ -302,30 +302,31 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Theme(
-      data: KonataTheme.darkTheme(),
-      child: Focus(
-        focusNode: _keyboardFocusNode,
-        autofocus: true,
-        onKeyEvent: _handleKeyEvent,
-        child: ValueListenableBuilder<AudioPlaybackSnapshot>(
-          valueListenable: widget.controller.snapshotListenable,
-          builder: (context, snap, _) {
-            if (snap.layoutDesktopMiniWindow) {
-              if (widget.desktopMiniHostedExternally) {
-                return const SizedBox.shrink();
-              }
-              return MiniAudioBar(
-                controller: widget.controller,
-                desktopMiniWindowSupported: true,
-                onClose: widget.onClosePage,
-                onReturnToInternal: widget.onMinimizeToMiniBar,
-              );
+    return Focus(
+      focusNode: _keyboardFocusNode,
+      autofocus: true,
+      onKeyEvent: _handleKeyEvent,
+      child: ValueListenableBuilder<AudioPlaybackSnapshot>(
+        valueListenable: widget.controller.snapshotListenable,
+        builder: (context, snap, _) {
+          if (snap.layoutDesktopMiniWindow) {
+            if (widget.desktopMiniHostedExternally) {
+              return const SizedBox.shrink();
             }
-            final currentItem = snap.currentItem;
-            final sidePanels = _eligibleSidePanels;
+            return MiniAudioBar(
+              controller: widget.controller,
+              desktopMiniWindowSupported: true,
+              onClose: widget.onClosePage,
+              onReturnToInternal: widget.onMinimizeToMiniBar,
+            );
+          }
+          final currentItem = snap.currentItem;
+          final sidePanels = _eligibleSidePanels;
 
-            return AudioAuroraBackdrop(
+          // 沉浸舞台保持独立暗光域，桌面小窗继承宿主实际主题。
+          return Theme(
+            data: KonataTheme.darkTheme(),
+            child: AudioAuroraBackdrop(
               cover: snap.cover,
               coverVariantTag: snap.coverVariantTag,
               paletteCache: widget.paletteCache,
@@ -482,9 +483,9 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                   },
                 ),
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
   }

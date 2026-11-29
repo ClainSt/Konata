@@ -67,6 +67,12 @@ final class _RelaySpy implements DesktopRelayGateway {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+double _contrast(Color a, Color b) {
+  final x = Color.alphaBlend(a, b).computeLuminance();
+  final y = b.computeLuminance();
+  return x > y ? (x + .05) / (y + .05) : (y + .05) / (x + .05);
+}
+
 void main() {
   ({
     KonataDatabaseBundle db,
@@ -1696,4 +1702,125 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     await tester.pump();
     expect(recordedOrientations.last, isEmpty);
   });
+
+  for (final desktop in [false, true]) {
+    testWidgets('音频小窗随宿主主题切换且播放会话不变：$desktop', (tester) async {
+      tester.view.physicalSize = const Size(900, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final window = SpyHostWindowPort();
+      final h = createHarness(windowPort: window);
+      addTearDown(() async {
+        h.controller.dispose();
+        await h.db.close();
+        await window.dispose();
+      });
+      await h.controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [
+          makeTestCdVariant(id: 'v1', relativePath: 'CD/01. First Song.flac'),
+          makeTestCdVariant(id: 'v2', relativePath: 'CD/02. Second Song.flac'),
+        ],
+        sources: [makeTestSource()],
+      );
+      if (desktop) await h.controller.setDesktopMiniWindow(true);
+      final originalClient = h.clients.single;
+      final originalTrack = h.controller.snapshot.currentItem!.itemId;
+      final paletteCache = ArtworkPaletteCache();
+      final alignmentCache = SmartCoverAlignmentCache();
+      final offset = ValueNotifier(const Offset(180.0, 180.0));
+      addTearDown(offset.dispose);
+      Widget host(bool dark) => MaterialApp(
+        theme: dark ? KonataTheme.darkTheme() : KonataTheme.lightTheme(),
+        themeAnimationDuration: Duration.zero,
+        home: Scaffold(
+          body: desktop
+              ? ImmersiveAudioPage(
+                  controller: h.controller,
+                  paletteCache: paletteCache,
+                  alignmentCache: alignmentCache,
+                  desktopMiniWindowSupported: true,
+                )
+              : MiniAudioBar(
+                  controller: h.controller,
+                  dragOffsetNotifier: offset,
+                  desktopMiniWindowSupported: true,
+                ),
+        ),
+      );
+
+      final disc = find.byKey(const ValueKey('mini_audio_disc_surface'));
+      final expanded = find.byKey(
+        const ValueKey('mini_audio_expanded_capsule'),
+      );
+      final title = find.byKey(const ValueKey('mini_audio_track_title'));
+      await tester.pumpWidget(host(true));
+      await tester.pump();
+      expect(disc, findsOneWidget);
+      await tester.tap(disc);
+      await tester.pump();
+      expect(expanded, findsOneWidget);
+      final initialBounds = tester.getRect(expanded);
+      final initialElement = tester.element(expanded);
+
+      for (final dark in [true, false, true]) {
+        await tester.pumpWidget(host(dark));
+        await tester.pump(const Duration(milliseconds: 300));
+        final glassFinder = find.descendant(
+          of: expanded,
+          matching: find.byType(KonataGlassCapsule),
+        );
+        final capsule = tester.widget<KonataGlassCapsule>(glassFinder);
+        final palette = tester.element(glassFinder).palette;
+        expect(palette.isDark, dark);
+        expect(capsule.solidBackdropColor, isNotNull);
+        expect(capsule.solidBackdropColor!.a, 1);
+        final material = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(
+                of: glassFinder,
+                matching: find.byType(DecoratedBox),
+              ),
+            )
+            .map((box) => box.decoration)
+            .whereType<BoxDecoration>()
+            .firstWhere((decoration) => decoration.gradient != null);
+        final gradient = material.gradient! as LinearGradient;
+        final foreground = tester.widget<Text>(title).style!.color!;
+        final buttons = tester.widgetList<KonataCapsuleIconButton>(
+          find.descendant(
+            of: expanded,
+            matching: find.byType(KonataCapsuleIconButton),
+          ),
+        );
+        for (final color in gradient.colors) {
+          final background = Color.alphaBlend(
+            color,
+            capsule.solidBackdropColor!,
+          );
+          expect(_contrast(foreground, background), greaterThanOrEqualTo(4.5));
+          for (final button in buttons) {
+            expect(
+              _contrast(button.color, background),
+              greaterThanOrEqualTo(3),
+            );
+          }
+        }
+        expect(tester.element(expanded), same(initialElement));
+        expect(tester.getRect(expanded), initialBounds);
+        expect(h.clients.single, same(originalClient));
+        expect(h.controller.snapshot.currentItem!.itemId, originalTrack);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.tap(find.byTooltip('下一曲'));
+      await tester.pump();
+      expect(h.controller.snapshot.currentItem!.itemId, isNot(originalTrack));
+      expect(find.text('Second Song'), findsOneWidget);
+      await tester.tap(find.byTooltip('收起'));
+      await tester.pump();
+      expect(disc, findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 }

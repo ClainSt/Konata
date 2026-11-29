@@ -11,6 +11,7 @@ import 'adaptive_capsule_layout.dart';
 import 'capsule_navigation.dart';
 import 'konata_bottom_clearance_scope.dart';
 import 'konata_top_nav_bar.dart';
+import 'konata_system_bars.dart';
 
 /// Konata v3 三端同源自适应主壳层（严格 0 Riverpod、0 业务依赖）。
 ///
@@ -142,53 +143,57 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
       final canvasColor = context.palette.isDark
           ? KonataTheme.cinemaObsidian
           : KonataTheme.themePreviewLightCanvas;
-      return CallbackShortcuts(
-        bindings: shortcuts,
-        child: KonataBottomClearanceScope(
-          bottomClearance: geometry.bottomClearance,
-          child: Scaffold(
-            backgroundColor: canvasColor,
-            body: Stack(
-              children: <Widget>[
-                const Positioned.fill(
-                  child: KonataAmbientShellBackdrop(opaqueBase: true),
-                ),
-                Positioned.fill(
-                  left: geometry.leftClearance,
-                  child: RepaintBoundary(
-                    child: SafeArea(
-                      bottom: false,
-                      child: KonataKeepAliveTabSwitcher(
-                        activeIndex: widget.selectedIndex,
-                        scrimFadeColor: canvasColor,
-                        idleEvictAfter:
-                            KonataPlaybackTokens.backgroundTabEvictIdleDuration,
-                        children: widget.pages,
-                      ),
-                    ),
+      return KonataSystemBars(
+        statusSurface: canvasColor,
+        navigationSurface: canvasColor,
+        child: CallbackShortcuts(
+          bindings: shortcuts,
+          child: KonataBottomClearanceScope(
+            bottomClearance: geometry.bottomClearance,
+            child: Scaffold(
+              backgroundColor: canvasColor,
+              body: Stack(
+                children: <Widget>[
+                  const Positioned.fill(
+                    child: KonataAmbientShellBackdrop(opaqueBase: true),
                   ),
-                ),
-                if (!widget.navigationHidden)
-                  AnimatedPositioned.fromRect(
-                    key: ValueKey(geometry.verticalNavigation),
-                    duration: KonataTheme.motionDuration(
-                      context,
-                      KonataTheme.motionMedium,
-                    ),
-                    curve: KonataTheme.interactionCurve,
-                    rect: geometry.navigationRect,
+                  Positioned.fill(
+                    left: geometry.leftClearance,
                     child: RepaintBoundary(
-                      child: CapsuleNavigation(
-                        vertical: geometry.verticalNavigation,
-                        // 平板左侧工作区已避让导航，底层仅有连续环境光场。
-                        alreadySoftBackdrop: geometry.verticalNavigation,
-                        items: widget.navItems,
-                        selectedIndex: widget.selectedIndex,
-                        onSelected: widget.onSelectedIndexChanged,
+                      child: SafeArea(
+                        bottom: false,
+                        child: KonataKeepAliveTabSwitcher(
+                          activeIndex: widget.selectedIndex,
+                          scrimFadeColor: canvasColor,
+                          idleEvictAfter: KonataPlaybackTokens
+                              .backgroundTabEvictIdleDuration,
+                          children: widget.pages,
+                        ),
                       ),
                     ),
                   ),
-              ],
+                  if (!widget.navigationHidden)
+                    AnimatedPositioned.fromRect(
+                      key: ValueKey(geometry.verticalNavigation),
+                      duration: KonataTheme.motionDuration(
+                        context,
+                        KonataTheme.motionMedium,
+                      ),
+                      curve: KonataTheme.interactionCurve,
+                      rect: geometry.navigationRect,
+                      child: RepaintBoundary(
+                        child: CapsuleNavigation(
+                          vertical: geometry.verticalNavigation,
+                          // 平板左侧工作区已避让导航，底层仅有连续环境光场。
+                          alreadySoftBackdrop: geometry.verticalNavigation,
+                          items: widget.navItems,
+                          selectedIndex: widget.selectedIndex,
+                          onSelected: widget.onSelectedIndexChanged,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

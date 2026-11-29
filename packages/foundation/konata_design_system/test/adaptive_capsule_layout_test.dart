@@ -233,6 +233,15 @@ void main() {
           );
           final expectVertical = entry.$2.shortestSide >= 600;
           expect(capsule.vertical, expectVertical);
+          final blur = find.descendant(
+            of: find.byType(CapsuleNavigation),
+            matching: find.byType(KonataAdaptiveBackdropBlur),
+          );
+          expect(blur, findsOneWidget);
+          expect(
+            tester.widget<KonataAdaptiveBackdropBlur>(blur).filter,
+            KonataTheme.blurFilterCapsule,
+          );
 
           for (final item in capsule.items) {
             final target = find.byKey(ValueKey('capsule_nav_${item.id}'));

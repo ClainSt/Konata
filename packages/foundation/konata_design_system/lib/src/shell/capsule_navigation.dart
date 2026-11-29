@@ -146,15 +146,10 @@ class _CapsuleNavigationState extends State<CapsuleNavigation>
         ? KonataAdaptiveTokens.tabletNavItemSize
         : KonataAdaptiveTokens.touchTarget;
     final gap = vertical ? KonataAdaptiveTokens.tabletNavItemGap : 0.0;
-    final canvasColor = p.isDark
-        ? KonataTheme.cinemaObsidian
-        : KonataTheme.themePreviewLightCanvas;
-
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.15,
       child: KonataGlassCapsule(
-        enableBackdropBlur: !vertical,
-        solidBackdropColor: vertical ? canvasColor : null,
+        // 两种导航位置均覆盖环境光晕，不能以纯色预混替代实时采样。
         showShadow: true,
         child: Padding(
           padding: EdgeInsets.all(

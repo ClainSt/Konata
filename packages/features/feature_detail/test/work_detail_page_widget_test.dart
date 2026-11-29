@@ -1639,6 +1639,12 @@ void main() {
             );
             final capsule = find.byKey(const Key('detail_category_capsule'));
             final play = find.byKey(const Key('detail_primary_play_button'));
+            final series = find.byKey(const Key('series_switcher_capsule'));
+            expect(series, findsOneWidget);
+            final playBounds = tester.getRect(play);
+            final seriesBounds = tester.getRect(series);
+            expect(playBounds.height, closeTo(seriesBounds.height, .1));
+            expect(playBounds.center.dy, closeTo(seriesBounds.center.dy, .1));
             if (vp.platform == KonataPlatform.windows &&
                 vp.size.width >= 760 &&
                 vp.size.height >= 540) {

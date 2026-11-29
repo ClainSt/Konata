@@ -146,48 +146,36 @@ class DetailHeroInfo extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 16),
-        Row(
-          mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
-          children: [
-            if (bundle.episodes.isNotEmpty)
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: KonataPillButton.primary(
-                    key: const Key('detail_primary_play_button'),
-                    borderColor: onDarkBackdrop
-                        ? KonataTheme.overlayWhiteBorderStrong
-                        : null,
-                    label: playButtonText,
-                    icon: Icons.play_arrow_rounded,
-                    compact: compact,
-                    onPressed: onPlayPrimary,
-                  ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const actionHeight = 44.0;
+            final actions = <Widget>[
+              if (bundle.episodes.isNotEmpty)
+                KonataPillButton.primary(
+                  key: const Key('detail_primary_play_button'),
+                  borderColor: onDarkBackdrop
+                      ? KonataTheme.overlayWhiteBorderStrong
+                      : null,
+                  label: playButtonText,
+                  icon: Icons.play_arrow_rounded,
+                  compact: compact,
+                  height: actionHeight,
+                  onPressed: onPlayPrimary,
+                )
+              else if (bundle.cdVariants.isNotEmpty)
+                KonataPillButton.primary(
+                  key: const Key('detail_primary_audio_button'),
+                  borderColor: onDarkBackdrop
+                      ? KonataTheme.overlayWhiteBorderStrong
+                      : null,
+                  label: '播放音乐专辑',
+                  icon: Icons.album_rounded,
+                  compact: compact,
+                  height: actionHeight,
+                  onPressed: onPlayPrimary,
                 ),
-              )
-            else if (bundle.cdVariants.isNotEmpty)
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: KonataPillButton.primary(
-                    key: const Key('detail_primary_audio_button'),
-                    borderColor: onDarkBackdrop
-                        ? KonataTheme.overlayWhiteBorderStrong
-                        : null,
-                    label: '播放音乐专辑',
-                    icon: Icons.album_rounded,
-                    compact: compact,
-                    onPressed: onPlayPrimary,
-                  ),
-                ),
-              ),
-            if (bundle.seriesMembers.length >= 2) ...[
-              if (bundle.episodes.isNotEmpty || bundle.cdVariants.isNotEmpty)
-                const SizedBox(width: 10),
-              Flexible(
-                child: SeriesSwitcherDropdown(
+              if (bundle.seriesMembers.length >= 2)
+                SeriesSwitcherDropdown(
                   activeWork: work,
                   members: bundle.seriesMembers,
                   seriesGroup: bundle.seriesGroup,
@@ -195,11 +183,28 @@ class DetailHeroInfo extends StatelessWidget {
                   onSelectWork: onSelectSeriesWork,
                   onDarkBackdrop: onDarkBackdrop,
                   compact: compact,
+                  height: actionHeight,
                   useBottomSheet: useSeriesBottomSheet,
                 ),
-              ),
-            ],
-          ],
+            ];
+            if (actions.length < 2 || constraints.maxWidth < 260) {
+              return Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: actions,
+              );
+            }
+            return Row(
+              mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Flexible(child: actions.first),
+                const SizedBox(width: 10),
+                Flexible(child: actions.last),
+              ],
+            );
+          },
         ),
       ],
     );

@@ -20,6 +20,7 @@ class SeriesSwitcherDropdown extends StatelessWidget {
     this.onDarkBackdrop = true,
     this.compact = false,
     this.useBottomSheet = false,
+    this.height = 44,
   });
 
   /// 当前所属系列分组（可为空）。
@@ -46,6 +47,9 @@ class SeriesSwitcherDropdown extends StatelessWidget {
   /// 点击胶囊后是否使用底部全宽毛玻璃抽屉（否则弹出居中宽毛玻璃弹窗）。
   final bool useBottomSheet;
 
+  /// 与详情主操作按钮共用的可见胶囊高度。
+  final double height;
+
   @override
   Widget build(BuildContext context) {
     if (members.length <= 1) {
@@ -70,63 +74,77 @@ class SeriesSwitcherDropdown extends StatelessWidget {
         ? KonataTheme.overlayWhiteBorderStrong
         : p.hoverBorder;
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        key: const Key('series_switcher_capsule'),
-        onTap: () {
-          unawaited(
-            showSeriesSelectorModal(
-              context,
-              seriesGroup: seriesGroup,
-              members: members,
-              activeWork: activeWork,
-              imageLoader: imageLoader,
-              onSelectWork: onSelectWork,
-              useBottomSheet: useBottomSheet,
-            ),
-          );
-        },
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: 42,
-            maxHeight: 44,
-            maxWidth: compact ? 186 : 280,
-          ),
-          child: KonataGlassPanel(
-            corners: KonataTheme.borderRadiusPill,
-            backdropFilter: KonataTheme.blurFilterControl,
-            surfaceColor: fillColor,
-            borderColor: borderColor,
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 12 : 16,
-              vertical: 10,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.layers_rounded, size: 16, color: muted),
-                const SizedBox(width: 7),
-                Flexible(
-                  child: Text(
-                    summaryLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: foreground,
-                      fontSize: compact
-                          ? KonataTheme.fontSizeCaption
-                          : KonataTheme.fontSizeBody,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.1,
-                    ),
-                  ),
+    Widget pill = ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: height,
+        maxHeight: height,
+        maxWidth: compact ? 186 : 280,
+      ),
+      child: KonataGlassPanel(
+        corners: KonataTheme.borderRadiusPill,
+        backdropFilter: KonataTheme.blurFilterControl,
+        surfaceColor: fillColor,
+        borderColor: borderColor,
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 12 : 16,
+          vertical: 0,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.layers_rounded, size: 16, color: muted),
+            const SizedBox(width: 7),
+            Flexible(
+              child: Text(
+                summaryLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: foreground,
+                  fontSize: compact
+                      ? KonataTheme.fontSizeCaption
+                      : KonataTheme.fontSizeBody,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.1,
                 ),
-                const SizedBox(width: 4),
-                Icon(Icons.keyboard_arrow_down_rounded, size: 17, color: muted),
-              ],
+              ),
             ),
-          ),
+            const SizedBox(width: 4),
+            Icon(Icons.keyboard_arrow_down_rounded, size: 17, color: muted),
+          ],
+        ),
+      ),
+    );
+    if (KonataAdaptiveTokens.isAndroid) {
+      pill = ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: KonataAdaptiveTokens.touchTarget,
+          minWidth: KonataAdaptiveTokens.touchTarget,
+        ),
+        child: Center(widthFactor: 1, heightFactor: 1, child: pill),
+      );
+    }
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.15,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          key: const Key('series_switcher_capsule'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            unawaited(
+              showSeriesSelectorModal(
+                context,
+                seriesGroup: seriesGroup,
+                members: members,
+                activeWork: activeWork,
+                imageLoader: imageLoader,
+                onSelectWork: onSelectWork,
+                useBottomSheet: useBottomSheet,
+              ),
+            );
+          },
+          child: pill,
         ),
       ),
     );

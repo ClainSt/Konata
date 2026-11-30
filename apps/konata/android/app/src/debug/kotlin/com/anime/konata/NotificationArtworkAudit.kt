@@ -75,7 +75,7 @@ class NotificationArtworkAuditProvider : ContentProvider() {
             result.put("error", error.javaClass.simpleName)
         }
         val target = File(directory, "response-$seq.json")
-        val temporary = File(host.filesDir, "${target.name}.tmp")
+        val temporary = File(directory, "${target.name}.tmp")
         temporary.writeText(result.toString())
         check(temporary.renameTo(target))
     }

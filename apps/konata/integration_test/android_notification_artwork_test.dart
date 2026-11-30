@@ -138,7 +138,7 @@ void main() {
     Future<Map<String, dynamic>> probe([String action = 'state']) async {
       final id = ++seq;
       final reply = File(
-        '${parent.path}/konata-notification-audit-response-$id.json',
+        '${probeDirectory.path}/response-$id.json',
       );
       expect(reply.existsSync(), isFalse);
       await request.writeAsString(

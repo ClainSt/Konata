@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:feature_sync/feature_sync.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -152,6 +153,123 @@ void main() {
     } finally {
       await bundle.close();
       if (fixture.existsSync()) {
+        await fixture.delete(recursive: true);
+      }
+    }
+  });
+
+  testWidgets('Android 真实安全存储与 WebDAV 暂存登记恢复', (tester) async {
+    expect(Platform.isAndroid, isTrue);
+    final parent = Directory(
+      await (await createAndroidStorageRoot()).resolveAppRootPath(),
+    );
+    // 仅允许隔离验收包操作合成密码，绝不访问正式应用的安全存储。
+    expect(parent.path, contains('com.anime.konata.android_audit.validation'));
+    await parent.create(recursive: true);
+    final fixture = await parent.createTemp('konata-credential-audit-');
+    final paths = PortableStorageRootService(overrideRootPath: fixture.path);
+    final dbPath = await paths.resolveDatabaseFilePath(
+      StoragePathNames.userStateDbFile,
+    );
+    var db = UserStateDatabase.openFile(dbPath);
+    const vault = FlutterSecureStorageAdapter();
+    const prefix = WebDavSyncConfigRepository.passwordSecretKey;
+    const pending = '${prefix}_v2_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const unknown = '${prefix}_v2_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const unrelated = 'konata_android_audit_unrelated';
+    const namespace = 'sync_webdav_pending_credential';
+    final owned = <String>{pending, unknown, unrelated};
+
+    WebDavSyncConfigRepository repository() => WebDavSyncConfigRepository(
+      scopedPrefs: ScopedPrefsStore(db),
+      secureStorage: vault,
+      storageRoot: paths,
+    );
+
+    void markPending(String slot) {
+      // 合成异常退出时持久化的非敏感登记，不在数据库保存密码。
+      db.scopedPrefs.upsert(
+        ScopedPrefRecord(
+          namespace: namespace,
+          schemaVersion: 1,
+          syncPolicy: SyncPolicy.deviceLocal,
+          payloadJson: jsonEncode({'slot': slot}),
+          updatedAtMs: 1,
+        ),
+      );
+    }
+
+    try {
+      for (final key in owned) {
+        expect(await vault.read(key), isNull);
+      }
+      const original = WebDavSyncConfig(
+        enabled: true,
+        baseUrl: 'https://fixture.invalid/dav',
+        username: 'fixture-user',
+        password: 'fixture-original',
+      );
+      final saved = await repository().save(original);
+      expect(saved.config.password, original.password);
+      final row = db.scopedPrefs.findByNamespace('sync_webdav')!;
+      final active =
+          (jsonDecode(row.payloadJson) as Map)['credentialKey'] as String;
+      owned.add(active);
+      expect(row.payloadJson, isNot(contains(original.password)));
+      final root = await paths.ensureUserdataDirPath();
+      expect(File('$root/webdav_credential_stage.lock').existsSync(), isTrue);
+
+      await vault.write(unknown, 'fixture-unknown');
+      await vault.write(unrelated, 'fixture-unrelated');
+      markPending(pending);
+      await vault.write(pending, 'fixture-staged');
+      await db.close();
+      db = UserStateDatabase.openFile(dbPath);
+      final restored = await repository().load();
+      expect(restored.baseUrl, original.baseUrl);
+      expect(restored.username, original.username);
+      expect(restored.password, original.password);
+      expect(await vault.read(pending), isNull);
+      expect(await vault.read(unknown), 'fixture-unknown');
+      expect(await vault.read(unrelated), 'fixture-unrelated');
+      expect(
+        jsonDecode(db.scopedPrefs.findByNamespace(namespace)!.payloadJson),
+        {'slot': null},
+      );
+
+      // 发布后异常退出：登记的槽已经生效，不得误删。
+      markPending(active);
+      expect((await repository().load()).password, original.password);
+      expect(await vault.read(active), original.password);
+      expect(
+        jsonDecode(db.scopedPrefs.findByNamespace(namespace)!.payloadJson),
+        {'slot': null},
+      );
+
+      // 非法槽引用拒绝操作并保留原行与无关凭据。
+      markPending(unrelated);
+      await expectLater(
+        repository().load(),
+        throwsA(isA<WebDavConfigSaveException>()),
+      );
+      await expectLater(
+        repository().save(original.copyWith(password: 'fixture-rejected')),
+        throwsA(isA<WebDavConfigSaveException>()),
+      );
+      expect(db.scopedPrefs.findByNamespace('sync_webdav'), row);
+      expect(await vault.read(active), original.password);
+      expect(await vault.read(unrelated), 'fixture-unrelated');
+      final view = binding.platformDispatcher.views.first;
+      debugPrint(
+        'ANDROID_CREDENTIAL_EVIDENCE=${jsonEncode({'formFactor': view.physicalSize.shortestSide / view.devicePixelRatio >= 600 ? 'tablet' : 'phone', 'secureStorage': true, 'lockFile': true, 'diskReopen': true, 'registeredOrphanRecovered': true, 'activePreserved': true, 'untrackedPreserved': true, 'invalidJournalRejected': true, 'crossProcessLockTested': false})}',
+      );
+    } finally {
+      try {
+        for (final key in owned) {
+          await vault.delete(key);
+        }
+      } finally {
+        await db.close();
         await fixture.delete(recursive: true);
       }
     }

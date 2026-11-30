@@ -2,5 +2,6 @@
 library;
 
 export 'artwork_disk_cache.dart';
+export 'cd_artwork_cache_keys.dart';
 export 'compact_webp_encoder.dart';
 export 'photos_storage.dart';

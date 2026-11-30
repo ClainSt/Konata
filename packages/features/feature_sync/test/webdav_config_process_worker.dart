@@ -51,6 +51,9 @@ final class ProcessFixtureVault implements SecureStoragePort {
   @override
   Future<void> delete(String key) async {
     if (mode == 'after-publish') exit(82);
+    if (mode == 'inspect-fail-delete') {
+      throw StateError('合成退役槽删除失败');
+    }
     try {
       await _file(key).delete();
     } on PathNotFoundException {
@@ -77,7 +80,8 @@ final class ProcessFixtureVault implements SecureStoragePort {
 /// 在生产仓储真实发布与清理边界执行进程退出，不添加生产测试开关。
 Future<void> main(List<String> args) async {
   final root = Directory(args[0]);
-  final mode = args[1];
+  final journal = args[1].startsWith('journal-');
+  final mode = journal ? args[1].substring('journal-'.length) : args[1];
   final vaultDir = Directory('${root.path}/fixture-vault');
   await vaultDir.create(recursive: true);
   final db = UserStateDatabase.openFile('${root.path}/state.db');
@@ -86,8 +90,23 @@ Future<void> main(List<String> args) async {
     final repository = WebDavSyncConfigRepository(
       scopedPrefs: ScopedPrefsStore(db),
       secureStorage: vault,
+      storageRoot: journal
+          ? PortableStorageRootService(overrideRootPath: root.path)
+          : null,
     );
-    if (mode == 'inspect') {
+    if (mode == 'corrupt') {
+      db.scopedPrefs.upsert(
+        const ScopedPrefRecord(
+          namespace: 'sync_webdav_pending_credential',
+          schemaVersion: 1,
+          syncPolicy: SyncPolicy.deviceLocal,
+          payloadJson: '{"slot":"fixture_unrelated_credential"}',
+          updatedAtMs: 1,
+        ),
+      );
+      return;
+    }
+    if (mode == 'inspect' || mode == 'inspect-fail-delete') {
       final config = await repository.load();
       final slots = await vault.readAllWithPrefix(
         WebDavSyncConfigRepository.passwordSecretKey,
@@ -126,6 +145,13 @@ Future<void> main(List<String> args) async {
       rethrow;
     }
     stdout.writeln('COMMITTED');
+  } on WebDavConfigSaveException catch (error) {
+    if (journal && error.requiresReload) {
+      stdout.writeln('BUSY');
+      exitCode = 74;
+    } else {
+      rethrow;
+    }
   } finally {
     await db.close();
   }

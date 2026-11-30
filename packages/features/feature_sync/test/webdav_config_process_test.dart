@@ -101,6 +101,117 @@ void main() {
     }
   }, timeout: const Timeout(Duration(minutes: 3)));
 
+  test('登记暂存槽后异常退出，仅回收有归属的槽', () async {
+    final seed = await run('journal-seed');
+    expect(seed.code, 0, reason: seed.errors);
+    const unknown =
+        'konata_sync_webdav_password_secret_v2_ffffffffffffffffffffffffffffffff';
+    final untracked = File('${root.path}/fixture-vault/$unknown');
+    await untracked.writeAsString('fixture-untracked', flush: true);
+    final crash = await run('journal-before-publish');
+    expect(crash.code, 81, reason: crash.errors);
+    final result = await run('journal-inspect');
+    expect(result.code, 0, reason: result.errors);
+    expect(jsonDecode(result.output.trim().split('\n').last), {
+      'address': 'https://fixture.invalid/old',
+      'matches': true,
+      'slots': 2,
+    });
+    expect(await untracked.readAsString(), 'fixture-untracked');
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('暂存所有者存活时禁止并发回收，退出后可继续读取', () async {
+    final seed = await run('journal-seed');
+    expect(seed.code, 0, reason: seed.errors);
+    final child = await start('journal-pause');
+    final ready = Completer<void>();
+    final sub = child.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen((line) {
+          if (line == 'STAGED' && !ready.isCompleted) ready.complete();
+        });
+    final stderr = child.stderr.transform(utf8.decoder).join();
+    try {
+      await ready.future.timeout(limit);
+      final competing = await run('journal-winner');
+      expect(competing.code, 74, reason: competing.errors);
+      expect(competing.output, contains('BUSY'));
+      final inspecting = await run('journal-inspect');
+      expect(inspecting.code, 74, reason: inspecting.errors);
+      child.stdin.writeln('resume');
+      await child.stdin.flush();
+      expect(
+        await child.exitCode.timeout(limit),
+        0,
+        reason: await stderr.timeout(limit),
+      );
+      final result = await run('journal-inspect');
+      expect(result.code, 0, reason: result.errors);
+      expect(jsonDecode(result.output.trim().split('\n').last), {
+        'address': 'https://fixture.invalid/candidate',
+        'matches': true,
+        'slots': 1,
+      });
+    } finally {
+      child.kill();
+      await child.exitCode.timeout(limit);
+      await sub.cancel();
+      await child.stdin.close();
+    }
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('已发布的暂存槽异常退出后仍作为生效密码保留', () async {
+    expect((await run('journal-seed')).code, 0);
+    expect((await run('journal-after-publish')).code, 82);
+    final result = await run('journal-inspect');
+    expect(result.code, 0, reason: result.errors);
+    expect(jsonDecode(result.output.trim().split('\n').last), {
+      'address': 'https://fixture.invalid/candidate',
+      'matches': true,
+      'slots': 1,
+    });
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('回收失败后保留登记和原生效密码，下次读取完成回收', () async {
+    expect((await run('journal-seed')).code, 0);
+    expect((await run('journal-before-publish')).code, 81);
+    final failure = await run('journal-inspect-fail-delete');
+    expect(failure.code, 74, reason: failure.errors);
+    final unchanged = await inspect();
+    expect(unchanged, {
+      'address': 'https://fixture.invalid/old',
+      'matches': true,
+      'slots': 2,
+    });
+    final retry = await run('journal-inspect');
+    expect(retry.code, 0, reason: retry.errors);
+    expect(jsonDecode(retry.output.trim().split('\n').last), {
+      'address': 'https://fixture.invalid/old',
+      'matches': true,
+      'slots': 1,
+    });
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('无效登记拒绝读写，不触碰健康凭据或无关槽', () async {
+    expect((await run('journal-seed')).code, 0);
+    final unrelated = File(
+      '${root.path}/fixture-vault/fixture_unrelated_credential',
+    );
+    await unrelated.writeAsString('fixture-unrelated', flush: true);
+    expect((await run('journal-corrupt')).code, 0);
+    for (final mode in ['journal-inspect', 'journal-winner']) {
+      final blocked = await run(mode);
+      expect(blocked.code, 74, reason: blocked.errors);
+      expect(await unrelated.readAsString(), 'fixture-unrelated');
+      expect(await inspect(), {
+        'address': 'https://fixture.invalid/old',
+        'matches': true,
+        'slots': 1,
+      });
+    }
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
   for (final mode in ['before-publish', 'after-publish']) {
     test('真实进程异常退出后配置引用与密码仍一致：$mode', () async {
       final seed = await run('seed');

@@ -6,6 +6,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 import 'sync_models.dart';
+import 'webdav_credential_stage_journal.dart';
 
 /// 不含密码的已观察配置版本，仅仓储能够创建和比较。
 final class WebDavConfigRevision {
@@ -79,6 +80,7 @@ final class WebDavSyncConfigRepository {
   const WebDavSyncConfigRepository({
     required this._scopedPrefs,
     required this._secureStorage,
+    this._storageRoot,
   });
 
   /// 非敏感同步配置在 ScopedPrefsStore 中的固定命名空间。
@@ -92,6 +94,7 @@ final class WebDavSyncConfigRepository {
 
   final ScopedPrefsStore _scopedPrefs;
   final SecureStoragePort _secureStorage;
+  final StorageRootPort? _storageRoot;
 
   // 同一宿主内的配置读取、发布及清理串行，避免清理仍被读取的旧版本。
   static Future<void>? _tail;
@@ -110,6 +113,48 @@ final class WebDavSyncConfigRepository {
       }),
     );
     return result;
+  }
+
+  /// 宿主注入真实存储根后，所有凭据准备、读取与清理共享跨进程独占权。
+  /// 未注入根目录的内存/协议夹具仍可验证独立的 SQLite 条件发布契约。
+  Future<T> _runWithJournal<T>(
+    Future<T> Function(WebDavCredentialStageJournal? journal) action,
+  ) => _serialize(() async {
+    final root = _storageRoot;
+    if (root == null) return action(null);
+    final journal = WebDavCredentialStageJournal(root, _scopedPrefs);
+    try {
+      return await journal.runExclusive(() async {
+        await _recoverPending(journal);
+        return action(journal);
+      });
+    } on WebDavStageJournalException catch (error, stack) {
+      Error.throwWithStackTrace(
+        WebDavConfigSaveException(
+          'WebDAV 凭据准备或回收状态无法确认，请重新读取配置',
+          error.cause,
+          requiresReload: true,
+        ),
+        stack,
+      );
+    }
+  });
+
+  Future<void> _recoverPending(WebDavCredentialStageJournal journal) async {
+    final slot = journal.readPending();
+    if (slot == null) return;
+    if (!_versionKeyPattern.hasMatch(slot)) {
+      throw const WebDavStageJournalException(
+        FormatException('无效的 WebDAV 暂存槽引用'),
+      );
+    }
+    // 只有已取得稳定进程锁且拥有持久登记的槽才可恢复。
+    // 生效槽和有退役引用的槽由配置生命周期管理，不按孤立槽删除。
+    final stored = _readConfirmed().value;
+    if (slot != stored.credentialKey && slot != stored.retiredKey) {
+      await _cleanRetired(slot);
+    }
+    journal.clear(slot);
   }
 
   static const _prefsSlice = TypedPrefsSlice<_StoredWebDavConfig>(
@@ -266,7 +311,7 @@ final class WebDavSyncConfigRepository {
   /// 读取已提交配置；旧凭据清理中断时允许显式重试。
   Future<WebDavSyncConfig> load() async => (await loadSnapshot()).config;
 
-  Future<WebDavConfigSnapshot> loadSnapshot() => _serialize(() async {
+  Future<WebDavConfigSnapshot> loadSnapshot() => _runWithJournal((_) async {
     final stored = _readStored();
     await _cleanRetired(stored.value.retiredKey);
     final password = await _activePassword(stored);
@@ -300,7 +345,7 @@ final class WebDavSyncConfigRepository {
     WebDavSyncConfig config, {
     String sourceDeviceId = '',
     WebDavConfigRevision? expectedRevision,
-  }) => _serialize(() async {
+  }) => _runWithJournal((journal) async {
     final normalized = _normalize(config);
     final previous = _readForWrite(expectedRevision);
     await _cleanRetired(previous.value.retiredKey);
@@ -310,6 +355,7 @@ final class WebDavSyncConfigRepository {
       previous,
       previousPassword: previousPassword,
       sourceDeviceId: sourceDeviceId,
+      journal: journal,
     );
   });
 
@@ -320,7 +366,7 @@ final class WebDavSyncConfigRepository {
     required bool clearPassword,
     String sourceDeviceId = '',
     WebDavConfigRevision? expectedRevision,
-  }) => _serialize(() async {
+  }) => _runWithJournal((journal) async {
     if (clearPassword ? password.isNotEmpty : password.isEmpty) {
       throw const FormatException('请输入新密码或明确选择清除');
     }
@@ -335,6 +381,7 @@ final class WebDavSyncConfigRepository {
         previous,
         previousPassword: null,
         sourceDeviceId: sourceDeviceId,
+        journal: journal,
       );
     }
     throw const FormatException('已存密码已恢复可读，请重新读取配置');
@@ -346,6 +393,7 @@ final class WebDavSyncConfigRepository {
     _StoredSnapshot previous, {
     required String? previousPassword,
     required String sourceDeviceId,
+    required WebDavCredentialStageJournal? journal,
   }) async {
     final previousKey = previous.value.credentialKey;
     final reuse =
@@ -359,6 +407,8 @@ final class WebDavSyncConfigRepository {
         : _newCredentialKey();
     final stagedKey = nextKey != previousKey ? nextKey : null;
     if (stagedKey != null) {
+      // 必须先持久登记；异常退出后才有证据只回收本次准备的槽。
+      journal?.register(stagedKey);
       try {
         await _secureStorage.write(stagedKey, normalized.password);
         if (await _readCredential(stagedKey) != normalized.password) {
@@ -432,6 +482,7 @@ final class WebDavSyncConfigRepository {
     }
     await _cleanRetired(retired);
     final password = await _activePassword(committed);
+    if (stagedKey != null) journal?.clear(stagedKey);
     return WebDavConfigSnapshot._(
       committed.value.config.copyWith(password: password),
       WebDavConfigRevision._(committed.record),

@@ -29,6 +29,7 @@ void main() {
     final repository = WebDavSyncConfigRepository(
       scopedPrefs: ScopedPrefsStore(db),
       secureStorage: vault,
+      storageRoot: PortableStorageRootService(overrideRootPath: root.path),
     );
     const healthyKey = 'fixture_unrelated_credential';
     await vault.write(healthyKey, 'fixture-healthy');
@@ -96,6 +97,7 @@ void main() {
     final reopenedRepository = WebDavSyncConfigRepository(
       scopedPrefs: ScopedPrefsStore(reopened),
       secureStorage: vault,
+      storageRoot: PortableStorageRootService(overrideRootPath: root.path),
     );
     expect((await reopenedRepository.load()).password, 'fixture-restored');
     expect(

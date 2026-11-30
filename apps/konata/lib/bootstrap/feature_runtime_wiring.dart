@@ -678,6 +678,7 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
       featureSyncDependenciesProvider.overrideWithValue(
         FeatureSyncDependencies(
           databases: wiring.databases,
+          storageRoot: wiring.storageRoot,
           scopedPrefs: wiring.scopedPrefs,
           secureStorage: wiring.secureStorage,
           backupFilePort: wiring.backupFilePort,

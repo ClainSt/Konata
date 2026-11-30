@@ -23,6 +23,7 @@ final class FeatureSyncDependencies {
     required this.databases,
     required this.scopedPrefs,
     required this.secureStorage,
+    this.storageRoot,
     this.backupFilePort = const NoopBackupFilePort(),
     this.eventBus,
     this.diagnosticLog,
@@ -44,6 +45,10 @@ final class FeatureSyncDependencies {
 
   /// 安全凭据存储端口（WebDAV 登录密码唯一读写来源）。
   final SecureStoragePort secureStorage;
+
+  /// 真实宿主必须注入本机根目录，确保配置暂存登记具备跨进程独占权。
+  /// 内存测试夹具可省略，不创建任何真实应用目录。
+  final StorageRootPort? storageRoot;
 
   /// 本地备份文件选取与保存抽象端口。
   final BackupFilePort backupFilePort;
@@ -102,6 +107,7 @@ final Provider<WebDavSyncConfigRepository> webDavSyncConfigRepositoryProvider =
       return WebDavSyncConfigRepository(
         scopedPrefs: deps.scopedPrefs,
         secureStorage: deps.secureStorage,
+        storageRoot: deps.storageRoot,
       );
     });
 

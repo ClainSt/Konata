@@ -132,6 +132,10 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
 
         return KonataGlassSideSheet(
           key: const ValueKey('video_side_sheet'),
+          prioritizeBodyOnKeyboard:
+              isTouch &&
+              (_selectedKey == VideoSideSheetTab.subtitles.name ||
+                  _selectedKey == VideoSideSheetTab.audio.name),
           header: KonataSegmentedCapsule<String>(
             expand: true,
             compact: true,

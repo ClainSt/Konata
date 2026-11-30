@@ -3,6 +3,8 @@
 /// 严禁跨包导入本包内部路径；所有调用方统一导入本文件。
 library;
 
+export 'src/data/bangumi_browser_authorization.dart'
+    show BangumiBrowserAuthorization;
 export 'src/data/bangumi_oauth_client.dart'
     show
         BangumiAuthorizationRequest,

@@ -26,6 +26,7 @@ void main() {
 
   testWidgets('Android 真机独立夹具播放、硬件表面、小窗及默认音频路由', (tester) async {
     expect(Platform.isAndroid, isTrue);
+    const pipDismissAudit = bool.fromEnvironment('KONATA_PIP_DISMISS_AUDIT');
     const fixtureUrl = String.fromEnvironment('KONATA_ANDROID_AUDIT_URL');
     expect(fixtureUrl, startsWith('http://127.0.0.1:'));
     final parent = Directory(
@@ -92,9 +93,7 @@ void main() {
         '01.mkv',
         '01.sc.ass',
         'audit-poster.png',
-        'CD/01.flac',
-        'CD/01.lrc',
-        'CD/02.flac',
+        if (!pipDismissAudit) ...['CD/01.flac', 'CD/01.lrc', 'CD/02.flac'],
       ]) {
         final file = File('${fixture.path}/$path');
         await file.parent.create(recursive: true);
@@ -104,16 +103,20 @@ void main() {
         await response.pipe(file.openWrite());
         expect(await file.length(), greaterThan(0));
       }
-      await File('${fixture.path}/CD/01.lrc').copy('${fixture.path}/CD/02.lrc');
-      final pcm = await auditDecodedPcm(root);
-      evidence['decoded_pcm'] = pcm;
-      debugPrint('ANDROID_PCM_EVIDENCE=${jsonEncode(pcm)}');
-      final cleared = await route.negotiateBitPerfectUsb(enable: false);
-      evidence['usb_disable_supported'] = cleared.supported;
-      evidence['usb_disable_confirmed'] = cleared.operationSucceeded;
-      evidence['usb_disable_detail'] = cleared.detail;
-      expect(cleared.engaged, isFalse);
-      expect(cleared.operationSucceeded, isTrue, reason: cleared.detail);
+      if (!pipDismissAudit) {
+        await File(
+          '${fixture.path}/CD/01.lrc',
+        ).copy('${fixture.path}/CD/02.lrc');
+        final pcm = await auditDecodedPcm(root);
+        evidence['decoded_pcm'] = pcm;
+        debugPrint('ANDROID_PCM_EVIDENCE=${jsonEncode(pcm)}');
+        final cleared = await route.negotiateBitPerfectUsb(enable: false);
+        evidence['usb_disable_supported'] = cleared.supported;
+        evidence['usb_disable_confirmed'] = cleared.operationSucceeded;
+        evidence['usb_disable_detail'] = cleared.detail;
+        expect(cleared.engaged, isFalse);
+        expect(cleared.operationSucceeded, isTrue, reason: cleared.detail);
+      }
       final view = binding.platformDispatcher.views.first;
       final platform =
           view.physicalSize.shortestSide / view.devicePixelRatio >= 600
@@ -188,6 +191,7 @@ void main() {
           AssetKind.cdAlbum,
         ),
       ]) {
+        if (pipDismissAudit && kind != AssetKind.video) continue;
         final file = File('${fixture.path}/$path');
         db.mediaVariants.upsert(
           MediaVariantRecord(
@@ -202,6 +206,115 @@ void main() {
             updatedAtMs: 1,
           ),
         );
+      }
+      if (pipDismissAudit) {
+        await tester.pumpWidget(
+          KonataBootstrapApp(bootstrap: boot, platformLabel: platform.name),
+        );
+        await until(
+          () => find.byType(KonataAdaptiveShell).evaluate().isNotEmpty,
+          '画中画验收根组件未挂载',
+        );
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(KonataAdaptiveShell)),
+        );
+        final navigator = container.read(appNavigatorProvider);
+        final sessions = container.read(activeVideoSessionManagerProvider);
+        manager = sessions;
+        container
+            .read(videoPlaybackPreferencesStoreProvider)
+            .setAutoEnterPip(true);
+        final store = ScopedPrefsPipRecoveryStore(boot.scopedPrefs);
+        Future<VideoPlaybackController> openFresh() async {
+          unawaited(
+            navigator.openVideoPlayer(
+              workId: work,
+              episodeId: episode,
+              variantId: variant,
+            ),
+          );
+          await until(
+            () =>
+                sessions.controller?.state.hasFirstFrame == true &&
+                sessions.isStageExpanded,
+            '指定物理视频未创建新会话',
+            seconds: 40,
+          );
+          final controller = sessions.controller!;
+          controller.setVolume(0);
+          await controller.setPlaying(true);
+          await until(
+            () =>
+                controller.state.isPlaying &&
+                controller.canAutoEnterSystemPip(stageExpanded: true),
+            '真实视频播放或系统画中画资格未就绪',
+          );
+          return controller;
+        }
+
+        final first = await openFresh();
+        final client = boot.playbackEngine.activeNativeClient!;
+        expect(boot.playbackEngine.liveNativeClientCount, 1);
+        final beforePip = client.getPropertyDouble('time-pos')!;
+        final entered = await systemAction('video-home');
+        expect(entered['pinned'], isTrue);
+        await until(() => first.systemPipActive, '原生进入回调未到达');
+        expect(sessions.systemPipController, same(first));
+        expect(await store.readFreshSnapshot(), isNotNull);
+        await until(
+          () => (client.getPropertyDouble('time-pos') ?? 0) > beforePip + .5,
+          '原生画中画期间未实际播放',
+        );
+        final dismissed = await systemAction('pip-dismiss');
+        expect(dismissed['pinned'], isFalse);
+        expect(dismissed['dismiss_control_verified'], isTrue);
+        await until(
+          () =>
+              !first.systemPipActive &&
+              !first.state.isPlaying &&
+              client.getPropertyFlag('pause') == true,
+          '原生关闭回调未暂停原视频',
+        );
+        final stoppedAt = client.getPropertyDouble('time-pos')!;
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        expect(client.getPropertyDouble('time-pos'), closeTo(stoppedAt, .25));
+        expect(await store.readFreshSnapshot(), isNull);
+        expect(sessions.systemPipController, isNull);
+        evidence['actual_pip_dismissal_paused'] = true;
+        evidence['actual_pip_dismissal_position'] = stoppedAt;
+        evidence['actual_pip_snapshot_cleared'] = true;
+        debugPrint('ANDROID_PIP_DISMISS_BOUNDARY=${jsonEncode(evidence)}');
+        await systemAction('restore');
+        await until(() => sessions.isStageExpanded, '原视频舞台未恢复');
+        expect(sessions.controller, same(first));
+        await tap(find.byKey(const ValueKey('video_back_button')));
+        await until(() => !sessions.hasActiveSession, '原会话未关闭');
+        expect(boot.playbackEngine.liveNativeClientCount, 0);
+        final next = await openFresh();
+        final nextClient = boot.playbackEngine.activeNativeClient!;
+        expect(next, isNot(same(first)));
+        expect(nextClient, isNot(same(client)));
+        expect(boot.playbackEngine.liveNativeClientCount, 1);
+        final startedAt = nextClient.getPropertyDouble('time-pos')!;
+        await until(
+          () => (nextClient.getPropertyDouble('time-pos') ?? 0) > startedAt + 1,
+          '新会话未持续推进，可能受旧会话关闭影响',
+        );
+        expect(next.state.isPlaying, isTrue);
+        expect(nextClient.getPropertyFlag('pause'), isFalse);
+        expect(next.systemPipActive, isFalse);
+        expect(sessions.systemPipController, isNull);
+        expect(await store.readFreshSnapshot(), isNull);
+        evidence['new_session_after_dismissal_playing'] = true;
+        evidence['old_native_client_disposed'] = true;
+        evidence['platform'] = platform.name;
+        await tap(find.byKey(const ValueKey('video_back_button')));
+        await until(() => !sessions.hasActiveSession, '新会话未关闭');
+        expect(boot.playbackEngine.liveNativeClientCount, 0);
+        expect(tester.takeException(), isNull);
+        binding.reportData = evidence;
+        debugPrint('ANDROID_PIP_DISMISS_EVIDENCE=${jsonEncode(evidence)}');
+        return;
       }
       // 在根组件启动之前准备本机暂停快照，验证冷恢复不会短暂误播。
       final recoveryStore = ScopedPrefsPipRecoveryStore(boot.scopedPrefs);

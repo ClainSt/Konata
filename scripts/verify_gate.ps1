@@ -61,7 +61,8 @@ try {
         if (($scanContrastAudit -or $coldFilmstripAudit) -and !$detailAudit) { throw '扫图对比度验收必须启用详情验收' }
         if ($scanContrastAudit -and $coldFilmstripAudit) { throw '扫图定向验收模式互斥' }
         $multitrackAudit = $env:KONATA_MULTITRACK_AUDIT -eq 'true'
-        if (@($storageAudit, $detailAudit, $multitrackAudit, $notificationArtworkAudit).Where({ $_ }).Count -gt 1) {
+        $pipDismissAudit = $env:KONATA_PIP_DISMISS_AUDIT -eq 'true'
+        if (@($storageAudit, $detailAudit, $multitrackAudit, $notificationArtworkAudit, $pipDismissAudit).Where({ $_ }).Count -gt 1) {
             throw '存储、详情和多轨验收不可同时启用'
         }
         $notificationVisualAudit = $env:KONATA_NOTIFICATION_VISUAL_AUDIT -eq 'true'
@@ -85,7 +86,7 @@ try {
             if ($LASTEXITCODE -ne 0 -or ($mappings -match 'tcp:48763')) { throw '隔离回环端口不可用' }
         }
         $rotationBefore = $null
-        if ($scanContrastAudit -or $coldFilmstripAudit) {
+        if ($scanContrastAudit -or $coldFilmstripAudit -or $pipDismissAudit) {
             $rotationMode = (& $adb -s $serial shell wm user-rotation | Out-String).Trim()
             if ($LASTEXITCODE -ne 0 -or $rotationMode -notmatch '^(free|lock [0-3])$') { throw '无法确定原始旋转模式' }
             $userRotation = (& $adb -s $serial shell settings get system user_rotation | Out-String).Trim()
@@ -135,6 +136,7 @@ try {
             if ($coldFilmstripAudit) { $arguments += '--dart-define=KONATA_COLD_FILMSTRIP_AUDIT=true' }
             if ($needReverse) { $arguments += '--dart-define=KONATA_ANDROID_AUDIT_URL=http://127.0.0.1:48763' }
             if ($notificationVisualAudit) { $arguments += '--dart-define=KONATA_NOTIFICATION_VISUAL_AUDIT=true' }
+            if ($pipDismissAudit) { $arguments += '--dart-define=KONATA_PIP_DISMISS_AUDIT=true' }
             Invoke-Checked 'flutter' $arguments
         } catch {
             $primaryFailure = $_

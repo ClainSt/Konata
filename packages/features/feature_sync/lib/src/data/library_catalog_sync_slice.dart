@@ -493,7 +493,10 @@ final class LibraryCatalogSyncSlice
     for (final f in remoteCatalog.ignoredFolders) {
       final targetSourceId = sourceRemap[f.sourceId];
       if (targetSourceId == null) continue;
-      final incoming = f.copyWith(sourceId: targetSourceId);
+      final incoming = f.copyWith(
+        id: '$targetSourceId::${f.relativePath}',
+        sourceId: targetSourceId,
+      );
       final key = '$targetSourceId::${incoming.relativePath.toLowerCase()}';
       final matched = localIgnoredByKey[key];
       if (matched == null) {
@@ -641,10 +644,22 @@ final class LibraryCatalogSyncSlice
       for (final v in remoteCatalog.variants)
         v.copyWith(sourceId: sourceRemap[v.sourceId] ?? v.sourceId),
     ];
-    final ignoredToUpsert = <SyncLibraryIgnoredFolderItem>[
-      for (final f in remoteCatalog.ignoredFolders)
-        f.copyWith(sourceId: sourceRemap[f.sourceId] ?? f.sourceId),
-    ];
+    final localIgnoredByKey = {
+      for (final folder in localCatalog.ignoredFolders)
+        '${folder.sourceId}::${folder.relativePath.toLowerCase()}': folder,
+    };
+    final ignoredToUpsert = <SyncLibraryIgnoredFolderItem>[];
+    for (final folder in remoteCatalog.ignoredFolders) {
+      final targetSourceId = sourceRemap[folder.sourceId] ?? folder.sourceId;
+      final matched =
+          localIgnoredByKey['$targetSourceId::${folder.relativePath.toLowerCase()}'];
+      ignoredToUpsert.add(
+        folder.copyWith(
+          id: matched?.id ?? '$targetSourceId::${folder.relativePath}',
+          sourceId: targetSourceId,
+        ),
+      );
+    }
 
     final deletedWorks = {
       for (final w in remoteCatalog.works)

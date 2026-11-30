@@ -118,6 +118,25 @@ void applyLibraryCatalogTransaction(
         ),
       );
     }
+    final restoredFolderIds = {
+      for (final folder in data.ignoredFoldersToUpsert) folder.id,
+    };
+    for (final folder in db.ignoredFolders.listAll()) {
+      if (restoredFolderIds.contains(folder.id)) continue;
+      db.ignoredFolders.upsertInTx(
+        libTx,
+        IgnoredFolderRecord(
+          id: folder.id,
+          canonicalKey: folder.canonicalKey,
+          sourceId: folder.sourceId,
+          relativePath: folder.relativePath,
+          createdAtMs: folder.createdAtMs,
+          updatedAtMs: txCtx.appliedAtMs,
+          sourceDeviceId: txCtx.localDeviceId,
+          deletedAtMs: txCtx.appliedAtMs,
+        ),
+      );
+    }
     for (final s in db.mediaSources.listAll()) {
       if (!keepSourceIds.contains(s.id.value)) {
         db.mediaSources.upsertInTx(

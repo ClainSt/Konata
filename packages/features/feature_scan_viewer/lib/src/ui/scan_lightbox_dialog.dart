@@ -218,9 +218,16 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
   ScanImageLoadHandle? _prefetchHandle;
   String? _prefetchVariantId;
 
-  // 胶片条只读本地缓存微缩图映射（绝不发送网络请求）。
-  final Map<String, Uint8List?> _filmstripCache = <String, Uint8List?>{};
-  final Set<String> _filmstripRequested = <String>{};
+  // 优先复用本地微缩图，冷缓存仅从已有原图滑窗生成小预览。
+  // 缩略图单独有界；待处理集合只保留标识，最多一个原图解码任务在途。
+  static const _maxFilmstripEntries = 64;
+  final Map<String, MemoryImage> _filmstripCache = <String, MemoryImage>{};
+  final Set<String> _filmstripCacheReads = <String>{};
+  final Set<String> _filmstripCacheMisses = <String>{};
+  final Set<String> _filmstripPreviewFailures = <String>{};
+  final Set<String> _pendingFilmstripPreviews = <String>{};
+  bool _drainingFilmstripPreviews = false;
+  String? _activeFilmstripPreview;
 
   Offset? _lastDoubleTapLocalPos;
   Size _lastViewportSize = Size.zero;
@@ -398,8 +405,14 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
       unawaited(provider.evict().catchError((_) => false));
     }
     _providersByVariantId.clear();
+    for (final provider in _filmstripCache.values) {
+      unawaited(provider.evict().catchError((_) => false));
+    }
     _filmstripCache.clear();
-    _filmstripRequested.clear();
+    _filmstripCacheReads.clear();
+    _filmstripCacheMisses.clear();
+    _filmstripPreviewFailures.clear();
+    _pendingFilmstripPreviews.clear();
   }
 
   MemoryImage _resolveOrCreateProvider(ScanMemoryWindowEntry entry) {
@@ -439,6 +452,8 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     if (!stored) {
       _providersByVariantId.remove(variant.id);
       unawaited(provider.evict().catchError((_) => false));
+    } else {
+      _queueFilmstripPreview(variant.id);
     }
   }
 
@@ -556,7 +571,9 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     MemoryImage? nextPlaceholder;
     if (thumbPlaceholder != null && thumbPlaceholder.isNotEmpty) {
       nextPlaceholder = MemoryImage(thumbPlaceholder);
-      _filmstripCache[current.id] = thumbPlaceholder;
+      _rememberFilmstripThumbnail(current.id, thumbPlaceholder);
+    } else {
+      _filmstripCacheMisses.add(current.id);
     }
 
     setState(() {
@@ -689,22 +706,84 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     }());
   }
 
+  void _rememberFilmstripThumbnail(String id, Uint8List bytes) {
+    if (_filmstripCache.containsKey(id) || bytes.isEmpty) return;
+    _filmstripCache[id] = MemoryImage(bytes);
+    while (_filmstripCache.length > _maxFilmstripEntries) {
+      final victim = _filmstripCache.keys.first;
+      final removed = _filmstripCache.remove(victim)!;
+      unawaited(removed.evict().catchError((_) => false));
+    }
+  }
+
   void _ensureFilmstripThumbnail(MediaVariant variant) {
-    if (_filmstripRequested.contains(variant.id)) return;
-    _filmstripRequested.add(variant.id);
+    final id = variant.id;
+    if (_filmstripCache.containsKey(id)) return;
+    if (_filmstripCacheMisses.contains(id)) {
+      _queueFilmstripPreview(id);
+      return;
+    }
+    if (!_filmstripCacheReads.add(id)) return;
     unawaited(() async {
-      final cached = await _scanScheduler.readCachedThumbnailOnly(
-        workId: widget.workId.value,
-        workTitle: widget.workTitle,
-        variant: variant,
-      );
-      if (!mounted) return;
-      if (cached != null && cached.isNotEmpty) {
-        setState(() {
-          _filmstripCache[variant.id] = cached;
-        });
+      try {
+        final cached = await _scanScheduler.readCachedThumbnailOnly(
+          workId: widget.workId.value,
+          workTitle: widget.workTitle,
+          variant: variant,
+        );
+        if (!mounted) return;
+        if (cached != null && cached.isNotEmpty) {
+          setState(() => _rememberFilmstripThumbnail(id, cached));
+        } else {
+          _filmstripCacheMisses.add(id);
+          _queueFilmstripPreview(id);
+        }
+      } finally {
+        _filmstripCacheReads.remove(id);
       }
     }());
+  }
+
+  void _queueFilmstripPreview(String id) {
+    if (!_filmstripCacheMisses.contains(id) ||
+        _filmstripCache.containsKey(id) ||
+        _filmstripPreviewFailures.contains(id) ||
+        _activeFilmstripPreview == id ||
+        !_memoryWindow.contains(id)) {
+      return;
+    }
+    _pendingFilmstripPreviews.removeWhere(
+      (candidate) => !_memoryWindow.contains(candidate),
+    );
+    _pendingFilmstripPreviews.add(id);
+    if (_drainingFilmstripPreviews) return;
+    _drainingFilmstripPreviews = true;
+    unawaited(_drainFilmstripPreviews());
+  }
+
+  Future<void> _drainFilmstripPreviews() async {
+    try {
+      while (mounted && _pendingFilmstripPreviews.isNotEmpty) {
+        final id = _pendingFilmstripPreviews.last;
+        _pendingFilmstripPreviews.remove(id);
+        final entry = _memoryWindow.peek(id);
+        if (entry == null || _filmstripCache.containsKey(id)) continue;
+        _activeFilmstripPreview = id;
+        final preview = await ScanThumbnailScheduler.createFilmstripPreview(
+          entry.bytes,
+        );
+        if (!mounted) return;
+        if (preview != null) {
+          setState(() => _rememberFilmstripThumbnail(id, preview));
+        } else {
+          _filmstripPreviewFailures.add(id);
+        }
+        _activeFilmstripPreview = null;
+      }
+    } finally {
+      _activeFilmstripPreview = null;
+      _drainingFilmstripPreviews = false;
+    }
   }
 
   void _resetZoom() {

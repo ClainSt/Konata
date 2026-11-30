@@ -490,9 +490,9 @@ extension _ScanLightboxDialogViews on _ScanLightboxDialogState {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (cachedThumb != null && cachedThumb.isNotEmpty)
-                      Image.memory(
-                        cachedThumb,
+                    if (cachedThumb != null)
+                      Image(
+                        image: cachedThumb,
                         fit: BoxFit.contain,
                         gaplessPlayback: true,
                       )

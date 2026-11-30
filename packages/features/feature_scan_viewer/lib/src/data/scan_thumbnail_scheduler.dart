@@ -571,6 +571,23 @@ final class ScanThumbnailScheduler {
         CompactWebpEncoder.encodeRgba(rgba: rgba, width: width, height: height),
   );
 
+  /// 从灯箱已取得的原图生成小尺寸内存预览，不调度媒体流、不写磁盘。
+  static Future<Uint8List?> createFilmstripPreview(Uint8List rawBytes) async {
+    if (rawBytes.isEmpty) return null;
+    try {
+      final decoded = await _decodeDownsampledRgba(rawBytes, 160);
+      if (decoded == null) return null;
+      final bytes = await _encodeWebpInIsolate(
+        decoded.rgba,
+        decoded.width,
+        decoded.height,
+      );
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _runJob(_QueuedScanJob job, int epoch) async {
     if (job.cancelled || _disposed) {
       if (!job.completer.isCompleted) job.completer.complete(Uint8List(0));

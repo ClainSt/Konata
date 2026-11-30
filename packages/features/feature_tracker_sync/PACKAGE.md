@@ -7,7 +7,7 @@ Konata 第三方追番平台进度同步业务包，提供可热插拔的多平�
 统一从 `package:feature_tracker_sync/feature_tracker_sync.dart` 导入，禁止跨包引用 `src/` 内部路径：
 
 - 依赖与清单：`FeatureTrackerSyncDependencies`、`featureTrackerSyncDependenciesProvider`、`featureTrackerSyncManifest`
-- 数据与客户端：`BangumiSyncClient`、`BangumiSyncConfigStore`、`BangumiTrackerProvider`、`BangumiEpisodeAligner` 与相关强类型模型
+- 数据与客户端：`BangumiSyncClient`、`BangumiSyncConfigStore`、`BangumiTrackerProvider`、`BangumiEpisodeAligner` 与相关强类型模型；BangumiOAuthClient、BangumiAuthorizationRequest、BangumiOAuthTokens、BangumiOAuthException 提供官方授权协议
 - 状态协调：`TrackerSyncCoordinator`、`trackerSyncCoordinatorProvider`
 - 界面组件：`SettingsBangumiSyncCard`
 
@@ -17,3 +17,4 @@ Konata 第三方追番平台进度同步业务包，提供可热插拔的多平�
 - **Bangumi 官方直连**：`BangumiSyncClient` 固定请求 `https://api.bgm.tv`，绝不将鉴权凭据发送至任何第三方中转或镜像节点。
 - **凭据安全隔离**：PAT 仅保存于 `SecureStoragePort`，日志、SQLite 队列错误信息与异常输出前均强制脱敏。
 - **离线排队与鉴权熔断**：监听 `DomainEventBus` 的 `EpisodeCompletionChangedEvent` 自动入队，网络异常按指数退避重试，遇到 401/403 立即标记不可重试并提示重新绑定 PAT。
+- **网页授权协议**：官方授权码交换与刷新使用固定 HTTPS 端点，校验本机回调地址和单次随机状态，不跟随授权端点重定向。账号资料读取允许有限退避重试，令牌交换不自动重放。调用方在运行时提供应用凭据，不内置密钥。

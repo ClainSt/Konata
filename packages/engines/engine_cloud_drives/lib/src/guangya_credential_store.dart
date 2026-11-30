@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 
 import 'guangya_protocol.dart';
@@ -12,6 +13,14 @@ final class GuangYaCredentialStore {
   final SecureStoragePort _storage;
   final _tails = <String, Future<void>>{};
   static final _validAccount = RegExp(r'^[a-z0-9_-]{8,128}$');
+
+  /// 服务端主体对应的稳定绑定标识，恢复凭据时仍可独立验证主体。
+  static String accountBinding(String subject) {
+    final digest = sha256.convert(
+      utf8.encode('konata:guangyapan:subject:v1:$subject'),
+    );
+    return 'gya_$digest';
+  }
 
   String _key(String account) {
     if (!_validAccount.hasMatch(account)) {
@@ -86,11 +95,22 @@ final class GuangYaCredentialStore {
     if (_safeMask(value.maskedPhone) != null) 'maskedPhone': value.maskedPhone,
   });
 
+  Future<GuangYaCredentials?> _readCredential(String key) async {
+    final String? raw;
+    try {
+      raw = await _storage.read(key);
+    } catch (_) {
+      // 安全存储故障不可作为空授权，也不能将异常中的敏感内容传给界面。
+      throw const SourceAccessException(
+        SourceAccessProblemKind.authentication,
+        '无法读取本机云盘凭据，请重新授权',
+      );
+    }
+    return raw == null ? null : _decode(raw);
+  }
+
   Future<GuangYaCredentials?> read(String account) =>
-      _serial(account, (key) async {
-        final raw = await _storage.read(key);
-        return raw == null ? null : _decode(raw);
-      });
+      _serial(account, _readCredential);
 
   /// 只返回本机有效授权的绑定标识，不向视图提供任何凭据。
   Future<List<String>> listAccounts() async {
@@ -113,18 +133,33 @@ final class GuangYaCredentialStore {
   }
 
   /// 绑定同一账号时不得更换服务端主体。
-  Future<void> save(String account, GuangYaCredentials credentials) =>
-      _serial(account, (key) async {
-        _validate(credentials);
-        final raw = await _storage.read(key);
-        if (raw != null && _decode(raw).subject != credentials.subject) {
-          throw const SourceAccessException(
-            SourceAccessProblemKind.authentication,
-            '云盘账号主体不匹配，请添加独立媒体源',
-          );
-        }
+  Future<void> save(String account, GuangYaCredentials credentials) => _serial(
+    account,
+    (key) async {
+      _validate(credentials);
+      final matchesBinding = account == accountBinding(credentials.subject);
+      final canonicalBinding = RegExp(r'^gya_[a-f0-9]{64}$').hasMatch(account);
+      const mismatch = SourceAccessException(
+        SourceAccessProblemKind.authentication,
+        '云盘账号主体不匹配，请添加独立媒体源',
+      );
+      if (canonicalBinding && !matchesBinding) throw mismatch;
+      final GuangYaCredentials? previous;
+      try {
+        previous = await _readCredential(key);
+      } on SourceAccessException {
+        // 只有主动授权提供的主体与原稳定绑定一致时，才允许替换不可读凭据。
+        // 非稳定旧标识无法证明主体，必须保留原记录并拒绝覆盖。
+        if (!matchesBinding) rethrow;
         await _storage.write(key, _encode(credentials));
-      });
+        return;
+      }
+      if (previous != null && previous.subject != credentials.subject) {
+        throw mismatch;
+      }
+      await _storage.write(key, _encode(credentials));
+    },
+  );
 
   /// 比较旧令牌与应用、设备、主体，阻止过期会话覆盖新授权或注销状态。
   Future<void> rotate(
@@ -132,8 +167,7 @@ final class GuangYaCredentialStore {
     required GuangYaCredentials expected,
     required String refreshToken,
   }) => _serial(account, (key) async {
-    final raw = await _storage.read(key);
-    final current = raw == null ? null : _decode(raw);
+    final current = await _readCredential(key);
     if (current == null ||
         current.subject != expected.subject ||
         current.clientId != expected.clientId ||

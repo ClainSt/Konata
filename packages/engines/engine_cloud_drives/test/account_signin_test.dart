@@ -34,7 +34,9 @@ KonataHttpResponse reply(Map<String, Object?> obj) =>
 
 void main() {
   test('用户主动短信授权返回稳定地址且不返回凭据，重新授权保留绑定', () async {
-    final store = GuangYaCredentialStore(_Storage());
+    final storage = _Storage();
+    final store = GuangYaCredentialStore(storage);
+    var subject = 'fixture-subject';
     final paths = <String>[];
     final registry = GuangYaSessionRegistry(
       credentials: store,
@@ -69,7 +71,7 @@ void main() {
           '/v1/auth/signin' => {
             'access_token': 'fixture-access',
             'refresh_token': 'fixture-refresh',
-            'sub': 'fixture-subject',
+            'sub': subject,
             'expires_in': 3600,
           },
           _ => throw StateError('不应请求'),
@@ -111,6 +113,32 @@ void main() {
     );
     await again.sendSms('+15550101234');
     expect(await again.finishSms('123456'), location);
+
+    // 真实授权事务返回的主体必须匹配旧绑定，损坏凭据不会绕开此检查。
+    final credentialKey = 'cloud.guangyapan.v1.$binding';
+    storage.values[credentialKey] = 'synthetic-corrupt';
+    subject = 'other-subject';
+    final mismatched = GuangYaAccountSignIn(
+      sessions: registry,
+      clientId: 'fixture-authorized-app',
+      expectedLocation: location,
+    );
+    await mismatched.sendSms('+15550101234');
+    await expectLater(
+      mismatched.finishSms('123456'),
+      throwsA(isA<SourceAccessException>()),
+    );
+    expect(storage.values[credentialKey], 'synthetic-corrupt');
+    subject = 'fixture-subject';
+    final recovery = GuangYaAccountSignIn(
+      sessions: registry,
+      clientId: 'fixture-authorized-app',
+      expectedLocation: location,
+    );
+    await recovery.sendSms('+15550101234');
+    expect(await recovery.finishSms('123456'), location);
+    expect((await store.read(binding))!.refreshToken, 'fixture-refresh');
+
     final wrong = GuangYaAccountSignIn(
       sessions: registry,
       clientId: 'fixture-authorized-app',

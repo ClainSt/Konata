@@ -1,9 +1,8 @@
-import 'dart:convert';
 import 'dart:math';
 
-import 'package:crypto/crypto.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 
+import 'guangya_credential_store.dart';
 import 'guangya_protocol.dart';
 import 'guangya_session_registry.dart';
 import 'guangya_signin.dart';
@@ -38,12 +37,8 @@ final class GuangYaAccountSignIn implements CloudAccountSignInPort {
   }
 
   /// 按服务端主体生成跨设备稳定的绑定标识；不使用手机号或文件哈希。
-  static String accountBinding(String subject) {
-    final digest = sha256.convert(
-      utf8.encode('konata:guangyapan:subject:v1:$subject'),
-    );
-    return 'gya_$digest';
-  }
+  static String accountBinding(String subject) =>
+      GuangYaCredentialStore.accountBinding(subject);
 
   void _check() {
     if (_closed) {

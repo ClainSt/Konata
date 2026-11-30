@@ -4,10 +4,18 @@ import 'package:test/test.dart';
 
 final class _Storage implements SecureStoragePort {
   final values = <String, String>{};
+  final unreadable = <String>{};
   @override
-  Future<String?> read(String key) async => values[key];
+  Future<String?> read(String key) async {
+    if (unreadable.contains(key)) {
+      throw StateError('synthetic-secret-in-storage-error');
+    }
+    return values[key];
+  }
+
   @override
   Future<void> write(String key, String? value) async {
+    unreadable.remove(key);
     if (value == null) {
       values.remove(key);
     } else {
@@ -37,6 +45,48 @@ GuangYaCredentials fixture(
 );
 
 void main() {
+  test('损坏凭据仅允许与稳定主体绑定一致的主动授权恢复', () async {
+    final storage = _Storage();
+    final store = GuangYaCredentialStore(storage);
+    final binding = GuangYaAccountSignIn.accountBinding('user-a');
+    final key = 'cloud.guangyapan.v1.$binding';
+    await store.save(binding, fixture('user-a', 'old'));
+    await store.save('account_b', fixture('user-b', 'healthy'));
+    for (final unreadable in [false, true]) {
+      storage.values[key] = 'synthetic-damaged';
+      if (unreadable) storage.unreadable.add(key);
+      await expectLater(
+        store.read(binding),
+        throwsA(isA<SourceAccessException>()),
+      );
+      await expectLater(
+        store.save(binding, fixture('user-b', 'wrong')),
+        throwsA(isA<SourceAccessException>()),
+      );
+      await expectLater(
+        store.rotate(
+          binding,
+          expected: fixture('user-a', 'old'),
+          refreshToken: 'stale',
+        ),
+        throwsA(isA<SourceAccessException>()),
+      );
+      expect(storage.values[key], 'synthetic-damaged');
+      await store.save(binding, fixture('user-a', 'fresh'));
+      expect((await store.read(binding))!.refreshToken, 'fresh');
+      expect((await store.read('account_b'))!.refreshToken, 'healthy');
+    }
+    storage.values['cloud.guangyapan.v1.account_a'] = 'synthetic-damaged';
+    await expectLater(
+      store.save('account_a', fixture('user-a', 'fresh')),
+      throwsA(isA<SourceAccessException>()),
+    );
+    expect(
+      storage.values['cloud.guangyapan.v1.account_a'],
+      'synthetic-damaged',
+    );
+  });
+
   test('账号凭据隔离与重新授权主体保护', () async {
     final storage = _Storage();
     final store = GuangYaCredentialStore(storage);

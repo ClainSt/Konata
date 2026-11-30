@@ -202,7 +202,13 @@ class _KonataGlassMenuOverlayState<T>
     final p = context.palette;
     final media = MediaQuery.of(context);
     final viewport = media.size;
-    final safe = media.viewPadding;
+    // 键盘与系统安全区取并集；锚点可能在菜单打开后被遮挡。
+    final safe = EdgeInsets.fromLTRB(
+      math.max(media.viewPadding.left, media.viewInsets.left),
+      math.max(media.viewPadding.top, media.viewInsets.top),
+      math.max(media.viewPadding.right, media.viewInsets.right),
+      math.max(media.viewPadding.bottom, media.viewInsets.bottom),
+    );
     final itemHeight = KonataAdaptiveTokens.isAndroid
         ? KonataAdaptiveTokens.touchTarget
         : _GlassMenuGeometry.desktopRowHeight;
@@ -225,14 +231,18 @@ class _KonataGlassMenuOverlayState<T>
 
     // 优先在锚点上下完整容纳菜单；空间不足时只缩短滚动视口。
     const gap = _GlassMenuGeometry.anchorGap;
-    final minTop = safe.top + _GlassMenuGeometry.screenMargin;
-    final maxBottom =
-        viewport.height - safe.bottom - _GlassMenuGeometry.screenMargin;
-    final spaceAbove = math.max(0.0, widget.anchorRect.top - gap - minTop);
-    final spaceBelow = math.max(
-      0.0,
-      maxBottom - widget.anchorRect.bottom - gap,
+    final minTop = math.min(
+      viewport.height,
+      safe.top + _GlassMenuGeometry.screenMargin,
     );
+    final maxBottom = math.max(
+      minTop,
+      viewport.height - safe.bottom - _GlassMenuGeometry.screenMargin,
+    );
+    final aboveBottom = (widget.anchorRect.top - gap).clamp(minTop, maxBottom);
+    final belowTop = (widget.anchorRect.bottom + gap).clamp(minTop, maxBottom);
+    final spaceAbove = aboveBottom - minTop;
+    final spaceBelow = maxBottom - belowTop;
     final openDown =
         spaceBelow >= estimatedHeight ||
         (spaceAbove < estimatedHeight && spaceBelow >= spaceAbove);
@@ -240,9 +250,7 @@ class _KonataGlassMenuOverlayState<T>
       estimatedHeight,
       openDown ? spaceBelow : spaceAbove,
     );
-    final top = openDown
-        ? widget.anchorRect.bottom + gap
-        : widget.anchorRect.top - gap - menuHeight;
+    final top = openDown ? belowTop : aboveBottom - menuHeight;
 
     const radius = KonataOverlayStyle.menuCorners;
 

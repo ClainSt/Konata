@@ -1,15 +1,20 @@
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:feature_player_audio/feature_player_audio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:konata_contracts/konata_contracts.dart';
+import 'package:konata_storage/konata_storage.dart';
 
 import 'test_fakes.dart';
 
-Future<Uint8List> _poster() async {
+Future<Uint8List> _poster({
+  ui.Color background = const ui.Color(0xff242445),
+}) async {
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);
-  canvas.drawColor(const ui.Color(0xff242445), ui.BlendMode.src);
+  canvas.drawColor(background, ui.BlendMode.src);
   // 上方合成头部与暖色面部，下方高频文字模拟版权信息。
   canvas.drawRect(
     const ui.Rect.fromLTWH(12, 3, 48, 26),
@@ -40,8 +45,9 @@ AudioQueueItem _item(
   String id, {
   String? posterPath = '/test-poster.jpg',
   String? relativePath,
+  MediaSourceView? sourceOverride,
 }) {
-  final source = makeTestSource();
+  final source = sourceOverride ?? makeTestSource();
   final path = relativePath ?? 'CD/$id.cue';
   final variant = makeTestCdVariant(id: id, relativePath: path, fileSize: 4096);
   return AudioQueueItem(
@@ -63,6 +69,68 @@ AudioQueueItem _item(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final reuseAssets in [true, false]) {
+    test('同ID媒体源更换服务器不能读取旧封面：复用内存=$reuseAssets', () async {
+      final parent = Directory('.dart_tool/konata-audio-source-artwork');
+      await parent.create(recursive: true);
+      final root = await parent.createTemp('case-');
+      addTearDown(() => root.delete(recursive: true));
+      final storage = PhotosStorage(overrideRoot: root);
+      final oldPoster = await _poster();
+      final newPoster = await _poster(background: const ui.Color(0xff723b40));
+      expect(newPoster, isNot(orderedEquals(oldPoster)));
+      final firstSource = makeTestSource();
+      final secondSource = MediaSourceView(
+        id: firstSource.id,
+        kind: firstSource.kind,
+        label: firstSource.label,
+        location: 'https://replacement.invalid/music',
+      );
+      final firstAssets = AudioPlaybackAssets();
+      final oldItem = _item(
+        'same-track',
+        relativePath: 'CD/song.flac',
+        sourceOverride: firstSource,
+        posterPath: null,
+      );
+      final old = await firstAssets.resolveTrackAuxiliary(
+        item: oldItem,
+        gatewayFactory: FakeGatewayFactory({
+          'CD/song.flac': Uint8List(4096),
+          'CD/cover.png': oldPoster,
+        }),
+        photosStorage: storage,
+        probeLyrics: false,
+      );
+      expect(old.coverBytes, orderedEquals(oldPoster));
+      final secondAssets = reuseAssets ? firstAssets : AudioPlaybackAssets();
+      final next = await secondAssets.resolveTrackAuxiliary(
+        item: _item(
+          'same-track',
+          relativePath: 'CD/song.flac',
+          sourceOverride: secondSource,
+          posterPath: null,
+        ),
+        gatewayFactory: FakeGatewayFactory({
+          'CD/song.flac': Uint8List(4096),
+          'CD/folder.png': newPoster,
+        }),
+        photosStorage: PhotosStorage(overrideRoot: root),
+        probeLyrics: false,
+      );
+      expect(next.coverBytes, orderedEquals(newPoster));
+      expect(next.coverCacheKey, isNot(old.coverCacheKey));
+      expect(
+        await storage.readArtwork(
+          workId: oldItem.workId.value,
+          subfolder: PhotoSubfolder.thumbnails,
+          cacheKey: old.coverCacheKey!,
+        ),
+        orderedEquals(oldPoster),
+      );
+    });
+  }
 
   test('竖版作品海报实际解码后防切头裁为方形且同作品切歌共用衍生字节', () async {
     final poster = await _poster();

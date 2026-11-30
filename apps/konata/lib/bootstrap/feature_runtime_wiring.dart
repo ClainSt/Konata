@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_scraping/engine_scraping.dart';
@@ -24,6 +25,43 @@ import 'feature_manifest_registry.dart';
 import 'host_legacy_cue_reader.dart';
 import 'host_storage_adapters.dart';
 import 'host_work_manage_dialogs.dart';
+
+/// 从当前物理记录与媒体源身份读取音频历史封面，不信任旧来源缓存。
+Future<Uint8List?> readHistoryCdArtwork({
+  required KonataDatabaseBundle databases,
+  required PhotosStorage photosStorage,
+  required WorkId owner,
+  required MediaVariantRecord snapshot,
+}) async {
+  String? currentKey() {
+    final variant = databases.library.mediaVariants.findById(snapshot.id);
+    if (variant == null ||
+        variant.workId != owner ||
+        variant.workId != snapshot.workId ||
+        variant.sourceId != snapshot.sourceId ||
+        variant.relativePath != snapshot.relativePath ||
+        variant.remoteFileId != snapshot.remoteFileId ||
+        variant.fileSize != snapshot.fileSize ||
+        variant.assetKind != AssetKind.cdAlbum) {
+      return null;
+    }
+    final source = databases.library.mediaSources.findById(variant.sourceId);
+    if (source == null) return null;
+    return CdArtworkCacheKeys.track(
+      source: source.toReadView(),
+      variant: variant,
+    );
+  }
+
+  final key = currentKey();
+  if (key == null) return null;
+  final bytes = await photosStorage.readArtwork(
+    workId: owner.value,
+    subfolder: PhotoSubfolder.thumbnails,
+    cacheKey: key,
+  );
+  return currentKey() == key ? bytes : null;
+}
 
 /// 注册媒体库词表入口，保留首次排序时的延迟读取。
 void configureFeatureDataAssets(AssetDataLoaderPort loader) {
@@ -442,15 +480,11 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
             final owner = entry.record.workId.value;
             final variant = entry.variant;
             if (entry.isAudio && variant != null) {
-              final path = variant.relativePath.replaceAll(r'\', '/');
-              final slash = path.lastIndexOf('/');
-              final dir = slash < 0 ? '.' : path.substring(0, slash);
-              final key =
-                  'cd_cover::${variant.sourceId.value}::$dir::${variant.id.value}';
-              return wiring.photosStorage.readArtwork(
-                workId: owner,
-                subfolder: PhotoSubfolder.thumbnails,
-                cacheKey: key,
+              return readHistoryCdArtwork(
+                databases: wiring.databases,
+                photosStorage: wiring.photosStorage,
+                owner: entry.record.workId,
+                snapshot: variant,
               );
             }
             final still = entry.stillPath;

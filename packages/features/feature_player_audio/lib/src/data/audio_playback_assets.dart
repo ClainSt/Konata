@@ -352,15 +352,14 @@ class AudioPlaybackAssets {
     _coverMemoryCache[key] = bytes;
   }
 
-  static String _buildCoverMemoryKey(AudioQueueItem item) {
-    final normDir = p.posix.dirname(item.relativePath.replaceAll('\\', '/'));
-    return 'cd_cover::${item.sourceId.value}::$normDir::${item.variantId.value}';
-  }
+  static String _buildCoverMemoryKey(AudioQueueItem item) =>
+      CdArtworkCacheKeys.track(source: item.source, variant: item.variant);
 
-  static String _buildDirCacheKey(AudioQueueItem item) {
-    final normDir = p.posix.dirname(item.relativePath.replaceAll('\\', '/'));
-    return '${item.sourceId.value}::$normDir';
-  }
+  static String _buildDirCacheKey(AudioQueueItem item) =>
+      CdArtworkCacheKeys.directory(
+        source: item.source,
+        relativePath: item.variant.relativePath,
+      );
 
   static String? _formatLyricsForPort(LrcDocument? lrc, String? plainText) {
     if (lrc != null && lrc.lines.isNotEmpty) {

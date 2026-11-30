@@ -251,6 +251,7 @@ final class SyncBackupController extends ChangeNotifier {
   Timer? _playbackStopDebounce;
   bool _disposed = false;
   bool _configLoadInFlight = false;
+  WebDavConfigRevision? _configRevision;
 
   /// 当前同步与备份状态快照。
   SyncBackupState get state => _state;
@@ -315,8 +316,10 @@ final class SyncBackupController extends ChangeNotifier {
     _setState(_state.copyWith(clearWebDavConfigError: true));
     var shouldSyncOnStartup = false;
     try {
-      final config = await _configRepository.load();
+      final snapshot = await _configRepository.loadSnapshot();
       if (_disposed) return;
+      _configRevision = snapshot.revision;
+      final config = snapshot.config;
       _setState(
         _state.copyWith(
           webDavConfig: config,
@@ -343,7 +346,11 @@ final class SyncBackupController extends ChangeNotifier {
   }
 
   void _recordConfigReadFailure(Object error) {
-    final credentialFailure = error is WebDavCredentialReadException;
+    final credentialFailure =
+        error is WebDavCredentialReadException && error.revision != null;
+    _configRevision = error is WebDavCredentialReadException
+        ? error.revision
+        : null;
     final message = switch (error) {
       WebDavCredentialReadException() => WebDavCredentialReadException.message,
       WebDavConfigSaveException() => error.message,
@@ -401,13 +408,15 @@ final class SyncBackupController extends ChangeNotifier {
       final deviceId = _state.deviceId.isEmpty
           ? _deviceStore.getOrCreateDeviceId()
           : _state.deviceId;
-      await _configRepository.recoverPassword(
+      final snapshot = await _configRepository.recoverPassword(
         password,
         clearPassword: clearPassword,
         sourceDeviceId: deviceId,
+        expectedRevision: _configRevision!,
       );
-      final config = await _configRepository.load();
       if (_disposed) return;
+      _configRevision = snapshot.revision;
+      final config = snapshot.config;
       _setState(
         _state.copyWith(
           deviceId: deviceId,
@@ -627,15 +636,13 @@ final class SyncBackupController extends ChangeNotifier {
     final deviceId = _state.deviceId.isEmpty
         ? _deviceStore.getOrCreateDeviceId()
         : _state.deviceId;
-    final WebDavSyncConfig saved;
+    final WebDavConfigSnapshot saved;
     try {
-      await _configRepository.save(config, sourceDeviceId: deviceId);
-      try {
-        saved = await _configRepository.load();
-      } catch (error) {
-        _recordConfigReadFailure(error);
-        rethrow;
-      }
+      saved = await _configRepository.save(
+        config,
+        sourceDeviceId: deviceId,
+        expectedRevision: _configRevision!,
+      );
     } catch (error) {
       if (_state.webDavConfigAvailable &&
           (error is WebDavCredentialReadException ||
@@ -651,15 +658,25 @@ final class SyncBackupController extends ChangeNotifier {
       }
       rethrow;
     }
+    _configRevision = saved.revision;
     _setState(
       _state.copyWith(
         deviceId: deviceId,
-        webDavConfig: saved,
+        webDavConfig: saved.config,
         clearWebDavTestSuccessMessage: true,
         clearLastErrorMessage: true,
       ),
     );
     _reschedulePeriodicTimer();
+  }
+
+  void _requireCurrentWebDavRevision() {
+    try {
+      _configRepository.requireCurrent(_configRevision!);
+    } catch (error) {
+      _recordConfigReadFailure(error);
+      rethrow;
+    }
   }
 
   /// 测试当前表单或已保存的 WebDAV 配置连通性。
@@ -674,6 +691,7 @@ final class SyncBackupController extends ChangeNotifier {
       ),
     );
     try {
+      _requireCurrentWebDavRevision();
       await _webDavCoordinator.testConnection(config);
       _setState(_state.copyWith(webDavTestSuccessMessage: '连接成功，已验证同步目录读写'));
     } catch (error) {
@@ -705,6 +723,7 @@ final class SyncBackupController extends ChangeNotifier {
       if (draftConfig != null) {
         await _saveWebDavConfig(draftConfig);
       }
+      _requireCurrentWebDavRevision();
       final activeConfig = _state.webDavConfig;
       final outcome = await _webDavCoordinator.syncNow(activeConfig);
       _setState(

@@ -490,6 +490,78 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('已加载配置被其他仓储替换后禁止旧表单保存与网络操作', (tester) async {
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      final prefs = ScopedPrefsStore(db.userState);
+      final vault = _RecoverableVault();
+      final repo = WebDavSyncConfigRepository(
+        scopedPrefs: prefs,
+        secureStorage: vault,
+      );
+      const old = WebDavSyncConfig(
+        enabled: true,
+        baseUrl: 'https://dav.example.com/old',
+        password: 'old-fixture-secret',
+      );
+      await repo.save(old);
+      final toast = KonataToastController();
+      addTearDown(toast.dispose);
+      final server = _WidgetFakeWebDavServer();
+      var requests = 0;
+      await tester.pumpWidget(
+        _wrapForTest(
+          toastController: toast,
+          dependencies: FeatureSyncDependencies(
+            databases: db,
+            scopedPrefs: prefs,
+            secureStorage: vault,
+            httpClientFactory: (_) {
+              requests++;
+              return server.createClient();
+            },
+          ),
+          child: const SettingsBackupSyncPanel(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final controller = ProviderScope.containerOf(
+        tester.element(find.byType(SettingsBackupSyncPanel)),
+      ).read(syncBackupControllerProvider);
+      final winner = old.copyWith(baseUrl: 'https://other.example.com/new');
+      for (final operation in ['save', 'test', 'sync']) {
+        await repo.save(winner);
+        final mutations = vault.mutations;
+        if (operation == 'save') {
+          await expectLater(
+            controller.saveWebDavConfig(old),
+            throwsA(isA<WebDavConfigSaveException>()),
+          );
+        } else if (operation == 'test') {
+          await expectLater(
+            controller.testWebDavConnection(old),
+            throwsA(isA<WebDavConfigSaveException>()),
+          );
+        } else {
+          expect(await controller.syncNow(silent: true), isNull);
+        }
+        expect(requests, 0);
+        expect(vault.mutations, mutations);
+        expect(controller.state.webDavConfigAvailable, isFalse);
+        expect((await repo.load()).baseUrl, winner.baseUrl);
+        await controller.retryWebDavConfig();
+        expect(controller.state.webDavConfig.baseUrl, winner.baseUrl);
+        await repo.save(old);
+        // 重新加载后再次制造另一次已发布配置变更。
+        await controller.syncNow(silent: true);
+        expect(controller.state.webDavConfigAvailable, isFalse);
+        await controller.retryWebDavConfig();
+        expect(controller.state.webDavConfig.baseUrl, old.baseUrl);
+      }
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('配置发布挂起时阻止旧配置自动同步和重复操作', (tester) async {
       final db = KonataDatabaseBundle.openInMemory();
       addTearDown(db.close);

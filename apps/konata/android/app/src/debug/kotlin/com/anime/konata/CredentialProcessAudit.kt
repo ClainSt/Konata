@@ -26,8 +26,9 @@ class CredentialProcessAuditProvider : ContentProvider() {
         if (host.packageName != AUDIT_PACKAGE) return true
         observer = object : FileObserver(host.filesDir.path, CLOSE_WRITE) {
             override fun onEvent(event: Int, path: String?) {
-                if (path == REQUEST) {
-                    host.startService(Intent(host, CredentialProcessAuditService::class.java))
+                when (path) {
+                    REQUEST -> host.startService(Intent(host, CredentialProcessAuditService::class.java))
+                    DUAL_WAL_REQUEST -> host.startService(Intent(host, DualWalCrashAuditService::class.java))
                 }
             }
         }.also { it.startWatching() }
@@ -59,6 +60,39 @@ class CredentialProcessAuditService : Service() {
                 val bundle = FlutterInjector.instance().flutterLoader().findAppBundlePath()
                 it.dartExecutor.executeDartEntrypoint(
                     DartExecutor.DartEntrypoint(bundle, library, "credentialProcessAuditWorker")
+                )
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        engine?.destroy()
+        engine = null
+        super.onDestroy()
+    }
+}
+
+private const val DUAL_WAL_REQUEST = "konata-dual-wal-crash-request"
+
+/// 仅隔离调试包运行独立双库故障进程，不能由外部应用调用。
+class DualWalCrashAuditService : Service() {
+    private var engine: FlutterEngine? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (packageName != AUDIT_PACKAGE) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (engine == null) {
+            engine = FlutterEngine(this).also {
+                val library = JSONObject(File(filesDir, DUAL_WAL_REQUEST).readText()).getString("library")
+                require(library.startsWith("file:") && library.endsWith("/integration_test/android_dual_wal_crash_test.dart"))
+                val bundle = FlutterInjector.instance().flutterLoader().findAppBundlePath()
+                it.dartExecutor.executeDartEntrypoint(
+                    DartExecutor.DartEntrypoint(bundle, library, "dualWalCrashAuditWorker")
                 )
             }
         }

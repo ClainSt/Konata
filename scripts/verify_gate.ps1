@@ -51,7 +51,9 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Android 设备探测失败' }
         Assert-AndroidAuditPackageInventory -Packages $before -TestPackage $package
         $credentialProcessAudit = $env:KONATA_CREDENTIAL_PROCESS_AUDIT -eq 'true'
-        $storageAudit = $env:KONATA_STORAGE_AUDIT -eq 'true' -or $credentialProcessAudit
+        $dualWalCrashAudit = $env:KONATA_DUAL_WAL_CRASH_AUDIT -eq 'true'
+        if ($dualWalCrashAudit -and $credentialProcessAudit) { throw '独立进程验收模式互斥' }
+        $storageAudit = $env:KONATA_STORAGE_AUDIT -eq 'true' -or $credentialProcessAudit -or $dualWalCrashAudit
         $detailAudit = $env:KONATA_DETAIL_AUDIT -eq 'true'
         $scanContrastAudit = $env:KONATA_SCAN_CONTRAST_AUDIT -eq 'true'
         if ($scanContrastAudit -and !$detailAudit) { throw '扫图对比度验收必须启用详情验收' }
@@ -88,6 +90,8 @@ try {
             $pushed = $true
             $androidTest = if ($credentialProcessAudit) {
                 'integration_test/android_credential_process_test.dart'
+            } elseif ($dualWalCrashAudit) {
+                'integration_test/android_dual_wal_crash_test.dart'
             } elseif ($storageAudit) {
                 'integration_test/android_storage_runtime_test.dart'
             } elseif ($detailAudit) {
@@ -101,6 +105,10 @@ try {
             if ($credentialProcessAudit) {
                 $libraryUri = ([Uri]::new((Resolve-Path $androidTest).Path)).AbsoluteUri
                 $arguments += "--dart-define=KONATA_CREDENTIAL_PROCESS_LIBRARY=$libraryUri"
+            }
+            if ($dualWalCrashAudit) {
+                $libraryUri = ([Uri]::new((Resolve-Path $androidTest).Path)).AbsoluteUri
+                $arguments += "--dart-define=KONATA_DUAL_WAL_CRASH_LIBRARY=$libraryUri"
             }
             if (!$storageAudit) { $arguments += '--dart-define=KONATA_ANDROID_AUDIT_URL=http://127.0.0.1:48763' }
             if ($scanContrastAudit) { $arguments += '--dart-define=KONATA_SCAN_CONTRAST_AUDIT=true' }

@@ -34,9 +34,16 @@ class VideoPlaybackController extends ChangeNotifier {
             streamBridge: env.streamBridge,
             gatewayFactory: env.gatewayFactory,
             logStore: env.diagnosticLog,
-            clientFactory: env.libMpvClientFactory != null
-                ? env.libMpvClientFactory!
-                : () => env.playbackEngine.createAuxiliaryNativeClient(),
+            clientFactory: () {
+              final client =
+                  env.libMpvClientFactory?.call() ??
+                  env.playbackEngine.createAuxiliaryNativeClient();
+              // 辅助解码器不得取得主播放实例的所有权，也不能释放主实例。
+              if (identical(client, env.playbackEngine.activeNativeClient)) {
+                throw StateError('缩略图客户端工厂返回主播放实例');
+              }
+              return client;
+            },
           ),
       _microFadeDriver = env.microFadeDriver ?? AudiophileMicroFadeDriver(),
       _state = VideoPlaybackState.idle(const WorkId.trusted('idle')) {

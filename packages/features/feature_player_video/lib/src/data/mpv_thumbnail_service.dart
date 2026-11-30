@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:developer' as developer;
-import 'dart:io';
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_sources/engine_sources.dart';
@@ -212,24 +211,23 @@ class MpvThumbnailService extends ChangeNotifier {
     bool preservePendingUserRequest = false,
   }) async {
     if (_disposed) return;
-    if (clientFactory == null &&
-        Platform.environment.containsKey('FLUTTER_TEST')) {
-      return;
-    }
+    final createClient = clientFactory;
+    if (createClient == null) return;
 
     final savedPendingBucket = preservePendingUserRequest
         ? _pendingUserBucket
         : null;
     final savedHovering = preservePendingUserRequest && _isUserHovering;
 
-    await _resetSessionOnly(clearCache: !preserveCache);
-    if (_disposed) return;
+    final reset = _resetSessionOnly(clearCache: !preserveCache);
+    final gen = _generation;
+    await reset;
+    if (_disposed || gen != _generation) return;
 
     _isWarmingUp = true;
     _boundVariant = variant;
     _boundSource = source;
     _boundChapters = chapters;
-    final gen = ++_generation;
     _isRemote =
         source != null &&
         !MediaSourceLocation.usesDirectPath(source.kind, source.location);
@@ -239,6 +237,7 @@ class MpvThumbnailService extends ChangeNotifier {
       _isUserHovering = savedHovering;
     }
 
+    MediaSourceGateway? pendingGateway;
     try {
       String mediaTarget;
       if (source == null ||
@@ -254,13 +253,10 @@ class MpvThumbnailService extends ChangeNotifier {
           return;
         }
         final gw = await factory.create(source);
-        if (_disposed || gen != _generation) {
-          await gw.close();
-          return;
-        }
+        pendingGateway = gw;
+        if (_disposed || gen != _generation) return;
         if (gw is! ByteRangeReadableGateway) {
-          await gw.close();
-          return;
+          throw StateError('媒体源不支持缩略图流式读取');
         }
         final reg = await streamBridge.registerSession(
           gateway: gw as ByteRangeReadableGateway,
@@ -270,6 +266,8 @@ class MpvThumbnailService extends ChangeNotifier {
           ownsGateway: true,
           sourceKind: source.kind,
         );
+        // 注册成功后流会话接管网关，过期任务只释放自己的租约。
+        pendingGateway = null;
         if (_disposed || gen != _generation) {
           await streamBridge.unregisterSession(reg.token);
           return;
@@ -278,24 +276,7 @@ class MpvThumbnailService extends ChangeNotifier {
         mediaTarget = reg.url.toString();
       }
 
-      final factory = clientFactory;
-      if (factory == null) {
-        PlaybackLogHelper.record(logStore, 'mpv-thumb', '未注入缩略图客户端工厂，跳过预热');
-        return;
-      }
-      LibMpvClient client;
-      try {
-        client = factory();
-      } catch (error) {
-        PlaybackLogHelper.record(
-          logStore,
-          'mpv-thumb',
-          '创建缩略图实例失败: $error',
-          isError: true,
-          error: error,
-        );
-        return;
-      }
+      final client = createClient();
       if (_disposed || gen != _generation) {
         await client.dispose();
         return;
@@ -314,7 +295,6 @@ class MpvThumbnailService extends ChangeNotifier {
           '初始化缩略图实例失败: ${client.errorString(initRc)}',
           isError: true,
         );
-        await _resetSessionOnly(clearCache: !preserveCache);
         return;
       }
 
@@ -329,7 +309,6 @@ class MpvThumbnailService extends ChangeNotifier {
             '初始化软件渲染缩略图上下文失败',
             isError: true,
           );
-          await _resetSessionOnly(clearCache: !preserveCache);
           return;
         }
         _frameSource = fs;
@@ -357,27 +336,46 @@ class MpvThumbnailService extends ChangeNotifier {
           '预热载入媒体失败: ${client.errorString(loadRc)}',
           isError: true,
         );
-        await _resetSessionOnly(clearCache: !preserveCache);
         return;
       }
 
-      try {
-        await _fileLoadedCompleter!.future.timeout(const Duration(seconds: 10));
-      } catch (error) {
-        developer.log(
-          '缩略图预热等待加载事件超时或中止',
-          name: 'konata.mpv_thumbnail_service',
-          error: error,
-        );
-      }
+      await _fileLoadedCompleter!.future.timeout(const Duration(seconds: 10));
 
       if (_disposed || gen != _generation || _client == null) return;
       _isWarmedUp = true;
       updateChapters(chapters, durationSeconds: durationSeconds);
       unawaited(_pumpQueue());
+    } catch (error, stack) {
+      PlaybackLogHelper.record(
+        logStore,
+        'mpv-thumb',
+        '缩略图预热失败',
+        isError: true,
+        error: error,
+        stackTrace: stack,
+      );
     } finally {
+      // 注册前的网关与注册后的会话分属不同所有者，失败时只回收本代资源。
+      if (pendingGateway != null) {
+        try {
+          await pendingGateway.close();
+        } catch (error, stack) {
+          PlaybackLogHelper.record(
+            logStore,
+            'mpv-thumb',
+            '释放未注册的缩略图网关失败',
+            isError: true,
+            error: error,
+            stackTrace: stack,
+          );
+        }
+      }
       if (gen == _generation) {
-        _isWarmingUp = false;
+        if (!_isWarmedUp) {
+          await _resetSessionOnly(clearCache: !preserveCache);
+        } else {
+          _isWarmingUp = false;
+        }
       }
     }
   }
@@ -398,7 +396,10 @@ class MpvThumbnailService extends ChangeNotifier {
       case MpvEndFileEvent():
         if (_fileLoadedCompleter != null &&
             !_fileLoadedCompleter!.isCompleted) {
-          _fileLoadedCompleter!.complete();
+          // 文件成功加载前的结束事件不是预热成功，交由预热失败路径回收本代资源。
+          _fileLoadedCompleter!.completeError(
+            StateError('缩略图媒体加载提前结束：${event.errorCode}'),
+          );
         }
         if (_seekRestartCompleter != null &&
             !_seekRestartCompleter!.isCompleted) {
@@ -521,9 +522,11 @@ class MpvThumbnailService extends ChangeNotifier {
         }
       }
     } finally {
-      _isExtracting = false;
-      if (!_disposed && !_isUserHovering && _pendingUserBucket == null) {
-        _scheduleIdleRelease();
+      if (gen == _generation) {
+        _isExtracting = false;
+        if (!_disposed && !_isUserHovering && _pendingUserBucket == null) {
+          _scheduleIdleRelease();
+        }
       }
     }
   }
@@ -633,33 +636,54 @@ class MpvThumbnailService extends ChangeNotifier {
       _renderReadyCompleter!.complete();
     }
 
-    await _eventSub?.cancel();
-    _eventSub = null;
-    await _renderSub?.cancel();
-    _renderSub = null;
-
+    // 在第一次异步等待前同步摘除本代所有权，旧清理不能清除新会话字段。
     final fs = _frameSource;
-    _frameSource = null;
-    fs?.releaseSoftwareRenderer();
-
     final client = _client;
-    _client = null;
-    if (client != null && !client.isDisposed) {
-      await client.dispose();
-    }
-
     final token = _streamToken;
+    _frameSource = null;
+    _client = null;
     _streamToken = null;
-    if (token != null) {
+
+    Future<void> releaseResource(
+      String message,
+      FutureOr<void> Function() release,
+    ) async {
       try {
-        await streamBridge.unregisterSession(token);
-      } catch (error) {
-        developer.log(
-          '注销缩略图流网桥会话异常已捕获',
-          name: 'konata.mpv_thumbnail_service',
+        await release();
+      } catch (error, stack) {
+        PlaybackLogHelper.record(
+          logStore,
+          'mpv-thumb',
+          message,
+          isError: true,
           error: error,
+          stackTrace: stack,
         );
       }
+    }
+
+    // 取消监听立即发起，等待其完成前摘除旧订阅字段。
+    final eventCancellation = releaseResource('取消缩略图事件监听失败', () async {
+      await _eventSub?.cancel();
+    });
+    final renderCancellation = releaseResource('取消缩略图渲染监听失败', () async {
+      await _renderSub?.cancel();
+    });
+    _eventSub = null;
+    _renderSub = null;
+    await eventCancellation;
+    await renderCancellation;
+    if (fs != null) {
+      await releaseResource('释放缩略图软件渲染器失败', fs.releaseSoftwareRenderer);
+    }
+    if (client != null && !client.isDisposed) {
+      await releaseResource('释放缩略图客户端失败', client.dispose);
+    }
+    if (token != null) {
+      await releaseResource(
+        '注销缩略图流会话失败',
+        () => streamBridge.unregisterSession(token),
+      );
     }
   }
 

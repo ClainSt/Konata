@@ -246,7 +246,12 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     _setBusy(true);
     try {
       final profile = await _client.verifyToken(token);
+      final queueOwner = _pendingQueueOwner();
+      if (queueOwner != null && queueOwner != profile.id) {
+        throw const BangumiOAuthException('仍有原账号的待同步进度，请使用原账号登录');
+      }
       await _configStore.saveToken(token);
+      _rememberQueueAccount(profile.id);
       _hasToken = true;
       _config = _config.copyWith(enabled: true, verifiedProfile: profile);
       await _configStore.saveConfig(_config);
@@ -336,13 +341,17 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     _setBusy(true);
     try {
       final legacy = await _configStore.readLegacyToken();
-      var expectedId = _config.verifiedProfile?.id;
+      var expectedId = _pendingQueueOwner() ?? _config.verifiedProfile?.id;
+      if (expectedId == -1) {
+        throw const BangumiOAuthException('旧队列账号归属未确认，已暂停绑定以保护待同步记录');
+      }
       if (legacy != null && expectedId == null) {
         expectedId = (await _client.verifyToken(legacy)).id;
       }
       final profile = await session.confirmAuthorization(
         expectedAccountId: expectedId,
       );
+      _rememberQueueAccount(profile.id);
       _config = _config.copyWith(enabled: true, verifiedProfile: profile);
       await _configStore.saveConfig(_config);
       _hasToken = true;
@@ -368,6 +377,17 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   Future<void> _unbindToken() async {
     _setBusy(true);
     try {
+      // 先记录积压队列归属，再清除凭据，防止退出后不同账号继承旧队列。
+      final owner = _hasQueuedBangumiItems()
+          ? (_configStore.readQueueAccountId() ??
+                await _configStore.oauthSession?.activeAccountId() ??
+                _config.verifiedProfile?.id ??
+                -1)
+          : null;
+      _configStore.writeQueueAccountId(
+        owner,
+        updatedAtMs: _clock().toUtc().millisecondsSinceEpoch,
+      );
       await _configStore.deleteToken();
       _hasToken = false;
       _hasOAuthSession = false;
@@ -1070,6 +1090,26 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         ),
       );
     }
+  }
+
+  bool _hasQueuedBangumiItems() => _databases.userState.trackerSyncQueue
+      .listDueForTracker(
+        BangumiTrackerProvider.trackerKey,
+        nowMs: nonRetryableNextRetryAtMs,
+        limit: 1,
+      )
+      .isNotEmpty;
+
+  int? _pendingQueueOwner() {
+    if (!_hasQueuedBangumiItems()) return null;
+    return _configStore.readQueueAccountId() ?? _config.verifiedProfile?.id;
+  }
+
+  void _rememberQueueAccount(int id) {
+    _configStore.writeQueueAccountId(
+      id,
+      updatedAtMs: _clock().toUtc().millisecondsSinceEpoch,
+    );
   }
 
   void _rearmPausedBangumiItems() {

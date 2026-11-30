@@ -39,6 +39,9 @@ final class BangumiOAuthSessionStore {
   Future<bool> hasSession() =>
       _serial(() async => (await _read()).active != null);
 
+  Future<int?> activeAccountId() =>
+      _serial(() async => (await _read()).active?.accountId);
+
   Future<bool> hasPendingAuthorization() =>
       _serial(() async => (await _read()).pending != null);
 

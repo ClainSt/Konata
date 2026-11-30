@@ -694,6 +694,28 @@ void main() {
     expect(coordinator.pendingCount, 1);
     profileStatus = 200;
     expect((await coordinator.confirmOAuthAuthorization()).id, 11);
+    await coordinator.unbindToken();
+    expect(await config.hasToken(), isFalse);
+    expect(coordinator.pendingCount, 1);
+    expect(config.readQueueAccountId(), 11);
+    account = 12;
+    await session.stageAuthorization(pending);
+    await expectLater(
+      coordinator.confirmOAuthAuthorization(),
+      throwsA(isA<BangumiOAuthException>()),
+    );
+    expect(await config.hasToken(), isFalse);
+    await expectLater(
+      coordinator.bindAndVerifyToken('other-pat'),
+      throwsA(isA<BangumiOAuthException>()),
+    );
+    expect(await config.hasToken(), isFalse);
+    expect(await coordinator.flushDueQueue(), 0);
+    expect(writes, isEmpty);
+    expect(coordinator.pendingCount, 1);
+    account = 11;
+    await session.stageAuthorization(pending);
+    expect((await coordinator.confirmOAuthAuthorization()).id, 11);
     refreshStatus = 502;
     expect(await coordinator.flushDueQueue(), 0);
     expect(coordinator.pendingCount, 1);
@@ -706,6 +728,11 @@ void main() {
     expect(refreshCalls, 2);
     await coordinator.unbindToken();
     expect(await config.hasToken(), isFalse);
+    expect(config.readQueueAccountId(), isNull);
+    account = 12;
+    await session.stageAuthorization(pending);
+    expect((await coordinator.confirmOAuthAuthorization()).id, 12);
+    expect(coordinator.pendingCount, 0);
   });
 
   test('支持多追番提供者扩展挂载与清单绑定', () async {

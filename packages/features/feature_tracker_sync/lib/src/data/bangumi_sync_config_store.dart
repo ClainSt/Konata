@@ -123,6 +123,30 @@ final class BangumiSyncConfigStore {
     await oauthSession?.clear();
   }
 
+  /// 队列所属的本机账号编号。负值表示退出时存在无法确定归属的旧队列。
+  static const String queueAccountMetaKey =
+      'feature_tracker_sync.bangumi.queue_account';
+
+  int? readQueueAccountId() {
+    final entry = _syncMetaDao.get(queueAccountMetaKey);
+    if (entry == null) return null;
+    final id = int.tryParse(entry.value);
+    return id != null && id > 0 ? id : -1;
+  }
+
+  /// 只记录非敏感账号编号，不保存令牌或应用密钥。
+  void writeQueueAccountId(int? accountId, {required int updatedAtMs}) {
+    if (accountId == null) {
+      _syncMetaDao.delete(queueAccountMetaKey);
+    } else {
+      _syncMetaDao.put(
+        queueAccountMetaKey,
+        accountId.toString(),
+        updatedAtMs: updatedAtMs,
+      );
+    }
+  }
+
   /// 读取持久化鉴权失效状态及脱敏提示文案。
   ({bool authInvalid, String? authError}) readAuthState() {
     final rawFlag = _syncMetaDao.get(authInvalidMetaKey)?.value;

@@ -527,6 +527,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(verificationCalls, 3);
     expect(find.text('授权已保存，等待验证账号。'), findsOneWidget);
+    expect(find.text('待验证'), findsOneWidget);
+    expect(find.textContaining('HTTP 502'), findsOneWidget);
     expect(find.text('重试账号验证'), findsOneWidget);
     profileStatus = 200;
     await tester.tap(find.text('重试账号验证'));

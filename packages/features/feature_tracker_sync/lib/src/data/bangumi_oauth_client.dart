@@ -77,6 +77,7 @@ final class BangumiOAuthClient {
     required http.Client httpClient,
     DateTime Function()? clock,
     Future<void> Function(Duration)? delay,
+    this.verificationBudget = const Duration(seconds: 10),
   }) : _http = httpClient,
        _clock = clock ?? DateTime.now,
        _delay = delay ?? Future<void>.delayed {
@@ -96,6 +97,9 @@ final class BangumiOAuthClient {
   final http.Client _http;
   final DateTime Function() _clock;
   final Future<void> Function(Duration) _delay;
+
+  /// 用户主动验证的整体网络预算，不包含用户在浏览器中的操作时间。
+  final Duration verificationBudget;
 
   BangumiAuthorizationRequest begin() {
     final random = Random.secure();
@@ -142,12 +146,28 @@ final class BangumiOAuthClient {
     BangumiSyncClient api,
     BangumiOAuthTokens tokens,
   ) async {
+    final elapsed = Stopwatch()..start();
     for (var attempt = 0; ; attempt++) {
+      final remaining = verificationBudget - elapsed.elapsed;
+      if (remaining <= Duration.zero) {
+        throw const BangumiApiException(message: 'Bangumi 账号验证超时');
+      }
+      final timeout = remaining < const Duration(seconds: 8)
+          ? remaining
+          : const Duration(seconds: 8);
       try {
-        return await api.verifyToken(tokens.accessToken);
+        return await api.verifyToken(tokens.accessToken, timeout: timeout);
       } on BangumiApiException catch (error) {
-        if (!error.retryable || attempt >= 2) rethrow;
-        await _delay(Duration(seconds: 1 << attempt));
+        final backoff = Duration(seconds: 1 << attempt);
+        // 快速的瞬时错误可重试；限流或慢链路不再叠加等待。
+        if (!error.retryable ||
+            error.statusCode == 429 ||
+            attempt >= 2 ||
+            verificationBudget - elapsed.elapsed <
+                backoff + const Duration(seconds: 4)) {
+          rethrow;
+        }
+        await _delay(backoff);
       }
     }
   }

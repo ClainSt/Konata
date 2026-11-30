@@ -21,11 +21,13 @@ final class BangumiSyncClient {
     this._diagnosticLog,
     this._userAgent = defaultUserAgent,
   }) : _httpClientPort = httpClientPort,
-       _rawHttpClient = httpClient ?? (httpClientPort == null ? http.Client() : null),
+       _rawHttpClient =
+           httpClient ?? (httpClientPort == null ? http.Client() : null),
        _ownsRawClient = httpClientPort == null && httpClient == null;
 
   /// Bangumi 官方 API 根地址。
-  static const String officialApiBase = KonataNetworkConfig.defaultBangumiApiBase;
+  static const String officialApiBase =
+      KonataNetworkConfig.defaultBangumiApiBase;
 
   /// 默认请求标识头。
   static const String defaultUserAgent =
@@ -38,7 +40,10 @@ final class BangumiSyncClient {
   final String _userAgent;
 
   /// 验证 PAT 有效性并获取当前登录 Bangumi 账号信息（`GET /v0/me`）。
-  Future<BangumiUserProfile> verifyToken(String token) async {
+  Future<BangumiUserProfile> verifyToken(
+    String token, {
+    Duration? timeout,
+  }) async {
     final trimmed = token.trim();
     if (trimmed.isEmpty) {
       throw const BangumiAuthException(
@@ -51,6 +56,7 @@ final class BangumiSyncClient {
       method: 'GET',
       path: '/v0/me',
       token: trimmed,
+      requestTimeout: timeout,
     );
     final payload = _decodeJsonMap(response.bodyText, tokenToRedact: trimmed);
     final id = _asInt(payload['id']);
@@ -227,6 +233,7 @@ final class BangumiSyncClient {
     Map<String, String>? queryParameters,
     Map<String, Object?>? jsonBody,
     bool allowNotFound = false,
+    Duration? requestTimeout,
   }) async {
     final trimmedToken = token.trim();
     if (trimmedToken.isEmpty) {
@@ -250,16 +257,22 @@ final class BangumiSyncClient {
       'Authorization': 'Bearer $trimmedToken',
       'User-Agent': _userAgent,
       'Accept': 'application/json',
-      if (encodedBody != null) 'Content-Type': 'application/json; charset=utf-8',
+      if (encodedBody != null)
+        'Content-Type': 'application/json; charset=utf-8',
     };
 
     try {
-      final result = await _performRequest(
+      final request = _performRequest(
         method: method,
         uri: uri,
         headers: headers,
         encodedBody: encodedBody,
+        requestTimeout: requestTimeout,
       );
+      // 交互验证的预算覆盖调度队列、连接及完整响应体。
+      final result = requestTimeout == null
+          ? await request
+          : await request.timeout(requestTimeout);
 
       if (result.statusCode == 401 || result.statusCode == 403) {
         final msg = result.statusCode == 401
@@ -274,10 +287,7 @@ final class BangumiSyncClient {
             'path': path,
           },
         );
-        throw BangumiAuthException(
-          statusCode: result.statusCode,
-          message: msg,
-        );
+        throw BangumiAuthException(statusCode: result.statusCode, message: msg);
       }
 
       if (allowNotFound && result.statusCode == 404) {
@@ -340,6 +350,7 @@ final class BangumiSyncClient {
     required Uri uri,
     required Map<String, String> headers,
     required String? encodedBody,
+    Duration? requestTimeout,
   }) async {
     final rawClient = _rawHttpClient;
     if (rawClient != null) {
@@ -349,7 +360,7 @@ final class BangumiSyncClient {
       }
       final streamed = await rawClient
           .send(req)
-          .timeout(const Duration(seconds: 15));
+          .timeout(requestTimeout ?? const Duration(seconds: 15));
       final bytes = await streamed.stream.toBytes();
       return _BangumiHttpResult(
         statusCode: streamed.statusCode,
@@ -367,7 +378,8 @@ final class BangumiSyncClient {
         headers: headers,
         priority: RequestPriority.interactive,
         bucketKey: 'bangumi_tracker',
-        timeoutOverride: const Duration(seconds: 15),
+        retryOnRateLimit: requestTimeout == null,
+        timeoutOverride: requestTimeout ?? const Duration(seconds: 15),
       );
     } else {
       res = await port.sendWithFallback(
@@ -375,7 +387,9 @@ final class BangumiSyncClient {
         primaryUri: uri,
         backupUri: null,
         headers: headers,
-        body: encodedBody == null ? null : Uint8List.fromList(utf8.encode(encodedBody)),
+        body: encodedBody == null
+            ? null
+            : Uint8List.fromList(utf8.encode(encodedBody)),
         priority: RequestPriority.interactive,
         bucketKey: 'bangumi_tracker',
         timeoutOverride: const Duration(seconds: 15),
@@ -397,9 +411,7 @@ final class BangumiSyncClient {
     try {
       final decoded = jsonDecode(rawBody);
       if (decoded is Map) {
-        return decoded.map(
-          (key, value) => MapEntry(key.toString(), value),
-        );
+        return decoded.map((key, value) => MapEntry(key.toString(), value));
       }
       return const <String, Object?>{};
     } catch (error) {
@@ -421,12 +433,13 @@ final class BangumiSyncClient {
     try {
       final decoded = jsonDecode(bodyText);
       if (decoded is Map) {
-        final msg = (decoded['description'] ??
-                decoded['message'] ??
-                decoded['title'] ??
-                '')
-            .toString()
-            .trim();
+        final msg =
+            (decoded['description'] ??
+                    decoded['message'] ??
+                    decoded['title'] ??
+                    '')
+                .toString()
+                .trim();
         return _sanitize(msg, tokenToRedact: tokenToRedact);
       }
     } catch (_) {
@@ -496,10 +509,7 @@ final class BangumiSyncClient {
 }
 
 final class _BangumiHttpResult {
-  const _BangumiHttpResult({
-    required this.statusCode,
-    required this.bodyText,
-  });
+  const _BangumiHttpResult({required this.statusCode, required this.bodyText});
 
   final int statusCode;
   final String bodyText;

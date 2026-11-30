@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:feature_tracker_sync/feature_tracker_sync.dart';
@@ -143,6 +144,66 @@ void main() {
         isA<BangumiOAuthException>()
             .having((e) => e.retryable, '可重试', true)
             .having((e) => e.toString(), '脱敏', isNot(contains('test-secret'))),
+      ),
+    );
+    expect(calls, 1);
+  });
+
+  test('慢链路耗尽验证预算后立即返回，不叠加重试', () async {
+    var calls = 0;
+    final pending = Completer<http.Response>();
+    final api = BangumiSyncClient(
+      httpClient: MockClient((_) {
+        calls++;
+        return pending.future;
+      }),
+    );
+    final client = BangumiOAuthClient(
+      clientId: 'test-client',
+      redirectUri: redirect,
+      httpClient: MockClient((_) async => tokenResponse()),
+      verificationBudget: const Duration(milliseconds: 80),
+    );
+    try {
+      await expectLater(
+        client.verifyAccount(
+          api,
+          BangumiOAuthTokens(
+            accessToken: 'test-access',
+            refreshToken: 'test-refresh',
+            expiresAt: now.add(const Duration(days: 7)),
+          ),
+        ),
+        throwsA(
+          isA<BangumiApiException>().having((e) => e.retryable, '可重试', true),
+        ),
+      );
+      expect(calls, 1);
+    } finally {
+      pending.complete(http.Response('{}', 502));
+    }
+  });
+
+  test('账号验证429不在前台重复请求', () async {
+    var calls = 0;
+    final api = BangumiSyncClient(
+      httpClient: MockClient((_) async {
+        calls++;
+        return http.Response('{}', 429);
+      }),
+    );
+    final client = create(MockClient((_) async => tokenResponse()));
+    await expectLater(
+      client.verifyAccount(
+        api,
+        BangumiOAuthTokens(
+          accessToken: 'test-access',
+          refreshToken: 'test-refresh',
+          expiresAt: now.add(const Duration(days: 7)),
+        ),
+      ),
+      throwsA(
+        isA<BangumiApiException>().having((e) => e.statusCode, '限流', 429),
       ),
     );
     expect(calls, 1);

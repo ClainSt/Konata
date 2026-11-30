@@ -128,6 +128,8 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   bool _hasOAuthSession = false;
   bool _hasPendingOAuth = false;
   bool _isOAuthAuthorizing = false;
+  bool _isVerifyingOAuthAccount = false;
+  bool get isVerifyingOAuthAccount => _isVerifyingOAuthAccount;
   bool _isAwaitingOAuthBrowser = false;
   int _oauthLoginEpoch = 0;
   bool _isBusy = false;
@@ -324,6 +326,8 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
           throw const BangumiOAuthException('已取消 Bangumi 网页授权');
         }
         await session.stageAuthorization(tokens);
+        _hasPendingOAuth = true;
+        _safeNotify();
         return _confirmOAuthAuthorization();
       });
     } finally {
@@ -352,6 +356,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     if (session == null) {
       throw const BangumiOAuthException('尚未配置 Bangumi 网页授权');
     }
+    _isVerifyingOAuthAccount = true;
     _setBusy(true);
     try {
       final legacy = await _configStore.readLegacyToken();
@@ -377,6 +382,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       _statusMessage = '已登录 Bangumi 账号 ${profile.nickname}';
       return profile;
     } finally {
+      _isVerifyingOAuthAccount = false;
       _setBusy(false);
       await _refreshTokenPresence();
     }

@@ -154,7 +154,11 @@ class _SettingsBangumiSyncCardState
           BangumiOAuthException e => e.message,
           BangumiAuthException e => e.message,
           BangumiApiException e =>
-            e.retryable ? '暂时无法验证账号，已保留授权。请稍后重试。' : '账号验证失败，请重新授权。',
+            e.retryable
+                ? (e.statusCode == null
+                      ? '账号验证网络超时或连接失败，授权已保留。请稍后重试。'
+                      : '账号验证暂不可用（HTTP ${e.statusCode}），授权已保留。请稍后重试。')
+                : '账号验证失败，请重新授权。',
           _ => 'Bangumi 登录未完成，请重试。',
         };
         _inlineIsError = true;
@@ -302,6 +306,7 @@ class _SettingsBangumiSyncCardState
               _HeaderRow(
                 hasToken: coordinator.hasToken,
                 oauthAvailable: coordinator.oauthAvailable,
+                hasPendingOAuth: coordinator.hasPendingOAuth,
                 authInvalid: coordinator.authInvalid,
                 pendingTotal: pendingTotal,
                 tokens: tokens,
@@ -367,7 +372,8 @@ class _SettingsBangumiSyncCardState
                         ? null
                         : () => setState(() => _editingLocalApp = true),
                   ),
-                if (coordinator.isOAuthAuthorizing)
+                if (coordinator.isOAuthAuthorizing ||
+                    coordinator.isVerifyingOAuthAccount)
                   Text(
                     coordinator.isAwaitingOAuthBrowser
                         ? '请在系统浏览器完成授权，然后返回 Konata。'
@@ -375,7 +381,8 @@ class _SettingsBangumiSyncCardState
                     style: TextStyle(color: tokens.textSecondary, fontSize: 12),
                   ),
                 if (coordinator.hasPendingOAuth &&
-                    !coordinator.isOAuthAuthorizing)
+                    !coordinator.isOAuthAuthorizing &&
+                    !coordinator.isVerifyingOAuthAccount)
                   Text(
                     '授权已保存，等待验证账号。',
                     style: TextStyle(color: tokens.textSecondary, fontSize: 12),
@@ -612,6 +619,7 @@ class _HeaderRow extends StatelessWidget {
   const _HeaderRow({
     required this.hasToken,
     required this.oauthAvailable,
+    required this.hasPendingOAuth,
     required this.authInvalid,
     required this.pendingTotal,
     required this.tokens,
@@ -619,6 +627,7 @@ class _HeaderRow extends StatelessWidget {
 
   final bool hasToken;
   final bool oauthAvailable;
+  final bool hasPendingOAuth;
   final bool authInvalid;
   final int pendingTotal;
   final KonataPalette tokens;
@@ -637,7 +646,9 @@ class _HeaderRow extends StatelessWidget {
       badgeText = pendingTotal > 0 ? '已绑定 · 待推 $pendingTotal' : '已连接官方 API';
       badgeColor = tokens.accent;
     } else {
-      badgeText = oauthAvailable ? '未登录' : '未绑定 PAT';
+      badgeText = hasPendingOAuth
+          ? '待验证'
+          : (oauthAvailable ? '未登录' : '未绑定 PAT');
       badgeColor = tokens.textSecondary;
     }
 

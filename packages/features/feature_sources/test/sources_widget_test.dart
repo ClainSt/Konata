@@ -386,7 +386,149 @@ Future<Widget> _wrapTestApp({
   );
 }
 
+final class _SourceFaultVault implements SecureStoragePort {
+  final values = <String, String>{};
+  final mutations = <String>[];
+  bool unreadable = true;
+
+  @override
+  Future<String?> read(String key) async {
+    if (unreadable) throw StateError('synthetic-source-password');
+    return values[key];
+  }
+
+  @override
+  Future<void> write(String key, String? value) async {
+    mutations.add(key);
+    unreadable = false;
+    if (value == null) {
+      values.remove(key);
+    } else {
+      values[key] = value;
+    }
+  }
+
+  @override
+  Future<void> delete(String key) => write(key, null);
+
+  @override
+  Future<Map<String, String>> readAllWithPrefix(String prefix) async => {
+    for (final entry in values.entries)
+      if (entry.key.startsWith(prefix) && !unreadable) entry.key: entry.value,
+  };
+}
+
 void main() {
+  testWidgets('媒体源密码不可读时保留原记录，支持重试、替换及明确清除', (tester) async {
+    final root = Directory('.dart_tool/konata-source-recovery');
+    root.createSync(recursive: true);
+    final dir = root.createTempSync('fixture-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final db = KonataDatabaseBundle.openInMemory();
+    addTearDown(db.close);
+    final bus = InMemoryDomainEventBus();
+    addTearDown(bus.dispose);
+    final storageRoot = _TestStorageRoot(dir.path);
+    const source = MediaSource(
+      id: 'src_password_fixture',
+      kind: MediaSourceKind.webdav,
+      label: '隔离 WebDAV',
+      location: 'https://fixture.invalid/dav',
+      username: 'fixture-user',
+    );
+    const passwordKey = 'konata_v2_source_secret_src_password_fixture';
+    final vault = _SourceFaultVault()..values[passwordKey] = 'old-password';
+    final repo = StorageScrapeRepository(db);
+    await repo.upsertMediaSource(source);
+    final deps = FeatureSourcesDependencies(
+      databases: db,
+      storageRoot: storageRoot,
+      secureStorage: vault,
+      diagnosticLog: _FakeDiagnosticLog(),
+      scopedPrefs: ScopedPrefsStore(db.userState),
+      domainEventBus: bus,
+      navigator: _FakeNavigator(),
+      filePicker: _FakeFilePicker(null),
+      httpClient: _FakeHttpClient(),
+      gatewayFactory: _FakeGatewayFactory(),
+      photosStorage: PhotosStorage(storageRoot: storageRoot),
+      platform: KonataPlatform.windows,
+    );
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final toastCtrl = KonataToastController();
+    addTearDown(toastCtrl.dispose);
+    await tester.pumpWidget(
+      await _wrapTestApp(
+        deps: deps,
+        toastCtrl: toastCtrl,
+        child: Builder(
+          builder: (context) => KonataPillButton.primary(
+            label: '编辑测试源',
+            onPressed: () async {
+              await showSourceEditorDialog(context, existingSource: source);
+            },
+          ),
+        ),
+      ),
+    );
+    Future<void> openEditor() async {
+      await tester.tap(find.text('编辑测试源'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('无法读取已存密码'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+
+    await openEditor();
+    expect(find.textContaining('synthetic-source-password'), findsNothing);
+    await tester.tap(find.text('测试连通'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('请重新输入密码或明确清除'), findsOneWidget);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(vault.mutations, isEmpty);
+    expect(vault.values[passwordKey], 'old-password');
+
+    await openEditor();
+    vault.unreadable = false;
+    final retry = find.text('重新读取密码');
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已加密存储，留空保持不变'), findsOneWidget);
+    expect(vault.mutations, isEmpty);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    vault.unreadable = true;
+    await openEditor();
+    final password = find
+        .descendant(
+          of: find.byType(KonataGlassDialog),
+          matching: find.byType(EditableText),
+        )
+        .last;
+    await tester.ensureVisible(password);
+    await tester.enterText(password, 'replacement-password');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(vault.mutations, [passwordKey]);
+    expect(vault.values[passwordKey], 'replacement-password');
+
+    vault.unreadable = true;
+    await openEditor();
+    final clear = find.text('清除已存储的登录密码');
+    await tester.ensureVisible(clear);
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(vault.mutations, [passwordKey, passwordKey]);
+    expect(vault.values[passwordKey], isNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('媒体源主页面与编辑弹窗在四组标准视口与明暗双主题下零溢出且交互闭环', (tester) async {
     final tempRoot = Directory.systemTemp.createTempSync('konata_src_ui_');
     addTearDown(() {

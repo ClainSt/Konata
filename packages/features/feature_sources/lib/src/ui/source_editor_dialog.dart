@@ -36,6 +36,8 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
   late final TextEditingController _passwordCtrl;
 
   bool _hasSavedPassword = false;
+  bool _loadingSavedPassword = false;
+  bool _passwordUnreadable = false;
   bool _clearPassword = false;
   bool _testing = false;
   bool _authorizing = false;
@@ -157,20 +159,35 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
     if (src != null &&
         src.kind != MediaSourceKind.local &&
         src.kind != MediaSourceKind.cloudDrive) {
+      _loadingSavedPassword = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _loadSavedPasswordFlag(src.id);
+        if (mounted) _loadSavedPasswordFlag(src.id);
       });
     }
   }
 
   Future<void> _loadSavedPasswordFlag(String sourceId) async {
-    final pwd = await ref
-        .read(sourcesControllerProvider)
-        .readSavedPassword(sourceId);
     if (!mounted) return;
-    setState(() {
-      _hasSavedPassword = pwd != null && pwd.isNotEmpty;
-    });
+    setState(() => _loadingSavedPassword = true);
+    try {
+      final pwd = await ref
+          .read(sourcesControllerProvider)
+          .readSavedPassword(sourceId);
+      if (!mounted) return;
+      setState(() {
+        _hasSavedPassword = pwd != null && pwd.isNotEmpty;
+        _passwordUnreadable = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      // 不可读不等于密码缺失，保留原记录并允许用户重新输入或明确清除。
+      setState(() {
+        _passwordUnreadable = true;
+        _hasSavedPassword = false;
+      });
+    } finally {
+      if (mounted) setState(() => _loadingSavedPassword = false);
+    }
   }
 
   @override
@@ -203,6 +220,22 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
 
   Future<void> _runTestConnection() async {
     if (_saving || _testing) return;
+    if (_kind != MediaSourceKind.local &&
+        _kind != MediaSourceKind.cloudDrive &&
+        _passwordCtrl.text.isEmpty &&
+        !_clearPassword &&
+        (_loadingSavedPassword || _passwordUnreadable)) {
+      setState(() {
+        _testResult = SourceTestResult(
+          success: false,
+          message: _loadingSavedPassword
+              ? '正在读取已存密码，请稍后重试'
+              : '请重新输入密码或明确清除后再测试连通',
+        );
+        _formError = null;
+      });
+      return;
+    }
     setState(() {
       _testing = true;
       _formError = null;
@@ -542,6 +575,10 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                             obscureText: true,
                             label: _clearPassword
                                 ? '密码（保存后将清空已存密码）'
+                                : _passwordUnreadable
+                                ? '密码（读取失败，留空保持原记录）'
+                                : _loadingSavedPassword
+                                ? '密码（正在读取本机凭据）'
                                 : (_hasSavedPassword
                                       ? '密码（已加密存储，留空保持不变）'
                                       : '密码（安全加密存储）'),
@@ -554,7 +591,26 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                           ),
                         ),
                       ),
-                      if (isEdit && _hasSavedPassword) ...[
+                      if (isEdit && _passwordUnreadable) ...[
+                        const SizedBox(height: 8),
+                        const _StatusCallout(
+                          isSuccess: false,
+                          text: '无法读取已存密码。留空保留原记录，重新输入可恢复。',
+                        ),
+                        const SizedBox(height: 6),
+                        KonataPillButton.ghost(
+                          label: '重新读取密码',
+                          compact: true,
+                          onPressed:
+                              (_saving || _testing || _loadingSavedPassword)
+                              ? null
+                              : () => _loadSavedPasswordFlag(
+                                  widget.existingSource!.id,
+                                ),
+                        ),
+                      ],
+                      if (isEdit &&
+                          (_hasSavedPassword || _passwordUnreadable)) ...[
                         const SizedBox(height: 6),
                         MouseRegion(
                           cursor: SystemMouseCursors.click,

@@ -355,6 +355,61 @@ final class ScopedPrefsStore implements PrefsReadPort {
         : _decodeStoredSlice(slice, record);
   }
 
+  /// 读取设备本地配置及其完整原始记录，严格保留解析故障。
+  /// 调用方可以在异步准备外部资源后使用该记录进行条件发布。
+  ({T value, ScopedPrefRecord? record}) readDeviceLocalSnapshot<T>(
+    TypedPrefsSlice<T> slice,
+  ) {
+    _requireDeviceLocalSlice(slice);
+    final record = _userStateDb.scopedPrefs.findByNamespace(slice.namespace);
+    if (record != null && record.syncPolicy != SyncPolicy.deviceLocal) {
+      throw StateError('本机配置记录的同步策略不匹配');
+    }
+    return (
+      value: record == null
+          ? slice.defaultValue
+          : _decodeStoredSlice(slice, record),
+      record: record,
+    );
+  }
+
+  /// 仅当完整配置行仍与准备阶段快照一致时原子写入。
+  /// 比较与写入在同一个 SQLite 写事务内完成，不允许覆盖其他连接的新配置。
+  bool writeDeviceLocalIfUnchanged<T>(
+    TypedPrefsSlice<T> slice,
+    T value, {
+    required ScopedPrefRecord? expected,
+    String sourceDeviceId = '',
+    int? updatedAtMs,
+  }) {
+    _requireDeviceLocalSlice(slice);
+    if (expected != null &&
+        (expected.namespace != slice.namespace ||
+            expected.syncPolicy != SyncPolicy.deviceLocal)) {
+      throw ArgumentError('条件提交快照与本机配置切片不匹配');
+    }
+    final next = ScopedPrefRecord(
+      namespace: slice.namespace,
+      schemaVersion: slice.schemaVersion,
+      syncPolicy: slice.syncPolicy,
+      payloadJson: jsonEncode(slice.encode(value)),
+      updatedAtMs: updatedAtMs ?? _nowMs(),
+      sourceDeviceId: sourceDeviceId,
+    );
+    return _userStateDb.engine.runTransaction((tx) {
+      final dao = _userStateDb.scopedPrefs;
+      if (dao.findByNamespace(slice.namespace) != expected) return false;
+      dao.upsertInTx(tx, next);
+      return true;
+    });
+  }
+
+  static void _requireDeviceLocalSlice<T>(TypedPrefsSlice<T> slice) {
+    if (slice.syncPolicy != SyncPolicy.deviceLocal || slice.mergeByField) {
+      throw ArgumentError('条件提交仅支持设备本地整行配置');
+    }
+  }
+
   /// 写入强类型配置切片并自动标记其声明的 [SyncPolicy]。
   void write<T>(
     TypedPrefsSlice<T> slice,

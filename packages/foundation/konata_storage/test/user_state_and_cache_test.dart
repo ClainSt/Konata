@@ -6,6 +6,107 @@ import 'package:konata_storage/konata_storage.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('本机配置条件提交拒绝另一磁盘连接更新后的旧快照', () async {
+    final parent = Directory('.dart_tool/konata-prefs-cas');
+    await parent.create(recursive: true);
+    final root = await parent.createTemp('case-');
+    addTearDown(() => root.delete(recursive: true));
+    final path = '${root.path}/user_state.db';
+    final a = UserStateDatabase.openFile(path);
+    addTearDown(a.close);
+    final b = UserStateDatabase.openFile(path);
+    addTearDown(b.close);
+    final first = ScopedPrefsStore(a, nowMs: () => 1000);
+    final second = ScopedPrefsStore(b, nowMs: () => 1000);
+    final slice = TypedPrefsSlice<String>(
+      namespace: 'conditional_local_fixture',
+      schemaVersion: 1,
+      syncPolicy: SyncPolicy.deviceLocal,
+      defaultValue: '',
+      encode: (value) => {'ref': value},
+      decode: (json, _) => json['ref'] as String,
+    );
+    final absent = first.readDeviceLocalSnapshot(slice);
+    final competingAbsent = second.readDeviceLocalSnapshot(slice);
+    expect(absent.value, isEmpty);
+    expect(absent.record, isNull);
+    expect(
+      first.writeDeviceLocalIfUnchanged(
+        slice,
+        'initial',
+        expected: absent.record,
+      ),
+      isTrue,
+    );
+    expect(
+      second.writeDeviceLocalIfUnchanged(
+        slice,
+        'stale-create',
+        expected: competingAbsent.record,
+      ),
+      isFalse,
+    );
+    final stale = first.readDeviceLocalSnapshot(slice);
+    final latest = second.readDeviceLocalSnapshot(slice);
+    expect(
+      second.writeDeviceLocalIfUnchanged(
+        slice,
+        'new-version',
+        expected: latest.record,
+      ),
+      isTrue,
+    );
+    expect(
+      first.writeDeviceLocalIfUnchanged(
+        slice,
+        'stale-overwrite',
+        expected: stale.record,
+      ),
+      isFalse,
+    );
+    expect(first.readStrict(slice), 'new-version');
+    expect(second.readStrict(slice), 'new-version');
+    final observed = first.readDeviceLocalSnapshot(slice);
+    expect(
+      first.writeDeviceLocalIfUnchanged(
+        slice,
+        'final-version',
+        expected: observed.record,
+      ),
+      isTrue,
+    );
+    expect(second.readStrict(slice), 'final-version');
+    final portable = TypedPrefsSlice<String>(
+      namespace: 'portable_fixture',
+      schemaVersion: 1,
+      syncPolicy: SyncPolicy.portable,
+      defaultValue: '',
+      encode: (value) => {'ref': value},
+      decode: (json, _) => json['ref'] as String,
+    );
+    expect(() => first.readDeviceLocalSnapshot(portable), throwsArgumentError);
+    expect(
+      () =>
+          first.writeDeviceLocalIfUnchanged(portable, 'wrong', expected: null),
+      throwsArgumentError,
+    );
+    expect(
+      () => first.writeDeviceLocalIfUnchanged(
+        slice,
+        'wrong',
+        expected: const ScopedPrefRecord(
+          namespace: 'different_namespace',
+          schemaVersion: 1,
+          syncPolicy: SyncPolicy.deviceLocal,
+          payloadJson: '{}',
+          updatedAtMs: 1000,
+        ),
+      ),
+      throwsArgumentError,
+    );
+    expect(first.readStrict(slice), 'final-version');
+  });
+
   group('user_state.db 全部 5 个 DAO 与 ScopedPrefsStore（:memory:）', () {
     late UserStateDatabase db;
 

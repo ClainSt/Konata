@@ -130,12 +130,15 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
         final state = widget.controller.state;
         final prefs = widget.controller.env.preferencesStore.read();
 
+        final prioritizeTracks =
+            isTouch &&
+            (_selectedKey == VideoSideSheetTab.subtitles.name ||
+                _selectedKey == VideoSideSheetTab.audio.name);
+        final keyboardVisible =
+            mq.viewInsets.bottom > 0 || View.of(context).viewInsets.bottom > 0;
         return KonataGlassSideSheet(
           key: const ValueKey('video_side_sheet'),
-          prioritizeBodyOnKeyboard:
-              isTouch &&
-              (_selectedKey == VideoSideSheetTab.subtitles.name ||
-                  _selectedKey == VideoSideSheetTab.audio.name),
+          prioritizeBodyOnKeyboard: prioritizeTracks,
           header: KonataSegmentedCapsule<String>(
             expand: true,
             compact: true,
@@ -149,55 +152,73 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
           width: KonataPlaybackTokens.videoSideSheetWidth,
           bottomInset: desiredBottomInset,
           onClose: widget.onClose,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (panels.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final panel in panels)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: _SheetTabButton(
-                              key: ValueKey(
-                                'side_sheet_tab_contrib_${panel.id}',
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // 极矮键盘视口的有限空间留给搜索和完整轨道，不缩减触控高度。
+              final compactTracks =
+                  prioritizeTracks &&
+                  keyboardVisible &&
+                  constraints.maxHeight < 220 * (mq.textScaler.scale(12) / 12);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (panels.isNotEmpty && !compactTracks)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final panel in panels)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: _SheetTabButton(
+                                  key: ValueKey(
+                                    'side_sheet_tab_contrib_${panel.id}',
+                                  ),
+                                  label: panel.label,
+                                  icon: KonataIconRegistry.resolve(
+                                    panel.iconKey,
+                                  ),
+                                  selected:
+                                      _selectedKey ==
+                                      '$_contribPrefix${panel.id}',
+                                  onTap: () => setState(
+                                    () => _selectedKey =
+                                        '$_contribPrefix${panel.id}',
+                                  ),
+                                ),
                               ),
-                              label: panel.label,
-                              icon: KonataIconRegistry.resolve(panel.iconKey),
-                              selected:
-                                  _selectedKey == '$_contribPrefix${panel.id}',
-                              onTap: () => setState(
-                                () =>
-                                    _selectedKey = '$_contribPrefix${panel.id}',
-                              ),
-                            ),
-                          ),
-                      ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  SizedBox(height: compactTracks ? 0 : 12),
+                  Expanded(
+                    key: const ValueKey('video_side_sheet_content'),
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        0,
+                        8,
+                        compactTracks ? 0 : 8,
+                      ),
+                      child: StreamBuilder<VideoPlaybackPreferences>(
+                        stream: _prefsStream,
+                        initialData: prefs,
+                        builder: (context, snapshot) => _buildSelectedBody(
+                          context,
+                          p,
+                          state,
+                          snapshot.data ?? prefs,
+                          panels,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
-                  child: StreamBuilder<VideoPlaybackPreferences>(
-                    stream: _prefsStream,
-                    initialData: prefs,
-                    builder: (context, snapshot) => _buildSelectedBody(
-                      context,
-                      p,
-                      state,
-                      snapshot.data ?? prefs,
-                      panels,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+                ],
+              );
+            },
           ),
         );
       },

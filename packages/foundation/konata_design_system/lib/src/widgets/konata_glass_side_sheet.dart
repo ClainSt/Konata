@@ -21,6 +21,7 @@ class KonataGlassSideSheet extends StatefulWidget {
     required this.child,
     this.width = 420,
     this.bottomInset = 16.0,
+    this.prioritizeBodyOnKeyboard = false,
   });
 
   /// 顶部主标题（纯文字 20px Bold，无左侧图标与下方硬分割线）。
@@ -40,6 +41,9 @@ class KonataGlassSideSheet extends StatefulWidget {
 
   /// 距容器底部的安全避让间距。
   final double bottomInset;
+
+  /// 极矮键盘视口优先保留输入和完整结果；键盘收起后恢复原头部。
+  final bool prioritizeBodyOnKeyboard;
 
   @override
   State<KonataGlassSideSheet> createState() => _KonataGlassSideSheetState();
@@ -155,6 +159,10 @@ class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
       math.min(height, media.size.height - media.viewInsets.bottom),
     );
     final keyboardOverlap = height - availableHeight;
+    final hideHeader =
+        widget.prioritizeBodyOnKeyboard &&
+        availableHeight < 220 * (media.textScaler.scale(12) / 12) &&
+        (media.viewInsets.bottom > 0 || View.of(context).viewInsets.bottom > 0);
     final isShort = availableHeight < KonataAdaptiveTokens.shortViewportHeight;
     final rightInset = math.min(
       math.max(isAndroid ? 12.0 : 16.0, safe.right + 12.0),
@@ -223,40 +231,47 @@ class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onHorizontalDragUpdate: _onHeaderHorizontalDragUpdate,
-                          onHorizontalDragEnd: _onHeaderHorizontalDragEnd,
-                          child: Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              isShort ? 16 : 22,
-                              isShort ? 10 : 16,
-                              isShort ? 10 : 14,
-                              isShort ? 6 : 10,
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child:
-                                      widget.header ??
-                                      Text(
-                                        widget.title,
-                                        style: TextStyle(
-                                          color: p.textPrimary,
-                                          fontSize: isShort ? 17 : 20,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: -0.2,
+                        if (!hideHeader)
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onHorizontalDragUpdate:
+                                _onHeaderHorizontalDragUpdate,
+                            onHorizontalDragEnd: _onHeaderHorizontalDragEnd,
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                isShort ? 16 : 22,
+                                isShort ? 10 : 16,
+                                isShort ? 10 : 14,
+                                isShort ? 6 : 10,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child:
+                                        widget.header ??
+                                        Text(
+                                          widget.title,
+                                          style: TextStyle(
+                                            color: p.textPrimary,
+                                            fontSize: isShort ? 17 : 20,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: -0.2,
+                                          ),
                                         ),
-                                      ),
-                                ),
-                                if (widget.header != null)
-                                  const SizedBox(width: 8),
-                                KonataGlassCloseButton(onPressed: _handleClose),
-                              ],
+                                  ),
+                                  if (widget.header != null)
+                                    const SizedBox(width: 8),
+                                  KonataGlassCloseButton(
+                                    onPressed: _handleClose,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
+                        Expanded(
+                          key: const ValueKey('glass_side_sheet_body'),
+                          child: widget.child,
                         ),
-                        Expanded(child: widget.child),
                       ],
                     ),
                   ),

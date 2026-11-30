@@ -36,3 +36,4 @@
 - 根 Navigator 使用 KonataModalLayerRegistry.observer 登记标准模态路由，公共模态作用域覆盖声明式弹窗。KonataModalOverlayGate 在模态进退场期间暂停外层浮层绘制、焦点与动画，保留其组件身份，不负责停止播放或修改会话。
 
 - KonataSystemBars：Android 按页面实际安全区表面亮度分别选择状态栏和导航栏前景，绘制安全区底色但不改变内容约束；宿主可只提供兜底标注。Windows 直接保留原子树，播放器沉浸模式仍由原生宿主负责。
+- 公共侧栏可显式启用 prioritizeBodyOnKeyboard：极矮键盘视口临时让出头部，保持主体组件身份与焦点，键盘收起恢复头部，默认不影响其他侧栏。

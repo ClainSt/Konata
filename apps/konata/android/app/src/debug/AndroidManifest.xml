@@ -13,6 +13,10 @@
             android:name=".DualWalCrashAuditService"
             android:process=":dual_wal_audit"
             android:exported="false" />
+        <provider
+            android:name=".NotificationArtworkAuditProvider"
+            android:authorities="${applicationId}.notification_artwork_audit"
+            android:exported="false" />
     </application>
     <!-- 调试构建需要网络权限以连接 Flutter 调试工具链、热重载与实时观测服务。 -->
     <uses-permission android:name="android.permission.INTERNET"/>

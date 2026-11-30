@@ -54,16 +54,17 @@ try {
         $dualWalCrashAudit = $env:KONATA_DUAL_WAL_CRASH_AUDIT -eq 'true'
         if ($dualWalCrashAudit -and $credentialProcessAudit) { throw '独立进程验收模式互斥' }
         $storageAudit = $env:KONATA_STORAGE_AUDIT -eq 'true' -or $credentialProcessAudit -or $dualWalCrashAudit
+        $notificationArtworkAudit = $env:KONATA_NOTIFICATION_ARTWORK_AUDIT -eq 'true'
         $detailAudit = $env:KONATA_DETAIL_AUDIT -eq 'true'
         $scanContrastAudit = $env:KONATA_SCAN_CONTRAST_AUDIT -eq 'true'
         $coldFilmstripAudit = $env:KONATA_COLD_FILMSTRIP_AUDIT -eq 'true'
         if (($scanContrastAudit -or $coldFilmstripAudit) -and !$detailAudit) { throw '扫图对比度验收必须启用详情验收' }
         if ($scanContrastAudit -and $coldFilmstripAudit) { throw '扫图定向验收模式互斥' }
         $multitrackAudit = $env:KONATA_MULTITRACK_AUDIT -eq 'true'
-        if (@($storageAudit, $detailAudit, $multitrackAudit).Where({ $_ }).Count -gt 1) {
+        if (@($storageAudit, $detailAudit, $multitrackAudit, $notificationArtworkAudit).Where({ $_ }).Count -gt 1) {
             throw '存储、详情和多轨验收不可同时启用'
         }
-        if (!$storageAudit) {
+        if (!$storageAudit -and !$notificationArtworkAudit) {
             $mappings = @(& $adb -s $serial reverse --list)
             if ($LASTEXITCODE -ne 0 -or ($mappings -match 'tcp:48763')) { throw '隔离回环端口不可用' }
         }
@@ -83,7 +84,7 @@ try {
         $primaryFailure = $null
         $cleanupFailures = [System.Collections.Generic.List[string]]::new()
         try {
-            if (!$storageAudit) {
+            if (!$storageAudit -and !$notificationArtworkAudit) {
                 Invoke-Checked $adb @('-s', $serial, 'reverse', 'tcp:48763', 'tcp:48763')
                 $mapped = $true
             }
@@ -98,6 +99,8 @@ try {
                 'integration_test/android_storage_runtime_test.dart'
             } elseif ($detailAudit) {
                 'integration_test/android_detail_runtime_test.dart'
+            } elseif ($notificationArtworkAudit) {
+                'integration_test/android_notification_artwork_test.dart'
             } elseif ($multitrackAudit) {
                 'integration_test/android_multitrack_runtime_test.dart'
             } else {
@@ -112,7 +115,7 @@ try {
                 $libraryUri = ([Uri]::new((Resolve-Path $androidTest).Path)).AbsoluteUri
                 $arguments += "--dart-define=KONATA_DUAL_WAL_CRASH_LIBRARY=$libraryUri"
             }
-            if (!$storageAudit) { $arguments += '--dart-define=KONATA_ANDROID_AUDIT_URL=http://127.0.0.1:48763' }
+            if (!$storageAudit -and !$notificationArtworkAudit) { $arguments += '--dart-define=KONATA_ANDROID_AUDIT_URL=http://127.0.0.1:48763' }
             if ($scanContrastAudit) { $arguments += '--dart-define=KONATA_SCAN_CONTRAST_AUDIT=true' }
             if ($coldFilmstripAudit) { $arguments += '--dart-define=KONATA_COLD_FILMSTRIP_AUDIT=true' }
             Invoke-Checked 'flutter' $arguments

@@ -6,6 +6,7 @@ import '../scraping/directory_analyzer.dart';
 import '../scraping/work_season.dart';
 import 'directory_grouper.dart';
 import 'work_matcher_scoring.dart';
+import 'work_matcher_title_rules.dart';
 
 part 'work_matcher_models.dart';
 
@@ -131,11 +132,6 @@ abstract final class WorkMatcher {
   static const _highScore = 70.0, _mediumScore = 50.0;
   static const _highMargin = 15.0, _mediumMargin = 8.0;
 
-  static final _movieWord = RegExp(
-    r'剧场版|劇場版|映画|gekijou?ban|movie|film',
-    caseSensitive: false,
-  );
-
   static final _sequelOrSpinoffSuffix = RegExp(
     r'^(?:ii|iii|iv|2|3|4|2nd|3rd|s2|s3|season2|season3|'
     r'第[234二三四](?:部分|部|季|期|クール)|part[234]|cour[234]|(?:2nd|3rd|4th)cour|'
@@ -179,34 +175,9 @@ abstract final class WorkMatcher {
     return s;
   }
 
-  static final _zhChapterDigitPattern = RegExp(
-    r'第\s*([一二三四五六七八九十])\s*([章部话話卷巻回期季])',
-  );
-
-  static const _zhSingleDigit = <String, String>{
-    '一': '1',
-    '二': '2',
-    '三': '3',
-    '四': '4',
-    '五': '5',
-    '六': '6',
-    '七': '7',
-    '八': '8',
-    '九': '9',
-    '十': '10',
-  };
-
-  /// 跨源比对用标题规范键：剥离剧场版载体词并将中文数字章节（如 `第五章`）归一为阿拉伯数字（`第5章`）。
-  static String canonTitleKey(String raw) {
-    final normalizedChapter = raw
-        .replaceAll(_movieWord, ' ')
-        .replaceAllMapped(
-          _zhChapterDigitPattern,
-          (m) => '第${_zhSingleDigit[m.group(1)!] ?? m.group(1)!}${m.group(2)!}',
-        );
-    return DirectoryAnalyzer.normalize(normalizedChapter);
-  }
-
+  /// 跨源标题规范键，保留原公共入口。
+  static String canonTitleKey(String raw) =>
+      WorkMatcherTitleRules.canonTitleKey(raw);
   static final _latinMediaCarrier = RegExp(
     r'(?<![a-z0-9])(?:oad|ova|ona|tvsp|sp|specials?|ex\d{0,2}|the\s+movie|movie|tv|bd|dvd|rip)(?![a-z0-9])',
     caseSensitive: false,
@@ -219,126 +190,13 @@ abstract final class WorkMatcher {
 
   static final _cjkPattern = RegExp(r'[\u3040-\u9fff]');
 
-  /// 生成罗马音篇章名与中文/日文篇章后缀之间的双向扩展查询候选。
-  /// (e.g. "Danganronpa 3 - Mirai Hen" <-> "Danganronpa 3 未来篇").
-  static List<String> expandRomajiArcQueries(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return const [];
-    final out = <String>[];
-    final seen = <String>{trimmed.toLowerCase()};
-    void add(String candidate) {
-      final clean = candidate.replaceAll(_reHot1, ' ').trim();
-      if (clean.isEmpty) return;
-      if (seen.add(clean.toLowerCase())) out.add(clean);
-    }
+  /// 生成跨语种篇章查询候选，保留原公共入口。
+  static List<String> expandRomajiArcQueries(String raw) =>
+      WorkMatcherTitleRules.expandRomajiArcQueries(raw);
 
-    for (final (romaji, queryArc, cjkNorms) in _romajiArcBridges) {
-      final stem = romaji.endsWith('hen')
-          ? romaji.substring(0, romaji.length - 3)
-          : '';
-      final romajiRegex = _romajiArcPattern(romaji, stem);
-      if (romajiRegex.hasMatch(trimmed)) {
-        add(trimmed.replaceAll(romajiRegex, ' $queryArc '));
-        add(queryArc);
-      }
-      for (final cjk in cjkNorms) {
-        if (trimmed.contains(cjk)) {
-          final spacedRomaji = stem.isNotEmpty
-              ? '${stem[0].toUpperCase()}${stem.substring(1)} Hen'
-              : romaji;
-          add(trimmed.replaceAll(cjk, ' $spacedRomaji '));
-        }
-      }
-    }
-    return out;
-  }
-
-  static RegExp _romajiArcPattern(String romaji, String stem) => stem.isNotEmpty
-      ? RegExp(
-          '(?<![a-z0-9])${RegExp.escape(stem)}[\\s\\-]*hen(?![a-z0-9])',
-          caseSensitive: false,
-        )
-      : RegExp(
-          '(?<![a-z0-9])${RegExp.escape(romaji)}(?![a-z0-9])',
-          caseSensitive: false,
-        );
-
-  /// 提取与 `[raw]` 中罗马音篇章词汇相对应的规范中日文篇章后缀（如 `未来篇`、`未来編`）。
-  /// 提升带有罗马音副标题资源的线上检索命中率。
-  static List<String> romajiArcSuffixesFor(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return const [];
-    final out = <String>{};
-    for (final (romaji, queryArc, cjkNorms) in _romajiArcBridges) {
-      final stem = romaji.endsWith('hen')
-          ? romaji.substring(0, romaji.length - 3)
-          : '';
-      if (_romajiArcPattern(romaji, stem).hasMatch(trimmed)) {
-        out.add(queryArc);
-        out.addAll(cjkNorms);
-      }
-    }
-    return out.toList();
-  }
-
-  static String _canonCjk(String value) {
-    final len = value.length;
-    if (len == 0) return value;
-    var firstHit = -1;
-    for (var i = 0; i < len; i++) {
-      final code = value.codeUnitAt(i);
-      if (code >= 0x4E00 && _cjkCanonCodeMap.containsKey(code)) {
-        firstHit = i;
-        break;
-      }
-    }
-    if (firstHit < 0) return value;
-    final buf = StringBuffer()..write(value.substring(0, firstHit));
-    for (var i = firstHit; i < len; i++) {
-      final code = value.codeUnitAt(i);
-      buf.writeCharCode(_cjkCanonCodeMap[code] ?? code);
-    }
-    return buf.toString();
-  }
-
-  static List<String> _expandNormArcs(String norm) {
-    if (norm.isEmpty) return const <String>[''];
-    final canon = _canonCjk(norm);
-    var hasAscii = false;
-    var hasCjk = false;
-    for (var i = 0; i < canon.length; i++) {
-      final c = canon.codeUnitAt(i);
-      if ((c >= 0x61 && c <= 0x7A) || (c >= 0x41 && c <= 0x5A)) {
-        hasAscii = true;
-      } else if (c >= 0x4E00) {
-        hasCjk = true;
-      }
-      if (hasAscii && hasCjk) break;
-    }
-    // 只有包含 `hen` 或 `篇` 的标题才可能命中罗马音/中日文篇章桥接，绝大多数标题直接零分配返回。
-    final mayHaveRomajiArc = hasAscii && canon.contains('hen');
-    final mayHaveCjkArc = hasCjk && canon.contains('篇');
-    if (!mayHaveRomajiArc && !mayHaveCjkArc) {
-      return canon == norm ? <String>[norm] : <String>[norm, canon];
-    }
-    final out = <String>{norm, canon};
-    for (final (romaji, canonCjks) in _precomputedArcBridges) {
-      if (mayHaveRomajiArc && canon.contains(romaji)) {
-        for (final cc in canonCjks) {
-          out.add(canon.replaceAll(romaji, cc));
-        }
-      }
-      if (mayHaveCjkArc) {
-        for (final cc in canonCjks) {
-          if (canon.contains(cc)) {
-            out.add(canon.replaceAll(cc, romaji));
-          }
-        }
-      }
-    }
-    return out.toList(growable: false);
-  }
-
+  /// 提取罗马音对应篇章后缀，保留原公共入口。
+  static List<String> romajiArcSuffixesFor(String raw) =>
+      WorkMatcherTitleRules.romajiArcSuffixesFor(raw);
   static String? _romanArabicVariant(String raw, String norm) {
     const romanMap = <String, String>{
       'Ⅰ': '1',
@@ -432,8 +290,8 @@ abstract final class WorkMatcher {
   }
 
   static bool _hasSharedCjk(String a, String b) {
-    final ac = _canonCjk(a).replaceAll(_reHot7, '');
-    final bc = _canonCjk(b).replaceAll(_reHot7, '');
+    final ac = WorkMatcherTitleRules.canonCjk(a).replaceAll(_reHot7, '');
+    final bc = WorkMatcherTitleRules.canonCjk(b).replaceAll(_reHot7, '');
     if (ac.length < 2 || bc.length < 2) return false;
     final grams = <String>{};
     for (var i = 0; i < ac.length - 1; i++) {
@@ -639,43 +497,17 @@ abstract final class WorkMatcher {
     DirectoryInventory inventory,
     MatchCandidate candidate,
   ) {
-    final candCanon = _canonCjk(
+    final candCanon = WorkMatcherTitleRules.canonCjk(
       '${candidate.title} ${candidate.aliases.join(' ')}',
     );
     for (final raw in [inventory.title, ...inventory.titleHints]) {
       for (final arc in romajiArcSuffixesFor(raw)) {
-        if (candCanon.contains(_canonCjk(arc))) return true;
+        if (candCanon.contains(WorkMatcherTitleRules.canonCjk(arc))) {
+          return true;
+        }
       }
     }
     return false;
-  }
-
-  static final List<String> _canonCjkArcSuffixes = List<String>.unmodifiable(
-    () {
-      final out = <String>{
-        for (final (_, queryArc, cjkNorms) in _romajiArcBridges) ...[
-          _canonCjk(queryArc),
-          for (final c in cjkNorms) _canonCjk(c),
-        ],
-      }.toList()..sort((a, b) => b.length.compareTo(a.length));
-      return out;
-    }(),
-  );
-
-  static final List<String> _allArcSuffixes = List<String>.unmodifiable(() {
-    final out = <String>{
-      ..._canonCjkArcSuffixes,
-      for (final (romaji, _, _) in _romajiArcBridges) romaji,
-    }.toList()..sort((a, b) => b.length.compareTo(a.length));
-    return out;
-  }());
-
-  static String? _extractTrailingCanonArc(String normOrCanon) {
-    final canon = _canonCjk(normOrCanon);
-    for (final arc in _canonCjkArcSuffixes) {
-      if (canon.endsWith(arc)) return arc;
-    }
-    return null;
   }
 
   static bool _hasRemasterTag(String value) => _remasterPattern.hasMatch(value);
@@ -688,8 +520,10 @@ abstract final class WorkMatcher {
       _hasRemasterTag(candidate.title) ||
       candidate.aliases.any(_hasRemasterTag);
 
-  static String _stripRemaster(String value) =>
-      value.replaceAll(_remasterPattern, ' ').replaceAll(_reHot1, ' ').trim();
+  static String _stripRemaster(String value) => value
+      .replaceAll(_remasterPattern, ' ')
+      .replaceAll(WorkMatcherTitleRules.whitespace, ' ')
+      .trim();
 
   /// 计算一组本地标题提示词与候选条目的最高名称相似度（同时覆盖拉丁罗马音↔假名语音匹配）。
   static double _hintsMatchScore(
@@ -930,7 +764,7 @@ abstract final class WorkMatcher {
       }
       if (!batchFileDriven &&
           inventory.folderMovieMarker &&
-          !names.any(_movieWord.hasMatch)) {
+          !names.any(WorkMatcherTitleRules.movieWord.hasMatch)) {
         scored.add(-30, 'folder says movie');
       }
       if (inventory.shape == WorkShape.anthology) {
@@ -1238,7 +1072,7 @@ abstract final class WorkMatcher {
             !isMapped &&
             !DirectoryAnalyzer.isOvaText(candidate.title) &&
             !candidate.aliases.any(DirectoryAnalyzer.isOvaText) &&
-            (_movieWord.hasMatch(candidate.title) ||
+            (WorkMatcherTitleRules.movieWord.hasMatch(candidate.title) ||
                 candidate.title.contains(':') ||
                 candidate.title.contains('：'))) {
           scored.add(-18, 'ova folder vs non-ova movie');
@@ -1408,7 +1242,9 @@ abstract final class WorkMatcher {
       final topMovieNorms = top.candidate.type == 'movie'
           ? <String>{
               for (final n in [top.candidate.title, ...top.candidate.aliases])
-                DirectoryAnalyzer.normalize(n.replaceAll(_movieWord, ' ')),
+                DirectoryAnalyzer.normalize(
+                  n.replaceAll(WorkMatcherTitleRules.movieWord, ' '),
+                ),
             }
           : const <String>{};
       final secondNorms = ranking.length >= 2
@@ -1417,7 +1253,9 @@ abstract final class WorkMatcher {
                 ranking[1].candidate.title,
                 ...ranking[1].candidate.aliases,
               ])
-                if (DirectoryAnalyzer.normalize(n.replaceAll(_movieWord, ' '))
+                if (DirectoryAnalyzer.normalize(
+                      n.replaceAll(WorkMatcherTitleRules.movieWord, ' '),
+                    )
                     case final sn when sn.length >= 3)
                   sn,
             }
@@ -1990,9 +1828,11 @@ abstract final class WorkMatcher {
     if (rawName.isEmpty || _genericSeasonName.hasMatch(rawName)) return 0.0;
     final strippedName = _stripSeasonLabelDecor(rawName);
     final effectiveName = strippedName.isNotEmpty ? strippedName : rawName;
-    final sNorm = _canonCjk(DirectoryAnalyzer.normalize(effectiveName));
+    final sNorm = WorkMatcherTitleRules.canonCjk(
+      DirectoryAnalyzer.normalize(effectiveName),
+    );
     if (sNorm.length < 2) return 0.0;
-    final baseNorm = _canonCjk(
+    final baseNorm = WorkMatcherTitleRules.canonCjk(
       DirectoryAnalyzer.normalize(_stripRemaster(candidate.title)),
     );
     final seasonResidual =
@@ -2005,7 +1845,7 @@ abstract final class WorkMatcher {
         ? '$baseNorm$sNorm'
         : sNorm;
 
-    final primaryNorm = _canonCjk(
+    final primaryNorm = WorkMatcherTitleRules.canonCjk(
       DirectoryAnalyzer.normalize(_stripRemaster(inventory.title)),
     );
     // 若本地主标题已在系列基础名之后携带独立篇章/续作副标题（如 `SEED DESTINY` 相对 `SEED`），
@@ -2024,7 +1864,9 @@ abstract final class WorkMatcher {
     final candAliasNorms = <String>{
       if (baseNorm.length >= 4) baseNorm,
       for (final a in candidate.aliases)
-        if (_canonCjk(DirectoryAnalyzer.normalize(_stripRemaster(a)))
+        if (WorkMatcherTitleRules.canonCjk(
+              DirectoryAnalyzer.normalize(_stripRemaster(a)),
+            )
             case final an when an.length >= 4)
           an,
     };
@@ -2032,15 +1874,21 @@ abstract final class WorkMatcher {
     final localNorms = <String>{
       if (primaryNorm.isNotEmpty) primaryNorm,
       for (final h in inventory.titleHints)
-        _canonCjk(DirectoryAnalyzer.normalize(_stripRemaster(h))),
+        WorkMatcherTitleRules.canonCjk(
+          DirectoryAnalyzer.normalize(_stripRemaster(h)),
+        ),
       for (final f in inventory.fileHints.take(2))
-        _canonCjk(DirectoryAnalyzer.normalize(_stripRemaster(f))),
+        WorkMatcherTitleRules.canonCjk(
+          DirectoryAnalyzer.normalize(_stripRemaster(f)),
+        ),
       if (linkedBangumi != null) ...[
-        _canonCjk(
+        WorkMatcherTitleRules.canonCjk(
           DirectoryAnalyzer.normalize(_stripRemaster(linkedBangumi.title)),
         ),
         for (final a in linkedBangumi.aliases.take(2))
-          _canonCjk(DirectoryAnalyzer.normalize(_stripRemaster(a))),
+          WorkMatcherTitleRules.canonCjk(
+            DirectoryAnalyzer.normalize(_stripRemaster(a)),
+          ),
       ],
     }..removeWhere((s) => s.isEmpty);
 
@@ -2054,7 +1902,7 @@ abstract final class WorkMatcher {
       }
     }
 
-    final sArc = _extractTrailingCanonArc(sNorm);
+    final sArc = WorkMatcherTitleRules.extractTrailingCanonArc(sNorm);
     var best = 0.0;
     // 日语续季常以右上撇号 `’`/`'` 记作 `Dash`（如 `邪神与厨二病少女’` 对应 `Jashin-chan Dropkick Dash`）。
     final rawTrimmedSeason = effectiveName.trim();
@@ -2067,8 +1915,8 @@ abstract final class WorkMatcher {
     }
     if (sArc != null) {
       for (final l in localNorms) {
-        for (final lv in _expandNormArcs(l)) {
-          if (_extractTrailingCanonArc(lv) == sArc) {
+        for (final lv in WorkMatcherTitleRules.expandNormArcs(l)) {
+          if (WorkMatcherTitleRules.extractTrailingCanonArc(lv) == sArc) {
             if (best < 0.92) best = 0.92;
           }
         }
@@ -2076,12 +1924,14 @@ abstract final class WorkMatcher {
     }
     if (localResiduals.isNotEmpty && sNorm != baseNorm) {
       for (final localRes in localResiduals) {
-        for (final lv in _expandNormArcs(localRes)) {
-          for (final sv in _expandNormArcs(seasonResidual)) {
+        for (final lv in WorkMatcherTitleRules.expandNormArcs(localRes)) {
+          for (final sv in WorkMatcherTitleRules.expandNormArcs(
+            seasonResidual,
+          )) {
             final sim = similarity(lv, sv);
             if (sim > best) best = sim;
           }
-          for (final sv in _expandNormArcs(sNorm)) {
+          for (final sv in WorkMatcherTitleRules.expandNormArcs(sNorm)) {
             final simRaw = similarity(lv, sv);
             if (simRaw > best) best = simRaw;
           }
@@ -2099,13 +1949,13 @@ abstract final class WorkMatcher {
           sNorm.startsWith(baseNorm)) {
         continue;
       }
-      for (final lv in _expandNormArcs(local)) {
-        for (final cv in _expandNormArcs(combinedNorm)) {
+      for (final lv in WorkMatcherTitleRules.expandNormArcs(local)) {
+        for (final cv in WorkMatcherTitleRules.expandNormArcs(combinedNorm)) {
           final s1 = similarity(lv, cv);
           if (s1 > best) best = s1;
         }
         if (sNorm.length >= 3 || lv == sNorm) {
-          for (final sv in _expandNormArcs(sNorm)) {
+          for (final sv in WorkMatcherTitleRules.expandNormArcs(sNorm)) {
             final s2 = similarity(lv, sv);
             if (s2 > best) best = s2;
           }
@@ -2159,10 +2009,12 @@ abstract final class WorkMatcher {
         ...inventory.titleHints,
         if (linkedBangumi != null) linkedBangumi.title,
       ])
-        for (final lv in _expandNormArcs(
-          _canonCjk(DirectoryAnalyzer.normalize(_stripRemaster(raw))),
+        for (final lv in WorkMatcherTitleRules.expandNormArcs(
+          WorkMatcherTitleRules.canonCjk(
+            DirectoryAnalyzer.normalize(_stripRemaster(raw)),
+          ),
         ))
-          ?_extractTrailingCanonArc(lv),
+          ?WorkMatcherTitleRules.extractTrailingCanonArc(lv),
     };
     final epsSet = inventory.episodes;
     final episodes = epsSet.length;
@@ -2235,7 +2087,9 @@ abstract final class WorkMatcher {
     final parentInfo = inventory.parentFolderInfo;
     final parentNorm = parentInfo == null
         ? ''
-        : _canonCjk(DirectoryAnalyzer.normalize(parentInfo.title));
+        : WorkMatcherTitleRules.canonCjk(
+            DirectoryAnalyzer.normalize(parentInfo.title),
+          );
 
     SeasonInfo? best;
     var bestScore = 0, tie = false;
@@ -2314,7 +2168,7 @@ abstract final class WorkMatcher {
         score += 6;
       }
       if (localArcs.isNotEmpty && season.name != null) {
-        final sArc = _extractTrailingCanonArc(
+        final sArc = WorkMatcherTitleRules.extractTrailingCanonArc(
           DirectoryAnalyzer.normalize(season.name!),
         );
         if (sArc != null && !localArcs.contains(sArc)) {
@@ -2407,14 +2261,16 @@ abstract final class WorkMatcher {
           year == null &&
           parentNorm.length >= 4 &&
           parentNorm !=
-              _canonCjk(DirectoryAnalyzer.normalize(candidate.title)) &&
+              WorkMatcherTitleRules.canonCjk(
+                DirectoryAnalyzer.normalize(candidate.title),
+              ) &&
           season.name != null &&
           season.name!.trim().isNotEmpty &&
           !_genericSeasonName.hasMatch(season.name!.trim())) {
-        final rawSeasonNorm = _canonCjk(
+        final rawSeasonNorm = WorkMatcherTitleRules.canonCjk(
           DirectoryAnalyzer.normalize(season.name!),
         );
-        final strippedSeasonNorm = _canonCjk(
+        final strippedSeasonNorm = WorkMatcherTitleRules.canonCjk(
           DirectoryAnalyzer.normalize(_stripSeasonLabelDecor(season.name!)),
         );
         final parentSeasonSim = [rawSeasonNorm, strippedSeasonNorm]
@@ -2711,7 +2567,10 @@ abstract final class WorkMatcher {
     }
     final localPrimary = DirectoryAnalyzer.normalize(
       _stripRemaster(
-        (localTitleOverride ?? inventory.title).replaceAll(_movieWord, ' '),
+        (localTitleOverride ?? inventory.title).replaceAll(
+          WorkMatcherTitleRules.movieWord,
+          ' ',
+        ),
       ),
     );
     if (localPrimary.length < 4) return 0;
@@ -2735,7 +2594,9 @@ abstract final class WorkMatcher {
         for (final n in [candidate.title, ...candidate.aliases])
           ?extractVolumeTail(
             DirectoryAnalyzer.normalize(
-              _stripRemaster(n.replaceAll(_movieWord, ' ')),
+              _stripRemaster(
+                n.replaceAll(WorkMatcherTitleRules.movieWord, ' '),
+              ),
             ),
           ),
       ].where((v) => v.unit == localVol.unit).toList(growable: false);
@@ -2760,7 +2621,9 @@ abstract final class WorkMatcher {
             ]
             .map(
               (n) => DirectoryAnalyzer.normalize(
-                _stripRemaster(n.replaceAll(_movieWord, ' ')),
+                _stripRemaster(
+                  n.replaceAll(WorkMatcherTitleRules.movieWord, ' '),
+                ),
               ),
             )
             .where((n) => n.isNotEmpty)
@@ -2783,7 +2646,9 @@ abstract final class WorkMatcher {
     // 即使文件夹名与 TMDB 中译存在跨语言翻译差异也不再扣分。
     // 保障文件名自带副标题的高置信精准绑定不受目录译名差异影响。
     for (final fh in inventory.fileHints.take(2)) {
-      final fn = DirectoryAnalyzer.normalize(fh.replaceAll(_movieWord, ' '));
+      final fn = DirectoryAnalyzer.normalize(
+        fh.replaceAll(WorkMatcherTitleRules.movieWord, ' '),
+      );
       if (fn.length < 6) continue;
       for (final rn in remoteNames) {
         if (rn.startsWith(fn) &&
@@ -2818,7 +2683,9 @@ abstract final class WorkMatcher {
     }
 
     final candPrimary = DirectoryAnalyzer.normalize(
-      _stripRemaster(candidate.title.replaceAll(_movieWord, ' ')),
+      _stripRemaster(
+        candidate.title.replaceAll(WorkMatcherTitleRules.movieWord, ' '),
+      ),
     );
     if (candPrimary.length < 4 || localPrimary == candPrimary) return 0;
 
@@ -3067,7 +2934,7 @@ abstract final class WorkMatcher {
     for (final name in remoteRaw) {
       final norm = DirectoryAnalyzer.normalize(name);
       if (norm.isEmpty) continue;
-      remote.addAll(_expandNormArcs(norm));
+      remote.addAll(WorkMatcherTitleRules.expandNormArcs(norm));
       final cm = colonSubPat.firstMatch(name.trim());
       if (cm != null) {
         final headRaw = cm.group(1)!.trim();
@@ -3083,17 +2950,19 @@ abstract final class WorkMatcher {
         }
       }
       final arabic = _romanArabicVariant(name, norm);
-      if (arabic != null) remote.addAll(_expandNormArcs(arabic));
+      if (arabic != null) {
+        remote.addAll(WorkMatcherTitleRules.expandNormArcs(arabic));
+      }
       // 剧场版/总集篇候选剥离前后置 `剧场版`/`劇場版`/`The Movie`/`総集編` 后同步纳入比对，
       // 消除 `剧场版 偶像活动` 与 `偶像活动 剧场版` 的语序差异。
       if (candidate.type == 'movie') {
         final strippedMovie = name
             .replaceAll(_reHot31, ' ')
-            .replaceAll(_reHot1, ' ')
+            .replaceAll(WorkMatcherTitleRules.whitespace, ' ')
             .trim();
         final strippedNorm = DirectoryAnalyzer.normalize(strippedMovie);
         if (strippedNorm.length >= 2 && strippedNorm != norm) {
-          remote.addAll(_expandNormArcs(strippedNorm));
+          remote.addAll(WorkMatcherTitleRules.expandNormArcs(strippedNorm));
         }
       }
     }
@@ -3166,13 +3035,14 @@ abstract final class WorkMatcher {
         }
         final arabicHint = _romanArabicVariant(hint, localNorm);
         final localVariants = <String>{
-          ..._expandNormArcs(localNorm),
-          if (arabicHint != null) ..._expandNormArcs(arabicHint),
+          ...WorkMatcherTitleRules.expandNormArcs(localNorm),
+          if (arabicHint != null)
+            ...WorkMatcherTitleRules.expandNormArcs(arabicHint),
         };
         for (final local in localVariants) {
           String? localArc;
           String? localPrefix;
-          for (final arc in _allArcSuffixes) {
+          for (final arc in WorkMatcherTitleRules.allArcSuffixes) {
             if (local.endsWith(arc) && local.length >= arc.length + 4) {
               localArc = arc;
               localPrefix = local.substring(0, local.length - arc.length);
@@ -3263,9 +3133,9 @@ abstract final class WorkMatcher {
     for (final name in [tmdbCandidate.title, ...tmdbCandidate.aliases]) {
       final norm = DirectoryAnalyzer.normalize(name);
       if (norm.isEmpty) continue;
-      remote.addAll(_expandNormArcs(norm));
+      remote.addAll(WorkMatcherTitleRules.expandNormArcs(norm));
       final av = _romanArabicVariant(name, norm);
-      if (av != null) remote.addAll(_expandNormArcs(av));
+      if (av != null) remote.addAll(WorkMatcherTitleRules.expandNormArcs(av));
     }
     remote.removeWhere((name) => name.isEmpty);
 
@@ -3276,9 +3146,9 @@ abstract final class WorkMatcher {
     ]) {
       final norm = DirectoryAnalyzer.normalize(raw);
       if (norm.isEmpty) continue;
-      trusted.addAll(_expandNormArcs(norm));
+      trusted.addAll(WorkMatcherTitleRules.expandNormArcs(norm));
       final av = _romanArabicVariant(raw, norm);
-      if (av != null) trusted.addAll(_expandNormArcs(av));
+      if (av != null) trusted.addAll(WorkMatcherTitleRules.expandNormArcs(av));
     }
     trusted.removeWhere((name) => name.isEmpty);
 
@@ -3286,7 +3156,7 @@ abstract final class WorkMatcher {
     for (final b in trusted) {
       String? bArc;
       String? bPrefix;
-      for (final arc in _allArcSuffixes) {
+      for (final arc in WorkMatcherTitleRules.allArcSuffixes) {
         if (b.endsWith(arc) && b.length >= arc.length + 4) {
           bArc = arc;
           bPrefix = b.substring(0, b.length - arc.length);
@@ -3315,7 +3185,9 @@ abstract final class WorkMatcher {
   ) {
     final parentTitle = inventory.parentFolderInfo?.title;
     if (parentTitle == null || parentTitle.isEmpty) return false;
-    final pNorm = _canonCjk(DirectoryAnalyzer.normalize(parentTitle));
+    final pNorm = WorkMatcherTitleRules.canonCjk(
+      DirectoryAnalyzer.normalize(parentTitle),
+    );
     if (pNorm.length < 3) return false;
     final candNames = <String>[
       candidate.title,
@@ -3324,7 +3196,9 @@ abstract final class WorkMatcher {
         if (s.name != null && s.name!.trim().isNotEmpty) s.name!.trim(),
     ];
     for (final raw in candNames) {
-      final cn = _canonCjk(DirectoryAnalyzer.normalize(raw));
+      final cn = WorkMatcherTitleRules.canonCjk(
+        DirectoryAnalyzer.normalize(raw),
+      );
       if (cn.length >= 3 && similarity(pNorm, cn) >= 0.72) {
         return true;
       }
@@ -3432,7 +3306,10 @@ abstract final class WorkMatcher {
     // 当原名或主名比本地主干多出独立副标题词段、且本地未出现该副标题任何词汇时扣分。
     final strippedLocalHints = [
       for (final h in localHints)
-        h.replaceAll(stripMovie, ' ').replaceAll(_reHot1, ' ').trim(),
+        h
+            .replaceAll(stripMovie, ' ')
+            .replaceAll(WorkMatcherTitleRules.whitespace, ' ')
+            .trim(),
     ].where((s) => s.isNotEmpty).toList();
     final localLower = localText.toLowerCase();
     final candTitlePool = <String>[
@@ -3463,7 +3340,7 @@ abstract final class WorkMatcher {
         final parts = rawCand
             .replaceAll(stripMovie, ' ')
             .trim()
-            .split(_reHot1)
+            .split(WorkMatcherTitleRules.whitespace)
             .where((s) => s.isNotEmpty)
             .toList();
         if (parts.length < 2) continue;
@@ -3506,7 +3383,9 @@ abstract final class WorkMatcher {
     MatchCandidate candidate,
   ) {
     final localPrimary = DirectoryAnalyzer.normalize(
-      _stripRemaster(inventory.title.replaceAll(_movieWord, ' ')),
+      _stripRemaster(
+        inventory.title.replaceAll(WorkMatcherTitleRules.movieWord, ' '),
+      ),
     );
     if (localPrimary.length < 4) return 0;
     final localVol = _extractVolumeTail(localPrimary);
@@ -3515,7 +3394,7 @@ abstract final class WorkMatcher {
       for (final n in [candidate.title, ...candidate.aliases])
         ?_extractVolumeTail(
           DirectoryAnalyzer.normalize(
-            _stripRemaster(n.replaceAll(_movieWord, ' ')),
+            _stripRemaster(n.replaceAll(WorkMatcherTitleRules.movieWord, ' ')),
           ),
         ),
     ].where((v) => v.unit == localVol.unit).toList(growable: false);
@@ -3563,7 +3442,6 @@ abstract final class WorkMatcher {
   }
 
   /// 预编译热点正则表达式（避免在逐文件遍历与归组打分热路径中重复编译）。
-  static final RegExp _reHot1 = RegExp(r'\s+');
   static final RegExp _reHot2 = RegExp(
     r'(?:^|(?<=[\s\u3040-\u9fff\-:：]))(II|III|IV|VI{0,3}|IX|V|X)(?=$|[\s\u3040-\u9fff\-:：])',
   );

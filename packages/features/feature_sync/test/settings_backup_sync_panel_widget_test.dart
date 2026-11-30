@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -10,6 +11,45 @@ import 'package:http/http.dart' as http;
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
+
+final class _RecoverableVault implements SecureStoragePort {
+  final _delegate = InMemorySecureStorage();
+  bool unavailable = false;
+  final unreadable = <String>{};
+  bool failDelete = false;
+  int mutations = 0;
+  Completer<void>? writeEntered;
+  Completer<void>? writeBarrier;
+
+  @override
+  Future<String?> read(String key) async {
+    if (unavailable || unreadable.contains(key)) {
+      throw StateError('fixture-sensitive-native-detail');
+    }
+    return _delegate.read(key);
+  }
+
+  @override
+  Future<void> write(String key, String? value) async {
+    mutations++;
+    final entered = writeEntered;
+    if (entered != null && !entered.isCompleted) entered.complete();
+    await writeBarrier?.future;
+    await _delegate.write(key, value);
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    mutations++;
+    if (failDelete) throw StateError('fixture-native-cleanup-detail');
+    await _delegate.delete(key);
+    unreadable.remove(key);
+  }
+
+  @override
+  Future<Map<String, String>> readAllWithPrefix(String prefix) =>
+      _delegate.readAllWithPrefix(prefix);
+}
 
 final class _RecordingBackupFilePort implements BackupFilePort {
   String? pathToPick;
@@ -207,6 +247,368 @@ void main() {
           'library_catalog_slice',
         ]),
       );
+    });
+
+    test('安全存储读取异常不是空密码，恢复后保留原配置与凭据', () async {
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      final vault = _RecoverableVault();
+      final repo = WebDavSyncConfigRepository(
+        scopedPrefs: ScopedPrefsStore(db.userState),
+        secureStorage: vault,
+      );
+      await repo.save(
+        const WebDavSyncConfig(
+          enabled: true,
+          baseUrl: 'https://dav.example.com/root',
+          username: 'fixture',
+          password: 'fixture-secret',
+        ),
+      );
+      final mutations = vault.mutations;
+      vault.unavailable = true;
+      await expectLater(
+        repo.load(),
+        throwsA(
+          isA<WebDavCredentialReadException>()
+              .having((error) => error.cause, '原始异常', isA<StateError>())
+              .having(
+                (error) => error.toString(),
+                '脱敏提示',
+                allOf(
+                  contains('安全存储'),
+                  isNot(contains('fixture-sensitive-native-detail')),
+                ),
+              ),
+        ),
+      );
+      expect(vault.mutations, mutations);
+      vault.unavailable = false;
+      expect((await repo.load()).password, 'fixture-secret');
+    });
+
+    testWidgets('凭据读取失败阻断云同步与保存，保留本地备份并允许重试', (tester) async {
+      tester.view.physicalSize = const Size(1024, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      final prefs = ScopedPrefsStore(db.userState);
+      final vault = _RecoverableVault();
+      final repo = WebDavSyncConfigRepository(
+        scopedPrefs: prefs,
+        secureStorage: vault,
+      );
+      await repo.save(
+        const WebDavSyncConfig(
+          enabled: true,
+          baseUrl: 'https://dav.example.com/root',
+          username: 'fixture',
+          password: 'fixture-secret',
+          autoSyncOnStartup: true,
+          autoSyncOnPlaybackStop: false,
+          autoSyncIntervalMinutes: 0,
+        ),
+      );
+      final mutations = vault.mutations;
+      vault.unavailable = true;
+      final toast = KonataToastController();
+      addTearDown(toast.dispose);
+      final server = _WidgetFakeWebDavServer();
+      final log = DiagnosticLogStore();
+      var requests = 0;
+      await tester.pumpWidget(
+        _wrapForTest(
+          toastController: toast,
+          dependencies: FeatureSyncDependencies(
+            databases: db,
+            scopedPrefs: prefs,
+            secureStorage: vault,
+            diagnosticLog: log,
+            httpClientFactory: (_) {
+              requests++;
+              return server.createClient();
+            },
+          ),
+          child: const SettingsBackupSyncPanel(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(requests, 0);
+      expect(vault.mutations, mutations);
+      expect(find.byKey(const Key('webdav_save_button')), findsNothing);
+      expect(find.byKey(const Key('webdav_sync_now_button')), findsNothing);
+      expect(find.byKey(const Key('webdav_password_field')), findsNothing);
+      expect(find.textContaining('安全存储'), findsOneWidget);
+      expect(
+        find.textContaining('fixture-sensitive-native-detail'),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widget<KonataPillButton>(
+              find.byKey(const Key('export_konata_button')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      final controller = ProviderScope.containerOf(
+        tester.element(find.byType(SettingsBackupSyncPanel)),
+      ).read(syncBackupControllerProvider);
+      expect(controller.state.isInitialized, isTrue);
+      expect(controller.state.webDavConfigAvailable, isFalse);
+      const draft = WebDavSyncConfig(
+        enabled: true,
+        baseUrl: 'https://dav.example.com/root',
+      );
+      await expectLater(
+        controller.saveWebDavConfig(draft),
+        throwsA(isA<WebDavSyncException>()),
+      );
+      await expectLater(
+        controller.testWebDavConnection(draft),
+        throwsA(isA<WebDavSyncException>()),
+      );
+      expect(
+        await controller.syncNow(draftConfig: draft, silent: true),
+        isNull,
+      );
+      controller.notifyPlaybackStopped();
+      await tester.pumpAndSettle();
+      expect(requests, 0);
+      expect(vault.mutations, mutations);
+      final diagnostic = await log.buildJsonBundle();
+      expect(diagnostic, contains('sync.webdav.config.read_failed'));
+      expect(diagnostic, isNot(contains('fixture-sensitive-native-detail')));
+      expect(diagnostic, isNot(contains('fixture-secret')));
+      vault.unavailable = false;
+      final retry = find.byKey(const Key('webdav_retry_config_button'));
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      final password = tester.widget<KonataSoftTextField>(
+        find.byKey(const Key('webdav_password_field')),
+      );
+      expect(password.controller!.text, 'fixture-secret');
+      expect(controller.state.webDavConfigAvailable, isTrue);
+      expect(controller.state.webDavConfigError, isNull);
+      expect(controller.state.lastErrorMessage, isNull);
+      expect(find.byKey(const Key('webdav_save_button')), findsOneWidget);
+      expect(vault.mutations, mutations);
+      expect(requests, 0);
+      expect(tester.takeException(), isNull);
+
+      // 单槽损坏时通过界面明确恢复，取消清除不修改原配置。
+      final row = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
+      final activeKey =
+          (jsonDecode(row.payloadJson) as Map)['credentialKey'] as String;
+      vault.unreadable.add(activeKey);
+      await expectLater(
+        controller.saveWebDavConfig(controller.state.webDavConfig),
+        throwsA(isA<WebDavCredentialReadException>()),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.state.webDavCredentialUnavailable, isTrue);
+      final clear = find.text('清除密码');
+      await tester.ensureVisible(clear);
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('取消').last);
+      await tester.pumpAndSettle();
+      expect(vault.mutations, mutations);
+      final replacement = find.descendant(
+        of: find.byKey(const Key('webdav_recovery_password_field')),
+        matching: find.byType(EditableText),
+      );
+      await tester.ensureVisible(replacement);
+      await tester.enterText(replacement, 'replacement-fixture');
+      final save = find.text('保存新密码');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(controller.state.webDavConfigAvailable, isTrue);
+      expect(
+        controller.state.webDavConfig.baseUrl,
+        'https://dav.example.com/root',
+      );
+      expect(controller.state.webDavConfig.username, 'fixture');
+      expect(controller.state.webDavConfig.password, 'replacement-fixture');
+      expect(vault.mutations, mutations + 2);
+      expect(requests, 0);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('配置发布挂起时阻止旧配置自动同步和重复操作', (tester) async {
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      final prefs = ScopedPrefsStore(db.userState);
+      final vault = _RecoverableVault();
+      final repo = WebDavSyncConfigRepository(
+        scopedPrefs: prefs,
+        secureStorage: vault,
+      );
+      const old = WebDavSyncConfig(
+        enabled: true,
+        baseUrl: 'https://dav.example.com/old',
+        password: 'old-fixture-secret',
+      );
+      await repo.save(old);
+      final toast = KonataToastController();
+      addTearDown(toast.dispose);
+      final server = _WidgetFakeWebDavServer();
+      var requests = 0;
+      await tester.pumpWidget(
+        _wrapForTest(
+          toastController: toast,
+          dependencies: FeatureSyncDependencies(
+            databases: db,
+            scopedPrefs: prefs,
+            secureStorage: vault,
+            httpClientFactory: (_) {
+              requests++;
+              return server.createClient();
+            },
+          ),
+          child: const SettingsBackupSyncPanel(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final controller = ProviderScope.containerOf(
+        tester.element(find.byType(SettingsBackupSyncPanel)),
+      ).read(syncBackupControllerProvider);
+      final entered = Completer<void>();
+      final barrier = Completer<void>();
+      vault.writeEntered = entered;
+      vault.writeBarrier = barrier;
+      final next = old.copyWith(
+        baseUrl: 'https://other.example.com/new',
+        password: 'new-fixture-secret',
+      );
+      final pending = controller.saveWebDavConfig(next);
+      try {
+        await entered.future;
+        expect(await controller.syncNow(silent: true), isNull);
+        await expectLater(
+          controller.testWebDavConnection(old),
+          throwsA(isA<WebDavSyncException>()),
+        );
+        expect(controller.state.isBusy, isTrue);
+        expect(requests, 0);
+      } finally {
+        barrier.complete();
+        await pending;
+        vault.writeBarrier = null;
+        vault.writeEntered = null;
+      }
+      await tester.pumpAndSettle();
+      expect(controller.state.webDavConfig.baseUrl, next.baseUrl);
+      expect(controller.state.webDavConfig.password, next.password);
+      expect(controller.state.isBusy, isFalse);
+      expect(requests, 0);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('已提交的新配置清理旧凭据失败，控制器停用旧配置直到重读成功', (tester) async {
+      tester.view.physicalSize = const Size(1024, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      final prefs = ScopedPrefsStore(db.userState);
+      final vault = _RecoverableVault();
+      final repo = WebDavSyncConfigRepository(
+        scopedPrefs: prefs,
+        secureStorage: vault,
+      );
+      const original = WebDavSyncConfig(
+        enabled: true,
+        baseUrl: 'https://dav.example.com/old',
+        password: 'old-fixture-secret',
+      );
+      await repo.save(original);
+      final toast = KonataToastController();
+      addTearDown(toast.dispose);
+      final log = DiagnosticLogStore();
+      final server = _WidgetFakeWebDavServer();
+      var requests = 0;
+      await tester.pumpWidget(
+        _wrapForTest(
+          toastController: toast,
+          dependencies: FeatureSyncDependencies(
+            databases: db,
+            scopedPrefs: prefs,
+            secureStorage: vault,
+            diagnosticLog: log,
+            httpClientFactory: (_) {
+              requests++;
+              return server.createClient();
+            },
+          ),
+          child: const SettingsBackupSyncPanel(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final controller = ProviderScope.containerOf(
+        tester.element(find.byType(SettingsBackupSyncPanel)),
+      ).read(syncBackupControllerProvider);
+      expect(controller.state.webDavConfigAvailable, isTrue);
+      final next = original.copyWith(
+        baseUrl: 'https://other.example.com/new',
+        password: 'new-fixture-secret',
+      );
+      vault.failDelete = true;
+      await expectLater(
+        controller.syncNow(draftConfig: next),
+        throwsA(isA<WebDavConfigSaveException>()),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.state.webDavConfigAvailable, isFalse);
+      expect(controller.state.isSyncingWebDav, isFalse);
+      expect(find.textContaining('旧凭据清理失败'), findsOneWidget);
+      expect(find.byKey(const Key('webdav_sync_now_button')), findsNothing);
+      expect(await controller.syncNow(silent: true), isNull);
+      expect(requests, 0);
+      final diagnostic = await log.buildJsonBundle();
+      expect(diagnostic, contains('sync.webdav.config.read_failed'));
+      expect(diagnostic, isNot(contains('fixture-native-cleanup-detail')));
+      expect(diagnostic, isNot(contains('old-fixture-secret')));
+      expect(diagnostic, isNot(contains('new-fixture-secret')));
+      vault.failDelete = false;
+      final retry = find.byKey(const Key('webdav_retry_config_button'));
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(controller.state.webDavConfigAvailable, isTrue);
+      expect(controller.state.webDavConfig.baseUrl, next.baseUrl);
+      expect(controller.state.webDavConfig.password, next.password);
+      expect(controller.state.lastErrorMessage, isNull);
+      expect(controller.state.webDavConfigError, isNull);
+      expect(
+        tester
+            .widget<KonataSoftTextField>(
+              find.byKey(const Key('webdav_url_field')),
+            )
+            .controller!
+            .text,
+        next.baseUrl,
+      );
+      expect(
+        tester
+            .widget<KonataSoftTextField>(
+              find.byKey(const Key('webdav_password_field')),
+            )
+            .controller!
+            .text,
+        next.password,
+      );
+      expect(
+        (await vault.readAllWithPrefix(
+          WebDavSyncConfigRepository.passwordSecretKey,
+        )).values,
+        ['new-fixture-secret'],
+      );
+      expect(requests, 0);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('多端视口与明暗主题（1440x900 / 1024x700 / 390x780 / 844x390）零溢出渲染', (
@@ -524,8 +926,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        await secureStorage.read(WebDavSyncConfigRepository.passwordSecretKey),
-        'widget-secret-password',
+        (await secureStorage.readAllWithPrefix(
+          WebDavSyncConfigRepository.passwordSecretKey,
+        )).values,
+        ['widget-secret-password'],
       );
       final webDavPrefRow = targetDb.userState.scopedPrefs.findByNamespace(
         'sync_webdav',
@@ -552,8 +956,10 @@ void main() {
         webDavPrefRow.payloadJson,
       );
       expect(
-        await secureStorage.read(WebDavSyncConfigRepository.passwordSecretKey),
-        'widget-secret-password',
+        (await secureStorage.readAllWithPrefix(
+          WebDavSyncConfigRepository.passwordSecretKey,
+        )).values,
+        ['widget-secret-password'],
       );
       await tester.enterText(
         find.byKey(const Key('webdav_url_field')),

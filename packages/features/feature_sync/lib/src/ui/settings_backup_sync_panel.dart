@@ -34,6 +34,8 @@ class _SettingsBackupSyncPanelState
   final TextEditingController _remoteDirController = TextEditingController();
   final TextEditingController _usernameController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _recoveryPasswordController =
+      TextEditingController();
 
   SyncBackupController? _boundController;
   bool _formHydrated = false;
@@ -88,12 +90,21 @@ class _SettingsBackupSyncPanelState
   }
 
   void _hydrateWebDavFormIfNeeded(SyncBackupState state) {
+    if (!state.webDavConfigAvailable) {
+      if (_formHydrated) {
+        _passwordController.clear();
+        _recoveryPasswordController.clear();
+      }
+      _formHydrated = false;
+      return;
+    }
     if (_formHydrated || !state.isInitialized) return;
     final cfg = state.webDavConfig;
     _urlController.text = cfg.baseUrl;
     _remoteDirController.text = cfg.remoteDir;
     _usernameController.text = cfg.username;
     _passwordController.text = cfg.password;
+    _recoveryPasswordController.clear();
     _webDavEnabled = cfg.enabled;
     _autoSyncOnStartup = cfg.autoSyncOnStartup;
     _autoSyncOnPlaybackStop = cfg.autoSyncOnPlaybackStop;
@@ -133,7 +144,51 @@ class _SettingsBackupSyncPanelState
     _remoteDirController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
+    _recoveryPasswordController.dispose();
     super.dispose();
+  }
+
+  Future<void> _recoverPassword(
+    SyncBackupController controller, {
+    required bool clearPassword,
+  }) async {
+    final replacement = clearPassword ? '' : _recoveryPasswordController.text;
+    if (!clearPassword && replacement.isEmpty) {
+      showKonataToast(context, '请输入新密码', isError: true);
+      return;
+    }
+    if (clearPassword) {
+      final confirmed = await showKonataGlassDialog<bool>(
+        context: context,
+        builder: (dialogContext) => KonataGlassDialog(
+          title: '清除无法读取的 WebDAV 密码？',
+          width: 440,
+          actions: [
+            KonataPillButton.ghost(
+              label: '取消',
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+            ),
+            KonataPillButton.danger(
+              label: '确认清除密码',
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+            ),
+          ],
+          child: const Text('仅清除原同步密码，保留服务器地址、目录和其他配置。后续连接将不使用密码。'),
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    try {
+      await controller.recoverWebDavPassword(
+        replacement,
+        clearPassword: clearPassword,
+      );
+      if (!mounted) return;
+      _recoveryPasswordController.clear();
+      showKonataToast(context, 'WebDAV 密码已恢复，请测试连通后再同步');
+    } catch (_) {
+      // 控制器只展示脱敏后的失败状态，不输出底层异常或密码。
+    }
   }
 
   @override
@@ -240,6 +295,77 @@ class _SettingsBackupSyncPanelState
     final dangerColor = palette.isDark
         ? const Color(0xFFF87171)
         : const Color(0xFFB91C1C);
+
+    if (!state.webDavConfigAvailable) {
+      return KonataSurfaceCard(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            _SectionTitleRow(
+              icon: Icons.sync_outlined,
+              title: 'WebDAV 同步',
+              palette: palette,
+            ),
+            const SizedBox(height: 14),
+            if (state.webDavConfigError case final error?) ...<Widget>[
+              _StatusInfoPill(
+                icon: Icons.error_outline,
+                label: error,
+                palette: palette,
+                accentColor: dangerColor,
+              ),
+              const SizedBox(height: 12),
+              KonataPillButton.secondary(
+                key: const Key('webdav_retry_config_button'),
+                label: '重新读取配置',
+                icon: Icons.refresh_rounded,
+                onPressed: state.isBusy ? null : controller.retryWebDavConfig,
+              ),
+              if (state.webDavCredentialUnavailable) ...<Widget>[
+                const SizedBox(height: 12),
+                const Text('可重新输入原服务器的密码，其他配置保持不变。'),
+                const SizedBox(height: 8),
+                KonataSoftTextField(
+                  key: const Key('webdav_recovery_password_field'),
+                  controller: _recoveryPasswordController,
+                  label: '新密码',
+                  obscureText: true,
+                  prefixIcon: Icons.lock_outline_rounded,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    KonataPillButton.primary(
+                      label: '保存新密码',
+                      onPressed: state.isBusy
+                          ? null
+                          : () => _recoverPassword(
+                              controller,
+                              clearPassword: false,
+                            ),
+                    ),
+                    KonataPillButton.ghost(
+                      label: '清除密码',
+                      onPressed: state.isBusy
+                          ? null
+                          : () => _recoverPassword(
+                              controller,
+                              clearPassword: true,
+                            ),
+                    ),
+                  ],
+                ),
+              ],
+            ] else
+              const Text('正在读取 WebDAV 配置…'),
+          ],
+        ),
+      );
+    }
 
     return KonataSurfaceCard(
       padding: const EdgeInsets.all(20),

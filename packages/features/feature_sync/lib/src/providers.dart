@@ -167,6 +167,7 @@ final Provider<SyncBackupController> syncBackupControllerProvider =
         webDavCoordinator: coordinator,
         deviceStore: deviceStore,
         backupFilePort: deps.backupFilePort,
+        diagnosticLog: deps.diagnosticLog,
         readFileBytes: deps.readFileBytes,
         nowMs: deps.nowMs,
       );

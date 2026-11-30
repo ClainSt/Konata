@@ -62,6 +62,7 @@ final class SyncBackupState {
     this.isPreparingImport = false,
     this.isRestoring = false,
     this.isTestingWebDav = false,
+    this.isSavingWebDav = false,
     this.isSyncingWebDav = false,
     this.deviceId = '',
     this.deviceName = '',
@@ -71,6 +72,9 @@ final class SyncBackupState {
     this.lastLocalBackupAtMs,
     this.lastLocalBackupSummary,
     this.webDavConfig = const WebDavSyncConfig(),
+    this.webDavConfigAvailable = false,
+    this.webDavCredentialUnavailable = false,
+    this.webDavConfigError,
     this.lastWebDavSyncAtMs,
     this.lastWebDavSyncSummary,
     this.webDavTestSuccessMessage,
@@ -91,6 +95,9 @@ final class SyncBackupState {
 
   /// 是否正在测试 WebDAV 连通性。
   final bool isTestingWebDav;
+
+  /// 是否正在发布 WebDAV 配置及凭据。
+  final bool isSavingWebDav;
 
   /// 是否正在执行 WebDAV 多设备分片同步。
   final bool isSyncingWebDav;
@@ -119,6 +126,15 @@ final class SyncBackupState {
   /// 当前持久化读取的 WebDAV 配置。
   final WebDavSyncConfig webDavConfig;
 
+  /// 配置及凭据均已读取成功；尚未成功时禁止云端操作。
+  final bool webDavConfigAvailable;
+
+  /// 仅生效凭据不可读时允许用户明确恢复密码，不允许覆盖损坏的配置。
+  final bool webDavCredentialUnavailable;
+
+  /// 配置读取故障单独保留，不能被其他操作清空。
+  final String? webDavConfigError;
+
   /// 最近一次 WebDAV 同步时间（UTC 毫秒）。
   final int? lastWebDavSyncAtMs;
 
@@ -137,6 +153,7 @@ final class SyncBackupState {
       isPreparingImport ||
       isRestoring ||
       isTestingWebDav ||
+      isSavingWebDav ||
       isSyncingWebDav;
 
   /// 复制并修改指定状态字段。
@@ -146,6 +163,7 @@ final class SyncBackupState {
     bool? isPreparingImport,
     bool? isRestoring,
     bool? isTestingWebDav,
+    bool? isSavingWebDav,
     bool? isSyncingWebDav,
     String? deviceId,
     String? deviceName,
@@ -155,6 +173,10 @@ final class SyncBackupState {
     int? lastLocalBackupAtMs,
     String? lastLocalBackupSummary,
     WebDavSyncConfig? webDavConfig,
+    bool? webDavConfigAvailable,
+    bool? webDavCredentialUnavailable,
+    String? webDavConfigError,
+    bool clearWebDavConfigError = false,
     int? lastWebDavSyncAtMs,
     String? lastWebDavSyncSummary,
     String? webDavTestSuccessMessage,
@@ -168,6 +190,7 @@ final class SyncBackupState {
       isPreparingImport: isPreparingImport ?? this.isPreparingImport,
       isRestoring: isRestoring ?? this.isRestoring,
       isTestingWebDav: isTestingWebDav ?? this.isTestingWebDav,
+      isSavingWebDav: isSavingWebDav ?? this.isSavingWebDav,
       isSyncingWebDav: isSyncingWebDav ?? this.isSyncingWebDav,
       deviceId: deviceId ?? this.deviceId,
       deviceName: deviceName ?? this.deviceName,
@@ -179,6 +202,13 @@ final class SyncBackupState {
       lastLocalBackupSummary:
           lastLocalBackupSummary ?? this.lastLocalBackupSummary,
       webDavConfig: webDavConfig ?? this.webDavConfig,
+      webDavConfigAvailable:
+          webDavConfigAvailable ?? this.webDavConfigAvailable,
+      webDavCredentialUnavailable:
+          webDavCredentialUnavailable ?? this.webDavCredentialUnavailable,
+      webDavConfigError: clearWebDavConfigError
+          ? null
+          : webDavConfigError ?? this.webDavConfigError,
       lastWebDavSyncAtMs: lastWebDavSyncAtMs ?? this.lastWebDavSyncAtMs,
       lastWebDavSyncSummary:
           lastWebDavSyncSummary ?? this.lastWebDavSyncSummary,
@@ -201,6 +231,7 @@ final class SyncBackupController extends ChangeNotifier {
     required this._webDavCoordinator,
     required this._deviceStore,
     this._backupFilePort = const NoopBackupFilePort(),
+    this._diagnosticLog,
     Future<Uint8List> Function(String path)? readFileBytes,
     int Function()? nowMs,
   }) : _readFileBytes = readFileBytes ?? _defaultReadFileBytes,
@@ -211,6 +242,7 @@ final class SyncBackupController extends ChangeNotifier {
   final WebDavSyncCoordinator _webDavCoordinator;
   final SyncDeviceStore _deviceStore;
   final BackupFilePort _backupFilePort;
+  final DiagnosticLogPort? _diagnosticLog;
   final Future<Uint8List> Function(String path) _readFileBytes;
   final int Function() _nowMs;
 
@@ -218,6 +250,7 @@ final class SyncBackupController extends ChangeNotifier {
   Timer? _periodicTimer;
   Timer? _playbackStopDebounce;
   bool _disposed = false;
+  bool _configLoadInFlight = false;
 
   /// 当前同步与备份状态快照。
   SyncBackupState get state => _state;
@@ -226,7 +259,6 @@ final class SyncBackupController extends ChangeNotifier {
   Future<void> initialize({bool triggerStartupAutoSync = false}) async {
     final deviceId = _deviceStore.getOrCreateDeviceId();
     final deviceName = _deviceStore.resolveLocalDeviceName();
-    final webDavConfig = await _configRepository.load();
 
     final sliceInfos = <SyncSliceInfo>[
       for (final slice in _backupService.registeredSlices)
@@ -256,7 +288,6 @@ final class SyncBackupController extends ChangeNotifier {
         lastLocalBackupSummary: _deviceStore.readMeta(
           SyncDeviceStore.metaKeyLocalBackupLastSummary,
         ),
-        webDavConfig: webDavConfig,
         lastWebDavSyncAtMs: int.tryParse(
           _deviceStore.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs) ?? '',
         ),
@@ -266,13 +297,136 @@ final class SyncBackupController extends ChangeNotifier {
       ),
     );
 
-    _reschedulePeriodicTimer();
+    await _loadWebDavConfig(triggerStartupAutoSync: triggerStartupAutoSync);
+  }
 
-    if (triggerStartupAutoSync &&
-        webDavConfig.enabled &&
-        webDavConfig.autoSyncOnStartup &&
-        webDavConfig.hasValidServerUrl) {
-      unawaited(syncNow(silent: true));
+  /// 安全存储恢复后重新读取原配置，不因重试而主动发起启动同步。
+  Future<void> retryWebDavConfig() => _loadWebDavConfig();
+
+  Future<void> _loadWebDavConfig({bool triggerStartupAutoSync = false}) async {
+    if (_disposed ||
+        _configLoadInFlight ||
+        !_state.isInitialized ||
+        _state.isBusy ||
+        _state.webDavConfigAvailable) {
+      return;
+    }
+    _configLoadInFlight = true;
+    _setState(_state.copyWith(clearWebDavConfigError: true));
+    try {
+      final config = await _configRepository.load();
+      if (_disposed) return;
+      _setState(
+        _state.copyWith(
+          webDavConfig: config,
+          webDavConfigAvailable: true,
+          webDavCredentialUnavailable: false,
+          clearWebDavConfigError: true,
+        ),
+      );
+      _reschedulePeriodicTimer();
+      if (triggerStartupAutoSync &&
+          config.enabled &&
+          config.autoSyncOnStartup &&
+          config.hasValidServerUrl) {
+        unawaited(syncNow(silent: true));
+      }
+    } catch (error) {
+      _recordConfigReadFailure(error);
+    } finally {
+      _configLoadInFlight = false;
+    }
+  }
+
+  void _recordConfigReadFailure(Object error) {
+    final credentialFailure = error is WebDavCredentialReadException;
+    final message = switch (error) {
+      WebDavCredentialReadException() => WebDavCredentialReadException.message,
+      WebDavConfigSaveException() => error.message,
+      _ => '无法读取 WebDAV 配置，请重试',
+    };
+    _periodicTimer?.cancel();
+    _periodicTimer = null;
+    _playbackStopDebounce?.cancel();
+    _playbackStopDebounce = null;
+    _setState(
+      _state.copyWith(
+        webDavConfigAvailable: false,
+        webDavCredentialUnavailable: credentialFailure,
+        webDavConfigError: message,
+        clearWebDavTestSuccessMessage: true,
+      ),
+    );
+    _diagnosticLog?.logEvent(
+      subsystem: DiagnosticSubsystem.sync,
+      code: 'sync.webdav.config.read_failed',
+      message: message,
+      severity: DiagnosticSeverity.warn,
+      source: 'SyncBackupController._recordConfigReadFailure',
+      context: <String, Object?>{
+        'credentialFailure': credentialFailure,
+        'errorType': switch (error) {
+          WebDavCredentialReadException() => error.cause.runtimeType.toString(),
+          WebDavConfigSaveException() => error.cause.runtimeType.toString(),
+          _ => error.runtimeType.toString(),
+        },
+      },
+    );
+  }
+
+  /// 恢复当前已保存配置的密码，不使用未加载的表单默认值，也不主动发起同步。
+  Future<void> recoverWebDavPassword(
+    String password, {
+    required bool clearPassword,
+  }) async {
+    if (_disposed ||
+        _configLoadInFlight ||
+        _state.isBusy ||
+        _state.webDavConfigAvailable ||
+        !_state.webDavCredentialUnavailable) {
+      throw const WebDavSyncException('当前没有可恢复的 WebDAV 密码，请重新读取配置');
+    }
+    _configLoadInFlight = true;
+    _setState(
+      _state.copyWith(
+        webDavCredentialUnavailable: false,
+        clearWebDavConfigError: true,
+      ),
+    );
+    try {
+      final deviceId = _state.deviceId.isEmpty
+          ? _deviceStore.getOrCreateDeviceId()
+          : _state.deviceId;
+      await _configRepository.recoverPassword(
+        password,
+        clearPassword: clearPassword,
+        sourceDeviceId: deviceId,
+      );
+      final config = await _configRepository.load();
+      if (_disposed) return;
+      _setState(
+        _state.copyWith(
+          deviceId: deviceId,
+          webDavConfig: config,
+          webDavConfigAvailable: true,
+          webDavCredentialUnavailable: false,
+          clearWebDavConfigError: true,
+          clearLastErrorMessage: true,
+          clearWebDavTestSuccessMessage: true,
+        ),
+      );
+      _reschedulePeriodicTimer();
+    } catch (error) {
+      _recordConfigReadFailure(error);
+      rethrow;
+    } finally {
+      _configLoadInFlight = false;
+    }
+  }
+
+  void _requireWebDavConfig() {
+    if (!_state.webDavConfigAvailable) {
+      throw WebDavSyncException(_state.webDavConfigError ?? 'WebDAV 配置尚未读取完成');
     }
   }
 
@@ -448,20 +602,49 @@ final class SyncBackupController extends ChangeNotifier {
 
   /// 持久化保存 WebDAV 配置（URL/用户名/开关写入 `ScopedPrefsStore`，密码仅写入 `SecureStoragePort`）。
   Future<void> saveWebDavConfig(WebDavSyncConfig config) async {
+    _requireWebDavConfig();
+    _requireIdleWebDavOperation();
+    _setState(_state.copyWith(isSavingWebDav: true));
+    try {
+      await _saveWebDavConfig(config);
+    } finally {
+      _setState(_state.copyWith(isSavingWebDav: false));
+    }
+  }
+
+  void _requireIdleWebDavOperation() {
+    if (_disposed || _configLoadInFlight || _state.isBusy) {
+      throw const WebDavSyncException('已有备份或同步操作正在执行，请稍后重试');
+    }
+  }
+
+  // 立即同步携带草稿时已持有同步操作状态，复用同一发布路径。
+  Future<void> _saveWebDavConfig(WebDavSyncConfig config) async {
     final deviceId = _state.deviceId.isEmpty
         ? _deviceStore.getOrCreateDeviceId()
         : _state.deviceId;
     final WebDavSyncConfig saved;
     try {
       await _configRepository.save(config, sourceDeviceId: deviceId);
-      saved = await _configRepository.load();
+      try {
+        saved = await _configRepository.load();
+      } catch (error) {
+        _recordConfigReadFailure(error);
+        rethrow;
+      }
     } catch (error) {
-      _setState(
-        _state.copyWith(
-          clearWebDavTestSuccessMessage: true,
-          lastErrorMessage: _toUserError(error),
-        ),
-      );
+      if (_state.webDavConfigAvailable &&
+          (error is WebDavCredentialReadException ||
+              (error is WebDavConfigSaveException && error.requiresReload))) {
+        _recordConfigReadFailure(error);
+      } else if (_state.webDavConfigAvailable) {
+        _setState(
+          _state.copyWith(
+            clearWebDavTestSuccessMessage: true,
+            lastErrorMessage: _toUserError(error),
+          ),
+        );
+      }
       rethrow;
     }
     _setState(
@@ -477,6 +660,8 @@ final class SyncBackupController extends ChangeNotifier {
 
   /// 测试当前表单或已保存的 WebDAV 配置连通性。
   Future<void> testWebDavConnection(WebDavSyncConfig config) async {
+    _requireWebDavConfig();
+    _requireIdleWebDavOperation();
     _setState(
       _state.copyWith(
         isTestingWebDav: true,
@@ -500,12 +685,21 @@ final class SyncBackupController extends ChangeNotifier {
     WebDavSyncConfig? draftConfig,
     bool silent = false,
   }) async {
+    if (silent &&
+        (_disposed ||
+            !_state.webDavConfigAvailable ||
+            _state.isBusy ||
+            _configLoadInFlight)) {
+      return null;
+    }
+    _requireWebDavConfig();
+    _requireIdleWebDavOperation();
     _setState(
       _state.copyWith(isSyncingWebDav: true, clearLastErrorMessage: true),
     );
     try {
       if (draftConfig != null) {
-        await saveWebDavConfig(draftConfig);
+        await _saveWebDavConfig(draftConfig);
       }
       final activeConfig = _state.webDavConfig;
       final outcome = await _webDavCoordinator.syncNow(activeConfig);
@@ -522,7 +716,9 @@ final class SyncBackupController extends ChangeNotifier {
       );
       return outcome;
     } catch (error) {
-      _setState(_state.copyWith(lastErrorMessage: _toUserError(error)));
+      if (_state.webDavConfigAvailable) {
+        _setState(_state.copyWith(lastErrorMessage: _toUserError(error)));
+      }
       if (!silent) {
         rethrow;
       }
@@ -536,7 +732,8 @@ final class SyncBackupController extends ChangeNotifier {
   void notifyPlaybackStopped() {
     if (_disposed) return;
     final config = _state.webDavConfig;
-    if (!config.enabled ||
+    if (!_state.webDavConfigAvailable ||
+        !config.enabled ||
         !config.autoSyncOnPlaybackStop ||
         !config.hasValidServerUrl) {
       return;
@@ -553,7 +750,8 @@ final class SyncBackupController extends ChangeNotifier {
     _periodicTimer?.cancel();
     _periodicTimer = null;
     final config = _state.webDavConfig;
-    if (!config.enabled ||
+    if (!_state.webDavConfigAvailable ||
+        !config.enabled ||
         config.autoSyncIntervalMinutes <= 0 ||
         !config.hasValidServerUrl) {
       return;
@@ -591,6 +789,10 @@ final class SyncBackupController extends ChangeNotifier {
   }
 
   static String _toUserError(Object error) {
+    if (error is WebDavCredentialReadException) {
+      return WebDavCredentialReadException.message;
+    }
+    if (error is WebDavConfigSaveException) return error.message;
     if (error is WebDavSyncException) {
       return error.message;
     }

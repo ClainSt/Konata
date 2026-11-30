@@ -242,6 +242,40 @@ final class _FakeWebDavClient extends http.BaseClient {
       _server.handle(request);
 }
 
+final class _WriteFaultVault implements SecureStoragePort {
+  final delegate = InMemorySecureStorage();
+  bool failWrite = false;
+  bool failAfterMutation = false;
+  bool failDelete = false;
+  final unreadable = <String>{};
+
+  @override
+  Future<String?> read(String key) async {
+    if (unreadable.contains(key)) throw StateError('fixture-unreadable-slot');
+    return delegate.read(key);
+  }
+
+  @override
+  Future<void> write(String key, String? value) async {
+    if (failWrite && !failAfterMutation) {
+      throw StateError('fixture-native-write-detail');
+    }
+    await delegate.write(key, value);
+    if (failWrite) throw StateError('fixture-native-write-detail');
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    if (failDelete) throw StateError('fixture-native-delete-detail');
+    await delegate.delete(key);
+    unreadable.remove(key);
+  }
+
+  @override
+  Future<Map<String, String>> readAllWithPrefix(String prefix) =>
+      delegate.readAllWithPrefix(prefix);
+}
+
 void main() {
   group('WebDavSyncConfigRepository 凭据隔离仓储', () {
     late KonataDatabaseBundle db;
@@ -261,6 +295,370 @@ void main() {
 
     tearDown(() async {
       await db.close();
+    });
+
+    for (final afterMutation in [false, true]) {
+      test('安全存储写入异常不提交新地址或替换已生效凭据：$afterMutation', () async {
+        final vault = _WriteFaultVault();
+        final repository = WebDavSyncConfigRepository(
+          scopedPrefs: prefs,
+          secureStorage: vault,
+        );
+        const original = WebDavSyncConfig(
+          enabled: true,
+          baseUrl: 'https://dav.example.com/old',
+          username: 'old-user',
+          password: 'old-fixture-secret',
+        );
+        await repository.save(original);
+        final before = db.userState.scopedPrefs.findByNamespace('sync_webdav');
+        vault.failWrite = true;
+        vault.failAfterMutation = afterMutation;
+        await expectLater(
+          repository.save(
+            original.copyWith(
+              baseUrl: 'https://other.example.com/new',
+              username: 'new-user',
+              password: 'new-fixture-secret',
+            ),
+          ),
+          throwsA(
+            isA<WebDavConfigSaveException>().having(
+              (e) => e.toString(),
+              '脱敏提示',
+              allOf(
+                contains('保存失败'),
+                isNot(contains('fixture-native-write-detail')),
+              ),
+            ),
+          ),
+        );
+        expect(db.userState.scopedPrefs.findByNamespace('sync_webdav'), before);
+        final reopened = WebDavSyncConfigRepository(
+          scopedPrefs: prefs,
+          secureStorage: vault,
+        );
+        final loaded = await reopened.load();
+        expect(loaded.baseUrl, original.baseUrl);
+        expect(loaded.username, original.username);
+        expect(loaded.password, original.password);
+        expect(
+          (await vault.readAllWithPrefix(
+            WebDavSyncConfigRepository.passwordSecretKey,
+          )).values,
+          ['old-fixture-secret'],
+        );
+      });
+    }
+
+    test('数据库拒绝提交时原配置行和凭据保留，未发布的暂存槽清理', () async {
+      const original = WebDavSyncConfig(
+        enabled: true,
+        baseUrl: 'https://dav.example.com/old',
+        username: 'old-user',
+        password: 'old-fixture-secret',
+      );
+      await repo.save(original);
+      final before = db.userState.scopedPrefs.findByNamespace('sync_webdav');
+      final secrets = await secureStorage.readAllWithPrefix(
+        WebDavSyncConfigRepository.passwordSecretKey,
+      );
+      db.userState.engine.runTransaction((tx) {
+        tx.execute(
+          "CREATE TRIGGER fail_webdav_prefs BEFORE UPDATE ON scoped_prefs WHEN NEW.namespace = 'sync_webdav' BEGIN SELECT RAISE(ABORT, 'fixture-db-commit-error'); END;",
+        );
+      });
+      await expectLater(
+        repo.save(
+          original.copyWith(
+            baseUrl: 'https://other.example.com/new',
+            password: 'new-fixture-secret',
+          ),
+        ),
+        throwsA(
+          isA<WebDavConfigSaveException>().having(
+            (e) => e.toString(),
+            '脱敏提示',
+            isNot(contains('fixture-db-commit-error')),
+          ),
+        ),
+      );
+      expect(db.userState.scopedPrefs.findByNamespace('sync_webdav'), before);
+      expect(
+        await secureStorage.readAllWithPrefix(
+          WebDavSyncConfigRepository.passwordSecretKey,
+        ),
+        secrets,
+      );
+      expect((await repo.load()).password, original.password);
+      expect((await repo.load()).baseUrl, original.baseUrl);
+    });
+
+    test('旧版固定凭据只读兼容，成功保存时迁移，旧客户端不会启动新版本同步', () async {
+      const oldKey = WebDavSyncConfigRepository.passwordSecretKey;
+      db.userState.scopedPrefs.upsert(
+        ScopedPrefRecord(
+          namespace: 'sync_webdav',
+          schemaVersion: 1,
+          syncPolicy: SyncPolicy.deviceLocal,
+          payloadJson: jsonEncode({
+            'enabled': true,
+            'baseUrl': 'https://dav.example.com/legacy',
+            'username': 'legacy-user',
+            'autoSyncOnStartup': true,
+          }),
+          updatedAtMs: 1,
+        ),
+      );
+      await secureStorage.write(oldKey, 'legacy-fixture-secret');
+      final before = db.userState.scopedPrefs.findByNamespace('sync_webdav');
+      final old = await repo.load();
+      expect(old.password, 'legacy-fixture-secret');
+      expect(old.baseUrl, 'https://dav.example.com/legacy');
+      expect(db.userState.scopedPrefs.findByNamespace('sync_webdav'), before);
+      await repo.save(old);
+      final row = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
+      final payload = jsonDecode(row.payloadJson) as Map;
+      expect(row.schemaVersion, 2);
+      expect(payload['enabled'], isNull);
+      expect(payload['baseUrl'], isNull);
+      expect(payload['autoSyncOnStartup'], isNull);
+      expect(await secureStorage.read(oldKey), isNull);
+      final active = payload['credentialKey'] as String;
+      expect(await secureStorage.readAllWithPrefix(oldKey), {
+        active: 'legacy-fixture-secret',
+      });
+      expect((await repo.load()).password, old.password);
+      await secureStorage.delete(active);
+      await expectLater(
+        repo.load(),
+        throwsA(isA<WebDavCredentialReadException>()),
+      );
+    });
+
+    test('发布后旧密码清理失败可在重新读取时恢复，不返回混合配置', () async {
+      final vault = _WriteFaultVault();
+      final repository = WebDavSyncConfigRepository(
+        scopedPrefs: prefs,
+        secureStorage: vault,
+      );
+      const old = WebDavSyncConfig(
+        enabled: true,
+        baseUrl: 'https://dav.example.com/old',
+        password: 'old-fixture-secret',
+      );
+      await repository.save(old);
+      final original = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
+      final oldKey =
+          (jsonDecode(original.payloadJson) as Map)['credentialKey'] as String;
+      vault.failDelete = true;
+      await expectLater(
+        repository.save(
+          old.copyWith(
+            baseUrl: 'https://other.example.com/new',
+            password: 'new-fixture-secret',
+          ),
+        ),
+        throwsA(
+          isA<WebDavConfigSaveException>().having(
+            (e) => e.requiresReload,
+            '需重新读取',
+            true,
+          ),
+        ),
+      );
+      final committed = db.userState.scopedPrefs.findByNamespace(
+        'sync_webdav',
+      )!;
+      final payload = jsonDecode(committed.payloadJson) as Map;
+      final newKey = payload['credentialKey'] as String;
+      expect(payload['retiredKey'], oldKey);
+      expect(newKey, isNot(oldKey));
+      expect(await vault.read(newKey), 'new-fixture-secret');
+      final reopened = WebDavSyncConfigRepository(
+        scopedPrefs: prefs,
+        secureStorage: vault,
+      );
+      await expectLater(
+        reopened.load(),
+        throwsA(isA<WebDavConfigSaveException>()),
+      );
+      vault.failDelete = false;
+      final loaded = await reopened.load();
+      expect(loaded.baseUrl, 'https://other.example.com/new');
+      expect(loaded.password, 'new-fixture-secret');
+      expect(
+        await vault.readAllWithPrefix(
+          WebDavSyncConfigRepository.passwordSecretKey,
+        ),
+        {newKey: 'new-fixture-secret'},
+      );
+      await reopened.save(loaded.copyWith(password: ''));
+      expect((await reopened.load()).password, '');
+      expect(
+        await vault.readAllWithPrefix(
+          WebDavSyncConfigRepository.passwordSecretKey,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('多仓储并行保存和读取按提交顺序，密码不变时复用生效槽', () async {
+      final other = WebDavSyncConfigRepository(
+        scopedPrefs: prefs,
+        secureStorage: secureStorage,
+      );
+      const first = WebDavSyncConfig(
+        enabled: true,
+        baseUrl: 'https://dav.example.com/a',
+        password: 'first-fixture-secret',
+      );
+      final second = first.copyWith(
+        baseUrl: 'https://dav.example.com/b',
+        password: 'second-fixture-secret',
+      );
+      final saveFirst = repo.save(first);
+      final readFirst = other.load();
+      final saveSecond = other.save(second);
+      final readSecond = repo.load();
+      await saveFirst;
+      final a = await readFirst;
+      await saveSecond;
+      final b = await readSecond;
+      expect(a.baseUrl, first.baseUrl);
+      expect(a.password, first.password);
+      expect(b.baseUrl, second.baseUrl);
+      expect(b.password, second.password);
+      final secrets = await secureStorage.readAllWithPrefix(
+        WebDavSyncConfigRepository.passwordSecretKey,
+      );
+      expect(secrets.values, ['second-fixture-secret']);
+      await repo.save(second.copyWith(autoSyncOnStartup: true));
+      expect(
+        await secureStorage.readAllWithPrefix(
+          WebDavSyncConfigRepository.passwordSecretKey,
+        ),
+        secrets,
+      );
+    });
+
+    test('损坏配置不可退回默认值或被普通保存覆盖', () async {
+      const row = ScopedPrefRecord(
+        namespace: 'sync_webdav',
+        schemaVersion: 2,
+        syncPolicy: SyncPolicy.deviceLocal,
+        payloadJson: '{"config":{},"credentialKey":"invalid-reference"}',
+        updatedAtMs: 1,
+      );
+      db.userState.scopedPrefs.upsert(row);
+      await expectLater(repo.load(), throwsA(isA<FormatException>()));
+      await expectLater(
+        repo.save(
+          const WebDavSyncConfig(
+            baseUrl: 'https://fixture.invalid/dav',
+            password: 'new-fixture-secret',
+          ),
+        ),
+        throwsA(isA<FormatException>()),
+      );
+      expect(db.userState.scopedPrefs.findByNamespace('sync_webdav'), row);
+      expect(
+        await secureStorage.readAllWithPrefix(
+          WebDavSyncConfigRepository.passwordSecretKey,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('已退役且不可读的凭据不阻断健康生效配置恢复', () async {
+      final vault = _WriteFaultVault();
+      final repository = WebDavSyncConfigRepository(
+        scopedPrefs: prefs,
+        secureStorage: vault,
+      );
+      const first = WebDavSyncConfig(
+        baseUrl: 'https://fixture.invalid/old',
+        password: 'old-fixture-secret',
+      );
+      await repository.save(first);
+      final row = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
+      final oldKey =
+          (jsonDecode(row.payloadJson) as Map)['credentialKey'] as String;
+      vault.failDelete = true;
+      await expectLater(
+        repository.save(
+          first.copyWith(
+            baseUrl: 'https://fixture.invalid/new',
+            password: 'new-fixture-secret',
+          ),
+        ),
+        throwsA(isA<WebDavConfigSaveException>()),
+      );
+      vault.failDelete = false;
+      vault.unreadable.add(oldKey);
+      final active = await repository.load();
+      expect(active.baseUrl, 'https://fixture.invalid/new');
+      expect(active.password, 'new-fixture-secret');
+      expect(await vault.delegate.read(oldKey), isNull);
+    });
+
+    test('显式恢复不可读生效密码保留原配置，失败或健康凭据时禁止覆盖', () async {
+      final vault = _WriteFaultVault();
+      final repository = WebDavSyncConfigRepository(
+        scopedPrefs: prefs,
+        secureStorage: vault,
+      );
+      const original = WebDavSyncConfig(
+        enabled: true,
+        baseUrl: 'https://fixture.invalid/dav',
+        remoteDir: 'fixture-directory',
+        username: 'fixture-user',
+        password: 'old-fixture-secret',
+        autoSyncOnStartup: true,
+      );
+      await repository.save(original);
+      final row = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
+      final oldKey =
+          (jsonDecode(row.payloadJson) as Map)['credentialKey'] as String;
+      await expectLater(
+        repository.recoverPassword('wrong', clearPassword: false),
+        throwsA(isA<FormatException>()),
+      );
+      vault.unreadable.add(oldKey);
+      await expectLater(
+        repository.save(original.copyWith(password: '')),
+        throwsA(isA<WebDavCredentialReadException>()),
+      );
+      await expectLater(
+        repository.recoverPassword('', clearPassword: false),
+        throwsA(isA<FormatException>()),
+      );
+      vault.failWrite = true;
+      await expectLater(
+        repository.recoverPassword('fresh', clearPassword: false),
+        throwsA(isA<WebDavConfigSaveException>()),
+      );
+      expect(db.userState.scopedPrefs.findByNamespace('sync_webdav'), row);
+      expect(await vault.delegate.read(oldKey), original.password);
+      vault.failWrite = false;
+      await repository.recoverPassword('fresh', clearPassword: false);
+      final restored = await repository.load();
+      expect(restored.baseUrl, original.baseUrl);
+      expect(restored.remoteDir, original.remoteDir);
+      expect(restored.username, original.username);
+      expect(restored.enabled, isTrue);
+      expect(restored.autoSyncOnStartup, isTrue);
+      expect(restored.password, 'fresh');
+      expect(await vault.delegate.read(oldKey), isNull);
+      final next = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
+      final nextKey =
+          (jsonDecode(next.payloadJson) as Map)['credentialKey'] as String;
+      vault.unreadable.add(nextKey);
+      await repository.recoverPassword('', clearPassword: true);
+      final cleared = await repository.load();
+      expect(cleared.password, isEmpty);
+      expect(cleared.baseUrl, original.baseUrl);
+      expect(await vault.delegate.read(nextKey), isNull);
     });
 
     test('非法地址及路径保存前拒绝，不改动原偏好或安全凭据', () async {
@@ -301,17 +699,19 @@ void main() {
         expect(after.payloadJson, before.payloadJson);
         expect(after.updatedAtMs, before.updatedAtMs);
         expect(
-          await secureStorage.read(
+          (await secureStorage.readAllWithPrefix(
             WebDavSyncConfigRepository.passwordSecretKey,
-          ),
-          'original-secret',
+          )).values,
+          ['original-secret'],
         );
       }
       await repo.save(const WebDavSyncConfig());
       expect((await repo.load()).baseUrl, isEmpty);
       expect(
-        await secureStorage.read(WebDavSyncConfigRepository.passwordSecretKey),
-        isNull,
+        await secureStorage.readAllWithPrefix(
+          WebDavSyncConfigRepository.passwordSecretKey,
+        ),
+        isEmpty,
       );
     });
 
@@ -342,10 +742,18 @@ void main() {
           isNot(contains('super-secret-webdav-password')),
         );
 
-        final secretInVault = await secureStorage.read(
+        final payload = jsonDecode(rawRow.payloadJson) as Map;
+        final key = payload['credentialKey'] as String;
+        expect(rawRow.schemaVersion, 2);
+        expect(payload['enabled'], isNull);
+        expect(
+          key,
+          startsWith('${WebDavSyncConfigRepository.passwordSecretKey}_v2_'),
+        );
+        final secrets = await secureStorage.readAllWithPrefix(
           WebDavSyncConfigRepository.passwordSecretKey,
         );
-        expect(secretInVault, 'super-secret-webdav-password');
+        expect(secrets, {key: 'super-secret-webdav-password'});
 
         final loaded = await repo.load();
         expect(loaded.enabled, isTrue);

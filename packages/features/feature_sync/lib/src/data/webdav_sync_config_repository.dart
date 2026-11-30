@@ -1,14 +1,56 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 import 'sync_models.dart';
 
-/// WebDAV 多设备同步配置持久化仓储。
-///
-/// 严格执行凭据隔离铁律：
-/// - 服务器地址、远端目录、用户名、自动同步开关与勾选切片存入 `ScopedPrefsStore`
-///   （命名空间 `sync_webdav`，同步策略 `SyncPolicy.deviceLocal`）；
-/// - WebDAV 登录密码仅读写自 `SecureStoragePort`，绝不落入数据库与导出归档。
+/// 安全存储读取失败，区别于凭据确实不存在；原异常仅供本机故障处理。
+final class WebDavCredentialReadException implements Exception {
+  /// 保留原始异常，禁止将其内容输出至界面或诊断。
+  const WebDavCredentialReadException(this.cause);
+
+  /// 底层安全存储异常。
+  final Object cause;
+
+  /// 不含底层异常文本或凭据的用户提示。
+  static const message = '无法读取 WebDAV 安全存储，请重试';
+
+  @override
+  String toString() => message;
+}
+
+/// 保存失败或提交后的旧凭据清理失败；不暴露底层异常内容。
+final class WebDavConfigSaveException implements Exception {
+  /// 创建配置写入异常，保留故障原因及是否必须重新读取生效配置。
+  const WebDavConfigSaveException(
+    this.message,
+    this.cause, {
+    this.requiresReload = false,
+  });
+
+  /// 安全的用户提示。
+  final String message;
+
+  /// 原始异常仅供本机故障分类。
+  final Object cause;
+
+  /// 提交结果未确认或已切换版本，控制器不得继续使用旧配置。
+  final bool requiresReload;
+
+  @override
+  String toString() => message;
+}
+
+typedef _StoredWebDavConfig = ({
+  WebDavSyncConfig config,
+  String? credentialKey,
+  String? retiredKey,
+});
+
+/// WebDAV 配置与密码采用不可变凭据版本：先写入独立安全存储槽，
+/// 再原子提交非敏感配置和引用。旧密码不会与新服务器地址组合。
 final class WebDavSyncConfigRepository {
   /// 创建 WebDAV 同步配置仓储。
   const WebDavSyncConfigRepository({
@@ -16,38 +58,145 @@ final class WebDavSyncConfigRepository {
     required this._secureStorage,
   });
 
-  /// 非敏感同步配置在 `ScopedPrefsStore` 中的固定命名空间。
+  /// 非敏感同步配置在 ScopedPrefsStore 中的固定命名空间。
   static const String prefsNamespace = 'sync_webdav';
 
-  /// WebDAV 密码在 `SecureStoragePort` 中的唯一存储键。
+  /// 旧版固定凭据键，仅用于读取与迁移历史配置。
   static const String passwordSecretKey = 'konata_sync_webdav_password_secret';
+
+  static const _versionPrefix = '${passwordSecretKey}_v2_';
+  static final _versionKeyPattern = RegExp('^$_versionPrefix[0-9a-f]{32}\$');
 
   final ScopedPrefsStore _scopedPrefs;
   final SecureStoragePort _secureStorage;
 
-  /// `sync_webdav` 强类型配置切片定义（始终标记为 `deviceLocal` 隔离跨端覆写）。
-  static const TypedPrefsSlice<WebDavSyncConfig> prefsSlice =
-      TypedPrefsSlice<WebDavSyncConfig>(
-        namespace: prefsNamespace,
-        schemaVersion: 1,
-        syncPolicy: SyncPolicy.deviceLocal,
-        defaultValue: WebDavSyncConfig(),
-        encode: _encodeNonSecretPrefs,
-        decode: _decodeNonSecretPrefs,
-      );
+  // 同一宿主内的配置读取、发布及清理串行，避免清理仍被读取的旧版本。
+  static Future<void>? _tail;
 
-  /// 读取当前设备的完整 WebDAV 配置（含自安全存储读取的密码）。
-  Future<WebDavSyncConfig> load() async {
-    final prefsConfig = _scopedPrefs.read(prefsSlice);
-    final password = await _readPasswordSafely();
-    return prefsConfig.copyWith(password: password);
+  static Future<T> _serialize<T>(Future<T> Function() action) {
+    final result = _tail?.then((_) => action()) ?? Future<T>.sync(action);
+    // 调用方持有原始结果及异常；队列只等待上一操作结束。
+    final tail = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    _tail = tail;
+    unawaited(
+      tail.then((_) {
+        if (identical(_tail, tail)) _tail = null;
+      }),
+    );
+    return result;
   }
 
-  /// 保存 WebDAV 配置（非敏感项写 `ScopedPrefsStore`，密码仅写 `SecureStoragePort`）。
-  Future<void> save(
-    WebDavSyncConfig config, {
-    String sourceDeviceId = '',
-  }) async {
+  static const _prefsSlice = TypedPrefsSlice<_StoredWebDavConfig>(
+    namespace: prefsNamespace,
+    schemaVersion: 2,
+    syncPolicy: SyncPolicy.deviceLocal,
+    defaultValue: (
+      config: WebDavSyncConfig(),
+      credentialKey: null,
+      retiredKey: null,
+    ),
+    encode: _encodeStored,
+    decode: _decodeStored,
+  );
+
+  static Map<String, Object?> _encodeStored(_StoredWebDavConfig stored) => {
+    // 旧客户端不能把新版本引用解释成空密码并自动同步。
+    'config': _encodeNonSecretPrefs(stored.config),
+    'credentialKey': stored.credentialKey,
+    'retiredKey': stored.retiredKey,
+  };
+
+  static _StoredWebDavConfig _decodeStored(
+    Map<String, Object?> json,
+    int schema,
+  ) {
+    if (schema == 1) {
+      return (
+        config: _decodeNonSecretPrefs(json, schema),
+        credentialKey: passwordSecretKey,
+        retiredKey: null,
+      );
+    }
+    if (schema != 2) throw const FormatException('不支持的 WebDAV 配置版本');
+    final key = json['credentialKey'] as String?;
+    final retired = json['retiredKey'] as String?;
+    if (!json.containsKey('credentialKey') ||
+        (key != null && !_versionKeyPattern.hasMatch(key)) ||
+        (retired != null &&
+            (retired == key ||
+                (retired != passwordSecretKey &&
+                    !_versionKeyPattern.hasMatch(retired))))) {
+      throw const FormatException('无效的 WebDAV 凭据版本引用');
+    }
+    return (
+      config: _decodeNonSecretPrefs(
+        Map<String, Object?>.from(json['config'] as Map),
+        schema,
+      ),
+      credentialKey: key,
+      retiredKey: retired,
+    );
+  }
+
+  _StoredWebDavConfig _readStored() => _scopedPrefs.readStrict(_prefsSlice);
+
+  Future<String?> _readCredential(String key) async {
+    try {
+      return await _secureStorage.read(key);
+    } catch (error, stack) {
+      Error.throwWithStackTrace(WebDavCredentialReadException(error), stack);
+    }
+  }
+
+  Future<String> _activePassword(_StoredWebDavConfig stored) async {
+    final key = stored.credentialKey;
+    if (key == null) return '';
+    final password = await _readCredential(key);
+    if (key == passwordSecretKey) {
+      if (_readStored().credentialKey != key) {
+        throw WebDavCredentialReadException(StateError('凭据版本已切换'));
+      }
+      return password ?? '';
+    }
+    if (password == null || password.isEmpty) {
+      throw WebDavCredentialReadException(StateError('生效凭据版本缺失'));
+    }
+    return password;
+  }
+
+  Future<void> _cleanRetired(String? key) async {
+    if (key == null) return;
+    try {
+      try {
+        if (await _readCredential(key) == null) return;
+      } on WebDavCredentialReadException {
+        // 已提交配置明确不再引用此槽；即使旧密文不可读也可以清理。
+      }
+      await _secureStorage.delete(key);
+    } catch (error, stack) {
+      Error.throwWithStackTrace(
+        WebDavConfigSaveException(
+          'WebDAV 旧凭据清理失败，请重新读取配置',
+          error,
+          requiresReload: true,
+        ),
+        stack,
+      );
+    }
+  }
+
+  /// 读取已提交配置；旧凭据清理中断时允许显式重试。
+  Future<WebDavSyncConfig> load() => _serialize(() async {
+    final stored = _readStored();
+    await _cleanRetired(stored.retiredKey);
+    final password = await _activePassword(stored);
+    return stored.config.copyWith(password: password);
+  });
+
+  static WebDavSyncConfig _normalize(WebDavSyncConfig config) {
     final normalized = config.copyWith(
       baseUrl: config.baseUrl.trim(),
       remoteDir: config.normalizedRemoteDir,
@@ -63,25 +212,132 @@ final class WebDavSyncConfigRepository {
     if (normalized.validatedRemoteSegments == null) {
       throw const FormatException('同步目录包含无效路径片段');
     }
-    _scopedPrefs.write(
-      prefsSlice,
-      normalized.copyWith(password: ''),
-      sourceDeviceId: sourceDeviceId,
-    );
-
-    final pwd = normalized.password;
-    if (pwd.isEmpty) {
-      await _secureStorage.delete(passwordSecretKey);
-    } else {
-      await _secureStorage.write(passwordSecretKey, pwd);
-    }
+    return normalized;
   }
 
-  Future<String> _readPasswordSafely() async {
+  /// 普通保存必须成功读取现有生效凭据，不得隐式覆盖损坏密码。
+  Future<void> save(WebDavSyncConfig config, {String sourceDeviceId = ''}) =>
+      _serialize(() async {
+        final normalized = _normalize(config);
+        final previous = _readStored();
+        await _cleanRetired(previous.retiredKey);
+        final previousPassword = await _activePassword(previous);
+        await _publish(
+          normalized,
+          previous,
+          previousPassword: previousPassword,
+          sourceDeviceId: sourceDeviceId,
+        );
+      });
+
+  /// 仅在当前生效凭据确实不可读时接受用户明确恢复意图。
+  /// 保留原非敏感配置；留空只有明确清除时才允许，不能通过此入口覆盖健康密码。
+  Future<void> recoverPassword(
+    String password, {
+    required bool clearPassword,
+    String sourceDeviceId = '',
+  }) => _serialize(() async {
+    if (clearPassword ? password.isNotEmpty : password.isEmpty) {
+      throw const FormatException('请输入新密码或明确选择清除');
+    }
+    final previous = _readStored();
+    final next = _normalize(previous.config.copyWith(password: password));
+    await _cleanRetired(previous.retiredKey);
     try {
-      return (await _secureStorage.read(passwordSecretKey)) ?? '';
+      await _activePassword(previous);
+    } on WebDavCredentialReadException {
+      await _publish(
+        next,
+        previous,
+        previousPassword: null,
+        sourceDeviceId: sourceDeviceId,
+      );
+      return;
+    }
+    throw const FormatException('已存密码已恢复可读，请重新读取配置');
+  });
+
+  /// 生效配置和凭据引用通过同一配置行发布；暂存写入未确认时不改变旧引用。
+  Future<void> _publish(
+    WebDavSyncConfig normalized,
+    _StoredWebDavConfig previous, {
+    required String? previousPassword,
+    required String sourceDeviceId,
+  }) async {
+    final previousKey = previous.credentialKey;
+    final reuse =
+        previousKey != null &&
+        previousKey != passwordSecretKey &&
+        normalized.password == previousPassword;
+    final nextKey = normalized.password.isEmpty
+        ? null
+        : reuse
+        ? previousKey
+        : _newCredentialKey();
+    final stagedKey = nextKey != previousKey ? nextKey : null;
+    if (stagedKey != null) {
+      try {
+        await _secureStorage.write(stagedKey, normalized.password);
+        if (await _readCredential(stagedKey) != normalized.password) {
+          throw StateError('暂存凭据未通过读回校验');
+        }
+      } catch (error, stack) {
+        final cleaned = await _discardStage(stagedKey);
+        Error.throwWithStackTrace(
+          WebDavConfigSaveException(
+            cleaned ? 'WebDAV 凭据保存失败，原配置未改变' : 'WebDAV 凭据保存失败，暂存凭据未能清理',
+            error,
+          ),
+          stack,
+        );
+      }
+    }
+    final retired = previousKey != nextKey ? previousKey : null;
+    try {
+      _scopedPrefs.write(_prefsSlice, (
+        config: normalized.copyWith(password: ''),
+        credentialKey: nextKey,
+        retiredKey: retired,
+      ), sourceDeviceId: sourceDeviceId);
+    } catch (error, stack) {
+      // 提交异常时先确认引用是否仍为旧版本，不删除可能已生效的凭据。
+      var knownOld = false;
+      try {
+        knownOld =
+            _readStored().credentialKey == previousKey && stagedKey != null;
+      } catch (_) {
+        // 无法读取提交结果时保留安全存储中的候选，交由重新读取确定。
+      }
+      final cleaned = knownOld ? await _discardStage(stagedKey!) : false;
+      Error.throwWithStackTrace(
+        WebDavConfigSaveException(
+          cleaned ? 'WebDAV 配置保存失败，原配置未改变' : 'WebDAV 配置提交结果需重新确认，请重新读取配置',
+          error,
+          requiresReload: !cleaned,
+        ),
+        stack,
+      );
+    }
+    // 此时新配置已生效；旧引用仍保存在同一行，重启可继续清理。
+    await _cleanRetired(retired);
+  }
+
+  static String _newCredentialKey() {
+    final random = Random.secure();
+    final id = List.generate(
+      16,
+      (_) => random.nextInt(256),
+    ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '$_versionPrefix$id';
+  }
+
+  Future<bool> _discardStage(String key) async {
+    try {
+      await _secureStorage.delete(key);
+      return true;
     } catch (_) {
-      return '';
+      // 调用方保留原写入异常，并明确报告暂存清理未确认。
+      return false;
     }
   }
 

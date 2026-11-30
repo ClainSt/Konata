@@ -7,22 +7,28 @@ import 'package:konata_contracts/konata_contracts.dart';
 /// 仅消费系统授权树的只读网关。大文件不落地，原生范围读取按有界块传输。
 final class AndroidDocumentTreeGateway
     implements MediaSourceGateway, FileValidatorProbeGateway {
-  AndroidDocumentTreeGateway._(this._session, this._channel);
+  AndroidDocumentTreeGateway._(
+    this._session,
+    this._channel,
+    this._diagnosticLog,
+  );
 
   static const _defaultChannel = MethodChannel('konata/document_tree');
   static const _chunkBytes = 512 * 1024;
   final int _session;
   final MethodChannel _channel;
+  final DiagnosticLogPort? _diagnosticLog;
   bool _closed = false;
 
   static Future<AndroidDocumentTreeGateway> open(
     Uri tree, {
     MethodChannel channel = _defaultChannel,
+    DiagnosticLogPort? diagnosticLog,
   }) async {
     final id = await _invoke<int>(channel, 'openRoot', {
       'tree': tree.toString(),
     });
-    return AndroidDocumentTreeGateway._(id, channel);
+    return AndroidDocumentTreeGateway._(id, channel, diagnosticLog);
   }
 
   static Future<T> _invoke<T>(
@@ -134,6 +140,7 @@ final class AndroidDocumentTreeGateway
     // 已借出的惰性流可能在预取取消阶段才订阅；撤销会话后不得再打开句柄。
     if (_closed) return;
     int? handle;
+    var readFailed = false;
     try {
       final opened = await _call<Map<Object?, Object?>>('openFile', {
         'path': path,
@@ -158,11 +165,34 @@ final class AndroidDocumentTreeGateway
         yield bytes;
       }
     } catch (_) {
+      readFailed = true;
       // 会话已撤销的在途原生请求不再交付数据；活跃会话的真实故障仍向上游传播。
       if (!_closed) rethrow;
     } finally {
       if (!_closed && handle != null) {
-        await _call<void>('closeFile', {'handle': handle});
+        try {
+          await _call<void>('closeFile', {'handle': handle});
+        } catch (error) {
+          // 原生异常可能包含系统路径或授权内容，仅记录故障分类。
+          try {
+            _diagnosticLog?.logEvent(
+              subsystem: DiagnosticSubsystem.source,
+              code: 'DOCUMENT_TREE_FILE_RELEASE_FAILED',
+              message: '授权目录文件句柄释放失败',
+              severity: DiagnosticSeverity.warn,
+              source: 'AndroidDocumentTreeGateway',
+              context: {
+                'errorType': error.runtimeType.toString(),
+                if (error is SourceAccessException) 'kind': error.kind.name,
+                'readFailed': readFailed,
+              },
+            );
+          } catch (_) {
+            // 诊断记录失败不能覆盖主故障。
+          }
+          // 读取成功时仍需报告释放故障；读取失败时保留原异常和堆栈。
+          if (!readFailed && !_closed) rethrow;
+        }
       }
     }
   }

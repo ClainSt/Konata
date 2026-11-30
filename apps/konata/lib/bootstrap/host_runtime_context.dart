@@ -538,7 +538,10 @@ final class KonataBootstrapContext {
         webDavPool: webDavPool,
         documentTreeGatewayBuilder: platform == KonataPlatform.windows
             ? null
-            : AndroidDocumentTreeGateway.open,
+            : (tree) => AndroidDocumentTreeGateway.open(
+                tree,
+                diagnosticLog: diagnosticLog,
+              ),
         cloudDriveProviders: [cloudDriveSessions.contribution],
       );
       final streamBridge = LocalStreamBridge(storageRoot: storageRoot);

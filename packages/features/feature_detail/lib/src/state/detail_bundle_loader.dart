@@ -200,6 +200,9 @@ abstract final class DetailBundleLoader {
       }
     }
 
+    // CUE 清单仅用于文件管理与分轨解析，不作为可见 CD 音轨。
+    // 统一过滤自身及系列共享资源，分类计数、抽屉和完整列表共用该投影。
+    cdList.removeWhere((v) => KonataMediaExtensions.isCueSheetFile(v.fileName));
     cdList.sort((a, b) {
       final aOwn = a.workId == work.id;
       final bOwn = b.workId == work.id;

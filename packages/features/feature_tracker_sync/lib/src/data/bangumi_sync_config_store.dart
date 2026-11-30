@@ -3,6 +3,16 @@ import 'package:konata_storage/konata_storage.dart';
 
 import 'bangumi_sync_models.dart';
 
+/// 本机凭据读取故障不同于令牌缺失或服务端鉴权失败。
+final class BangumiLocalCredentialUnavailable implements Exception {
+  const BangumiLocalCredentialUnavailable();
+
+  static const message = '无法读取本机 Bangumi PAT，请重新读取或绑定有效令牌';
+
+  @override
+  String toString() => message;
+}
+
 /// Bangumi 同步偏好与安全凭据仓库（状态与数据层保持零 Riverpod）。
 ///
 /// 非敏感开关与账号展示信息保存在 `ScopedPrefsStore`，PAT 密钥严格只存于 `SecureStoragePort`。
@@ -53,7 +63,16 @@ final class BangumiSyncConfigStore {
 
   /// 从安全凭据存储读取 PAT（去除首尾空白）。
   Future<String?> readToken() async {
-    final raw = await _secureStorage.read(patStorageKey);
+    final String? raw;
+    try {
+      raw = await _secureStorage.read(patStorageKey);
+    } catch (_, stack) {
+      // 原始存储异常可能包含令牌，业务层仅接收安全的本机故障类型。
+      Error.throwWithStackTrace(
+        const BangumiLocalCredentialUnavailable(),
+        stack,
+      );
+    }
     final trimmed = raw?.trim();
     if (trimmed == null || trimmed.isEmpty) {
       return null;
@@ -109,10 +128,6 @@ final class BangumiSyncConfigStore {
       return;
     }
     final sanitized = DiagnosticTextSanitizer.redactSecrets(authError.trim());
-    _syncMetaDao.put(
-      authErrorMetaKey,
-      sanitized,
-      updatedAtMs: updatedAtMs,
-    );
+    _syncMetaDao.put(authErrorMetaKey, sanitized, updatedAtMs: updatedAtMs);
   }
 }

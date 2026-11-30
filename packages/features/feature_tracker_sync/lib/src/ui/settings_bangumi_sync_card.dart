@@ -286,7 +286,14 @@ class _SettingsBangumiSyncCardState
                     compact: true,
                     onPressed: _openTokenHelpPage,
                   ),
-                  if (coordinator.hasToken)
+                  if (coordinator.localCredentialUnavailable)
+                    KonataPillButton.ghost(
+                      label: '重新读取 PAT',
+                      compact: true,
+                      onPressed: isBusy ? null : coordinator.reload,
+                    ),
+                  if (coordinator.hasToken ||
+                      coordinator.localCredentialUnavailable)
                     KonataPillButton.ghost(
                       label: '解绑 PAT',
                       icon: Icons.link_off_rounded,

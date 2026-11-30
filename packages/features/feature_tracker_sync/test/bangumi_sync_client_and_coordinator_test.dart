@@ -220,6 +220,29 @@ http.Response _jsonResponse(Object payload, {int statusCode = 200}) {
   );
 }
 
+final class _FaultingTrackerVault implements SecureStoragePort {
+  String? token = 'fixture-existing-pat';
+  bool unreadable = true;
+  int mutations = 0;
+  @override
+  Future<String?> read(String key) async {
+    if (unreadable) throw StateError('synthetic-sensitive-pat-error');
+    return token;
+  }
+
+  @override
+  Future<void> write(String key, String? value) async {
+    mutations++;
+    unreadable = false;
+    token = value;
+  }
+
+  @override
+  Future<void> delete(String key) => write(key, null);
+  @override
+  Future<Map<String, String>> readAllWithPrefix(String prefix) async => {};
+}
+
 void main() {
   late KonataDatabaseBundle db;
   late InMemorySecureStorage secureStorage;
@@ -280,18 +303,97 @@ void main() {
     await db.close();
   });
 
+  test('本地 PAT 不可读时保留完播队列及重试次数，恢复后正常补推', () async {
+    final vault = _FaultingTrackerVault();
+    final store = BangumiSyncConfigStore(
+      scopedPrefs: scopedPrefs,
+      secureStorage: vault,
+      syncMetaDao: db.userState.syncMeta,
+    );
+    await store.saveConfig(
+      const BangumiSyncConfig(enabled: true, autoSyncOnEpisodeComplete: true),
+    );
+    final requests = <String>[];
+    final http = MockClient((request) async {
+      requests.add(request.url.path);
+      expect(vault.unreadable, isFalse);
+      if (request.url.path == '/v0/users/-/collections/400602') {
+        return _jsonResponse({'type': 3});
+      }
+      if (request.url.path == '/v0/users/-/collections/400602/episodes') {
+        return _jsonResponse({
+          'total': 1,
+          'data': [
+            {
+              'type': 0,
+              'episode': {'id': 1001, 'type': 0, 'sort': 1, 'ep': 1},
+            },
+          ],
+        });
+      }
+      if (request.url.path == '/v0/users/-/collections/-/episodes/1001') {
+        return _jsonResponse({}, statusCode: 204);
+      }
+      return _jsonResponse({}, statusCode: 404);
+    });
+    final client = BangumiSyncClient(httpClient: http, diagnosticLog: log);
+    addTearDown(client.close);
+    final coordinator = TrackerSyncCoordinator(
+      databases: db,
+      domainEventBus: eventBus,
+      diagnosticLog: log,
+      configStore: store,
+      client: client,
+    );
+    addTearDown(coordinator.dispose);
+    await coordinator.reload();
+    expect(coordinator.hasToken, isFalse);
+    expect(coordinator.authErrorMessage, contains('本机'));
+    expect(store.readAuthState().authInvalid, isFalse);
+    eventBus.publish(
+      const EpisodeCompletionChangedEvent(
+        workId: WorkId.trusted('work_1'),
+        episodeId: EpisodeId.trusted('ep_1'),
+        completed: true,
+        occurredAtMs: 123,
+      ),
+    );
+    await coordinator.waitForIdle();
+    expect(coordinator.pendingCount, 1);
+    final queued = coordinator.pendingBangumiItems.single;
+    expect(queued.retryCount, 0);
+    expect(queued.nextRetryAtMs, 0);
+    expect(await coordinator.flushDueQueue(includeBackoffScheduled: true), 0);
+    expect(coordinator.pendingBangumiItems.single.retryCount, 0);
+    final single = await coordinator.syncWork(const WorkId.trusted('work_1'));
+    expect(single.errorMessage, contains('本机'));
+    final all = await coordinator.syncAllLibraryWorks();
+    expect(all.errorMessages.join(' '), contains('本机'));
+    expect(requests, isEmpty);
+    expect(vault.mutations, 0);
+    expect(
+      log.capturedMessages.join(' '),
+      isNot(contains('synthetic-sensitive-pat-error')),
+    );
+    vault.unreadable = false;
+    await coordinator.reload();
+    expect(coordinator.hasToken, isTrue);
+    expect(coordinator.authInvalid, isFalse);
+    expect(await coordinator.flushDueQueue(includeBackoffScheduled: true), 1);
+    expect(coordinator.pendingCount, 0);
+    expect(requests, isNotEmpty);
+    expect(vault.mutations, 0);
+  });
+
   test('客户端仅直连官方域名且异常和日志绝不泄漏 PAT 明文', () async {
     const secretPat = 'bgm_pat_super_secret_token_987654';
     final requests = <Uri>[];
     final mockHttp = MockClient((request) async {
       requests.add(request.url);
       if (request.url.path == '/v0/me') {
-        return _jsonResponse(
-          <String, Object?>{
-            'description': 'gateway error with Bearer $secretPat echoed back',
-          },
-          statusCode: 502,
-        );
+        return _jsonResponse(<String, Object?>{
+          'description': 'gateway error with Bearer $secretPat echoed back',
+        }, statusCode: 502);
       }
       return _jsonResponse(<String, Object?>{}, statusCode: 404);
     });
@@ -341,11 +443,21 @@ void main() {
           'data': <Map<String, Object?>>[
             <String, Object?>{
               'type': remoteEpisodeStatuses[1001],
-              'episode': <String, Object?>{'id': 1001, 'type': 0, 'sort': 1, 'ep': 1},
+              'episode': <String, Object?>{
+                'id': 1001,
+                'type': 0,
+                'sort': 1,
+                'ep': 1,
+              },
             },
             <String, Object?>{
               'type': remoteEpisodeStatuses[1002],
-              'episode': <String, Object?>{'id': 1002, 'type': 0, 'sort': 2, 'ep': 2},
+              'episode': <String, Object?>{
+                'id': 1002,
+                'type': 0,
+                'sort': 2,
+                'ep': 2,
+              },
             },
           ],
         });
@@ -450,12 +562,16 @@ void main() {
             'nickname': '泉此方',
           });
         }
-        return _jsonResponse(<String, Object?>{'title': 'Unauthorized'}, statusCode: 401);
+        return _jsonResponse(<String, Object?>{
+          'title': 'Unauthorized',
+        }, statusCode: 401);
       }
 
       if (auth == 'Bearer $expiredPat') {
         pushCallsWithExpired.add('${request.method} ${request.url.path}');
-        return _jsonResponse(<String, Object?>{'title': 'Unauthorized'}, statusCode: 401);
+        return _jsonResponse(<String, Object?>{
+          'title': 'Unauthorized',
+        }, statusCode: 401);
       }
 
       if (auth == 'Bearer $freshPat') {
@@ -471,11 +587,21 @@ void main() {
             'data': <Map<String, Object?>>[
               <String, Object?>{
                 'type': 0,
-                'episode': <String, Object?>{'id': 2001, 'type': 0, 'sort': 1, 'ep': 1},
+                'episode': <String, Object?>{
+                  'id': 2001,
+                  'type': 0,
+                  'sort': 1,
+                  'ep': 1,
+                },
               },
               <String, Object?>{
                 'type': 0,
-                'episode': <String, Object?>{'id': 2002, 'type': 0, 'sort': 2, 'ep': 2},
+                'episode': <String, Object?>{
+                  'id': 2002,
+                  'type': 0,
+                  'sort': 2,
+                  'ep': 2,
+                },
               },
             ],
           });
@@ -549,7 +675,10 @@ void main() {
     final recovered = await coordinator.flushDueQueue();
     expect(recovered, equals(2));
     expect(coordinator.pendingCount, equals(0));
-    expect(pushCallsWithFresh.where((call) => call.startsWith('PUT')).length, equals(2));
+    expect(
+      pushCallsWithFresh.where((call) => call.startsWith('PUT')).length,
+      equals(2),
+    );
   });
 
   test('支持多追番提供者扩展挂载与清单绑定', () async {
@@ -572,7 +701,12 @@ void main() {
           'data': <Map<String, Object?>>[
             <String, Object?>{
               'type': 0,
-              'episode': <String, Object?>{'id': 3001, 'type': 0, 'sort': 1, 'ep': 1},
+              'episode': <String, Object?>{
+                'id': 3001,
+                'type': 0,
+                'sort': 1,
+                'ep': 1,
+              },
             },
           ],
         });
@@ -607,10 +741,15 @@ void main() {
 
     final coordinator = container.read(trackerSyncCoordinatorProvider);
     expect(featureTrackerSyncManifest.id, equals('feature_tracker_sync'));
-    expect(featureTrackerSyncManifest.dataProviders.single.id, equals('bangumi'));
     expect(
-      await featureTrackerSyncManifest.dataProviders.single
-          .let((d) => (d as ProgressTrackerProviderContribution).provider.isConfigured()),
+      featureTrackerSyncManifest.dataProviders.single.id,
+      equals('bangumi'),
+    );
+    expect(
+      await featureTrackerSyncManifest.dataProviders.single.let(
+        (d) =>
+            (d as ProgressTrackerProviderContribution).provider.isConfigured(),
+      ),
       isTrue,
     );
 

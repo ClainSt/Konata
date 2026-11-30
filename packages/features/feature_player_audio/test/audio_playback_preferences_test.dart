@@ -31,12 +31,40 @@ void main() {
     expect(defaults.replayGainMode, AudioReplayGainMode.none);
     expect(defaults.replayGainPreampDb, 0.0);
     expect(defaults.audioResamplerPrecision, 28);
-    expect(defaults.foobarBeefwebPort, 8880);
+    expect(defaults.foobarBeefwebPort, FoobarBeefwebConfig.defaultPort);
+    expect(
+      const AudioPlaybackPrefsData().foobarBeefwebPort,
+      FoobarBeefwebConfig.defaultPort,
+    );
     expect(defaults.audioFloatingMiniEnabled, isTrue);
     expect(
       defaults.preferredAudioEngine,
       PreferredPlaybackEngine.builtinLibmpv,
     );
+  });
+
+  test('Beefweb 缺失及无效类型回退到协议默认端口，保留显式端口与边界', () {
+    for (final (payload, expected) in <(Map<String, Object?>, int)>[
+      ({}, FoobarBeefwebConfig.defaultPort),
+      ({'foobarBeefwebPort': 'invalid'}, FoobarBeefwebConfig.defaultPort),
+      ({'foobarBeefwebPort': 9090}, 9090),
+      ({'foobarBeefwebPort': 0}, 1),
+      ({'foobarBeefwebPort': 65536}, 65535),
+    ]) {
+      db.userState.scopedPrefs.upsert(
+        ScopedPrefRecord(
+          namespace: AudioPlaybackPreferences.namespace,
+          schemaVersion: 1,
+          syncPolicy: SyncPolicy.portable,
+          payloadJson: jsonEncode(payload),
+          updatedAtMs: 1,
+        ),
+      );
+      expect(
+        AudioPlaybackPreferences(store: store).read().foobarBeefwebPort,
+        expected,
+      );
+    }
   });
 
   test('旧版独立随机开关迁移到唯一播放模式并在下次写入移除旧键', () async {

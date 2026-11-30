@@ -51,7 +51,7 @@ class AudioPlaybackPrefsData {
     this.bitstreamPassthrough = false,
     this.androidBitPerfectUsb = false,
     this.audioFloatingMiniEnabled = true,
-    this.foobarBeefwebPort = 8880,
+    this.foobarBeefwebPort = FoobarBeefwebConfig.defaultPort,
     this.skipFoobarBeefwebPrompt = false,
     this.preferredRelayTargetId,
   });
@@ -298,7 +298,7 @@ final TypedPrefsSlice<AudioPlaybackPrefsData> audioPlaybackPrefsSlice =
               : true,
           foobarBeefwebPort: rawPort is num
               ? rawPort.toInt().clamp(1, 65535)
-              : 8880,
+              : FoobarBeefwebConfig.defaultPort,
           skipFoobarBeefwebPrompt: json['skipFoobarBeefwebPrompt'] == true,
           preferredRelayTargetId:
               rawRelayTarget is String && rawRelayTarget.isNotEmpty

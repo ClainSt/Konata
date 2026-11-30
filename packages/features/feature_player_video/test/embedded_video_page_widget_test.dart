@@ -606,6 +606,10 @@ void main() {
       );
       await tester.ensureVisible(portField);
       expect(
+        tester.widget<KonataSoftTextField>(portField).hintText,
+        FoobarBeefwebConfig.defaultPort.toString(),
+      );
+      expect(
         find.descendant(of: portField, matching: find.text('9090')),
         findsOneWidget,
       );

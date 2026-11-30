@@ -447,7 +447,7 @@ class _SettingsExternalToolsPanelState
                             'settings_foobar_beefweb_port_field',
                           ),
                           controller: _beefwebPortController,
-                          hintText: '8880',
+                          hintText: FoobarBeefwebConfig.defaultPort.toString(),
                           prefixIcon: Icons.lan_outlined,
                           height: 38,
                           keyboardType: TextInputType.number,

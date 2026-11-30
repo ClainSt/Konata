@@ -484,23 +484,55 @@ GROUP BY mv.${MediaVariantsSchema.colSourceId};
         passwordOverride: passwordOverride,
         clearPassword: clearPassword,
       );
+      SourceTestResult result;
+      ({Object error, StackTrace stack})? probeError;
       try {
         final failure = await gateway.testConnection().timeout(
           const Duration(seconds: 12),
         );
-        if (failure == null || failure.trim().isEmpty) {
-          return const SourceTestResult(
-            success: true,
-            message: '连接成功，可正常读取媒体源目录',
-          );
-        }
-        return SourceTestResult(
-          success: false,
-          message: DiagnosticTextSanitizer.redactSecrets(failure),
-        );
-      } finally {
-        await gateway.close();
+        result = failure == null || failure.trim().isEmpty
+            ? const SourceTestResult(success: true, message: '连接成功，可正常读取媒体源目录')
+            : SourceTestResult(
+                success: false,
+                message: DiagnosticTextSanitizer.redactSecrets(failure),
+              );
+      } catch (error, stack) {
+        final safeError = DiagnosticTextSanitizer.redactSecrets('$error');
+        result = SourceTestResult(success: false, message: '连接失败：$safeError');
+        probeError = (error: error, stack: stack);
       }
+      // 探测结果与释放结果分别报告，不允许清理异常覆盖实际连接原因。
+      ({Object error, StackTrace stack})? releaseError;
+      try {
+        await gateway.close();
+      } catch (error, stack) {
+        releaseError = (error: error, stack: stack);
+        result = SourceTestResult(
+          success: false,
+          message: '${result.message}；释放测试连接失败，请重试',
+        );
+      }
+      if (probeError != null) {
+        diagnosticLog?.logError(
+          subsystem: DiagnosticSubsystem.source,
+          code: 'source_probe_failed',
+          message: '媒体源连通性探测失败',
+          error: probeError.error,
+          stackTrace: probeError.stack,
+          source: 'SourcesController.testConnection',
+        );
+      }
+      if (releaseError != null) {
+        diagnosticLog?.logError(
+          subsystem: DiagnosticSubsystem.source,
+          code: 'source_probe_release_failed',
+          message: '释放连通性测试网关失败',
+          error: releaseError.error,
+          stackTrace: releaseError.stack,
+          source: 'SourcesController.testConnection',
+        );
+      }
+      return result;
     } catch (error) {
       final safeError = DiagnosticTextSanitizer.redactSecrets('$error');
       return SourceTestResult(success: false, message: '连接失败：$safeError');
@@ -602,7 +634,10 @@ GROUP BY mv.${MediaVariantsSchema.colSourceId};
           severity: DiagnosticSeverity.warn,
           source: 'SourcesController.deleteSource',
           // 不记录安全存储异常原文、凭据或媒体路径。
-          context: {'step': step.name, 'errorType': error.runtimeType.toString()},
+          context: {
+            'step': step.name,
+            'errorType': error.runtimeType.toString(),
+          },
         );
       }
     }

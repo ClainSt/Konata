@@ -11,10 +11,14 @@ import 'package:konata_storage/konata_storage.dart';
 class _FakeGateway implements MediaSourceGateway {
   _FakeGateway({
     this.testConnectionError,
+    this.probeException,
+    this.closeError,
     this.entries = const <RemoteEntry>[],
   });
 
   final String? testConnectionError;
+  final Object? probeException;
+  final Object? closeError;
   final List<RemoteEntry> entries;
   int listCalls = 0;
   int closeCalls = 0;
@@ -22,6 +26,7 @@ class _FakeGateway implements MediaSourceGateway {
   @override
   Future<void> close() async {
     closeCalls++;
+    if (closeError != null) throw closeError!;
   }
 
   @override
@@ -37,7 +42,10 @@ class _FakeGateway implements MediaSourceGateway {
   }) async => null;
 
   @override
-  Future<String?> testConnection() async => testConnectionError;
+  Future<String?> testConnection() async {
+    if (probeException != null) throw probeException!;
+    return testConnectionError;
+  }
 }
 
 class _FakeGatewayFactory implements MediaSourceGatewayFactoryPort {
@@ -407,6 +415,46 @@ void main() {
       );
       expect(a.source?.label, label);
       expect(b.source?.label, '${label}2');
+    }
+  });
+
+  test('连通性测试保留探测失败原因，独立报告释放失败', () async {
+    for (final gateway in [
+      _FakeGateway(
+        testConnectionError: '认证被拒绝 password=mySecret123',
+        closeError: StateError('释放失败 password=cleanupSecret'),
+      ),
+      _FakeGateway(
+        probeException: StateError('认证被拒绝 password=mySecret123'),
+        closeError: StateError('释放失败 password=cleanupSecret'),
+      ),
+      _FakeGateway(closeError: StateError('释放失败 password=cleanupSecret')),
+    ]) {
+      final controller = SourcesController(
+        databases: db,
+        credentialStore: credentialStore,
+        eventBus: eventBus,
+        gatewayFactory: _FakeGatewayFactory((_, _, _) => gateway),
+      );
+      try {
+        final result = await controller.testConnection(
+          kind: MediaSourceKind.webdav,
+          location: 'https://dav.example.com/anime',
+        );
+        expect(result.success, isFalse);
+        expect(result.message, contains('释放'));
+        if (gateway.testConnectionError != null ||
+            gateway.probeException != null) {
+          expect(result.message, contains('认证被拒绝'));
+        } else {
+          expect(result.message, contains('连接成功'));
+        }
+        expect(result.message, isNot(contains('mySecret123')));
+        expect(result.message, isNot(contains('cleanupSecret')));
+        expect(gateway.closeCalls, 1);
+      } finally {
+        controller.dispose();
+      }
     }
   });
 

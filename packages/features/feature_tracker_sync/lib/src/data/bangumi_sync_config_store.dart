@@ -1,6 +1,8 @@
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
+import 'bangumi_oauth_client.dart';
+import 'bangumi_oauth_session_store.dart';
 import 'bangumi_sync_models.dart';
 
 /// Bangumi 同步偏好与安全凭据仓库（状态与数据层保持零 Riverpod）。
@@ -12,7 +14,16 @@ final class BangumiSyncConfigStore {
     required this._scopedPrefs,
     required this._secureStorage,
     required this._syncMetaDao,
-  });
+    this.oauthSession,
+    Future<String> Function()? loadClientSecret,
+  }) : _loadClientSecret = loadClientSecret {
+    if ((oauthSession == null) != (loadClientSecret == null)) {
+      throw ArgumentError('Bangumi 网页授权依赖必须同时配置');
+    }
+  }
+
+  final BangumiOAuthSessionStore? oauthSession;
+  final Future<String> Function()? _loadClientSecret;
 
   /// `SecureStoragePort` 中保存 Bangumi PAT 的唯一键名。
   static const String patStorageKey = 'feature_tracker_sync.bangumi.pat';
@@ -51,8 +62,34 @@ final class BangumiSyncConfigStore {
   /// 响应式监听非敏感同步配置变化。
   Stream<BangumiSyncConfig> watchConfig() => _scopedPrefs.watch(configSlice);
 
-  /// 从安全凭据存储读取 PAT（去除首尾空白）。
+  /// 已生效的网页授权优先；仅在不存在网页会话时兼容旧 PAT。
   Future<String?> readToken() async {
+    final session = oauthSession;
+    if (session != null) {
+      try {
+        final token = await session.accessToken(
+          loadClientSecret: _loadClientSecret!,
+        );
+        if (token != null) return token;
+      } on BangumiOAuthException catch (error) {
+        if (!error.retryable) {
+          throw BangumiAuthException(
+            statusCode: error.statusCode ?? 401,
+            message: 'Bangumi 网页授权需要重新登录或检查应用配置',
+          );
+        }
+        throw BangumiApiException(
+          statusCode: error.statusCode,
+          message: 'Bangumi 网页授权暂时无法续期',
+          retryable: true,
+        );
+      }
+    }
+    return readLegacyToken();
+  }
+
+  /// 读取旧绑定凭据，供同账号迁移验证使用。
+  Future<String?> readLegacyToken() async {
     final raw = await _secureStorage.read(patStorageKey);
     final trimmed = raw?.trim();
     if (trimmed == null || trimmed.isEmpty) {
@@ -63,8 +100,8 @@ final class BangumiSyncConfigStore {
 
   /// 判断当前是否已配置非空 PAT。
   Future<bool> hasToken() async {
-    final token = await readToken();
-    return token != null && token.isNotEmpty;
+    if (await oauthSession?.hasSession() == true) return true;
+    return await readLegacyToken() != null;
   }
 
   /// 保存或清空 PAT 凭据（只写入 `SecureStoragePort`）。
@@ -74,12 +111,16 @@ final class BangumiSyncConfigStore {
       await deleteToken();
       return;
     }
+    if (await oauthSession?.hasSession() == true) {
+      throw const BangumiOAuthException('请先退出网页授权，再切换至手动绑定');
+    }
     await _secureStorage.write(patStorageKey, trimmed);
   }
 
   /// 删除安全凭据存储中的 PAT，并清理验证资料。
   Future<void> deleteToken() async {
     await _secureStorage.delete(patStorageKey);
+    await oauthSession?.clear();
   }
 
   /// 读取持久化鉴权失效状态及脱敏提示文案。
@@ -109,10 +150,6 @@ final class BangumiSyncConfigStore {
       return;
     }
     final sanitized = DiagnosticTextSanitizer.redactSecrets(authError.trim());
-    _syncMetaDao.put(
-      authErrorMetaKey,
-      sanitized,
-      updatedAtMs: updatedAtMs,
-    );
+    _syncMetaDao.put(authErrorMetaKey, sanitized, updatedAtMs: updatedAtMs);
   }
 }

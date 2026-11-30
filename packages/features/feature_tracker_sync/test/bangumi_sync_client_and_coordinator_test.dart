@@ -286,12 +286,9 @@ void main() {
     final mockHttp = MockClient((request) async {
       requests.add(request.url);
       if (request.url.path == '/v0/me') {
-        return _jsonResponse(
-          <String, Object?>{
-            'description': 'gateway error with Bearer $secretPat echoed back',
-          },
-          statusCode: 502,
-        );
+        return _jsonResponse(<String, Object?>{
+          'description': 'gateway error with Bearer $secretPat echoed back',
+        }, statusCode: 502);
       }
       return _jsonResponse(<String, Object?>{}, statusCode: 404);
     });
@@ -341,11 +338,21 @@ void main() {
           'data': <Map<String, Object?>>[
             <String, Object?>{
               'type': remoteEpisodeStatuses[1001],
-              'episode': <String, Object?>{'id': 1001, 'type': 0, 'sort': 1, 'ep': 1},
+              'episode': <String, Object?>{
+                'id': 1001,
+                'type': 0,
+                'sort': 1,
+                'ep': 1,
+              },
             },
             <String, Object?>{
               'type': remoteEpisodeStatuses[1002],
-              'episode': <String, Object?>{'id': 1002, 'type': 0, 'sort': 2, 'ep': 2},
+              'episode': <String, Object?>{
+                'id': 1002,
+                'type': 0,
+                'sort': 2,
+                'ep': 2,
+              },
             },
           ],
         });
@@ -450,12 +457,16 @@ void main() {
             'nickname': '泉此方',
           });
         }
-        return _jsonResponse(<String, Object?>{'title': 'Unauthorized'}, statusCode: 401);
+        return _jsonResponse(<String, Object?>{
+          'title': 'Unauthorized',
+        }, statusCode: 401);
       }
 
       if (auth == 'Bearer $expiredPat') {
         pushCallsWithExpired.add('${request.method} ${request.url.path}');
-        return _jsonResponse(<String, Object?>{'title': 'Unauthorized'}, statusCode: 401);
+        return _jsonResponse(<String, Object?>{
+          'title': 'Unauthorized',
+        }, statusCode: 401);
       }
 
       if (auth == 'Bearer $freshPat') {
@@ -471,11 +482,21 @@ void main() {
             'data': <Map<String, Object?>>[
               <String, Object?>{
                 'type': 0,
-                'episode': <String, Object?>{'id': 2001, 'type': 0, 'sort': 1, 'ep': 1},
+                'episode': <String, Object?>{
+                  'id': 2001,
+                  'type': 0,
+                  'sort': 1,
+                  'ep': 1,
+                },
               },
               <String, Object?>{
                 'type': 0,
-                'episode': <String, Object?>{'id': 2002, 'type': 0, 'sort': 2, 'ep': 2},
+                'episode': <String, Object?>{
+                  'id': 2002,
+                  'type': 0,
+                  'sort': 2,
+                  'ep': 2,
+                },
               },
             ],
           });
@@ -549,7 +570,142 @@ void main() {
     final recovered = await coordinator.flushDueQueue();
     expect(recovered, equals(2));
     expect(coordinator.pendingCount, equals(0));
-    expect(pushCallsWithFresh.where((call) => call.startsWith('PUT')).length, equals(2));
+    expect(
+      pushCallsWithFresh.where((call) => call.startsWith('PUT')).length,
+      equals(2),
+    );
+  });
+
+  test('网页授权迁移保留旧队列，续期后由同账号完成推送', () async {
+    final now = DateTime.utc(2026, 11, 30);
+    var account = 11;
+    var profileStatus = 200;
+    var refreshStatus = 200;
+    var refreshCalls = 0;
+    final writes = <String>[];
+    final api = BangumiSyncClient(
+      httpClient: MockClient((request) async {
+        final auth = request.headers['authorization'];
+        if (request.url.path == '/v0/me') {
+          return _jsonResponse({
+            'id': auth == 'Bearer old-pat' ? 11 : account,
+            'username': 'tester',
+            'nickname': 'Tester',
+          }, statusCode: profileStatus);
+        }
+        expect(auth, 'Bearer access-renewed');
+        if (request.url.path == '/v0/users/-/collections/400602') {
+          return _jsonResponse({'type': 3});
+        }
+        if (request.url.path == '/v0/users/-/collections/400602/episodes') {
+          return _jsonResponse({
+            'total': 2,
+            'data': [
+              {
+                'type': 0,
+                'episode': {'id': 2001, 'type': 0, 'sort': 1, 'ep': 1},
+              },
+              {
+                'type': 0,
+                'episode': {'id': 2002, 'type': 0, 'sort': 2, 'ep': 2},
+              },
+            ],
+          });
+        }
+        if (request.method == 'PUT') {
+          writes.add(request.url.path);
+          return http.Response('', 204);
+        }
+        return _jsonResponse({}, statusCode: 404);
+      }),
+      diagnosticLog: log,
+    );
+    final oauth = BangumiOAuthClient(
+      clientId: 'test-client',
+      redirectUri: Uri.parse('http://127.0.0.1:18765/bangumi/callback'),
+      clock: () => now,
+      delay: (_) async {},
+      httpClient: MockClient((_) async {
+        refreshCalls++;
+        return _jsonResponse({
+          'access_token': 'access-renewed',
+          'refresh_token': 'refresh-renewed',
+          'expires_in': 3600,
+          'token_type': 'Bearer',
+        }, statusCode: refreshStatus);
+      }),
+    );
+    final session = BangumiOAuthSessionStore(
+      secureStorage: secureStorage,
+      oauthClient: oauth,
+      apiClient: api,
+      clock: () => now,
+    );
+    final config = BangumiSyncConfigStore(
+      scopedPrefs: scopedPrefs,
+      secureStorage: secureStorage,
+      syncMetaDao: db.userState.syncMeta,
+      oauthSession: session,
+      loadClientSecret: () async => 'test-secret',
+    );
+    final coordinator = TrackerSyncCoordinator(
+      databases: db,
+      domainEventBus: eventBus,
+      diagnosticLog: log,
+      configStore: config,
+      client: api,
+      autoFlushOnEvent: false,
+      clock: () => now,
+    );
+    addTearDown(coordinator.dispose);
+    await coordinator.bindAndVerifyToken('old-pat');
+    eventBus.publish(
+      EpisodeCompletionChangedEvent(
+        workId: const WorkId.trusted('work_1'),
+        episodeId: const EpisodeId.trusted('ep_1'),
+        completed: true,
+        occurredAtMs: now.millisecondsSinceEpoch,
+      ),
+    );
+    await coordinator.waitForIdle();
+    expect(coordinator.pendingCount, 1);
+    final pending = BangumiOAuthTokens(
+      accessToken: 'access-pending',
+      refreshToken: 'refresh-pending',
+      expiresAt: now.add(const Duration(seconds: 30)),
+    );
+    await session.stageAuthorization(pending);
+    account = 12;
+    await expectLater(
+      coordinator.confirmOAuthAuthorization(),
+      throwsA(isA<BangumiOAuthException>()),
+    );
+    expect(coordinator.config.verifiedProfile?.id, 11);
+    expect(await config.readToken(), 'old-pat');
+    expect(coordinator.pendingCount, 1);
+    account = 11;
+    await session.stageAuthorization(pending);
+    profileStatus = 502;
+    await expectLater(
+      coordinator.confirmOAuthAuthorization(),
+      throwsA(isA<BangumiApiException>()),
+    );
+    expect(await session.hasPendingAuthorization(), isTrue);
+    expect(coordinator.pendingCount, 1);
+    profileStatus = 200;
+    expect((await coordinator.confirmOAuthAuthorization()).id, 11);
+    refreshStatus = 502;
+    expect(await coordinator.flushDueQueue(), 0);
+    expect(coordinator.pendingCount, 1);
+    expect(coordinator.authInvalid, isFalse);
+    expect(writes, isEmpty);
+    refreshStatus = 200;
+    expect(await coordinator.flushDueQueue(includeBackoffScheduled: true), 1);
+    expect(coordinator.pendingCount, 0);
+    expect(writes.length, 1);
+    expect(refreshCalls, 2);
+    await coordinator.unbindToken();
+    expect(await config.hasToken(), isFalse);
   });
 
   test('支持多追番提供者扩展挂载与清单绑定', () async {
@@ -572,7 +728,12 @@ void main() {
           'data': <Map<String, Object?>>[
             <String, Object?>{
               'type': 0,
-              'episode': <String, Object?>{'id': 3001, 'type': 0, 'sort': 1, 'ep': 1},
+              'episode': <String, Object?>{
+                'id': 3001,
+                'type': 0,
+                'sort': 1,
+                'ep': 1,
+              },
             },
           ],
         });
@@ -607,10 +768,15 @@ void main() {
 
     final coordinator = container.read(trackerSyncCoordinatorProvider);
     expect(featureTrackerSyncManifest.id, equals('feature_tracker_sync'));
-    expect(featureTrackerSyncManifest.dataProviders.single.id, equals('bangumi'));
     expect(
-      await featureTrackerSyncManifest.dataProviders.single
-          .let((d) => (d as ProgressTrackerProviderContribution).provider.isConfigured()),
+      featureTrackerSyncManifest.dataProviders.single.id,
+      equals('bangumi'),
+    );
+    expect(
+      await featureTrackerSyncManifest.dataProviders.single.let(
+        (d) =>
+            (d as ProgressTrackerProviderContribution).provider.isConfigured(),
+      ),
       isTrue,
     );
 

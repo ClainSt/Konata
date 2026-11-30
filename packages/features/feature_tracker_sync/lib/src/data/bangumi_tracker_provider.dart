@@ -9,10 +9,7 @@ import 'bangumi_sync_models.dart';
 /// 实现共享契约 [ProgressTrackerProvider]，由追番协调器统一编排入队与重试。
 final class BangumiTrackerProvider implements ProgressTrackerProvider {
   /// 创建 Bangumi 追番提供者适配器。
-  BangumiTrackerProvider({
-    required this._configStore,
-    required this._client,
-  });
+  BangumiTrackerProvider({required this._configStore, required this._client});
 
   /// Bangumi 提供者固定标识。
   static const String trackerKey = 'bangumi';
@@ -50,15 +47,14 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
       );
     }
 
-    final token = await _configStore.readToken();
-    if (token == null || token.isEmpty) {
-      return const TrackerSyncResult.failed(
-        errorMessage: '鉴权失效：尚未绑定 Bangumi PAT',
-        retryable: false,
-      );
-    }
-
     try {
+      final token = await _configStore.readToken();
+      if (token == null || token.isEmpty) {
+        return const TrackerSyncResult.failed(
+          errorMessage: '鉴权失效：尚未登录 Bangumi',
+          retryable: false,
+        );
+      }
       final config = _configStore.readConfig();
       var collectionChanged = false;
       final existingCollection = await _client.fetchUserSubjectCollection(
@@ -162,7 +158,8 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
 /// 供静态模块清单使用的延迟代理提供者。
 ///
 /// 在运行时依赖完成装配后自动委派至真实 [BangumiTrackerProvider] 实例。
-final class DelegatingBangumiTrackerProvider implements ProgressTrackerProvider {
+final class DelegatingBangumiTrackerProvider
+    implements ProgressTrackerProvider {
   /// 创建延迟代理实例。
   DelegatingBangumiTrackerProvider();
 

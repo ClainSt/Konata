@@ -32,7 +32,7 @@ final class BangumiOAuthSessionStore {
   // 刷新、验证与退出统一串行化，防止并发刷新或退出后旧请求复活会话。
   Future<T> _serial<T>(Future<T> Function() action) {
     final next = _chain.then((_) => action());
-    _chain = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _chain = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return next;
   }
 

@@ -3,6 +3,8 @@ import 'package:http/http.dart' as http;
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
+import 'data/bangumi_oauth_client.dart';
+import 'data/bangumi_oauth_session_store.dart';
 import 'data/bangumi_sync_client.dart';
 import 'data/bangumi_sync_config_store.dart';
 import 'data/bangumi_tracker_provider.dart';
@@ -21,6 +23,8 @@ final class FeatureTrackerSyncDependencies {
     required this.urlOpener,
     required this.platform,
     this.rawHttpClientOverride,
+    this.bangumiOAuthClient,
+    this.loadBangumiClientSecret,
     this.additionalProviders = const <ProgressTrackerProvider>[],
     this.subjectResolver,
     this.autoFlushOnEvent = true,
@@ -54,6 +58,10 @@ final class FeatureTrackerSyncDependencies {
   /// 测试场景可注入的底层 `http.Client`。
   final http.Client? rawHttpClientOverride;
 
+  /// 网页授权客户端及运行时密钥来源，未配置时继续使用旧绑定。
+  final BangumiOAuthClient? bangumiOAuthClient;
+  final Future<String> Function()? loadBangumiClientSecret;
+
   /// 额外扩展挂载的追番同步提供者列表。
   final List<ProgressTrackerProvider> additionalProviders;
 
@@ -86,6 +94,14 @@ final bangumiSyncConfigStoreProvider = Provider<BangumiSyncConfigStore>((ref) {
     scopedPrefs: deps.scopedPrefs,
     secureStorage: deps.secureStorage,
     syncMetaDao: deps.databases.userState.syncMeta,
+    oauthSession: deps.bangumiOAuthClient == null
+        ? null
+        : BangumiOAuthSessionStore(
+            secureStorage: deps.secureStorage,
+            oauthClient: deps.bangumiOAuthClient!,
+            apiClient: ref.watch(bangumiSyncClientProvider),
+          ),
+    loadClientSecret: deps.loadBangumiClientSecret,
   );
 });
 

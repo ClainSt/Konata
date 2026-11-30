@@ -72,6 +72,50 @@ void main() {
 
   Future<String> secret() async => 'test-runtime-secret';
 
+  test('同步配置优先使用网页会话，暂时失败不回退旧凭据', () async {
+    final db = KonataDatabaseBundle.openInMemory();
+    addTearDown(db.close);
+    final config = BangumiSyncConfigStore(
+      scopedPrefs: ScopedPrefsStore(db.userState),
+      secureStorage: storage,
+      syncMetaDao: db.userState.syncMeta,
+      oauthSession: store,
+      loadClientSecret: secret,
+    );
+    await config.saveToken('old-pat');
+    expect(await config.readToken(), 'old-pat');
+    await store.stageAuthorization(tokens('first', expired: true));
+    expect(await config.readToken(), 'old-pat');
+    await store.confirmAuthorization(expectedAccountId: 1);
+    expect(await config.hasToken(), isTrue);
+    expect(refreshCount, 0);
+    refreshStatus = 502;
+    await expectLater(
+      config.readToken(),
+      throwsA(
+        isA<BangumiApiException>().having(
+          (error) => error.retryable,
+          '可重试',
+          isTrue,
+        ),
+      ),
+    );
+    expect(await config.readLegacyToken(), 'old-pat');
+    refreshStatus = 401;
+    await expectLater(config.readToken(), throwsA(isA<BangumiAuthException>()));
+    refreshStatus = 200;
+    expect(await config.readToken(), 'access-new');
+    await expectLater(
+      config.saveToken('other-pat'),
+      throwsA(isA<BangumiOAuthException>()),
+    );
+    expect(await config.readLegacyToken(), 'old-pat');
+    await config.deleteToken();
+    expect(await config.hasToken(), isFalse);
+    expect(await store.hasPendingAuthorization(), isFalse);
+    expect(await config.readLegacyToken(), isNull);
+  });
+
   test('暂时性502保留待验证授权和原PAT，恢复后完成绑定', () async {
     await storage.write(BangumiSyncConfigStore.patStorageKey, 'old-pat');
     await store.stageAuthorization(tokens('first'));

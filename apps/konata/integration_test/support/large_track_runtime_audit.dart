@@ -158,7 +158,7 @@ Future<Map<String, Object?>> auditLargeTrackRuntime({
       await until(() => sheet.evaluate().isEmpty, '轨道侧栏未关闭');
     }
 
-    Future<void> search(String query) async {
+    Future<void> search(String query, {bool keepKeyboard = false}) async {
       final edit = within(
         find.descendant(
           of: find.byKey(const ValueKey('video_track_search')),
@@ -166,10 +166,23 @@ Future<Map<String, Object?>> auditLargeTrackRuntime({
         ),
       );
       await until(() => edit.evaluate().isNotEmpty, '多轨搜索入口未出现');
+      if (keepKeyboard) {
+        // 实机点击触发系统输入法，必须观测到真实窗口遮挡。
+        await tap(edit);
+        await until(
+          () => tester.view.viewInsets.bottom > 0,
+          '系统键盘未展开，不能认定真实键盘验收通过',
+        );
+      }
       await tester.enterText(edit, query);
       await tester.pump(const Duration(milliseconds: 300));
-      FocusManager.instance.primaryFocus?.unfocus();
-      await tester.pump(const Duration(milliseconds: 350));
+      if (!keepKeyboard) {
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump(const Duration(milliseconds: 350));
+      } else {
+        expect(tester.view.viewInsets.bottom, greaterThan(0));
+        expect(tester.widget<EditableText>(edit).focusNode.hasFocus, isTrue);
+      }
     }
 
     Future<void> select(int id) async {
@@ -195,14 +208,84 @@ Future<Map<String, Object?>> auditLargeTrackRuntime({
 
     await open('video_subtitles_sheet_button');
     await capture('multitrack-subtitles-all');
-    await search('法语');
+    // Windows 不启动软件键盘，Android 保持真实输入法展开进行选择。
+    final realIme = Platform.isAndroid;
+    await search('法语', keepKeyboard: realIme);
     await until(
       () => within(find.text('找到 2 条轨道')).evaluate().isNotEmpty,
       '本地化语言搜索未保留同语言的两条轨道',
     );
     expect(client.getPropertyString('sid'), originalSub);
     expect(client.getPropertyString('aid'), originalAudio);
-    await capture('multitrack-subtitles-filtered');
+    if (realIme) {
+      final first = within(
+        find.byKey(ValueKey('video_track_id:${french.first.mpvTrackId}')),
+      );
+      await until(
+        () => first.hitTestable().evaluate().isNotEmpty,
+        '系统键盘展开时首条字幕结果不可点击',
+      );
+      // 真实输入法过渡期间可能短暂满足点击条件，稳定采样后再验收。
+      var stableSamples = 0;
+      double? lastInset;
+      Rect? lastBounds;
+      final list = within(find.byKey(const ValueKey('video_track_scroll')));
+      await until(() {
+        final inset = tester.view.viewInsets.bottom;
+        if (inset <= 0 || first.evaluate().isEmpty) {
+          stableSamples = 0;
+          return false;
+        }
+        final bounds = tester.getRect(first);
+        if (inset == lastInset && bounds == lastBounds) {
+          stableSamples++;
+        } else {
+          stableSamples = 0;
+        }
+        lastInset = inset;
+        lastBounds = bounds;
+        return stableSamples >= 5;
+      }, '真实键盘及轨道布局未稳定');
+      void assertVisibleResult() {
+        final inset = tester.view.viewInsets.bottom;
+        expect(inset, greaterThan(0));
+        final visibleBottom =
+            (tester.view.physicalSize.height - inset) /
+            tester.view.devicePixelRatio;
+        final bounds = tester.getRect(first);
+        final viewport = tester.getRect(list);
+        expect(bounds.height, greaterThanOrEqualTo(44));
+        expect(bounds.top, greaterThanOrEqualTo(viewport.top));
+        expect(bounds.bottom, lessThanOrEqualTo(viewport.bottom));
+        expect(bounds.bottom, lessThanOrEqualTo(visibleBottom));
+        expect(first.hitTestable(), findsOneWidget);
+      }
+
+      await capture('multitrack-subtitles-filtered');
+      assertVisibleResult();
+      evidence['real_ime_inset_dp'] =
+          tester.view.viewInsets.bottom / tester.view.devicePixelRatio;
+      evidence['real_ime_result_height_dp'] = tester.getRect(first).height;
+      assertVisibleResult();
+      await tap(first);
+      await until(
+        () =>
+            client.getPropertyString('sid') ==
+            french.first.mpvTrackId.toString(),
+        '键盘展开时直接点击未完成真实 MPV 字幕切换',
+      );
+      evidence['ime_selected_sid'] = client.getPropertyString('sid');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await until(() => tester.view.viewInsets.bottom == 0, '系统键盘未关闭');
+      await until(
+        () => within(
+          find.byType(KonataGlassCloseButton),
+        ).hitTestable().evaluate().isNotEmpty,
+        '键盘关闭后分类头部未恢复',
+      );
+    } else {
+      await capture('multitrack-subtitles-filtered');
+    }
     await select(sub.mpvTrackId!);
     await until(
       () =>

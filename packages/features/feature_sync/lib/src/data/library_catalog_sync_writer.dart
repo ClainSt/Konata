@@ -2,6 +2,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 import 'library_catalog_sync_models.dart';
+import 'sync_models.dart';
 
 /// 在宿主已开启的事务内执行目录合并，不另开事务。
 void applyLibraryCatalogTransaction(
@@ -214,7 +215,37 @@ void applyLibraryCatalogTransaction(
   for (final id in data.reconcileWorkIds) {
     db.works.reconcileDeletedRelationsInTx(libTx, WorkId.trusted(id));
   }
+  final activeIgnoredByKey = <(String, String), List<IgnoredFolderRecord>>{};
+  if (data.ignoredFoldersToUpsert.any((folder) => folder.isDeleted)) {
+    for (final row in db.ignoredFolders.listAll()) {
+      final key = (
+        row.sourceId.value,
+        SyncSanitizer.normalizeRelativePath(row.relativePath),
+      );
+      (activeIgnoredByKey[key] ??= []).add(row);
+    }
+  }
   for (final folder in data.ignoredFoldersToUpsert) {
+    if (folder.isDeleted) {
+      for (final alias
+          in activeIgnoredByKey[(folder.sourceId, folder.relativePath)] ??
+              const <IgnoredFolderRecord>[]) {
+        if (alias.id == folder.id) continue;
+        db.ignoredFolders.upsertInTx(
+          libTx,
+          IgnoredFolderRecord(
+            id: alias.id,
+            canonicalKey: alias.canonicalKey,
+            sourceId: alias.sourceId,
+            relativePath: alias.relativePath,
+            createdAtMs: alias.createdAtMs,
+            updatedAtMs: folder.updatedAtMs,
+            sourceDeviceId: folder.sourceDeviceId,
+            deletedAtMs: folder.deletedAtMs,
+          ),
+        );
+      }
+    }
     db.ignoredFolders.upsertInTx(libTx, folder.toRecord());
   }
 }

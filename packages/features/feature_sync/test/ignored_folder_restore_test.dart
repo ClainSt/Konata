@@ -174,4 +174,81 @@ void main() {
       hasLength(1),
     );
   });
+
+  test('大小写不同的真实目录规则分别合并', () async {
+    put(local, localSource, 'SP');
+    put(backup, remoteSource, 'sp', timestamp: 3000);
+    await apply(overwrite: false);
+    expect(
+      local.library.ignoredFolders
+          .listBySource(localSource)
+          .map((row) => row.relativePath),
+      unorderedEquals(['SP', 'sp']),
+    );
+  });
+
+  void legacyAlias(String path, {int timestamp = 1800}) {
+    local.library.ignoredFolders.upsert(
+      IgnoredFolderRecord(
+        id: 'legacy-source::$path',
+        sourceId: localSource,
+        relativePath: path,
+        updatedAtMs: timestamp,
+        createdAtMs: 500,
+        sourceDeviceId: 'legacy',
+      ),
+    );
+  }
+
+  test('覆盖恢复后的历史别名墓碑不能让再次同步删除有效规则', () async {
+    put(local, localSource, 'SP');
+    legacyAlias('SP');
+    put(backup, remoteSource, 'SP', timestamp: 1000);
+    await apply(overwrite: true);
+    expect(
+      local.library.ignoredFolders.listBySource(localSource),
+      hasLength(1),
+    );
+    final restored = await localSlice.exportSlice(localDeviceId: 'local');
+    final original = await remoteSlice.exportSlice(localDeviceId: 'remote');
+    final plan = remoteSlice.planMerge(local: original, remote: restored);
+    backup.library.engine.runTransaction((tx) {
+      remoteSlice.applyMergePlan(
+        DatabaseBundleSyncTransactionContext(
+          localDeviceId: 'remote',
+          appliedAtMs: 6000,
+          libraryTx: tx,
+        ),
+        plan,
+      );
+    });
+    expect(
+      backup.library.ignoredFolders.listBySource(remoteSource),
+      hasLength(1),
+    );
+    final entries = restored.data['ignoredFolders'] as List;
+    expect(entries, hasLength(1));
+    expect((entries.single as Map)['deletedAtMs'], isNull);
+  });
+
+  test('远端更新墓碑同时结束同一路径的全部活跃历史别名', () async {
+    put(local, localSource, 'SP');
+    legacyAlias('SP');
+    put(local, localSource, 'SP2');
+    put(backup, remoteSource, 'SP', timestamp: 3000, deleted: 3000);
+    await apply(overwrite: false);
+    final rows = local.library.ignoredFolders.listBySource(localSource);
+    expect(rows.map((row) => row.relativePath), ['SP2']);
+    final all = local.library.ignoredFolders.listBySource(
+      localSource,
+      includeDeleted: true,
+    );
+    expect(all.where((row) => row.relativePath == 'SP'), hasLength(2));
+    expect(
+      all
+          .where((row) => row.relativePath == 'SP')
+          .every((row) => row.deletedAtMs == 3000),
+      isTrue,
+    );
+  });
 }

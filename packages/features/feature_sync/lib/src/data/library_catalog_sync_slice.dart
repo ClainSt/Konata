@@ -86,13 +86,13 @@ final class LibraryCatalogSyncSlice
         SyncLibraryVariantItem.fromRecord(v, fallbackDeviceId: localDeviceId),
     ]..sort((a, b) => a.id.compareTo(b.id));
 
-    final syncIgnored = <SyncLibraryIgnoredFolderItem>[
+    final syncIgnored = _effectiveIgnoredFolders([
       for (final f in ignored)
         SyncLibraryIgnoredFolderItem.fromRecord(
           f,
           fallbackDeviceId: localDeviceId,
         ),
-    ]..sort((a, b) => a.id.compareTo(b.id));
+    ]);
 
     final now = _nowMs?.call() ?? DateTime.now().millisecondsSinceEpoch;
     return SyncSlicePayload(
@@ -484,20 +484,24 @@ final class LibraryCatalogSyncSlice
     }
 
     // 6. 忽略目录合并。
-    final localIgnoredByKey = <String, SyncLibraryIgnoredFolderItem>{
-      for (final f in localCatalog.ignoredFolders)
-        '${f.sourceId}::${f.relativePath.toLowerCase()}': f,
+    final localIgnoredByKey = {
+      for (final f in localCatalog.ignoredFolders) _ignoredKey(f): f,
     };
     final ignoredToUpsert = <SyncLibraryIgnoredFolderItem>[];
 
+    final remappedIgnored = <SyncLibraryIgnoredFolderItem>[];
     for (final f in remoteCatalog.ignoredFolders) {
       final targetSourceId = sourceRemap[f.sourceId];
       if (targetSourceId == null) continue;
-      final incoming = f.copyWith(
-        id: '$targetSourceId::${f.relativePath}',
-        sourceId: targetSourceId,
+      remappedIgnored.add(
+        f.copyWith(
+          id: '$targetSourceId::${f.relativePath}',
+          sourceId: targetSourceId,
+        ),
       );
-      final key = '$targetSourceId::${incoming.relativePath.toLowerCase()}';
+    }
+    for (final incoming in _effectiveIgnoredFolders(remappedIgnored)) {
+      final key = _ignoredKey(incoming);
       final matched = localIgnoredByKey[key];
       if (matched == null) {
         localIgnoredByKey[key] = incoming;
@@ -646,20 +650,20 @@ final class LibraryCatalogSyncSlice
     ];
     final localIgnoredByKey = {
       for (final folder in localCatalog.ignoredFolders)
-        '${folder.sourceId}::${folder.relativePath.toLowerCase()}': folder,
+        _ignoredKey(folder): folder,
     };
-    final ignoredToUpsert = <SyncLibraryIgnoredFolderItem>[];
+    final remappedIgnored = <SyncLibraryIgnoredFolderItem>[];
     for (final folder in remoteCatalog.ignoredFolders) {
       final targetSourceId = sourceRemap[folder.sourceId] ?? folder.sourceId;
-      final matched =
-          localIgnoredByKey['$targetSourceId::${folder.relativePath.toLowerCase()}'];
-      ignoredToUpsert.add(
+      final matched = localIgnoredByKey[(targetSourceId, folder.relativePath)];
+      remappedIgnored.add(
         folder.copyWith(
           id: matched?.id ?? '$targetSourceId::${folder.relativePath}',
           sourceId: targetSourceId,
         ),
       );
     }
+    final ignoredToUpsert = _effectiveIgnoredFolders(remappedIgnored);
 
     final deletedWorks = {
       for (final w in remoteCatalog.works)
@@ -840,12 +844,39 @@ final class LibraryCatalogSyncSlice
         SyncLibraryVariantItem.tryFromJson,
         (v) => v.id,
       ),
-      ignoredFolders: parseList(
-        'ignoredFolders',
-        SyncLibraryIgnoredFolderItem.tryFromJson,
-        (f) => f.id,
+      ignoredFolders: _effectiveIgnoredFolders(
+        parseList(
+          'ignoredFolders',
+          SyncLibraryIgnoredFolderItem.tryFromJson,
+          (f) => f.id,
+        ),
       ),
     );
+  }
+
+  static (String, String) _ignoredKey(SyncLibraryIgnoredFolderItem folder) =>
+      (folder.sourceId, folder.relativePath);
+
+  /// 同一源下的精确目录路径是扫描规则的身份。历史别名只要仍有活跃行，
+  /// 该路径就仍被忽略；全部删除后才选择最新墓碑，避免别名墓碑误删有效规则。
+  static List<SyncLibraryIgnoredFolderItem> _effectiveIgnoredFolders(
+    Iterable<SyncLibraryIgnoredFolderItem> folders,
+  ) {
+    final byKey = <(String, String), SyncLibraryIgnoredFolderItem>{};
+    for (final folder in folders) {
+      final key = _ignoredKey(folder);
+      final current = byKey[key];
+      if (current == null ||
+          (current.isDeleted && !folder.isDeleted) ||
+          (current.isDeleted == folder.isDeleted &&
+              (folder.effectiveTimestampMs > current.effectiveTimestampMs ||
+                  (folder.effectiveTimestampMs ==
+                          current.effectiveTimestampMs &&
+                      folder.id.compareTo(current.id) < 0)))) {
+        byKey[key] = folder;
+      }
+    }
+    return byKey.values.toList()..sort((a, b) => a.id.compareTo(b.id));
   }
 
   static SyncLibrarySourceItem _mergeSource(

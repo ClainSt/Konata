@@ -221,6 +221,22 @@ try {
         exit 0
     }
     if ($Mode -eq 'Playback') {
+        $realLocalRoot = $env:KONATA_LOCAL_LIFECYCLE_ROOT
+        if (![string]::IsNullOrWhiteSpace($realLocalRoot)) {
+            if (!(Test-Path -LiteralPath $realLocalRoot -PathType Container)) {
+                throw '真实本地媒体验收目录不可访问'
+            }
+            if ($env:KONATA_DETAIL_AUDIT -eq 'true' -or $env:KONATA_MULTITRACK_AUDIT -eq 'true') {
+                throw '真实本地生命周期验收与其他播放模式互斥'
+            }
+            Push-Location (Join-Path $root 'apps/konata')
+            try {
+                Invoke-Checked 'flutter' @('test', 'integration_test/windows_real_local_lifecycle_test.dart', '-d', 'windows', "--dart-define=KONATA_LOCAL_LIFECYCLE_ROOT=$realLocalRoot")
+            } finally {
+                Pop-Location
+            }
+            exit 0
+        }
         $fixture = $env:KONATA_PLAYBACK_FIXTURE
         if ([string]::IsNullOrWhiteSpace($fixture) -or !(Test-Path -LiteralPath $fixture -PathType Container)) {
             throw '需要通过 KONATA_PLAYBACK_FIXTURE 指定独立合成媒体目录'

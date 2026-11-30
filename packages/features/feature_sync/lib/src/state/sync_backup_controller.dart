@@ -313,6 +313,7 @@ final class SyncBackupController extends ChangeNotifier {
     }
     _configLoadInFlight = true;
     _setState(_state.copyWith(clearWebDavConfigError: true));
+    var shouldSyncOnStartup = false;
     try {
       final config = await _configRepository.load();
       if (_disposed) return;
@@ -325,16 +326,19 @@ final class SyncBackupController extends ChangeNotifier {
         ),
       );
       _reschedulePeriodicTimer();
-      if (triggerStartupAutoSync &&
+      shouldSyncOnStartup =
+          triggerStartupAutoSync &&
           config.enabled &&
           config.autoSyncOnStartup &&
-          config.hasValidServerUrl) {
-        unawaited(syncNow(silent: true));
-      }
+          config.hasValidServerUrl;
     } catch (error) {
       _recordConfigReadFailure(error);
     } finally {
       _configLoadInFlight = false;
+    }
+    // 配置读取完成后才交接同步操作，不能由读取期间的互斥门禁吞掉启动同步。
+    if (shouldSyncOnStartup && !_disposed) {
+      unawaited(syncNow(silent: true));
     }
   }
 

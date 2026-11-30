@@ -438,6 +438,58 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('健康配置启动自动同步一次，重读不重复启动', (tester) async {
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      final prefs = ScopedPrefsStore(db.userState);
+      final vault = _RecoverableVault();
+      final repo = WebDavSyncConfigRepository(
+        scopedPrefs: prefs,
+        secureStorage: vault,
+      );
+      await repo.save(
+        const WebDavSyncConfig(
+          enabled: true,
+          baseUrl: 'https://dav.example.com/root',
+          password: 'fixture-secret',
+          autoSyncOnStartup: true,
+        ),
+      );
+      final toast = KonataToastController();
+      addTearDown(toast.dispose);
+      final server = _WidgetFakeWebDavServer();
+      var requests = 0;
+      await tester.pumpWidget(
+        _wrapForTest(
+          toastController: toast,
+          dependencies: FeatureSyncDependencies(
+            databases: db,
+            scopedPrefs: prefs,
+            secureStorage: vault,
+            httpClientFactory: (_) {
+              requests++;
+              return server.createClient();
+            },
+          ),
+          child: const SettingsBackupSyncPanel(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final controller = ProviderScope.containerOf(
+        tester.element(find.byType(SettingsBackupSyncPanel)),
+      ).read(syncBackupControllerProvider);
+      expect(controller.state.webDavConfigAvailable, isTrue);
+      expect(requests, greaterThan(0));
+      expect(controller.state.lastWebDavSyncAtMs, isNotNull);
+      expect(controller.state.isBusy, isFalse);
+      final completedRequests = requests;
+      await controller.retryWebDavConfig();
+      await controller.initialize(triggerStartupAutoSync: true);
+      await tester.pumpAndSettle();
+      expect(requests, completedRequests);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('配置发布挂起时阻止旧配置自动同步和重复操作', (tester) async {
       final db = KonataDatabaseBundle.openInMemory();
       addTearDown(db.close);

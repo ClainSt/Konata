@@ -9,6 +9,8 @@ export 'src/data/bangumi_oauth_client.dart'
         BangumiOAuthClient,
         BangumiOAuthException,
         BangumiOAuthTokens;
+export 'src/data/bangumi_oauth_session_store.dart'
+    show BangumiOAuthSessionStore;
 export 'src/data/bangumi_sync_client.dart' show BangumiSyncClient;
 export 'src/data/bangumi_sync_config_store.dart' show BangumiSyncConfigStore;
 export 'src/data/bangumi_sync_models.dart'

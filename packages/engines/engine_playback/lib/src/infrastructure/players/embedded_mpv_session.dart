@@ -349,6 +349,8 @@ class EmbeddedMpvSession {
   int _loadGeneration = 0;
   int? _activePlaylistEntryId;
   bool _fileLoadedForCurrentGen = false;
+  bool _seekAwaitingRestart = false;
+  bool _seekStarted = false;
   bool _hasRestartedFirstFrame = false;
   bool _hwdecWasEnabled = true;
   bool _hwdecFallbackAttempted = false;
@@ -380,6 +382,23 @@ class EmbeddedMpvSession {
 
   /// 当前物理媒体装载代数（切集或销毁时递增）。
   int get loadGeneration => _loadGeneration;
+
+  /// 仅采样已确认装载且未处于异步跳转中的原生时间，供断点保存使用。
+  double? readPositionForPersistence() {
+    final client = activeClient;
+    if (client == null ||
+        !client.isInitialized ||
+        !_fileLoadedForCurrentGen ||
+        !_hasRestartedFirstFrame ||
+        _seekAwaitingRestart ||
+        client.getPropertyFlag('seeking') == true) {
+      return null;
+    }
+    final position = client.getPropertyDouble('time-pos');
+    return position != null && position.isFinite && position >= 0
+        ? position
+        : null;
+  }
 
   /// 实时读取当前底层精确播放秒数（OSD 隐藏退订期间供低频持久化与唤醒同步使用）。
   double? readCurrentPositionSeconds() {
@@ -651,6 +670,8 @@ class EmbeddedMpvSession {
     _activePlaylistEntryId = null;
     _pendingRemoteSidecarJob = null;
     _fileLoadedForCurrentGen = false;
+    _seekAwaitingRestart = false;
+    _seekStarted = false;
     _hasRestartedFirstFrame = false;
     _firstFrameWatchdogReboundOnce = false;
     _firstFrameWatchdogTimer?.cancel();
@@ -830,7 +851,7 @@ class EmbeddedMpvSession {
         if (pendingSeek != null && pendingSeek > 0) {
           final currentPos = _client?.getPropertyDouble('time-pos');
           if (currentPos != null && (currentPos - pendingSeek).abs() > 2.5) {
-            _client?.commandAsync(0, [
+            _queueSeek([
               'seek',
               pendingSeek.toStringAsFixed(1),
               'absolute',
@@ -867,6 +888,10 @@ class EmbeddedMpvSession {
             )) {
           return;
         }
+        if (_seekStarted && _client?.getPropertyFlag('seeking') != true) {
+          _seekAwaitingRestart = false;
+          _seekStarted = false;
+        }
         if (_hasDecodedVideoFrame()) {
           _hasRestartedFirstFrame = true;
           _firstFrameWatchdogTimer?.cancel();
@@ -902,6 +927,14 @@ class EmbeddedMpvSession {
       case MpvEndFileEvent():
         _handleEndFile(event);
       case MpvSeekEvent():
+        if (_seekAwaitingRestart &&
+            _fileLoadedForCurrentGen &&
+            (onValidatePhysicalEvent?.call(
+                  playlistEntryId: _activePlaylistEntryId,
+                ) ??
+                true)) {
+          _seekStarted = true;
+        }
       case MpvShutdownEvent():
         break;
     }
@@ -1228,12 +1261,7 @@ class EmbeddedMpvSession {
     } else {
       _suppressBufferingUntil = null;
     }
-    client.commandAsync(0, [
-      'seek',
-      target.toStringAsFixed(3),
-      'absolute',
-      'exact',
-    ]);
+    _queueSeek(['seek', target.toStringAsFixed(3), 'absolute', 'exact']);
     if (!(client.getPropertyFlag('pause') ?? false)) {
       onTriggerMicroFadeIn?.call(
         client,
@@ -1244,12 +1272,17 @@ class EmbeddedMpvSession {
     return cachedHit;
   }
 
+  void _queueSeek(List<String> command) {
+    final client = activeClient;
+    if (client == null) return;
+    if (client.commandAsync(0, command) >= 0) {
+      _seekAwaitingRestart = true;
+      _seekStarted = false;
+    }
+  }
+
   void seekRelative(double deltaSeconds) {
-    _client?.commandAsync(0, [
-      'seek',
-      deltaSeconds.toStringAsFixed(3),
-      'relative',
-    ]);
+    _queueSeek(['seek', deltaSeconds.toStringAsFixed(3), 'relative']);
   }
 
   void stepFrameForward() {

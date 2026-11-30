@@ -666,9 +666,10 @@ class VideoPlaybackController extends ChangeNotifier {
     if (_state.isPlaying != playing) {
       _setState(_state.copyWith(isPlaying: playing));
     }
+    final pausedPosition = playing ? null : _positionForPersistence();
     _syncTimersForActivity();
     if (!playing) {
-      unawaited(persistProgressNow());
+      unawaited(persistProgressNow(positionSeconds: pausedPosition));
       if (systemPipActive) unawaited(persistPipRecoverySnapshot());
     }
   }
@@ -692,7 +693,7 @@ class VideoPlaybackController extends ChangeNotifier {
       _hudVisible || _state.isMiniPlayer || _skipPlan != null,
     );
     _persistTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
-      unawaited(persistProgressNow());
+      unawaited(persistProgressNow(positionSeconds: _positionForPersistence()));
       if (systemPipActive) unawaited(persistPipRecoverySnapshot());
     });
 

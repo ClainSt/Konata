@@ -22,8 +22,15 @@ extension VideoPlaybackControllerWindowAndPersistence
     unawaited(persistProgressNow(forceCompleted: true));
   }
 
+  double _positionForPersistence() =>
+      (_state.hasFirstFrame ? _session?.readPositionForPersistence() : null) ??
+      positionNotifier.value.inMilliseconds / 1000.0;
+
   /// 持久化当前播放位置与完播状态，仅在完播状态首次达成时发布领域事件。
-  Future<void> persistProgressNow({bool forceCompleted = false}) async {
+  Future<void> persistProgressNow({
+    bool forceCompleted = false,
+    double? positionSeconds,
+  }) async {
     final work = _state.currentWork;
     if (work == null || !_state.hasPlayableMedia) return;
 
@@ -31,7 +38,9 @@ extension VideoPlaybackControllerWindowAndPersistence
     final variant = _state.currentVariant;
     final source = _state.currentBundle?.sourcesById[variant.sourceId];
 
-    final posInt = (positionNotifier.value.inMilliseconds / 1000.0).round();
+    final posInt =
+        (positionSeconds ?? positionNotifier.value.inMilliseconds / 1000.0)
+            .round();
     final durInt = _state.durationSeconds.round();
     final computedCompleted =
         forceCompleted ||
@@ -656,6 +665,7 @@ extension VideoPlaybackControllerWindowAndPersistence
         throw StateError('窗口恢复失败，请重试');
       }
     }
+    final closingPosition = _positionForPersistence();
     _closing = true;
     ++_initEpoch;
     env.cloudSubsetCoordinator?.cancelAllCloudSubsetTasks();
@@ -669,7 +679,7 @@ extension VideoPlaybackControllerWindowAndPersistence
     env.audiophileCoordinator.detachSession(this);
     try {
       await Future.wait([
-        persistProgressNow(),
+        persistProgressNow(positionSeconds: closingPosition),
         thumbnailService.release(),
         if (session != null) session.dispose(),
       ]);

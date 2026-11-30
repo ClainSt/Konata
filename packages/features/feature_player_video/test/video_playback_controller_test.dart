@@ -9,6 +9,77 @@ import 'package:konata_storage/konata_storage.dart';
 import 'support/video_test_harness.dart';
 
 void main() {
+  for (final close in [false, true]) {
+    test('界面时间未刷新时使用原生断点（关闭：$close）', () async {
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final client = FakeLibMpvClient();
+      final controller = harness.createController(
+        libMpvClientFactory: () => client,
+        enablePeriodicTimers: false,
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      client.emitEvent(const MpvStartFileEvent(1));
+      client.emitEvent(const MpvFileLoadedEvent());
+      client.emitEvent(const MpvPlaybackRestartEvent());
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.state.hasFirstFrame, isTrue);
+      controller.handlePositionUpdate(28);
+      client.properties['time-pos'] = 30.1;
+      if (close) {
+        await controller.closeSession();
+      } else {
+        await controller.setPlaying(false);
+      }
+      final record = harness.databases.userState.playbackRecords
+          .findLatestByEpisode(seeded.ep1.id);
+      expect(record?.positionSeconds, 30);
+    });
+  }
+
+  test('尚未完成的异步跳转不被旧原生时间覆盖', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final client = FakeLibMpvClient();
+    final controller = harness.createController(
+      libMpvClientFactory: () => client,
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    client.emitEvent(const MpvStartFileEvent(1));
+    client.emitEvent(const MpvFileLoadedEvent());
+    client.emitEvent(const MpvPlaybackRestartEvent());
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.state.hasFirstFrame, isTrue);
+    controller.handleDurationUpdate(1440);
+    controller.handlePositionUpdate(28);
+    client.properties['time-pos'] = 28.0;
+    await controller.seekToSeconds(90);
+    await controller.setPlaying(false);
+    expect(
+      harness.databases.userState.playbackRecords
+          .findLatestByEpisode(seeded.ep1.id)
+          ?.positionSeconds,
+      90,
+    );
+    client.emitEvent(const MpvSeekEvent());
+    client.properties['time-pos'] = 90.1;
+    client.emitEvent(const MpvPlaybackRestartEvent());
+    await Future<void>.delayed(Duration.zero);
+    client.properties['time-pos'] = 96.1;
+    await controller.closeSession();
+    expect(
+      harness.databases.userState.playbackRecords
+          .findLatestByEpisode(seeded.ep1.id)
+          ?.positionSeconds,
+      96,
+    );
+  });
+
   group('VideoPlaybackController 播放状态、持久化与领域事件发布', () {
     test('视频系统闪避仅改变原生增益，保留音量与静音偏好', () async {
       final harness = await VideoTestHarness.create();

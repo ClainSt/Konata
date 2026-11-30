@@ -53,6 +53,8 @@ try {
         $credentialProcessAudit = $env:KONATA_CREDENTIAL_PROCESS_AUDIT -eq 'true'
         $storageAudit = $env:KONATA_STORAGE_AUDIT -eq 'true' -or $credentialProcessAudit
         $detailAudit = $env:KONATA_DETAIL_AUDIT -eq 'true'
+        $scanContrastAudit = $env:KONATA_SCAN_CONTRAST_AUDIT -eq 'true'
+        if ($scanContrastAudit -and !$detailAudit) { throw '扫图对比度验收必须启用详情验收' }
         $multitrackAudit = $env:KONATA_MULTITRACK_AUDIT -eq 'true'
         if (@($storageAudit, $detailAudit, $multitrackAudit).Where({ $_ }).Count -gt 1) {
             throw '存储、详情和多轨验收不可同时启用'
@@ -60,6 +62,16 @@ try {
         if (!$storageAudit) {
             $mappings = @(& $adb -s $serial reverse --list)
             if ($LASTEXITCODE -ne 0 -or ($mappings -match 'tcp:48763')) { throw '隔离回环端口不可用' }
+        }
+        $rotationBefore = $null
+        if ($scanContrastAudit) {
+            $rotationMode = (& $adb -s $serial shell wm user-rotation | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0 -or $rotationMode -notmatch '^(free|lock [0-3])$') { throw '无法确定原始旋转模式' }
+            $userRotation = (& $adb -s $serial shell settings get system user_rotation | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0 -or $userRotation -notmatch '^[0-3]$') { throw '无法确定原始用户旋转值' }
+            $accelerometer = (& $adb -s $serial shell settings get system accelerometer_rotation | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0 -or $accelerometer -notmatch '^[01]$') { throw '无法确定原始自动旋转值' }
+            $rotationBefore = @($rotationMode, $userRotation, $accelerometer)
         }
         $previousIsolated = $env:KONATA_ISOLATED_VALIDATION
         $mapped = $false
@@ -91,6 +103,7 @@ try {
                 $arguments += "--dart-define=KONATA_CREDENTIAL_PROCESS_LIBRARY=$libraryUri"
             }
             if (!$storageAudit) { $arguments += '--dart-define=KONATA_ANDROID_AUDIT_URL=http://127.0.0.1:48763' }
+            if ($scanContrastAudit) { $arguments += '--dart-define=KONATA_SCAN_CONTRAST_AUDIT=true' }
             Invoke-Checked 'flutter' $arguments
         } catch {
             $primaryFailure = $_
@@ -107,6 +120,35 @@ try {
             } elseif ($installed -contains "package:$package") {
                 & $adb -s $serial uninstall $package
                 if ($LASTEXITCODE -ne 0) { $cleanupFailures.Add('隔离测试包清理失败') }
+            }
+            if ($null -ne $rotationBefore) {
+                try {
+                    $rotationNow = (& $adb -s $serial shell wm user-rotation | Out-String).Trim()
+                    if ($LASTEXITCODE -ne 0) { throw '无法读取当前旋转模式' }
+                    if ($rotationNow -ne $rotationBefore[0]) {
+                        if ($rotationBefore[0] -eq 'free') {
+                            Invoke-Checked $adb @('-s', $serial, 'shell', 'wm', 'user-rotation', 'free')
+                        } else {
+                            Invoke-Checked $adb @('-s', $serial, 'shell', 'wm', 'user-rotation', 'lock', $rotationBefore[0].Substring(5))
+                        }
+                    }
+                    $userNow = (& $adb -s $serial shell settings get system user_rotation | Out-String).Trim()
+                    if ($LASTEXITCODE -ne 0) { throw '无法读取当前用户旋转值' }
+                    if ($userNow -ne $rotationBefore[1]) {
+                        Invoke-Checked $adb @('-s', $serial, 'shell', 'settings', 'put', 'system', 'user_rotation', $rotationBefore[1])
+                    }
+                    $restoredMode = (& $adb -s $serial shell wm user-rotation | Out-String).Trim()
+                    if ($LASTEXITCODE -ne 0) { throw '无法复核旋转模式' }
+                    $user = (& $adb -s $serial shell settings get system user_rotation | Out-String).Trim()
+                    if ($LASTEXITCODE -ne 0) { throw '无法复核用户旋转值' }
+                    $auto = (& $adb -s $serial shell settings get system accelerometer_rotation | Out-String).Trim()
+                    if ($LASTEXITCODE -ne 0 -or $restoredMode -ne $rotationBefore[0] -or $user -ne $rotationBefore[1] -or $auto -ne $rotationBefore[2]) {
+                        throw '旋转设置未恢复原值'
+                    }
+                    Write-Output '扫图对比度验收：原始旋转设置已恢复'
+                } catch {
+                    $cleanupFailures.Add("旋转设置清理失败：$($_.Exception.Message)")
+                }
             }
             $after = @(& $adb -s $serial shell pm list packages -u com.anime.konata)
             if ($LASTEXITCODE -ne 0 -or (($before | Sort-Object) -join '|') -ne (($after | Sort-Object) -join '|')) {

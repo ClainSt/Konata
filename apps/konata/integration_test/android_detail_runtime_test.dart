@@ -60,6 +60,7 @@ void main() {
   testWidgets('Android 真机详情溶底与扫图独立页面验收', (tester) async {
     expect(Platform.isAndroid, isTrue);
     const captureUrl = String.fromEnvironment('KONATA_ANDROID_AUDIT_URL');
+    const scanContrastOnly = bool.fromEnvironment('KONATA_SCAN_CONTRAST_AUDIT');
     expect(captureUrl, startsWith('http://127.0.0.1:'));
     final parent = Directory(
       await (await createAndroidStorageRoot()).resolveAppRootPath(),
@@ -276,6 +277,29 @@ void main() {
       final navigator = container.read(appNavigatorProvider);
       final parityFixture = Directory('${root.path}/visual-parity');
       await fetchDetailParityFixture(http, captureUrl, parityFixture);
+      if (scanContrastOnly) {
+        Future<void> auditScan(String label, bool wideStage) async {
+          evidence['${label}_scan_contrast'] = await auditDetailVisualParity(
+            tester: tester,
+            bootstrap: boot,
+            container: container,
+            fixture: parityFixture,
+            scanContrastWideStage: wideStage,
+            capture: (stage) => capture('$label-$stage'),
+          );
+        }
+
+        await auditScan('portrait', false);
+        if (tablet) {
+          await orient(true);
+          await auditScan('landscape', true);
+          await orient(false);
+        }
+        expect(tester.takeException(), isNull);
+        binding.reportData = evidence;
+        debugPrint('真机扫图对比度验收：$evidence');
+        return;
+      }
       Future<void> auditOrientation(String label) async {
         final capsule = find.byType(CapsuleNavigation);
         await until(() => capsule.evaluate().length == 1, '主导航胶囊未就绪');

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:feature_detail/feature_detail.dart';
+import 'package:feature_scan_viewer/feature_scan_viewer.dart';
 import 'package:feature_settings/feature_settings.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
@@ -59,6 +60,7 @@ Future<Map<String, Object?>> auditDetailVisualParity({
   required ProviderContainer container,
   required Directory fixture,
   required Future<void> Function(String) capture,
+  bool? scanContrastWideStage,
 }) async {
   const workId = WorkId.trusted('visual-parity-work');
   const sourceId = SourceId.trusted('visual-parity-source');
@@ -212,6 +214,75 @@ Future<Map<String, Object?>> auditDetailVisualParity({
             (mode == ThemeMode.dark),
         '宿主主题未切换',
       );
+      if (scanContrastWideStage != null) {
+        final expectedDark = scanContrastWideStage || mode == ThemeMode.dark;
+        unawaited(nav.openWorkDetail(workId));
+        await until(
+          () => page.evaluate().isNotEmpty && capsule.evaluate().isNotEmpty,
+          '对照详情未加载',
+        );
+        await tap(find.byKey(const ValueKey('detail_tab_scan_viewer')));
+        final tile = find.byKey(
+          const ValueKey('scan_inline_tile_visual-parity-scan'),
+        );
+        await until(
+          () => expanded.evaluate().isNotEmpty && tile.evaluate().length == 1,
+          '扫图轨道未展开',
+        );
+        await tester.ensureVisible(tile);
+        final drawer = tester.widget<DetailBottomDrawer>(
+          find.byType(DetailBottomDrawer),
+        );
+        expect(drawer.onDarkBackdrop, expectedDark);
+        expect(
+          tester.widget<ScanThumbnailCard>(tile).onDarkBackdrop,
+          expectedDark,
+        );
+        final palette = tester.element(tile).palette;
+        final captions = tester
+            .widgetList<EllipsisTextWithTooltip>(
+              find.descendant(
+                of: tile,
+                matching: find.byType(EllipsisTextWithTooltip),
+              ),
+            )
+            .toList();
+        expect(captions, hasLength(2));
+        expect(
+          captions[0].style.color,
+          expectedDark
+              ? KonataTheme.overlayWhiteTextStrong
+              : palette.textPrimary,
+        );
+        expect(
+          captions[1].style.color,
+          expectedDark
+              ? KonataTheme.overlayWhiteTextSub
+              : palette.textSecondary,
+        );
+        final thumbnails = find.descendant(
+          of: tile,
+          matching: find.byType(RawImage),
+        );
+        await until(
+          () => tester
+              .widgetList<RawImage>(thumbnails)
+              .any((image) => image.image != null),
+          '扫图真实缩略图尚未解码',
+        );
+        evidence['${label}_scan_dark_backdrop'] = expectedDark;
+        evidence['${label}_scan_title_color'] = captions[0].style.color!
+            .toARGB32()
+            .toRadixString(16);
+        evidence['${label}_scan_size_color'] = captions[1].style.color!
+            .toARGB32()
+            .toRadixString(16);
+        await capture('scan-contrast-$label');
+        expect(tester.takeException(), isNull);
+        await nav.pop();
+        await until(() => page.evaluate().isEmpty, '对照详情未退出');
+        continue;
+      }
       final shellFinder = find.byType(KonataAdaptiveShell);
       final mobileNav = find.byType(CapsuleNavigation);
       final isMobile = mobileNav.evaluate().isNotEmpty;

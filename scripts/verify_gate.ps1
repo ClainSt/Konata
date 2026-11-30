@@ -50,7 +50,8 @@ try {
         $before = @(& $adb -s $serial shell pm list packages -u com.anime.konata)
         if ($LASTEXITCODE -ne 0) { throw 'Android 设备探测失败' }
         Assert-AndroidAuditPackageInventory -Packages $before -TestPackage $package
-        $storageAudit = $env:KONATA_STORAGE_AUDIT -eq 'true'
+        $credentialProcessAudit = $env:KONATA_CREDENTIAL_PROCESS_AUDIT -eq 'true'
+        $storageAudit = $env:KONATA_STORAGE_AUDIT -eq 'true' -or $credentialProcessAudit
         $detailAudit = $env:KONATA_DETAIL_AUDIT -eq 'true'
         $multitrackAudit = $env:KONATA_MULTITRACK_AUDIT -eq 'true'
         if (@($storageAudit, $detailAudit, $multitrackAudit).Where({ $_ }).Count -gt 1) {
@@ -73,7 +74,9 @@ try {
             $env:KONATA_ISOLATED_VALIDATION = '1'
             Push-Location (Join-Path $root 'apps/konata')
             $pushed = $true
-            $androidTest = if ($storageAudit) {
+            $androidTest = if ($credentialProcessAudit) {
+                'integration_test/android_credential_process_test.dart'
+            } elseif ($storageAudit) {
                 'integration_test/android_storage_runtime_test.dart'
             } elseif ($detailAudit) {
                 'integration_test/android_detail_runtime_test.dart'
@@ -83,6 +86,10 @@ try {
                 'integration_test/android_playback_runtime_test.dart'
             }
             $arguments = @('test',$androidTest,'-d',$serial,'--dart-define=KONATA_LANE=android_audit')
+            if ($credentialProcessAudit) {
+                $libraryUri = ([Uri]::new((Resolve-Path $androidTest).Path)).AbsoluteUri
+                $arguments += "--dart-define=KONATA_CREDENTIAL_PROCESS_LIBRARY=$libraryUri"
+            }
             if (!$storageAudit) { $arguments += '--dart-define=KONATA_ANDROID_AUDIT_URL=http://127.0.0.1:48763' }
             Invoke-Checked 'flutter' $arguments
         } catch {

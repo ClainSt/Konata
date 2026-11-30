@@ -54,8 +54,16 @@ class AudioPlaybackAssets {
 
   final LinkedHashMap<String, Uint8List> _coverMemoryCache = LinkedHashMap();
   final Map<String, List<RemoteEntry>> _dirSiblingsCache = {};
-  final Map<String, Future<ResolvedTrackAuxiliaryResult>> _inFlightAuxiliary =
-      {};
+  final Map<
+    ({
+      String coverKey,
+      bool probeLyrics,
+      String? lyricItemId,
+      String? cueTrackTitle,
+    }),
+    Future<ResolvedTrackAuxiliaryResult>
+  >
+  _inFlightAuxiliary = {};
 
   /// 构建或读取指定曲目的封面与内嵌/随附歌词资源。
   Future<ResolvedTrackAuxiliaryResult> resolveTrackAuxiliary({
@@ -66,7 +74,14 @@ class AudioPlaybackAssets {
     bool probeLyrics = true,
   }) {
     final memKey = _buildCoverMemoryKey(item);
-    final inflightKey = '$memKey#lyrics:$probeLyrics';
+    // 封面按物理文件共享，但歌词提取依赖逻辑曲目及 CUE 曲名。
+    // 不同分轨不得共用含歌词的在途结果，同轨重复请求仍可去重。
+    final inflightKey = (
+      coverKey: memKey,
+      probeLyrics: probeLyrics,
+      lyricItemId: probeLyrics ? item.itemId : null,
+      cueTrackTitle: probeLyrics ? item.cueTrackTitle : null,
+    );
     final pending = _inFlightAuxiliary[inflightKey];
     if (pending != null) return pending;
 

@@ -3,6 +3,7 @@ import 'package:http/http.dart' as http;
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
+import 'data/bangumi_browser_authorization.dart';
 import 'data/bangumi_oauth_client.dart';
 import 'data/bangumi_oauth_session_store.dart';
 import 'data/bangumi_sync_client.dart';
@@ -25,6 +26,7 @@ final class FeatureTrackerSyncDependencies {
     this.rawHttpClientOverride,
     this.bangumiOAuthClient,
     this.loadBangumiClientSecret,
+    this.bangumiAuthorizationFlowOverride,
     this.additionalProviders = const <ProgressTrackerProvider>[],
     this.subjectResolver,
     this.autoFlushOnEvent = true,
@@ -61,6 +63,7 @@ final class FeatureTrackerSyncDependencies {
   /// 网页授权客户端及运行时密钥来源，未配置时继续使用旧绑定。
   final BangumiOAuthClient? bangumiOAuthClient;
   final Future<String> Function()? loadBangumiClientSecret;
+  final BangumiAuthorizationFlow? bangumiAuthorizationFlowOverride;
 
   /// 额外扩展挂载的追番同步提供者列表。
   final List<ProgressTrackerProvider> additionalProviders;
@@ -144,6 +147,15 @@ final trackerSyncCoordinatorProvider = Provider<TrackerSyncCoordinator>((ref) {
     configStore: configStore,
     client: client,
     bangumiProvider: primary,
+    authorizationFlow:
+        deps.bangumiAuthorizationFlowOverride ??
+        (deps.bangumiOAuthClient != null && deps.loadBangumiClientSecret != null
+            ? BangumiBrowserAuthorization(
+                client: deps.bangumiOAuthClient!,
+                urlOpener: deps.urlOpener,
+                loadClientSecret: deps.loadBangumiClientSecret!,
+              )
+            : null),
     additionalProviders: deps.additionalProviders,
     subjectResolver: deps.subjectResolver,
     autoFlushOnEvent: deps.autoFlushOnEvent,

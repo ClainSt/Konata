@@ -3,13 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
+import '../data/bangumi_oauth_client.dart';
 import '../data/bangumi_sync_models.dart';
 import '../providers.dart';
 import '../state/tracker_sync_coordinator.dart';
 
 /// Bangumi 番组计划追番同步设置卡片（纯设计系统组件实现）。
 ///
-/// 支持输入与验证个人访问令牌（PAT）、切换自动同步与同步模式、
+/// 支持网页授权、旧版手动绑定兼容、自动同步与同步模式、
 /// 展示鉴权失效重绑提示，并支持待重试队列查看与一键补推。
 class SettingsBangumiSyncCard extends ConsumerStatefulWidget {
   /// 创建 Bangumi 同步设置卡片。
@@ -102,6 +103,55 @@ class _SettingsBangumiSyncCardState
     }
   }
 
+  Future<void> _onOAuth({bool retry = false}) async {
+    final coordinator = _coordinator;
+    setState(() {
+      _isWorking = true;
+      _inlineFeedback = null;
+      _inlineIsError = false;
+    });
+    try {
+      final profile = retry
+          ? await coordinator.confirmOAuthAuthorization()
+          : await coordinator.signInWithOAuth();
+      if (!mounted) return;
+      setState(() {
+        _inlineFeedback = '已登录：${profile.nickname} (@${profile.username})';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _inlineFeedback = switch (error) {
+          BangumiOAuthException e => e.message,
+          BangumiAuthException e => e.message,
+          BangumiApiException e =>
+            e.retryable ? '暂时无法验证账号，已保留授权。请稍后重试。' : '账号验证失败，请重新授权。',
+          _ => 'Bangumi 登录未完成，请重试。',
+        };
+        _inlineIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _isWorking = false);
+    }
+  }
+
+  Future<void> _onDiscardPending() async {
+    setState(() => _isWorking = true);
+    try {
+      await _coordinator.discardPendingOAuth();
+      if (mounted) setState(() => _inlineFeedback = null);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _inlineFeedback = '无法清除待验证授权，请重试。';
+          _inlineIsError = true;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _isWorking = false);
+    }
+  }
+
   Future<void> _onUnbind() async {
     setState(() {
       _isWorking = true;
@@ -114,10 +164,10 @@ class _SettingsBangumiSyncCardState
         return;
       }
       setState(() {
-        _inlineFeedback = '已移除本地保存的 Bangumi PAT';
+        _inlineFeedback = '已退出 Bangumi 登录';
         _inlineIsError = false;
       });
-      showKonataToast(context, '已解绑 Bangumi PAT');
+      showKonataToast(context, '已退出 Bangumi 登录');
     } finally {
       if (mounted) {
         setState(() {
@@ -222,6 +272,7 @@ class _SettingsBangumiSyncCardState
             children: [
               _HeaderRow(
                 hasToken: coordinator.hasToken,
+                oauthAvailable: coordinator.oauthAvailable,
                 authInvalid: coordinator.authInvalid,
                 pendingTotal: pendingTotal,
                 tokens: tokens,
@@ -231,7 +282,9 @@ class _SettingsBangumiSyncCardState
                 _BannerBox(
                   message:
                       coordinator.authErrorMessage ??
-                      'Bangumi PAT 鉴权已失效（401/403），已暂停自动推送。请重新生成并绑定有效 PAT。',
+                      (coordinator.oauthAvailable
+                          ? 'Bangumi 登录已失效，已暂停自动推送。请重新登录。'
+                          : 'Bangumi PAT 鉴权已失效（401/403），已暂停自动推送。请重新生成并绑定有效 PAT。'),
                   accentColor: tokens.danger,
                   tokens: tokens,
                 ),
@@ -245,56 +298,113 @@ class _SettingsBangumiSyncCardState
                 ),
                 const SizedBox(height: 14),
               ],
-              Row(
-                children: [
-                  Expanded(
-                    child: KonataSoftTextField(
-                      controller: _patController,
-                      hintText: coordinator.hasToken
-                          ? '输入新的 Bangumi PAT 可覆盖更换'
-                          : '粘贴 Bangumi 个人访问令牌（PAT）',
-                      obscureText: _obscureToken,
-                      prefixIcon: Icons.vpn_key_outlined,
+              if (coordinator.oauthAvailable) ...[
+                if (coordinator.isOAuthAuthorizing)
+                  Text(
+                    coordinator.isAwaitingOAuthBrowser
+                        ? '请在系统浏览器完成授权，然后返回 Konata。'
+                        : '正在验证 Bangumi 账号。',
+                    style: TextStyle(color: tokens.textSecondary, fontSize: 12),
+                  ),
+                if (coordinator.hasPendingOAuth &&
+                    !coordinator.isOAuthAuthorizing)
+                  Text(
+                    '授权已保存，等待验证账号。',
+                    style: TextStyle(color: tokens.textSecondary, fontSize: 12),
+                  ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (coordinator.isAwaitingOAuthBrowser)
+                      KonataPillButton.secondary(
+                        label: '取消授权',
+                        compact: true,
+                        onPressed: coordinator.cancelOAuthAuthorization,
+                      )
+                    else if (coordinator.hasPendingOAuth) ...[
+                      KonataPillButton.primary(
+                        label: '重试账号验证',
+                        compact: true,
+                        onPressed: isBusy ? null : () => _onOAuth(retry: true),
+                      ),
+                      KonataPillButton.ghost(
+                        label: '取消待验证授权',
+                        compact: true,
+                        onPressed: isBusy ? null : _onDiscardPending,
+                      ),
+                    ] else if (!coordinator.hasOAuthSession ||
+                        coordinator.authInvalid)
+                      KonataPillButton.primary(
+                        label: coordinator.authInvalid
+                            ? '重新登录 Bangumi'
+                            : '登录 Bangumi',
+                        icon: Icons.open_in_new_rounded,
+                        compact: true,
+                        onPressed: isBusy ? null : _onOAuth,
+                      ),
+                    if (coordinator.hasToken)
+                      KonataPillButton.ghost(
+                        label: '退出登录',
+                        icon: Icons.link_off_rounded,
+                        compact: true,
+                        onPressed: isBusy ? null : _onUnbind,
+                      ),
+                  ],
+                ),
+              ] else ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: KonataSoftTextField(
+                        controller: _patController,
+                        hintText: coordinator.hasToken
+                            ? '输入新的 Bangumi PAT 可覆盖更换'
+                            : '粘贴 Bangumi 个人访问令牌（PAT）',
+                        obscureText: _obscureToken,
+                        prefixIcon: Icons.vpn_key_outlined,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  KonataPillButton.ghost(
-                    label: _obscureToken ? '显示' : '隐藏',
-                    compact: true,
-                    onPressed: () {
-                      setState(() {
-                        _obscureToken = !_obscureToken;
-                      });
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  KonataPillButton.primary(
-                    label: isBusy ? '处理中...' : '验证并绑定 PAT',
-                    icon: Icons.verified_user_outlined,
-                    compact: true,
-                    onPressed: isBusy ? null : _onVerifyAndSave,
-                  ),
-                  KonataPillButton.secondary(
-                    label: '获取 PAT',
-                    icon: Icons.open_in_new_rounded,
-                    compact: true,
-                    onPressed: _openTokenHelpPage,
-                  ),
-                  if (coordinator.hasToken)
+                    const SizedBox(width: 8),
                     KonataPillButton.ghost(
-                      label: '解绑 PAT',
-                      icon: Icons.link_off_rounded,
+                      label: _obscureToken ? '显示' : '隐藏',
                       compact: true,
-                      onPressed: isBusy ? null : _onUnbind,
+                      onPressed: () {
+                        setState(() {
+                          _obscureToken = !_obscureToken;
+                        });
+                      },
                     ),
-                ],
-              ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    KonataPillButton.primary(
+                      label: isBusy ? '处理中...' : '验证并绑定 PAT',
+                      icon: Icons.verified_user_outlined,
+                      compact: true,
+                      onPressed: isBusy ? null : _onVerifyAndSave,
+                    ),
+                    KonataPillButton.secondary(
+                      label: '获取 PAT',
+                      icon: Icons.open_in_new_rounded,
+                      compact: true,
+                      onPressed: _openTokenHelpPage,
+                    ),
+                    if (coordinator.hasToken)
+                      KonataPillButton.ghost(
+                        label: '解绑 PAT',
+                        icon: Icons.link_off_rounded,
+                        compact: true,
+                        onPressed: isBusy ? null : _onUnbind,
+                      ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 16),
               Divider(height: 1, color: tokens.hairline),
               const SizedBox(height: 14),
@@ -428,12 +538,14 @@ class _SettingsBangumiSyncCardState
 class _HeaderRow extends StatelessWidget {
   const _HeaderRow({
     required this.hasToken,
+    required this.oauthAvailable,
     required this.authInvalid,
     required this.pendingTotal,
     required this.tokens,
   });
 
   final bool hasToken;
+  final bool oauthAvailable;
   final bool authInvalid;
   final int pendingTotal;
   final KonataPalette tokens;
@@ -452,7 +564,7 @@ class _HeaderRow extends StatelessWidget {
       badgeText = pendingTotal > 0 ? '已绑定 · 待推 $pendingTotal' : '已连接官方 API';
       badgeColor = tokens.accent;
     } else {
-      badgeText = '未绑定 PAT';
+      badgeText = oauthAvailable ? '未登录' : '未绑定 PAT';
       badgeColor = tokens.textSecondary;
     }
 

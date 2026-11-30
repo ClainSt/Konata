@@ -5,17 +5,21 @@ import 'package:konata_contracts/konata_contracts.dart';
 
 import 'bangumi_oauth_client.dart';
 
+/// 网页授权交互边界，便于隔离真实浏览器与测试。
+abstract interface class BangumiAuthorizationFlow {
+  bool get isRunning;
+  Future<BangumiOAuthTokens> authorize();
+  void cancel();
+}
+
 /// 一次系统浏览器授权，回调仅监听本机回环接口。
-final class BangumiBrowserAuthorization {
+final class BangumiBrowserAuthorization implements BangumiAuthorizationFlow {
   BangumiBrowserAuthorization({
-    required BangumiOAuthClient client,
-    required UrlOpenerPort urlOpener,
-    required Future<String> Function() loadClientSecret,
-    Duration timeout = const Duration(minutes: 4),
-  }) : _client = client,
-       _urlOpener = urlOpener,
-       _loadClientSecret = loadClientSecret,
-       _timeout = timeout;
+    required this._client,
+    required this._urlOpener,
+    required this._loadClientSecret,
+    this._timeout = const Duration(minutes: 4),
+  });
 
   final BangumiOAuthClient _client;
   final UrlOpenerPort _urlOpener;
@@ -26,8 +30,10 @@ final class BangumiBrowserAuthorization {
   bool _running = false;
   bool _cancelled = false;
 
+  @override
   bool get isRunning => _running;
 
+  @override
   Future<BangumiOAuthTokens> authorize() async {
     if (_running) {
       throw const BangumiOAuthException('已有 Bangumi 网页授权正在进行');
@@ -129,6 +135,7 @@ final class BangumiBrowserAuthorization {
   }
 
   /// 取消等待中的授权；已发送的令牌交换请求不重复发送。
+  @override
   void cancel() {
     _cancelled = true;
     final callback = _callback;

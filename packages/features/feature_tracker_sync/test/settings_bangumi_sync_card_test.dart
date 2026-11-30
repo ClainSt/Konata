@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -181,6 +182,41 @@ final class _FakeUrlOpener implements UrlOpenerPort {
   Future<bool> openExternalUrl(Uri uri) async {
     opened.add(uri);
     return true;
+  }
+}
+
+final class _FakeAuthorizationFlow implements BangumiAuthorizationFlow {
+  Completer<BangumiOAuthTokens>? _current;
+
+  @override
+  bool get isRunning => _current != null;
+
+  @override
+  Future<BangumiOAuthTokens> authorize() async {
+    final current = _current = Completer<BangumiOAuthTokens>();
+    try {
+      return await current.future;
+    } finally {
+      _current = null;
+    }
+  }
+
+  void complete() {
+    _current!.complete(
+      BangumiOAuthTokens(
+        accessToken: 'access-test',
+        refreshToken: 'refresh-test',
+        expiresAt: DateTime.now().add(const Duration(hours: 1)),
+      ),
+    );
+  }
+
+  @override
+  void cancel() {
+    final current = _current;
+    if (current != null && !current.isCompleted) {
+      current.completeError(const BangumiOAuthException('已取消 Bangumi 网页授权'));
+    }
   }
 }
 
@@ -412,5 +448,96 @@ void main() {
 
     expect(find.text('鉴权失效需重绑'), findsOneWidget);
     expect(find.textContaining('401'), findsOneWidget);
+  });
+  testWidgets('窄屏网页授权可取消、暂存重试、登录并退出', (tester) async {
+    final db = KonataDatabaseBundle.openInMemory();
+    addTearDown(db.close);
+    final storage = InMemorySecureStorage();
+    final eventBus = InMemoryDomainEventBus();
+    addTearDown(eventBus.dispose);
+    final flow = _FakeAuthorizationFlow();
+    var profileStatus = 502;
+    var verificationCalls = 0;
+    final api = MockClient((request) async {
+      expect(request.url.path, '/v0/me');
+      expect(request.headers['authorization'], 'Bearer access-test');
+      verificationCalls++;
+      return http.Response(
+        jsonEncode({'id': 77, 'username': 'test', 'nickname': 'Tester'}),
+        profileStatus,
+      );
+    });
+    final deps = FeatureTrackerSyncDependencies(
+      databases: db,
+      secureStorage: storage,
+      scopedPrefs: ScopedPrefsStore(db.userState),
+      domainEventBus: eventBus,
+      diagnosticLog: _FakeLog(),
+      httpClient: _FakeHttpClientPort(),
+      urlOpener: _FakeUrlOpener(),
+      platform: KonataPlatform.androidPhone,
+      rawHttpClientOverride: api,
+      bangumiOAuthClient: BangumiOAuthClient(
+        clientId: 'test-client',
+        redirectUri: Uri.parse('http://127.0.0.1:18765/bangumi/callback'),
+        httpClient: MockClient((_) async => http.Response('{}', 500)),
+        delay: (_) async {},
+      ),
+      loadBangumiClientSecret: () async => 'test-secret',
+      bangumiAuthorizationFlowOverride: flow,
+    );
+    tester.view.physicalSize = const Size(390, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final toast = KonataToastController();
+    addTearDown(toast.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          featureTrackerSyncDependenciesProvider.overrideWithValue(deps),
+        ],
+        child: MaterialApp(
+          theme: KonataTheme.darkTheme(),
+          home: KonataToastScope(
+            controller: toast,
+            child: const Scaffold(
+              body: SingleChildScrollView(
+                padding: EdgeInsets.all(12),
+                child: SettingsBangumiSyncCard(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('登录 Bangumi'), findsOneWidget);
+    expect(find.text('获取 PAT'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('登录 Bangumi'));
+    await tester.pumpAndSettle();
+    expect(find.text('取消授权'), findsOneWidget);
+    await tester.tap(find.text('取消授权'));
+    await tester.pumpAndSettle();
+    expect(find.text('登录 Bangumi'), findsOneWidget);
+    expect(verificationCalls, 0);
+    await tester.tap(find.text('登录 Bangumi'));
+    await tester.pumpAndSettle();
+    flow.complete();
+    await tester.pumpAndSettle();
+    expect(verificationCalls, 3);
+    expect(find.text('授权已保存，等待验证账号。'), findsOneWidget);
+    expect(find.text('重试账号验证'), findsOneWidget);
+    profileStatus = 200;
+    await tester.tap(find.text('重试账号验证'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tester (@test)'), findsOneWidget);
+    expect(find.text('退出登录'), findsOneWidget);
+    expect(find.text('登录 Bangumi'), findsNothing);
+    await tester.tap(find.text('退出登录'));
+    await tester.pumpAndSettle();
+    expect(find.text('登录 Bangumi'), findsOneWidget);
+    expect(await storage.read(BangumiOAuthSessionStore.storageKey), isNull);
+    expect(tester.takeException(), isNull);
   });
 }

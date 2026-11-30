@@ -4,7 +4,7 @@
 library;
 
 export 'src/data/bangumi_browser_authorization.dart'
-    show BangumiBrowserAuthorization;
+    show BangumiAuthorizationFlow, BangumiBrowserAuthorization;
 export 'src/data/bangumi_oauth_client.dart'
     show
         BangumiAuthorizationRequest,

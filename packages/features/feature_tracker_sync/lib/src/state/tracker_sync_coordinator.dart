@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
+import '../data/bangumi_browser_authorization.dart';
 import '../data/bangumi_oauth_client.dart';
 import '../data/bangumi_sync_client.dart';
 import '../data/bangumi_sync_config_store.dart';
@@ -32,6 +33,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     required this._configStore,
     required this._client,
     BangumiTrackerProvider? bangumiProvider,
+    this._authorizationFlow,
     List<ProgressTrackerProvider> additionalProviders =
         const <ProgressTrackerProvider>[],
     TrackerSubjectResolver? subjectResolver,
@@ -105,6 +107,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   final DiagnosticLogPort _diagnosticLog;
   final BangumiSyncConfigStore _configStore;
   final BangumiSyncClient _client;
+  final BangumiAuthorizationFlow? _authorizationFlow;
   final TrackerSubjectResolver _subjectResolver;
   final bool _autoFlushOnEvent;
   final DateTime Function() _clock;
@@ -122,6 +125,11 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
 
   late BangumiSyncConfig _config;
   bool _hasToken = false;
+  bool _hasOAuthSession = false;
+  bool _hasPendingOAuth = false;
+  bool _isOAuthAuthorizing = false;
+  bool _isAwaitingOAuthBrowser = false;
+  int _oauthLoginEpoch = 0;
   bool _isBusy = false;
   bool _disposed = false;
   List<TrackerSyncQueueItem> _pendingBangumiItems =
@@ -136,7 +144,14 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   bool get hasToken => _hasToken;
 
   /// 当前是否有网络验证、队列冲刷或全库同步正在执行。
-  bool get isBusy => _isBusy;
+  bool get isBusy => _isBusy || _isOAuthAuthorizing;
+
+  bool get oauthAvailable =>
+      _authorizationFlow != null && _configStore.oauthSession != null;
+  bool get hasOAuthSession => _hasOAuthSession;
+  bool get hasPendingOAuth => _hasPendingOAuth;
+  bool get isOAuthAuthorizing => _isOAuthAuthorizing;
+  bool get isAwaitingOAuthBrowser => _isAwaitingOAuthBrowser;
 
   /// Bangumi 是否处于鉴权失效待重绑状态。
   bool get authInvalid =>
@@ -270,46 +285,93 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     }
   }
 
+  /// 浏览器等待不占用队列锁，仅在交换完成后串行提交待验证授权。
+  Future<BangumiUserProfile> signInWithOAuth() async {
+    final flow = _authorizationFlow;
+    final session = _configStore.oauthSession;
+    if (flow == null || session == null || _isOAuthAuthorizing) {
+      throw const BangumiOAuthException('当前无法开始 Bangumi 网页授权');
+    }
+    final epoch = ++_oauthLoginEpoch;
+    _isOAuthAuthorizing = true;
+    _isAwaitingOAuthBrowser = true;
+    _safeNotify();
+    try {
+      final tokens = await flow.authorize();
+      _isAwaitingOAuthBrowser = false;
+      _safeNotify();
+      return await _enqueueSerial(() async {
+        if (_disposed || epoch != _oauthLoginEpoch) {
+          throw const BangumiOAuthException('已取消 Bangumi 网页授权');
+        }
+        await session.stageAuthorization(tokens);
+        return _confirmOAuthAuthorization();
+      });
+    } finally {
+      _isOAuthAuthorizing = false;
+      _isAwaitingOAuthBrowser = false;
+      await _refreshTokenPresence();
+    }
+  }
+
+  void cancelOAuthAuthorization() {
+    _oauthLoginEpoch++;
+    _authorizationFlow?.cancel();
+  }
+
+  Future<void> discardPendingOAuth() => _enqueueSerial(() async {
+    await _configStore.oauthSession?.discardPendingAuthorization();
+    await _refreshTokenPresence();
+  });
+
   /// 确认已交换的网页授权，并在身份校验成功后恢复原账号的同步。
   Future<BangumiUserProfile> confirmOAuthAuthorization() =>
-      _enqueueSerial(() async {
-        final session = _configStore.oauthSession;
-        if (session == null) {
-          throw const BangumiOAuthException('尚未配置 Bangumi 网页授权');
-        }
-        _setBusy(true);
-        try {
-          final legacy = await _configStore.readLegacyToken();
-          var expectedId = _config.verifiedProfile?.id;
-          if (legacy != null && expectedId == null) {
-            expectedId = (await _client.verifyToken(legacy)).id;
-          }
-          final profile = await session.confirmAuthorization(
-            expectedAccountId: expectedId,
-          );
-          _config = _config.copyWith(enabled: true, verifiedProfile: profile);
-          await _configStore.saveConfig(_config);
-          _hasToken = true;
-          final nowMs = _clock().toUtc().millisecondsSinceEpoch;
-          _authInvalidByTracker.remove(BangumiTrackerProvider.trackerKey);
-          _authMessageByTracker.remove(BangumiTrackerProvider.trackerKey);
-          _configStore.writeAuthState(authInvalid: false, updatedAtMs: nowMs);
-          _rearmPausedBangumiItems();
-          _statusMessage = '已登录 Bangumi 账号 ${profile.nickname}';
-          return profile;
-        } finally {
-          _setBusy(false);
-        }
-      });
+      _enqueueSerial(_confirmOAuthAuthorization);
+
+  Future<BangumiUserProfile> _confirmOAuthAuthorization() async {
+    final session = _configStore.oauthSession;
+    if (session == null) {
+      throw const BangumiOAuthException('尚未配置 Bangumi 网页授权');
+    }
+    _setBusy(true);
+    try {
+      final legacy = await _configStore.readLegacyToken();
+      var expectedId = _config.verifiedProfile?.id;
+      if (legacy != null && expectedId == null) {
+        expectedId = (await _client.verifyToken(legacy)).id;
+      }
+      final profile = await session.confirmAuthorization(
+        expectedAccountId: expectedId,
+      );
+      _config = _config.copyWith(enabled: true, verifiedProfile: profile);
+      await _configStore.saveConfig(_config);
+      _hasToken = true;
+      final nowMs = _clock().toUtc().millisecondsSinceEpoch;
+      _authInvalidByTracker.remove(BangumiTrackerProvider.trackerKey);
+      _authMessageByTracker.remove(BangumiTrackerProvider.trackerKey);
+      _configStore.writeAuthState(authInvalid: false, updatedAtMs: nowMs);
+      _rearmPausedBangumiItems();
+      _statusMessage = '已登录 Bangumi 账号 ${profile.nickname}';
+      return profile;
+    } finally {
+      _setBusy(false);
+      await _refreshTokenPresence();
+    }
+  }
 
   /// 退出当前 Bangumi 登录并清理账号展示信息。
-  Future<void> unbindToken() => _enqueueSerial(_unbindToken);
+  Future<void> unbindToken() {
+    cancelOAuthAuthorization();
+    return _enqueueSerial(_unbindToken);
+  }
 
   Future<void> _unbindToken() async {
     _setBusy(true);
     try {
       await _configStore.deleteToken();
       _hasToken = false;
+      _hasOAuthSession = false;
+      _hasPendingOAuth = false;
       _config = _config.copyWith(clearVerifiedProfile: true);
       await _configStore.saveConfig(_config);
 
@@ -358,6 +420,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    cancelOAuthAuthorization();
     _eventSub?.cancel();
     _configSub?.cancel();
     _queueSub?.cancel();
@@ -409,6 +472,9 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
 
   Future<void> _refreshTokenPresence() async {
     _hasToken = await _configStore.hasToken();
+    _hasOAuthSession = await _configStore.oauthSession?.hasSession() ?? false;
+    _hasPendingOAuth =
+        await _configStore.oauthSession?.hasPendingAuthorization() ?? false;
     _safeNotify();
   }
 

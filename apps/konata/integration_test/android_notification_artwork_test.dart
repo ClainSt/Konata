@@ -90,6 +90,11 @@ void main() {
 
   testWidgets('Android 真实通知在无封面切曲后清除旧图', (tester) async {
     expect(Platform.isAndroid, isTrue);
+    const visualAudit = bool.fromEnvironment(
+      'KONATA_NOTIFICATION_VISUAL_AUDIT',
+    );
+    const captureUrl = String.fromEnvironment('KONATA_ANDROID_AUDIT_URL');
+    if (visualAudit) expect(captureUrl, startsWith('http://127.0.0.1:'));
     final parent = Directory(
       await (await createAndroidStorageRoot()).resolveAppRootPath(),
     );
@@ -106,7 +111,12 @@ void main() {
     final uncovered = await Directory(
       '${media.path}/CD 02',
     ).create(recursive: true);
-    final paths = ['CD 01/01.wav', 'CD 02/02.wav'];
+    final paths = visualAudit
+        ? [
+            'CD 01/KonataAuditCoverMarker.wav',
+            'CD 02/KonataAuditNoCoverMarker.wav',
+          ]
+        : ['CD 01/01.wav', 'CD 02/02.wav'];
     await _writeSilentWave(File('${media.path}/${paths[0]}'));
     await _writeSilentWave(File('${media.path}/${paths[1]}'));
     final cover = File('${covered.path}/cover.png');
@@ -137,9 +147,7 @@ void main() {
 
     Future<Map<String, dynamic>> probe([String action = 'state']) async {
       final id = ++seq;
-      final reply = File(
-        '${probeDirectory.path}/response-$id.json',
-      );
+      final reply = File('${probeDirectory.path}/response-$id.json');
       expect(reply.existsSync(), isFalse);
       await request.writeAsString(
         jsonEncode({'seq': id, 'action': action}),
@@ -152,6 +160,21 @@ void main() {
       expect(result['seq'], id);
       expect(result['error'], isNull);
       return result;
+    }
+
+    Future<Map<String, dynamic>> visualStep(String action) async {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 5);
+      try {
+        final response = await (await client.getUrl(
+          Uri.parse('$captureUrl/$action'),
+        )).close().timeout(const Duration(seconds: 40));
+        final body = await utf8.decoder.bind(response).join();
+        expect(response.statusCode, 200, reason: '系统视觉探针执行失败：$action $body');
+        return jsonDecode(body) as Map<String, dynamic>;
+      } finally {
+        client.close(force: true);
+      }
     }
 
     Future<Map<String, dynamic>> awaitNative(
@@ -297,6 +320,55 @@ void main() {
         (state) => noArtwork(state) && state['playbackState'] == 3,
         '切换无封面曲目后仍保留旧封面',
       );
+      if (visualAudit) {
+        expect(secondTitle, contains('KonataAuditNoCoverMarker'));
+        final firstVisual = await visualStep('capture/playing');
+        await probe('pause');
+        await until(
+          () => controller.snapshot.status == AudioPlaybackStatus.paused,
+          '系统视觉验收暂停未生效',
+        );
+        final paused = await awaitNative(
+          (state) => noArtwork(state) && state['playbackState'] == 2,
+          '暂停时原生通知仍有旧封面',
+        );
+        final pausedVisual = await visualStep('capture/paused');
+        final initialNightMode = paused['nightMode'];
+        expect(initialNightMode, isIn([16, 32]));
+        final targetNight = initialNightMode == 32 ? 16 : 32;
+        await visualStep('theme/${targetNight == 32 ? 'yes' : 'no'}');
+        final themed = await awaitNative(
+          (state) =>
+              noArtwork(state) &&
+              state['nightMode'] == targetNight &&
+              state['playbackState'] == 2,
+          '系统主题切换后仍需保留无封面暂停态',
+        );
+        final themedVisual = await visualStep('capture/theme-switched');
+        await controller.stopAndClose();
+        await awaitNative((state) => state['present'] == false, '停止后通知未移除');
+        for (final file in files) {
+          expect((
+            file.lengthSync(),
+            file.lastModifiedSync(),
+          ), before[file.path]);
+        }
+        expect(tester.takeException(), isNull);
+        final evidence = {
+          'platform': platform.name,
+          'beforeNightMode': initialNightMode,
+          'afterNightMode': themed['nightMode'],
+          'playing': firstVisual,
+          'paused': pausedVisual,
+          'themeSwitched': themedVisual,
+          'sourceFilesUnchanged': true,
+        };
+        binding.reportData = evidence;
+        debugPrint(
+          'ANDROID_NOTIFICATION_VISUAL_EVIDENCE=${jsonEncode(evidence)}',
+        );
+        return;
+      }
       await probe('pause');
       await until(
         () => controller.snapshot.status == AudioPlaybackStatus.paused,

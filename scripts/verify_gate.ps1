@@ -64,7 +64,23 @@ try {
         if (@($storageAudit, $detailAudit, $multitrackAudit, $notificationArtworkAudit).Where({ $_ }).Count -gt 1) {
             throw '存储、详情和多轨验收不可同时启用'
         }
-        if (!$storageAudit -and !$notificationArtworkAudit) {
+        $notificationVisualAudit = $env:KONATA_NOTIFICATION_VISUAL_AUDIT -eq 'true'
+        if ($notificationVisualAudit -and !$notificationArtworkAudit) { throw '通知视觉验收必须启用通知封面验收' }
+        $needReverse = !$storageAudit -and (!$notificationArtworkAudit -or $notificationVisualAudit)
+        $nightBefore = $null
+        $nightSettingsBefore = @{}
+        if ($notificationVisualAudit) {
+            # 仅接受能够准确恢复的自动、浅色和深色模式；自定义计划不进入验收。
+            $modeText = (& $adb -s $serial shell cmd uimode night | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0 -or $modeText -notmatch '^Night mode: (auto|no|yes)$') { throw '无法保全原始系统主题模式' }
+            $nightBefore = $Matches[1]
+            foreach ($key in @('ui_night_mode','ui_night_mode_custom_type','dark_theme_custom_start_time','dark_theme_custom_end_time')) {
+                $value = (& $adb -s $serial shell settings get secure $key | Out-String).Trim()
+                if ($LASTEXITCODE -ne 0 -or $value -notmatch '^(null|-?[0-9]+)$') { throw '无法保全主题持久设置' }
+                $nightSettingsBefore[$key] = $value
+            }
+        }
+        if ($needReverse) {
             $mappings = @(& $adb -s $serial reverse --list)
             if ($LASTEXITCODE -ne 0 -or ($mappings -match 'tcp:48763')) { throw '隔离回环端口不可用' }
         }
@@ -84,7 +100,7 @@ try {
         $primaryFailure = $null
         $cleanupFailures = [System.Collections.Generic.List[string]]::new()
         try {
-            if (!$storageAudit -and !$notificationArtworkAudit) {
+            if ($needReverse) {
                 Invoke-Checked $adb @('-s', $serial, 'reverse', 'tcp:48763', 'tcp:48763')
                 $mapped = $true
             }
@@ -115,9 +131,10 @@ try {
                 $libraryUri = ([Uri]::new((Resolve-Path $androidTest).Path)).AbsoluteUri
                 $arguments += "--dart-define=KONATA_DUAL_WAL_CRASH_LIBRARY=$libraryUri"
             }
-            if (!$storageAudit -and !$notificationArtworkAudit) { $arguments += '--dart-define=KONATA_ANDROID_AUDIT_URL=http://127.0.0.1:48763' }
             if ($scanContrastAudit) { $arguments += '--dart-define=KONATA_SCAN_CONTRAST_AUDIT=true' }
             if ($coldFilmstripAudit) { $arguments += '--dart-define=KONATA_COLD_FILMSTRIP_AUDIT=true' }
+            if ($needReverse) { $arguments += '--dart-define=KONATA_ANDROID_AUDIT_URL=http://127.0.0.1:48763' }
+            if ($notificationVisualAudit) { $arguments += '--dart-define=KONATA_NOTIFICATION_VISUAL_AUDIT=true' }
             Invoke-Checked 'flutter' $arguments
         } catch {
             $primaryFailure = $_
@@ -162,6 +179,31 @@ try {
                     Write-Output '扫图对比度验收：原始旋转设置已恢复'
                 } catch {
                     $cleanupFailures.Add("旋转设置清理失败：$($_.Exception.Message)")
+                }
+            }
+            if ($null -ne $nightBefore) {
+                try {
+                    Invoke-Checked $adb @('-s', $serial, 'shell', 'cmd', 'uimode', 'night', $nightBefore)
+                    foreach ($key in $nightSettingsBefore.Keys) {
+                        $value = (& $adb -s $serial shell settings get secure $key | Out-String).Trim()
+                        if ($LASTEXITCODE -ne 0) { throw '无法复核主题持久设置' }
+                        if ($value -ne $nightSettingsBefore[$key]) {
+                            if ($nightSettingsBefore[$key] -eq 'null') {
+                                Invoke-Checked $adb @('-s', $serial, 'shell', 'settings', 'delete', 'secure', $key)
+                            } else {
+                                Invoke-Checked $adb @('-s', $serial, 'shell', 'settings', 'put', 'secure', $key, $nightSettingsBefore[$key])
+                            }
+                        }
+                    }
+                    $restoredNight = (& $adb -s $serial shell cmd uimode night | Out-String).Trim()
+                    if ($LASTEXITCODE -ne 0 -or $restoredNight -ne "Night mode: $nightBefore") { throw '系统主题模式未恢复' }
+                    foreach ($key in $nightSettingsBefore.Keys) {
+                        $value = (& $adb -s $serial shell settings get secure $key | Out-String).Trim()
+                        if ($LASTEXITCODE -ne 0 -or $value -ne $nightSettingsBefore[$key]) { throw '主题持久设置未恢复' }
+                    }
+                    Write-Output '通知视觉验收：原系统主题模式及持久设置已恢复'
+                } catch {
+                    $cleanupFailures.Add("主题恢复失败：$($_.Exception.Message)")
                 }
             }
             $after = @(& $adb -s $serial shell pm list packages -u com.anime.konata)

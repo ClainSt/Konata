@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:engine_playback/engine_playback.dart';
+import 'package:engine_sources/engine_sources.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata/bootstrap/app_bootstrap.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -37,6 +38,65 @@ void main() {
     expect(() => pool.acquireClient(rootUri: origin), throwsStateError);
     expect(boot.databases.library.engine.isClosed, isTrue);
     expect(boot.databases.userState.engine.isClosed, isTrue);
+  });
+
+  test('装配失败释放已取得资源且保留原始异常', () async {
+    final root = Directory.systemTemp.createTempSync('konata_host_init_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final failure = StateError('fixture initialization failure');
+    final surface = _FailingSurface();
+    final client = _TrackingHttpClient();
+    KonataDatabaseBundle? acquired;
+    addTearDown(() async {
+      final databases = acquired;
+      if (databases != null && !databases.library.engine.isClosed) {
+        await databases.close();
+      }
+      if (client.closeCount == 0) client.close();
+    });
+    await expectLater(
+      KonataBootstrapContext.initialize(
+        platform: KonataPlatform.androidPhone,
+        storageRoot: PortableStorageRootService(overrideRootPath: root.path),
+        secureStorage: InMemorySecureStorage(),
+        httpClient: client,
+        androidSurfacePort: surface,
+        useInMemoryDatabases: true,
+        externalPlayerStoreBuilder: (databases) {
+          acquired = databases;
+          throw failure;
+        },
+      ),
+      throwsA(same(failure)),
+    );
+    expect(acquired, isNotNull);
+    expect(acquired!.library.engine.isClosed, isTrue);
+    expect(acquired!.userState.engine.isClosed, isTrue);
+    expect(acquired!.isCacheOpen, isFalse);
+    expect(surface.disposeCount, 1);
+    expect(client.closeCount, 1);
+  });
+
+  test('根路径解析提前失败也释放已移交的平台与网络资源', () async {
+    final root = _FailingStorageRoot();
+    final surface = _FailingSurface();
+    final client = _TrackingHttpClient();
+    addTearDown(() {
+      if (client.closeCount == 0) client.close();
+    });
+    await expectLater(
+      KonataBootstrapContext.initialize(
+        platform: KonataPlatform.androidPhone,
+        storageRoot: root,
+        secureStorage: InMemorySecureStorage(),
+        httpClient: client,
+        androidSurfacePort: surface,
+        useInMemoryDatabases: true,
+      ),
+      throwsA(same(root.failure)),
+    );
+    expect(surface.disposeCount, 1);
+    expect(client.closeCount, 1);
   });
 
   for (final platform in KonataPlatform.values) {
@@ -76,6 +136,28 @@ final class _FailingSurface implements AndroidVideoSurfacePort {
     await Future<void>.delayed(Duration.zero);
     throw failure;
   }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _TrackingHttpClient extends KonataHttpClient {
+  _TrackingHttpClient() : super(config: const KonataNetworkConfig());
+
+  int closeCount = 0;
+
+  @override
+  void close() {
+    closeCount++;
+    super.close();
+  }
+}
+
+final class _FailingStorageRoot implements StorageRootPort {
+  final failure = StateError('fixture root resolution failure');
+
+  @override
+  Future<String> resolveAppRootPath() async => throw failure;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

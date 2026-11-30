@@ -133,8 +133,8 @@ typedef DesktopRelayGatewayBuilder =
 
 /// 应用启动完成后的极薄底座与引擎装配上下文（供桌面端与移动端双入口共用）。
 final class KonataBootstrapContext {
-  /// 创建启动装配上下文。
-  KonataBootstrapContext({
+  KonataBootstrapContext._(
+    this._resources, {
     required this.platform,
     required this.storageRoot,
     required this.secureStorage,
@@ -305,76 +305,10 @@ final class KonataBootstrapContext {
   /// 可选自定义扫图原图流读取器（供离线端到端集成测试注入）。
   final Object? customScanStreamOpener;
 
-  Future<void>? _disposeFuture;
+  final _HostResourceLifetime _resources;
 
-  /// 并发退出共用同一释放过程，避免重复关闭原生通道或数据库。
-  Future<void> dispose() =>
-      _disposeFuture ??= Future<void>.microtask(_disposeResources);
-
-  Future<void> _disposeResources() async {
-    Object? firstError;
-    StackTrace? firstStack;
-    Future<void> release(
-      String resource,
-      FutureOr<void> Function() action,
-    ) async {
-      try {
-        await action();
-      } catch (error, stack) {
-        firstError ??= error;
-        firstStack ??= stack;
-        // 诊断仅记录资源标识和异常类型，避免底层异常携带敏感参数。
-        try {
-          diagnosticLog.logEvent(
-            subsystem: DiagnosticSubsystem.app,
-            code: 'HOST_RESOURCE_RELEASE_FAILED',
-            message: '宿主资源释放失败，继续释放其他资源',
-            severity: DiagnosticSeverity.error,
-            context: {
-              'resource': resource,
-              'errorType': error.runtimeType.toString(),
-            },
-          );
-        } catch (_) {
-          // 日志端口异常也不能打断剩余资源的释放。
-        }
-      }
-    }
-
-    await release(
-      'cloudSubset',
-      cloudSubsetCoordinator.cancelAllCloudSubsetTasks,
-    );
-    await release('audiophile', audiophileCoordinator.dispose);
-    if (desktopSurfaceBridge != null) {
-      await release('desktopSurface', desktopSurfaceBridge!.dispose);
-    }
-    if (androidSurfacePort != null) {
-      await release('androidSurface', androidSurfacePort!.dispose);
-    }
-    if (androidAudioRoutePort != null) {
-      await release('androidAudioRoute', androidAudioRoutePort!.dispose);
-    }
-    if (androidMediaSessionPort != null) {
-      await release('androidMediaSession', androidMediaSessionPort!.dispose);
-    }
-    if (androidAudioFocusPort != null) {
-      await release('androidAudioFocus', androidAudioFocusPort!.dispose);
-    }
-    if (androidPipPort != null) {
-      await release('androidPip', androidPipPort!.unbindCallbacks);
-    }
-    await release('httpClient', httpClient.close);
-    await release('streamBridge', streamBridge.close);
-    await release('webDavPool', webDavPool.dispose);
-    await release('cloudSessions', cloudDriveSessions.close);
-    await release('cloudTransport', cloudTransport.close);
-    await release('eventBus', domainEventBus.dispose);
-    await release('databases', databases.close);
-
-    final error = firstError;
-    if (error != null) Error.throwWithStackTrace(error, firstStack!);
-  }
+  /// 并发退出与初始化失败共用同一资源释放顺序。
+  Future<void> dispose() => _resources.dispose();
 
   /// 生成顶层依赖注入覆写列表（将宿主底座、引擎与全部已注册业务模块装配至根容器）。
   List<Override> toProviderOverrides({
@@ -464,6 +398,7 @@ final class KonataBootstrapContext {
   }
 
   /// 统一初始化三库（缓存库惰性不打开）、启动预加载网络凭据、配置切片、核心引擎、事件总线与诊断日志。
+  /// 从调用起接管可释放的注入资源；任何阶段失败均回收已取得资源。
   static Future<KonataBootstrapContext> initialize({
     required KonataPlatform platform,
     required StorageRootPort storageRoot,
@@ -498,182 +433,327 @@ final class KonataBootstrapContext {
     Object? customScanStreamOpener,
   }) async {
     final diagnosticLog = DiagnosticLogStore();
-    const assetLoader = HostAssetDataLoader();
-    PlaybackTableAssets.configure(assetLoader);
-    ReleaseGroups.configure(assetLoader);
-    configureFeatureDataAssets(assetLoader);
-    await BangumiTmdbIndex.loadBundled(assetLoader);
-    final databases = useInMemoryDatabases
-        ? KonataDatabaseBundle.openInMemory()
-        : await KonataDatabaseBundle.openFromStorageRoot(storageRoot);
-    final scopedPrefs = ScopedPrefsStore(databases.userState);
-    final eventBus = InMemoryDomainEventBus();
-    final rootPath = await storageRoot.resolveAppRootPath();
-
-    final resolvedHttpClient =
-        httpClient ??
-        KonataHttpClient(
-          config: const KonataNetworkConfig(),
-          diagnosticLog: diagnosticLog,
+    final resources = _HostResourceLifetime(diagnosticLog);
+    try {
+      if (desktopSurfaceBridge != null) {
+        resources.acquire(
+          _HostResource.desktopSurface,
+          desktopSurfaceBridge.dispose,
         );
-    // 启动阶段立即预加载已保存的 TMDB/Fanart 密钥、代理与镜像，避免重启后未点设置页即扫库失败。
-    await preloadFeatureRuntimeSettings(
-      scopedPrefs: scopedPrefs,
-      secureStorage: secureStorage,
-      httpClient: resolvedHttpClient,
-      diagnosticLog: diagnosticLog,
-    );
-
-    final registry =
-        featureRegistry ??
-        FeatureRegistry.forRuntime(
-          databases: databases,
-          scopedPrefs: scopedPrefs,
-          httpClient: resolvedHttpClient,
+      }
+      if (androidSurfacePort != null) {
+        resources.acquire(
+          _HostResource.androidSurface,
+          androidSurfacePort.dispose,
         );
-    final credentialStore = SourceCredentialStore(storage: secureStorage);
-    final webDavPool = WebDavConnectionPool();
-    final cloudTransport = GuangYaHttpTransport(
-      config: () => resolvedHttpClient.config,
-    );
-    final cloudDriveSessions = GuangYaSessionRegistry(
-      credentials: GuangYaCredentialStore(secureStorage),
-      request: cloudDriveRequest ?? cloudTransport.request,
-      createHttpClient: cloudTransport.createClient,
-    );
-    final gatewayFactory = MediaSourceGatewayFactory(
-      credentialStore: credentialStore,
-      webDavPool: webDavPool,
-      documentTreeGatewayBuilder: platform == KonataPlatform.windows
-          ? null
-          : AndroidDocumentTreeGateway.open,
-      cloudDriveProviders: [cloudDriveSessions.contribution],
-    );
-    final streamBridge = LocalStreamBridge(storageRoot: storageRoot);
-    final subtitleDirectoryIndex = SubtitleDirectoryIndex();
-    final warmupService = WorkDetailWarmupService(
-      gatewayFactory: gatewayFactory,
-      directoryIndex: subtitleDirectoryIndex,
-    );
-    final photosStorage = PhotosStorage(
-      storageRoot: storageRoot,
-      onEvictImageFile: (file) async {
-        try {
-          await FileImage(file).evict();
-        } catch (_) {
-          // 图像绑定未初始化时静默忽略内存驱逐。
-        }
-      },
-    );
-    final artworkCache = ArtworkDiskCache(photosStorage: photosStorage);
-    final playbackEngine = UnifiedPlaybackEngine();
-    final audiophileCoordinator = AudiophileSafetyCoordinator(
-      engine: playbackEngine,
-      logStore: diagnosticLog,
-      androidRouteBridge: androidAudioRoutePort,
-      isWindowsOverride: platform == KonataPlatform.windows,
-      isAndroidOverride: platform != KonataPlatform.windows,
-    );
+      }
+      if (androidAudioRoutePort != null) {
+        resources.acquire(
+          _HostResource.androidAudioRoute,
+          androidAudioRoutePort.dispose,
+        );
+      }
+      if (androidMediaSessionPort != null) {
+        resources.acquire(
+          _HostResource.androidMediaSession,
+          androidMediaSessionPort.dispose,
+        );
+      }
+      if (androidAudioFocusPort != null) {
+        resources.acquire(
+          _HostResource.androidAudioFocus,
+          androidAudioFocusPort.dispose,
+        );
+      }
+      if (androidPipPort != null) {
+        resources.acquire(
+          _HostResource.androidPip,
+          androidPipPort.unbindCallbacks,
+        );
+      }
+      if (httpClient != null) {
+        resources.acquire(_HostResource.httpClient, httpClient.close);
+      }
+      if (cloudSubsetCoordinator != null) {
+        resources.acquire(
+          _HostResource.cloudSubset,
+          cloudSubsetCoordinator.cancelAllCloudSubsetTasks,
+        );
+      }
+      const assetLoader = HostAssetDataLoader();
+      PlaybackTableAssets.configure(assetLoader);
+      ReleaseGroups.configure(assetLoader);
+      configureFeatureDataAssets(assetLoader);
+      await BangumiTmdbIndex.loadBundled(assetLoader);
+      final databases = useInMemoryDatabases
+          ? KonataDatabaseBundle.openInMemory()
+          : await KonataDatabaseBundle.openFromStorageRoot(storageRoot);
+      resources.acquire(_HostResource.databases, databases.close);
+      final scopedPrefs = ScopedPrefsStore(databases.userState);
+      final eventBus = InMemoryDomainEventBus();
+      resources.acquire(_HostResource.eventBus, eventBus.dispose);
+      final rootPath = await storageRoot.resolveAppRootPath();
 
-    final resolvedExternalStore =
-        externalPlayerStore ?? externalPlayerStoreBuilder?.call(databases);
-    final resolvedRelayGateway =
-        desktopRelayGateway ??
-        (resolvedExternalStore == null || desktopRelayGatewayBuilder == null
+      final resolvedHttpClient =
+          httpClient ??
+          KonataHttpClient(
+            config: const KonataNetworkConfig(),
+            diagnosticLog: diagnosticLog,
+          );
+      if (httpClient == null) {
+        resources.acquire(_HostResource.httpClient, resolvedHttpClient.close);
+      }
+      // 启动阶段立即预加载已保存的 TMDB/Fanart 密钥、代理与镜像，避免重启后未点设置页即扫库失败。
+      await preloadFeatureRuntimeSettings(
+        scopedPrefs: scopedPrefs,
+        secureStorage: secureStorage,
+        httpClient: resolvedHttpClient,
+        diagnosticLog: diagnosticLog,
+      );
+
+      final registry =
+          featureRegistry ??
+          FeatureRegistry.forRuntime(
+            databases: databases,
+            scopedPrefs: scopedPrefs,
+            httpClient: resolvedHttpClient,
+          );
+      final credentialStore = SourceCredentialStore(storage: secureStorage);
+      final webDavPool = WebDavConnectionPool();
+      resources.acquire(_HostResource.webDavPool, webDavPool.dispose);
+      final cloudTransport = GuangYaHttpTransport(
+        config: () => resolvedHttpClient.config,
+      );
+      resources.acquire(_HostResource.cloudTransport, cloudTransport.close);
+      final cloudDriveSessions = GuangYaSessionRegistry(
+        credentials: GuangYaCredentialStore(secureStorage),
+        request: cloudDriveRequest ?? cloudTransport.request,
+        createHttpClient: cloudTransport.createClient,
+      );
+      resources.acquire(_HostResource.cloudSessions, cloudDriveSessions.close);
+      final gatewayFactory = MediaSourceGatewayFactory(
+        credentialStore: credentialStore,
+        webDavPool: webDavPool,
+        documentTreeGatewayBuilder: platform == KonataPlatform.windows
             ? null
-            : desktopRelayGatewayBuilder(
-                store: resolvedExternalStore,
-                streamBridge: streamBridge,
-                gatewayFactory: gatewayFactory,
-                storageRoot: storageRoot,
-              ));
-
-    final resolvedCloudSubset =
-        cloudSubsetCoordinator ??
-        CloudSubsetCoordinator(
-          playbackEngine: playbackEngine,
-          cloudClient: FontInAssCloudClient(
-            authorizationStore: CloudSubsetAuthorizationStore(
-              onLoad: () async => scopedPrefs.read(_cloudSubsetOriginsSlice),
-              onPersist: (originKeys) async {
-                scopedPrefs.write(_cloudSubsetOriginsSlice, originKeys);
-              },
-            ),
-            storageRoot: storageRoot,
-          ),
-        );
-
-    const defaultPicker = HostFilePickerAdapter();
-
-    diagnosticLog.registerSnapshotContributor(
-      'bootstrap',
-      () => DiagnosticSnapshotSection(
-        id: 'bootstrap',
-        title: '底座启动态',
-        entries: <String, String>{
-          'platform': platform.name,
-          'rootPath': rootPath,
-          'cacheDbOpen': databases.isCacheOpen.toString(),
-          'registeredFeatures': registry.manifests.length.toString(),
-          'desktopRelayWired': (resolvedRelayGateway != null).toString(),
+            : AndroidDocumentTreeGateway.open,
+        cloudDriveProviders: [cloudDriveSessions.contribution],
+      );
+      final streamBridge = LocalStreamBridge(storageRoot: storageRoot);
+      resources.acquire(_HostResource.streamBridge, streamBridge.close);
+      final subtitleDirectoryIndex = SubtitleDirectoryIndex();
+      final warmupService = WorkDetailWarmupService(
+        gatewayFactory: gatewayFactory,
+        directoryIndex: subtitleDirectoryIndex,
+      );
+      final photosStorage = PhotosStorage(
+        storageRoot: storageRoot,
+        onEvictImageFile: (file) async {
+          try {
+            await FileImage(file).evict();
+          } catch (_) {
+            // 图像绑定未初始化时静默忽略内存驱逐。
+          }
         },
-      ),
-    );
-    diagnosticLog.logEvent(
-      subsystem: DiagnosticSubsystem.app,
-      code: 'APP_BOOTSTRAP_READY',
-      message: 'Konata v3 底座、引擎与全部业务模块初始化完成',
-      source: 'apps/konata/lib/bootstrap/host_runtime_context.dart:initialize',
-      context: <String, Object?>{
-        'platform': platform.name,
-        'cacheDbOpen': databases.isCacheOpen,
-        'featureCount': registry.manifests.length,
-      },
-    );
+      );
+      final artworkCache = ArtworkDiskCache(photosStorage: photosStorage);
+      final playbackEngine = UnifiedPlaybackEngine();
+      final audiophileCoordinator = AudiophileSafetyCoordinator(
+        engine: playbackEngine,
+        logStore: diagnosticLog,
+        androidRouteBridge: androidAudioRoutePort,
+        isWindowsOverride: platform == KonataPlatform.windows,
+        isAndroidOverride: platform != KonataPlatform.windows,
+      );
 
-    return KonataBootstrapContext(
-      platform: platform,
-      storageRoot: storageRoot,
-      secureStorage: secureStorage,
-      diagnosticLog: diagnosticLog,
-      databases: databases,
-      scopedPrefs: scopedPrefs,
-      domainEventBus: eventBus,
-      featureRegistry: registry,
-      filePicker: filePicker ?? defaultPicker,
-      backupFilePort: backupFilePort ?? defaultPicker,
-      urlOpener: urlOpener ?? const HostUrlOpenerAdapter(),
-      httpClient: resolvedHttpClient,
-      webDavPool: webDavPool,
-      cloudDriveSessions: cloudDriveSessions,
-      cloudTransport: cloudTransport,
-      cloudClientId: cloudClientId,
-      gatewayFactory: gatewayFactory,
-      streamBridge: streamBridge,
-      subtitleDirectoryIndex: subtitleDirectoryIndex,
-      warmupService: warmupService,
-      photosStorage: photosStorage,
-      artworkCache: artworkCache,
-      playbackEngine: playbackEngine,
-      audiophileCoordinator: audiophileCoordinator,
-      hostWindow: hostWindow ?? const NoopPlaybackHostWindowPort(),
-      cloudSubsetCoordinator: resolvedCloudSubset,
-      desktopSurfaceBridge: desktopSurfaceBridge,
-      desktopRelayGateway: resolvedRelayGateway,
-      externalPlayerStore: resolvedExternalStore,
-      desktopProfileDelegate: desktopProfileDelegate,
-      legacyCodePageDecoder: legacyCodePageDecoder,
-      androidSurfacePort: androidSurfacePort,
-      androidAudioRoutePort: androidAudioRoutePort,
-      androidMediaSessionPort: androidMediaSessionPort,
-      androidAudioFocusPort: androidAudioFocusPort,
-      androidPipPort: androidPipPort,
-      mediaStorePublisher: mediaStorePublisher,
-      pickExecutableFile: pickExecutableFile,
-      pickShaderFiles: pickShaderFiles,
-      autoStartDetailWarmupAndBackfill: autoStartDetailWarmupAndBackfill,
-      autoStartOngoingWorksSync: autoStartOngoingWorksSync,
-      customScanStreamOpener: customScanStreamOpener,
-    );
+      resources.acquire(
+        _HostResource.audiophile,
+        audiophileCoordinator.dispose,
+      );
+
+      final resolvedExternalStore =
+          externalPlayerStore ?? externalPlayerStoreBuilder?.call(databases);
+      final resolvedRelayGateway =
+          desktopRelayGateway ??
+          (resolvedExternalStore == null || desktopRelayGatewayBuilder == null
+              ? null
+              : desktopRelayGatewayBuilder(
+                  store: resolvedExternalStore,
+                  streamBridge: streamBridge,
+                  gatewayFactory: gatewayFactory,
+                  storageRoot: storageRoot,
+                ));
+
+      final resolvedCloudSubset =
+          cloudSubsetCoordinator ??
+          CloudSubsetCoordinator(
+            playbackEngine: playbackEngine,
+            cloudClient: FontInAssCloudClient(
+              authorizationStore: CloudSubsetAuthorizationStore(
+                onLoad: () async => scopedPrefs.read(_cloudSubsetOriginsSlice),
+                onPersist: (originKeys) async {
+                  scopedPrefs.write(_cloudSubsetOriginsSlice, originKeys);
+                },
+              ),
+              storageRoot: storageRoot,
+            ),
+          );
+
+      if (cloudSubsetCoordinator == null) {
+        resources.acquire(
+          _HostResource.cloudSubset,
+          resolvedCloudSubset.cancelAllCloudSubsetTasks,
+        );
+      }
+      const defaultPicker = HostFilePickerAdapter();
+
+      diagnosticLog.registerSnapshotContributor(
+        'bootstrap',
+        () => DiagnosticSnapshotSection(
+          id: 'bootstrap',
+          title: '底座启动态',
+          entries: <String, String>{
+            'platform': platform.name,
+            'rootPath': rootPath,
+            'cacheDbOpen': databases.isCacheOpen.toString(),
+            'registeredFeatures': registry.manifests.length.toString(),
+            'desktopRelayWired': (resolvedRelayGateway != null).toString(),
+          },
+        ),
+      );
+      diagnosticLog.logEvent(
+        subsystem: DiagnosticSubsystem.app,
+        code: 'APP_BOOTSTRAP_READY',
+        message: 'Konata v3 底座、引擎与全部业务模块初始化完成',
+        source:
+            'apps/konata/lib/bootstrap/host_runtime_context.dart:initialize',
+        context: <String, Object?>{
+          'platform': platform.name,
+          'cacheDbOpen': databases.isCacheOpen,
+          'featureCount': registry.manifests.length,
+        },
+      );
+
+      return KonataBootstrapContext._(
+        resources,
+        platform: platform,
+        storageRoot: storageRoot,
+        secureStorage: secureStorage,
+        diagnosticLog: diagnosticLog,
+        databases: databases,
+        scopedPrefs: scopedPrefs,
+        domainEventBus: eventBus,
+        featureRegistry: registry,
+        filePicker: filePicker ?? defaultPicker,
+        backupFilePort: backupFilePort ?? defaultPicker,
+        urlOpener: urlOpener ?? const HostUrlOpenerAdapter(),
+        httpClient: resolvedHttpClient,
+        webDavPool: webDavPool,
+        cloudDriveSessions: cloudDriveSessions,
+        cloudTransport: cloudTransport,
+        cloudClientId: cloudClientId,
+        gatewayFactory: gatewayFactory,
+        streamBridge: streamBridge,
+        subtitleDirectoryIndex: subtitleDirectoryIndex,
+        warmupService: warmupService,
+        photosStorage: photosStorage,
+        artworkCache: artworkCache,
+        playbackEngine: playbackEngine,
+        audiophileCoordinator: audiophileCoordinator,
+        hostWindow: hostWindow ?? const NoopPlaybackHostWindowPort(),
+        cloudSubsetCoordinator: resolvedCloudSubset,
+        desktopSurfaceBridge: desktopSurfaceBridge,
+        desktopRelayGateway: resolvedRelayGateway,
+        externalPlayerStore: resolvedExternalStore,
+        desktopProfileDelegate: desktopProfileDelegate,
+        legacyCodePageDecoder: legacyCodePageDecoder,
+        androidSurfacePort: androidSurfacePort,
+        androidAudioRoutePort: androidAudioRoutePort,
+        androidMediaSessionPort: androidMediaSessionPort,
+        androidAudioFocusPort: androidAudioFocusPort,
+        androidPipPort: androidPipPort,
+        mediaStorePublisher: mediaStorePublisher,
+        pickExecutableFile: pickExecutableFile,
+        pickShaderFiles: pickShaderFiles,
+        autoStartDetailWarmupAndBackfill: autoStartDetailWarmupAndBackfill,
+        autoStartOngoingWorksSync: autoStartOngoingWorksSync,
+        customScanStreamOpener: customScanStreamOpener,
+      );
+    } catch (_) {
+      try {
+        await resources.dispose();
+      } catch (_) {
+        // 释放失败已逐项记录；启动失败必须保留最初的异常与堆栈。
+      }
+      rethrow;
+    }
+  }
+}
+
+/// 依赖方先释放，数据库最后关闭；部分初始化只释放实际取得的资源。
+enum _HostResource {
+  cloudSubset,
+  audiophile,
+  desktopSurface,
+  androidSurface,
+  androidAudioRoute,
+  androidMediaSession,
+  androidAudioFocus,
+  androidPip,
+  httpClient,
+  streamBridge,
+  webDavPool,
+  cloudSessions,
+  cloudTransport,
+  eventBus,
+  databases,
+}
+
+final class _HostResourceLifetime {
+  _HostResourceLifetime(this._log);
+
+  final DiagnosticLogPort _log;
+  final _actions = <_HostResource, FutureOr<void> Function()>{};
+  Future<void>? _disposeFuture;
+
+  void acquire(_HostResource resource, FutureOr<void> Function() release) {
+    if (_disposeFuture != null || _actions.containsKey(resource)) {
+      throw StateError('宿主资源所有权重复或已关闭');
+    }
+    _actions[resource] = release;
+  }
+
+  Future<void> dispose() =>
+      _disposeFuture ??= Future<void>.microtask(_releaseResources);
+
+  Future<void> _releaseResources() async {
+    Object? firstError;
+    StackTrace? firstStack;
+    for (final resource in _HostResource.values) {
+      final action = _actions.remove(resource);
+      if (action == null) continue;
+      try {
+        await action();
+      } catch (error, stack) {
+        firstError ??= error;
+        firstStack ??= stack;
+        try {
+          _log.logEvent(
+            subsystem: DiagnosticSubsystem.app,
+            code: 'HOST_RESOURCE_RELEASE_FAILED',
+            message: '宿主资源释放失败，继续释放其他资源',
+            severity: DiagnosticSeverity.error,
+            context: {
+              'resource': resource.name,
+              'errorType': error.runtimeType.toString(),
+            },
+          );
+        } catch (_) {
+          // 日志异常不得打断剩余资源释放。
+        }
+      }
+    }
+    final error = firstError;
+    if (error != null) Error.throwWithStackTrace(error, firstStack!);
   }
 }

@@ -232,7 +232,22 @@ Future<KonataNetworkConfig> preloadFeatureRuntimeSettings({
     secureStorage: secureStorage,
   );
   try {
-    final config = await repo.load();
+    final config = await repo.load(
+      onCredentialReadFailure: (key, error, stack) {
+        // 启动时单个密钥不可读不影响健康凭据和非敏感网络参数。
+        // 安全存储异常正文可能包含凭据，只记录异常类型与槽位。
+        diagnosticLog?.logError(
+          subsystem: DiagnosticSubsystem.network,
+          code: 'STARTUP_NETWORK_CREDENTIAL_READ_FAILED',
+          message: '启动时无法读取单项网络密钥，请在设置中恢复',
+          error: StateError(error.runtimeType.toString()),
+          stackTrace: stack,
+          severity: DiagnosticSeverity.warn,
+          source: 'preloadFeatureRuntimeSettings',
+          context: {'credentialSlot': key},
+        );
+      },
+    );
     httpClient.updateConfig(config);
     return config;
   } catch (error, stackTrace) {

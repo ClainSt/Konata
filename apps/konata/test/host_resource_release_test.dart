@@ -2,13 +2,57 @@ import 'dart:io';
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_sources/engine_sources.dart';
+import 'package:feature_settings/feature_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata/bootstrap/app_bootstrap.dart';
+import 'package:konata/bootstrap/feature_runtime_wiring.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('启动预加载单个密钥故障不丢失其他密钥与代理镜像', () async {
+    final db = KonataDatabaseBundle.openInMemory();
+    addTearDown(db.close);
+    final vault = _PreloadFaultVault();
+    final prefs = ScopedPrefsStore(db.userState);
+    final repo = SettingsNetworkRepository(
+      scopedPrefs: prefs,
+      secureStorage: vault,
+    );
+    const saved = KonataNetworkConfig(
+      credential: 'fixture-tmdb',
+      fanartClientKey: 'fixture-healthy',
+      proxyMode: ProxyMode.custom,
+      proxyUrl: 'http://127.0.0.1:7890',
+      tmdbBackupApiBase: 'https://fixture.invalid/tmdb',
+    );
+    await repo.save(saved);
+    vault.failRead = true;
+    final client = _TrackingHttpClient();
+    addTearDown(client.close);
+    final log = DiagnosticLogStore();
+    final result = await preloadFeatureRuntimeSettings(
+      scopedPrefs: prefs,
+      secureStorage: vault,
+      httpClient: client,
+      diagnosticLog: log,
+    );
+    expect(result.credential, isEmpty);
+    expect(result.fanartClientKey, saved.fanartClientKey);
+    expect(result.proxyMode, saved.proxyMode);
+    expect(result.proxyUrl, saved.proxyUrl);
+    expect(result.tmdbBackupApiBase, saved.tmdbBackupApiBase);
+    expect(client.config, same(result));
+    expect(
+      vault.values[SettingsNetworkRepository.tmdbCredentialKey],
+      saved.credential,
+    );
+    final report = await log.buildTextReport();
+    expect(report, contains('STARTUP_NETWORK_CREDENTIAL_READ_FAILED'));
+    expect(report, isNot(contains('fixture-sensitive-exception')));
+  });
 
   test('原生表面释放异常不阻断后续关闭，并发退出只执行一次', () async {
     final root = Directory.systemTemp.createTempSync('konata_host_release_');
@@ -124,6 +168,37 @@ void main() {
       expect(() => pool.acquireClient(rootUri: origin), throwsStateError);
     });
   }
+}
+
+final class _PreloadFaultVault implements SecureStoragePort {
+  final values = <String, String>{};
+  bool failRead = false;
+
+  @override
+  Future<String?> read(String key) async {
+    if (failRead && key == SettingsNetworkRepository.tmdbCredentialKey) {
+      throw StateError('fixture-sensitive-exception');
+    }
+    return values[key];
+  }
+
+  @override
+  Future<void> write(String key, String? value) async {
+    if (value == null) {
+      values.remove(key);
+    } else {
+      values[key] = value;
+    }
+  }
+
+  @override
+  Future<void> delete(String key) async => values.remove(key);
+
+  @override
+  Future<Map<String, String>> readAllWithPrefix(String prefix) async => {
+    for (final entry in values.entries)
+      if (entry.key.startsWith(prefix)) entry.key: entry.value,
+  };
 }
 
 final class _FailingSurface implements AndroidVideoSurfacePort {

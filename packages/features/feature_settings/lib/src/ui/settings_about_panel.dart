@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
+import '../data/settings_network_repository.dart';
 import '../providers.dart';
 import '../state/settings_controller.dart';
 import 'settings_shared_widgets.dart';
@@ -34,6 +35,10 @@ class SettingsAboutPanel extends ConsumerWidget {
       } else {
         showKonataToast(context, '已导出诊断日志至 $savedPath');
       }
+    } on NetworkDiagnosticRedactionUnavailable catch (error) {
+      if (context.mounted) {
+        showKonataToast(context, error.toString(), isError: true);
+      }
     } catch (_) {
       if (context.mounted) {
         showKonataToast(context, '导出日志失败，请重试。', isError: true);
@@ -50,6 +55,10 @@ class SettingsAboutPanel extends ConsumerWidget {
       await Clipboard.setData(ClipboardData(text: summary));
       if (context.mounted) {
         showKonataToast(context, '已复制问题摘要');
+      }
+    } on NetworkDiagnosticRedactionUnavailable catch (error) {
+      if (context.mounted) {
+        showKonataToast(context, error.toString(), isError: true);
       }
     } catch (_) {
       if (context.mounted) {

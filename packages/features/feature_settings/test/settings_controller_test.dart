@@ -416,6 +416,23 @@ void main() {
     expect(controller.networkConfig.fanartClientKey, 'healthy-fanart');
     expect(httpClient.config.fanartClientKey, 'healthy-fanart');
     expect(controller.photosSnapshot, isNotNull);
+    final safeRedactionFailure = throwsA(
+      predicate<Object>(
+        (error) =>
+            error.toString().contains('无法确认日志脱敏范围') &&
+            !error.toString().contains('synthetic-unreadable-credential'),
+      ),
+    );
+    await expectLater(
+      controller.buildCompactDiagnosticSummary(),
+      safeRedactionFailure,
+    );
+    await expectLater(
+      controller.exportDiagnosticBundle(),
+      safeRedactionFailure,
+    );
+    expect(backupFilePort.saved, isEmpty);
+    expect(controller.isExportingDiagnostics, isFalse);
     await controller.saveNetworkConfig(
       controller.networkConfig.copyWith(
         proxyMode: ProxyMode.custom,

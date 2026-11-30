@@ -53,6 +53,14 @@ final class _NonSecretNetworkPrefs {
   }
 }
 
+/// 安全存储不可读时无法确认日志脱敏范围，禁止输出报告正文。
+final class NetworkDiagnosticRedactionUnavailable implements Exception {
+  const NetworkDiagnosticRedactionUnavailable();
+
+  @override
+  String toString() => '无法确认日志脱敏范围，请先在刮削与网络设置中恢复密钥';
+}
+
 /// 网络与元数据凭据配置仓库（数据层保持零 Riverpod）。
 ///
 /// TMDB 与 Fanart 密钥严格保存在 [SecureStoragePort]；非敏感代理与镜像地址保存在 [ScopedPrefsStore]。
@@ -279,12 +287,21 @@ final class SettingsNetworkRepository {
 
   /// 读取当前保存的全部非空凭据明文集合，供诊断导出二次脱敏使用。
   Future<List<String>> readCurrentSecretsForRedaction() async {
-    final values = <String>[
-      (await _secureStorage.read(tmdbCredentialKey))?.trim() ?? '',
-      (await _secureStorage.read(fanartClientKeyStorageKey))?.trim() ?? '',
-      (await _secureStorage.read(fanartApiKeyOverrideStorageKey))?.trim() ?? '',
-    ];
-    return values.where((v) => v.isNotEmpty).toList(growable: false);
+    try {
+      final values = <String>[
+        (await _secureStorage.read(tmdbCredentialKey))?.trim() ?? '',
+        (await _secureStorage.read(fanartClientKeyStorageKey))?.trim() ?? '',
+        (await _secureStorage.read(fanartApiKeyOverrideStorageKey))?.trim() ??
+            '',
+      ];
+      return values.where((v) => v.isNotEmpty).toList(growable: false);
+    } catch (_, stack) {
+      // 不允许原始安全存储异常或未确认脱敏范围的诊断正文进入界面或导出文件。
+      Error.throwWithStackTrace(
+        const NetworkDiagnosticRedactionUnavailable(),
+        stack,
+      );
+    }
   }
 
   Future<void> _writeOrDeleteSecret(String key, String raw) async {

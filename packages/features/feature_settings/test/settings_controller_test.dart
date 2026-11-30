@@ -250,6 +250,46 @@ final class _SensitiveDiagnosticLog implements DiagnosticLogPort {
   bool get verboseEnabled => _verbose;
 }
 
+/// 故障注入仅作用于指定凭据槽，记录实际写入与删除。
+final class _FaultingNetworkVault implements SecureStoragePort {
+  final values = <String, String>{};
+  final unavailable = <String>{};
+  final mutations = <String>[];
+  final writeFailures = <String>{};
+
+  @override
+  Future<String?> read(String key) async {
+    if (unavailable.contains(key)) {
+      throw StateError('synthetic-unreadable-credential');
+    }
+    return values[key];
+  }
+
+  @override
+  Future<void> write(String key, String? value) async {
+    mutations.add(key);
+    if (writeFailures.contains(key)) {
+      throw StateError('synthetic write failure');
+    }
+    if (value == null || value.isEmpty) {
+      values.remove(key);
+    } else {
+      values[key] = value;
+    }
+    unavailable.remove(key);
+  }
+
+  @override
+  Future<void> delete(String key) async => write(key, null);
+
+  @override
+  Future<Map<String, String>> readAllWithPrefix(String prefix) async => {
+    for (final entry in values.entries)
+      if (entry.key.startsWith(prefix) && !unavailable.contains(entry.key))
+        entry.key: entry.value,
+  };
+}
+
 void main() {
   late Directory tempDir;
   late KonataDatabaseBundle db;
@@ -348,6 +388,138 @@ void main() {
     expect(persisted.themeMode, equals(ThemeMode.light));
     expect(persisted.ambientBackdropEnabled, isFalse);
     expect(persisted.windowMaterial, equals(KonataWindowMaterial.tabbed));
+  });
+
+  test('单项网络凭据不可读时仍加载健康设置，留空不覆盖且可重新授权', () async {
+    const damaged = SettingsNetworkRepository.tmdbCredentialKey;
+    const healthy = SettingsNetworkRepository.fanartClientKeyStorageKey;
+    final vault = _FaultingNetworkVault()
+      ..values[damaged] = 'unreadable-original'
+      ..values[healthy] = 'healthy-fanart'
+      ..unavailable.add(damaged);
+    final controller = SettingsController(
+      databases: db,
+      scopedPrefs: scopedPrefs,
+      secureStorage: vault,
+      httpClient: httpClient,
+      photosStorage: photosStorage,
+      backupFilePort: backupFilePort,
+      urlOpener: urlOpener,
+      diagnosticLog: diagnosticLog,
+      storageRoot: _TestStorageRoot(tempDir.path),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+
+    expect(controller.isLoadingNetwork, isFalse);
+    expect(controller.networkConfig.credential, isEmpty);
+    expect(controller.networkConfig.fanartClientKey, 'healthy-fanart');
+    expect(httpClient.config.fanartClientKey, 'healthy-fanart');
+    expect(controller.photosSnapshot, isNotNull);
+    await controller.saveNetworkConfig(
+      controller.networkConfig.copyWith(
+        proxyMode: ProxyMode.custom,
+        proxyUrl: 'http://127.0.0.1:7890',
+      ),
+    );
+    expect(vault.mutations, isEmpty);
+    expect(vault.values[damaged], 'unreadable-original');
+    expect(vault.values[healthy], 'healthy-fanart');
+    expect(httpClient.config.proxyMode, ProxyMode.custom);
+
+    await controller.saveNetworkConfig(
+      controller.networkConfig.copyWith(credential: 'replacement'),
+    );
+    expect(vault.mutations, [damaged]);
+    expect(await vault.read(damaged), 'replacement');
+    await controller.loadNetworkConfig();
+    expect(controller.networkConfig.credential, 'replacement');
+    expect(controller.networkConfig.fanartClientKey, 'healthy-fanart');
+  });
+
+  test('网络设置部分写入失败后停止旧快照保存，重读实际生效值', () async {
+    const tmdb = SettingsNetworkRepository.tmdbCredentialKey;
+    const fanart = SettingsNetworkRepository.fanartClientKeyStorageKey;
+    final vault = _FaultingNetworkVault()
+      ..values[tmdb] = 'old-tmdb'
+      ..values[fanart] = 'old-fanart'
+      ..writeFailures.add(fanart);
+    final controller = SettingsController(
+      databases: db,
+      scopedPrefs: scopedPrefs,
+      secureStorage: vault,
+      httpClient: httpClient,
+      photosStorage: photosStorage,
+      backupFilePort: backupFilePort,
+      urlOpener: urlOpener,
+      diagnosticLog: diagnosticLog,
+      storageRoot: _TestStorageRoot(tempDir.path),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    expect(
+      await controller.saveNetworkConfig(
+        controller.networkConfig.copyWith(
+          credential: 'new-tmdb',
+          fanartClientKey: 'new-fanart',
+        ),
+      ),
+      isFalse,
+    );
+    expect(controller.networkConfigAvailable, isFalse);
+    expect(controller.networkConfigError, contains('保存失败'));
+    expect(vault.values[tmdb], 'new-tmdb');
+    expect(vault.values[fanart], 'old-fanart');
+    final mutations = List<String>.of(vault.mutations);
+    expect(
+      await controller.saveNetworkConfig(const KonataNetworkConfig()),
+      isFalse,
+    );
+    expect(vault.mutations, mutations);
+    vault.writeFailures.clear();
+    await controller.loadNetworkConfig();
+    expect(controller.networkConfigAvailable, isTrue);
+    expect(controller.networkConfig.credential, 'new-tmdb');
+    expect(controller.networkConfig.fanartClientKey, 'old-fanart');
+    expect(controller.networkConfigError, isNull);
+  });
+
+  test('仅明确确认的不可读密钥允许清除，健康密钥保持不变', () async {
+    const tmdb = SettingsNetworkRepository.tmdbCredentialKey;
+    const fanart = SettingsNetworkRepository.fanartClientKeyStorageKey;
+    final vault = _FaultingNetworkVault()
+      ..values[tmdb] = 'old-tmdb'
+      ..values[fanart] = 'old-fanart'
+      ..unavailable.add(tmdb);
+    final controller = SettingsController(
+      databases: db,
+      scopedPrefs: scopedPrefs,
+      secureStorage: vault,
+      httpClient: httpClient,
+      photosStorage: photosStorage,
+      backupFilePort: backupFilePort,
+      urlOpener: urlOpener,
+      diagnosticLog: diagnosticLog,
+      storageRoot: _TestStorageRoot(tempDir.path),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    expect(controller.unreadableNetworkCredentialLabels, ['TMDB API 密钥']);
+    expect(
+      await controller.clearUnreadableNetworkCredentials(['其他密钥']),
+      isFalse,
+    );
+    expect(vault.mutations, isEmpty);
+    expect(
+      await controller.clearUnreadableNetworkCredentials(
+        controller.unreadableNetworkCredentialLabels,
+      ),
+      isTrue,
+    );
+    expect(vault.mutations, [tmdb]);
+    expect(vault.values[tmdb], isNull);
+    expect(vault.values[fanart], 'old-fanart');
+    expect(controller.unreadableNetworkCredentialLabels, isEmpty);
   });
 
   test('网络凭据与代理镜像分离持久化且脱敏诊断包剥离敏感信息', () async {

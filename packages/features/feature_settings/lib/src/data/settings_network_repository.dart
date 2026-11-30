@@ -195,14 +195,25 @@ final class SettingsNetworkRepository {
   final ScopedPrefsStore _scopedPrefs;
   final SecureStoragePort _secureStorage;
 
-  /// 读取组合后的完整 [KonataNetworkConfig]。
-  Future<KonataNetworkConfig> load() async {
+  /// 读取完整网络配置。设置页可显式接收单项凭据故障，其余调用方保持严格读取。
+  Future<KonataNetworkConfig> load({
+    void Function(String key, Object error, StackTrace stack)?
+    onCredentialReadFailure,
+  }) async {
+    Future<String> readCredential(String key) async {
+      try {
+        return (await _secureStorage.read(key)) ?? '';
+      } catch (error, stack) {
+        if (onCredentialReadFailure == null) rethrow;
+        onCredentialReadFailure(key, error, stack);
+        return '';
+      }
+    }
+
     final prefs = _scopedPrefs.read(_slice);
-    final tmdbCred = (await _secureStorage.read(tmdbCredentialKey)) ?? '';
-    final fanartClient =
-        (await _secureStorage.read(fanartClientKeyStorageKey)) ?? '';
-    final fanartOverride =
-        (await _secureStorage.read(fanartApiKeyOverrideStorageKey)) ?? '';
+    final tmdbCred = await readCredential(tmdbCredentialKey);
+    final fanartClient = await readCredential(fanartClientKeyStorageKey);
+    final fanartOverride = await readCredential(fanartApiKeyOverrideStorageKey);
 
     const defaults = KonataNetworkConfig();
     return KonataNetworkConfig(
@@ -232,17 +243,24 @@ final class SettingsNetworkRepository {
     );
   }
 
-  /// 持久化网络配置：敏感凭据写 [SecureStoragePort]，非敏感镜像写 [ScopedPrefsStore]。
-  Future<void> save(KonataNetworkConfig config) async {
-    await _writeOrDeleteSecret(tmdbCredentialKey, config.credential);
-    await _writeOrDeleteSecret(
-      fanartClientKeyStorageKey,
-      config.fanartClientKey,
-    );
-    await _writeOrDeleteSecret(
-      fanartApiKeyOverrideStorageKey,
-      config.fanartApiKeyOverride,
-    );
+  /// 统一提取三个可独立编辑的凭据槽，供保存前比较实际修改。
+  static Map<String, String> credentialValues(KonataNetworkConfig config) => {
+    tmdbCredentialKey: config.credential.trim(),
+    fanartClientKeyStorageKey: config.fanartClientKey.trim(),
+    fanartApiKeyOverrideStorageKey: config.fanartApiKeyOverride.trim(),
+  };
+
+  /// 持久化网络配置；传入凭据写入集合时，只改动明确选择的安全存储槽。
+  Future<void> save(
+    KonataNetworkConfig config, {
+    Set<String>? credentialKeys,
+  }) async {
+    final values = credentialValues(config);
+    for (final entry in values.entries) {
+      if (credentialKeys == null || credentialKeys.contains(entry.key)) {
+        await _writeOrDeleteSecret(entry.key, entry.value);
+      }
+    }
 
     _scopedPrefs.write(
       _slice,

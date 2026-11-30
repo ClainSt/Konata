@@ -73,6 +73,7 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
     if (ctrl != null &&
         !_hydratedOnce &&
         !ctrl.isLoadingNetwork &&
+        ctrl.networkConfigAvailable &&
         !_hasPendingSave) {
       _syncFieldsFromConfig(ctrl.networkConfig, force: true);
     }
@@ -93,7 +94,7 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
     _fanartImageBackupController.text = cfg.fanartBackupImageBase;
     _proxyMode = cfg.proxyMode;
     _proxyUrlController.text = cfg.proxyUrl;
-    if (!_controller.isLoadingNetwork) {
+    if (!_controller.isLoadingNetwork && _controller.networkConfigAvailable) {
       _hydratedOnce = true;
     }
   }
@@ -146,16 +147,16 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
     );
   }
 
-  Future<void> _flushAutoSave() async {
+  Future<bool> _flushAutoSave() async {
     _autoSaveTimer?.cancel();
     _autoSaveTimer = null;
-    if (!_hasPendingSave) return;
+    if (!_hasPendingSave) return true;
     _hasPendingSave = false;
     final nextConfig = _buildNetworkConfig();
-    await _controller.saveNetworkConfig(nextConfig);
+    return _controller.saveNetworkConfig(nextConfig);
   }
 
-  void _restoreTmdbDefaults() {
+  Future<void> _restoreTmdbDefaults() async {
     setState(() {
       _tmdbApiBackupController.text =
           KonataNetworkConfig.defaultTmdbBackupApiBase;
@@ -163,11 +164,11 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
           KonataNetworkConfig.defaultTmdbBackupImageBase;
     });
     _hasPendingSave = true;
-    unawaited(_flushAutoSave());
+    if (!await _flushAutoSave() || !mounted) return;
     showKonataToast(context, '已恢复 TMDB 默认备用地址');
   }
 
-  void _restoreBangumiDefaults() {
+  Future<void> _restoreBangumiDefaults() async {
     setState(() {
       _bgmApiBackupController.text =
           KonataNetworkConfig.defaultBangumiBackupApiBase;
@@ -175,11 +176,11 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
           KonataNetworkConfig.defaultBangumiBackupImageBase;
     });
     _hasPendingSave = true;
-    unawaited(_flushAutoSave());
+    if (!await _flushAutoSave() || !mounted) return;
     showKonataToast(context, '已恢复 Bangumi 默认备用地址');
   }
 
-  void _restoreFanartDefaults() {
+  Future<void> _restoreFanartDefaults() async {
     setState(() {
       _fanartApiKeyOverrideController.text = '';
       _fanartApiBackupController.text =
@@ -187,15 +188,12 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
       _fanartImageBackupController.text = '';
     });
     _hasPendingSave = true;
-    unawaited(_flushAutoSave());
+    if (!await _flushAutoSave() || !mounted) return;
     showKonataToast(context, '已恢复 Fanart.tv 默认内置中继设置');
   }
 
   Future<void> _runProbe(String label, String targetId) async {
-    if (_hasPendingSave) {
-      await _flushAutoSave();
-    }
-    if (!mounted) return;
+    if (!await _flushAutoSave() || !mounted) return;
     final report = await _controller.runConnectivityProbe(targetId);
     if (!mounted) return;
     showKonataToast(
@@ -206,16 +204,94 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
   }
 
   Future<void> _checkMappingUpdate() async {
-    if (_hasPendingSave) {
-      await _flushAutoSave();
-    }
-    if (!mounted) return;
+    if (!await _flushAutoSave() || !mounted) return;
     final result = await _controller.checkBangumiTmdbMappingUpdate();
     if (!mounted) return;
     showKonataToast(
       context,
       result.message,
       isError: result.state.name == 'failed',
+    );
+  }
+
+  Future<void> _retryNetworkRead() async {
+    await _flushAutoSave();
+    if (!mounted) return;
+    _hydratedOnce = false;
+    await _controller.loadNetworkConfig();
+  }
+
+  Future<void> _confirmClearUnreadableCredentials() async {
+    if (!await _flushAutoSave() || !mounted) return;
+    final controller = _controller;
+    final labels = controller.unreadableNetworkCredentialLabels;
+    if (labels.isEmpty) return;
+    final confirmed = await showKonataGlassDialog<bool>(
+      context: context,
+      builder: (dialogContext) => KonataGlassDialog(
+        width: 420,
+        title: '清除无法读取的密钥',
+        actions: [
+          KonataPillButton.ghost(
+            label: '取消',
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+          ),
+          KonataPillButton.primary(
+            label: '确认清除',
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+          ),
+        ],
+        child: Text(
+          '仅清除 ${labels.join('、')}，其他密钥保持不变。之后可重新输入。',
+          style: TextStyle(color: dialogContext.palette.textPrimary),
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final success = await controller.clearUnreadableNetworkCredentials(labels);
+    if (!mounted) return;
+    showKonataToast(
+      context,
+      success ? '已清除无法读取的密钥' : '密钥状态已变化或清除失败，请重新读取',
+      isError: !success,
+    );
+  }
+
+  Widget _buildReadStatus(KonataPalette p, SettingsController controller) {
+    final unavailable = controller.unreadableNetworkCredentialLabels;
+    final message = controller.isLoadingNetwork
+        ? '正在读取网络设置'
+        : controller.networkConfigError ??
+              '${unavailable.join('、')}无法读取。重新输入相应密钥可恢复；留空保留原凭据。';
+    return KonataSurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(message, style: TextStyle(color: p.textPrimary)),
+          if (!controller.isLoadingNetwork) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                KonataPillButton.ghost(
+                  label: '重新读取',
+                  onPressed: controller.isSavingNetwork
+                      ? null
+                      : () => unawaited(_retryNetworkRead()),
+                ),
+                if (controller.networkConfigAvailable && unavailable.isNotEmpty)
+                  KonataPillButton.ghost(
+                    label: '清除无法读取的密钥',
+                    onPressed: controller.isSavingNetwork
+                        ? null
+                        : () => unawaited(_confirmClearUnreadableCredentials()),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -227,9 +303,23 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
+        if (controller.isLoadingNetwork || !controller.networkConfigAvailable) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildReadStatus(p, controller),
+              const SizedBox(height: 16),
+              _buildMappingCard(p, controller),
+            ],
+          );
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (controller.unreadableNetworkCredentialLabels.isNotEmpty) ...[
+              _buildReadStatus(p, controller),
+              const SizedBox(height: 16),
+            ],
             _buildTmdbCredentialCard(p, controller),
             const SizedBox(height: 16),
             LayoutBuilder(
@@ -372,8 +462,7 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
             report: controller.probeReports[NetworkProbeTargets.tmdbApi],
             onChanged: (_) => _scheduleAutoSave(),
             onSubmitted: (_) => unawaited(_flushAutoSave()),
-            onTest: () =>
-                _runProbe('TMDB API', NetworkProbeTargets.tmdbApi),
+            onTest: () => _runProbe('TMDB API', NetworkProbeTargets.tmdbApi),
           ),
           const SizedBox(height: 16),
           _EndpointBackupField(
@@ -550,9 +639,7 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               KonataPillButton.ghost(
-                label: _fanartAdvancedExpanded
-                    ? '收起高级设置与连接测试'
-                    : '高级设置与连接测试',
+                label: _fanartAdvancedExpanded ? '收起高级设置与连接测试' : '高级设置与连接测试',
                 icon: _fanartAdvancedExpanded
                     ? Icons.expand_less_rounded
                     : Icons.tune_rounded,
@@ -601,7 +688,9 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
                               '官方标准地址 · ${KonataNetworkConfig.defaultFanartApiBase}',
                           controller: _fanartApiBackupController,
                           hintText:
-                              KonataNetworkConfig.builtInFanartRelayBase.isNotEmpty
+                              KonataNetworkConfig
+                                  .builtInFanartRelayBase
+                                  .isNotEmpty
                               ? KonataNetworkConfig.builtInFanartRelayBase
                               : 'https://relay.example.com',
                           buttonKey: const ValueKey<String>(
@@ -753,7 +842,9 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
                 label: updating ? '检查中...' : '检查更新',
                 icon: Icons.sync_rounded,
                 compact: true,
-                onPressed: updating ? null : () => unawaited(_checkMappingUpdate()),
+                onPressed: updating
+                    ? null
+                    : () => unawaited(_checkMappingUpdate()),
               ),
               if (result != null)
                 Text(

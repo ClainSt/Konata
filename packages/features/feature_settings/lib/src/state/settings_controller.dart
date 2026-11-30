@@ -105,6 +105,17 @@ final class SettingsController extends ChangeNotifier {
   late KonataNetworkConfig _networkConfig;
   bool _isLoadingNetwork = true;
   bool _isSavingNetwork = false;
+  bool _networkConfigAvailable = false;
+  String? _networkConfigError;
+  final _unreadableNetworkKeys = <String>{};
+  Future<void>? _networkLoadFuture;
+  Future<bool> _networkSaveTail = Future<bool>.value(true);
+
+  static const _networkCredentialLabels = {
+    SettingsNetworkRepository.tmdbCredentialKey: 'TMDB API 密钥',
+    SettingsNetworkRepository.fanartClientKeyStorageKey: 'Fanart 个人客户端密钥',
+    SettingsNetworkRepository.fanartApiKeyOverrideStorageKey: 'Fanart 自定义项目密钥',
+  };
   bool _isScanningPhotos = false;
   bool _isExportingDiagnostics = false;
   bool _isUpdatingMapping = false;
@@ -139,6 +150,18 @@ final class SettingsController extends ChangeNotifier {
 
   /// 是否正在保存网络配置。
   bool get isSavingNetwork => _isSavingNetwork;
+
+  /// 非敏感网络配置已成功加载，允许编辑；单个密钥不可读不阻断其他字段。
+  bool get networkConfigAvailable => _networkConfigAvailable;
+
+  /// 整体读取或写入失败后的安全提示；必须重新读取后才可继续编辑。
+  String? get networkConfigError => _networkConfigError;
+
+  /// 不可读密钥的显示名称；空值仅用于显示，不表示存储中的凭据已删除。
+  List<String> get unreadableNetworkCredentialLabels => [
+    for (final key in _unreadableNetworkKeys)
+      _networkCredentialLabels[key] ?? '网络密钥',
+  ];
 
   /// 是否正在扫描图片缓存目录。
   bool get isScanningPhotos => _isScanningPhotos;
@@ -218,21 +241,84 @@ final class SettingsController extends ChangeNotifier {
     _safeNotify();
   }
 
-  /// 重新加载安全凭据与非敏感网络配置。
-  Future<void> loadNetworkConfig() async {
+  /// 合并并发加载请求，并在已排队的保存完成后重新读取生效配置。
+  Future<void> loadNetworkConfig() {
+    final current = _networkLoadFuture;
+    if (current != null) return current;
+    if (_disposed) return Future<void>.value();
     _isLoadingNetwork = true;
+    final future = _performNetworkLoad();
+    _networkLoadFuture = future;
     _safeNotify();
+    unawaited(
+      future.whenComplete(() {
+        if (identical(_networkLoadFuture, future)) _networkLoadFuture = null;
+      }),
+    );
+    return future;
+  }
+
+  Future<void> _performNetworkLoad() async {
     try {
-      final loaded = await _networkRepo.load();
-      if (_disposed) {
-        return;
-      }
+      // 等待已提交的编辑意图，防止旧读取结果反向覆盖新保存。
+      await _networkSaveTail;
+      if (_disposed) return;
+      final failures = <String, ({Object error, StackTrace stack})>{};
+      final loaded = await _networkRepo.load(
+        onCredentialReadFailure: (key, error, stack) {
+          failures[key] = (error: error, stack: stack);
+        },
+      );
+      if (_disposed) return;
+      _unreadableNetworkKeys
+        ..clear()
+        ..addAll(failures.keys);
       _networkConfig = loaded;
+      _networkConfigAvailable = true;
+      _networkConfigError = null;
       _httpClient.updateConfig(loaded);
+      for (final failure in failures.entries) {
+        _recordNetworkFault(
+          code: 'SETTINGS_NETWORK_CREDENTIAL_READ_FAILED',
+          message: '无法读取本机网络密钥',
+          error: failure.value.error,
+          stack: failure.value.stack,
+          context: {'credential': _networkCredentialLabels[failure.key]},
+        );
+      }
+    } catch (error, stack) {
+      if (_disposed) return;
+      _networkConfigAvailable = false;
+      _networkConfigError = '无法读取网络设置，请重试';
+      _recordNetworkFault(
+        code: 'SETTINGS_NETWORK_LOAD_FAILED',
+        message: _networkConfigError!,
+        error: error,
+        stack: stack,
+      );
     } finally {
       _isLoadingNetwork = false;
       _safeNotify();
     }
+  }
+
+  void _recordNetworkFault({
+    required String code,
+    required String message,
+    required Object error,
+    required StackTrace stack,
+    Map<String, Object?> context = const {},
+  }) {
+    // 安全存储异常可能携带原始密钥，只保留错误类型、槽位与堆栈。
+    _diagnosticLog.logError(
+      subsystem: DiagnosticSubsystem.network,
+      code: code,
+      message: message,
+      error: StateError(error.runtimeType.toString()),
+      stackTrace: stack,
+      source: 'SettingsController',
+      context: context,
+    );
   }
 
   /// 载入当前生效的 Bangumi ↔ TMDB 离线映射表快照。
@@ -269,15 +355,59 @@ final class SettingsController extends ChangeNotifier {
     }
   }
 
-  /// 保存并应用新的网络配置，同步刷新底层 HTTP 客户端配置。
-  Future<void> saveNetworkConfig(KonataNetworkConfig next) async {
+  /// 顺序保存编辑意图；只修改相对已加载配置实际变化的凭据槽。
+  Future<bool> saveNetworkConfig(KonataNetworkConfig next) {
+    if (_isLoadingNetwork || !_networkConfigAvailable) {
+      return Future<bool>.value(false);
+    }
+    final result = _networkSaveTail.then((_) => _saveLoadedNetworkConfig(next));
+    _networkSaveTail = result;
+    return result;
+  }
+
+  /// 用户明确确认后仅清除确认时仍不可读的密钥，不清除其他健康凭据。
+  Future<bool> clearUnreadableNetworkCredentials(List<String> confirmedLabels) {
+    if (_isLoadingNetwork || !_networkConfigAvailable) {
+      return Future<bool>.value(false);
+    }
+    final result = _networkSaveTail.then<bool>((_) {
+      final currentLabels = unreadableNetworkCredentialLabels;
+      if (currentLabels.isEmpty ||
+          currentLabels.length != confirmedLabels.length ||
+          !currentLabels.every(confirmedLabels.contains)) {
+        return false;
+      }
+      return _saveLoadedNetworkConfig(
+        _networkConfig,
+        clearUnreadable: Set<String>.of(_unreadableNetworkKeys),
+      );
+    });
+    _networkSaveTail = result;
+    return result;
+  }
+
+  Future<bool> _saveLoadedNetworkConfig(
+    KonataNetworkConfig next, {
+    Set<String> clearUnreadable = const {},
+  }) async {
+    if (!_networkConfigAvailable) return false;
     _isSavingNetwork = true;
     _safeNotify();
     try {
-      await _networkRepo.save(next);
-      if (_disposed) {
-        return;
-      }
+      final previous = SettingsNetworkRepository.credentialValues(
+        _networkConfig,
+      );
+      final changed = {
+        ...clearUnreadable,
+        for (final entry in SettingsNetworkRepository.credentialValues(
+          next,
+        ).entries)
+          if (entry.value != previous[entry.key]) entry.key,
+      };
+      // 不可读槽位加载为空；没有实际输入的留空字段绝不能覆盖原密文。
+      await _networkRepo.save(next, credentialKeys: changed);
+      _unreadableNetworkKeys.removeAll(changed);
+      if (_disposed) return true;
       _networkConfig = next;
       _httpClient.updateConfig(next);
       _onNetworkConfigChanged?.call(next);
@@ -287,6 +417,18 @@ final class SettingsController extends ChangeNotifier {
         message: '已更新网络代理、备用镜像与元数据凭据配置',
         source: 'SettingsController',
       );
+      return true;
+    } catch (error, stack) {
+      // 分槽写入可能已部分提交；禁止继续以旧快照自动保存，等待明确重新读取。
+      _networkConfigAvailable = false;
+      _networkConfigError = '网络设置保存失败，请重新读取后再编辑';
+      _recordNetworkFault(
+        code: 'SETTINGS_NETWORK_SAVE_FAILED',
+        message: _networkConfigError!,
+        error: error,
+        stack: stack,
+      );
+      return false;
     } finally {
       _isSavingNetwork = false;
       _safeNotify();

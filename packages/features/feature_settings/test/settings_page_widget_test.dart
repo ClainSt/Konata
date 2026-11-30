@@ -281,7 +281,104 @@ Widget _buildHarness({
   );
 }
 
+/// 模拟单个凭据不可读，保留真实存储与写入记录。
+final class _WidgetCredentialVault implements SecureStoragePort {
+  final values = <String, String>{};
+  final unavailable = <String>{};
+  final mutations = <String>[];
+
+  @override
+  Future<String?> read(String key) async {
+    if (unavailable.contains(key)) throw StateError('synthetic unreadable');
+    return values[key];
+  }
+
+  @override
+  Future<void> write(String key, String? value) async {
+    mutations.add(key);
+    if (value == null || value.isEmpty) {
+      values.remove(key);
+    } else {
+      values[key] = value;
+    }
+    unavailable.remove(key);
+  }
+
+  @override
+  Future<void> delete(String key) => write(key, null);
+
+  @override
+  Future<Map<String, String>> readAllWithPrefix(String prefix) async => {
+    for (final entry in values.entries)
+      if (entry.key.startsWith(prefix) && !unavailable.contains(entry.key))
+        entry.key: entry.value,
+  };
+}
+
 void main() {
+  testWidgets('网络密钥读取故障可重试、明确清除且不改健康密钥', (tester) async {
+    final root = Directory('.dart_tool/konata-settings-ui-audit');
+    root.createSync(recursive: true);
+    final dir = root.createTempSync('credential-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final db = KonataDatabaseBundle.openInMemory();
+    addTearDown(db.close);
+    const tmdb = SettingsNetworkRepository.tmdbCredentialKey;
+    const fanart = SettingsNetworkRepository.fanartClientKeyStorageKey;
+    final vault = _WidgetCredentialVault()
+      ..values[tmdb] = 'unreadable'
+      ..values[fanart] = 'healthy'
+      ..unavailable.add(tmdb);
+    final deps = FeatureSettingsDependencies(
+      databases: db,
+      scopedPrefs: ScopedPrefsStore(db.userState),
+      secureStorage: vault,
+      httpClient: _StubHttpClient(),
+      photosStorage: PhotosStorage(storageRoot: _TestStorageRoot(dir.path)),
+      backupFilePort: _FakeBackupFilePort(),
+      urlOpener: _FakeUrlOpener(),
+      diagnosticLog: _StubLog(),
+      navigator: _StubNavigator(),
+      currentPlatform: KonataPlatform.androidPhone,
+      storageRoot: _TestStorageRoot(dir.path),
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(390, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final toastCtrl = KonataToastController();
+    addTearDown(toastCtrl.dispose);
+    await tester.pumpWidget(
+      _buildHarness(
+        deps: deps,
+        toastCtrl: toastCtrl,
+        child: const SingleChildScrollView(child: SettingsNetworkPanel()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('TMDB API 密钥无法读取'), findsOneWidget);
+    expect(find.text('重新读取'), findsOneWidget);
+    expect(vault.mutations, isEmpty);
+    await tester.tap(find.text('清除无法读取的密钥'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(vault.mutations, isEmpty);
+    await tester.tap(find.text('重新读取'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('TMDB API 密钥无法读取'), findsOneWidget);
+    await tester.tap(find.text('清除无法读取的密钥'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认清除'));
+    await tester.pumpAndSettle();
+    expect(vault.mutations, [tmdb]);
+    expect(vault.values[tmdb], isNull);
+    expect(vault.values[fanart], 'healthy');
+    expect(find.textContaining('TMDB API 密钥无法读取'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('桌面端分栏按 order 排列分区并支持窗口材质、显示偏好持久化、诊断导出与外链交互', (tester) async {
     final tempDir = Directory.systemTemp.createTempSync('konata_settings_ui_');
     addTearDown(() {

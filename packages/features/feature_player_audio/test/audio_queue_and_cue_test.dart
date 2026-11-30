@@ -145,13 +145,16 @@ FILE "album.flac" WAVE
       bool failLoadFile = false,
       LyricDisplayPort? lyricPort,
       FakeStreamBridge? streamBridge,
+      MediaSourceGatewayFactoryPort? gatewayFactory,
+      DiagnosticLogPort? logPort,
     }) {
       return AudioPlaybackController(
         preferences: AudioPlaybackPreferences(store: store),
         assets: AudioPlaybackAssets(),
         engine: engine,
         safetyCoordinator: safetyCoordinator,
-        gatewayFactory: FakeGatewayFactory(files),
+        gatewayFactory: gatewayFactory ?? FakeGatewayFactory(files),
+        logPort: logPort,
         streamBridge: streamBridge ?? FakeStreamBridge(),
         lyricPort: lyricPort,
         playbackRecordDao: db.userState.playbackRecords,
@@ -287,6 +290,42 @@ FILE "album.flac" WAVE
 
       controller.setLoopMode(AudioLoopMode.shuffle);
       expect(controller.snapshot.loopMode, AudioLoopMode.shuffle);
+    });
+
+    test('音频连接及网关释放同时失败时保留原始异常与堆栈', () async {
+      final primary = StateError('连接失败');
+      final cleanup = StateError('释放失败');
+      final primaryStack = StackTrace.fromString('连接原始堆栈');
+      final factory = _FailingGatewayFactory(primary, primaryStack, cleanup);
+      final log = _GatewayFailureLog();
+      final bridge = FakeStreamBridge();
+      final controller = buildController(
+        files: {},
+        gatewayFactory: factory,
+        logPort: log,
+        streamBridge: bridge,
+      );
+      addTearDown(controller.dispose);
+      controller.setLoopMode(AudioLoopMode.loopOne);
+      await controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [makeTestCdVariant(id: 'v1', relativePath: 'CD/01.flac')],
+        sources: [makeTestSource()],
+      );
+      expect(controller.snapshot.status, AudioPlaybackStatus.error);
+      expect(bridge.activeSessionCount, 0);
+      final failure = log.errors.singleWhere(
+        (e) => e.code == 'AUDIO_PLAYBACK_FAILURE',
+      );
+      expect(failure.error, same(primary));
+      expect(failure.stack.toString(), primaryStack.toString());
+      final release = log.errors.singleWhere(
+        (e) => e.code == 'AUDIO_GATEWAY_RELEASE_FAILURE',
+      );
+      expect(release.error, same(cleanup));
+      final attempted = factory.gateways.where((g) => g.warmupCalled).toList();
+      expect(attempted, hasLength(1));
+      expect(attempted.single.closeCalls, 1);
     });
 
     test('慢速旧预取与主流注册不能覆盖快速切换后的租约', () async {
@@ -576,4 +615,79 @@ FILE "album.flac" WAVE
       expect(tintLuma, lessThan(0.22));
     });
   });
+}
+
+final class _FailingGatewayFactory implements MediaSourceGatewayFactoryPort {
+  _FailingGatewayFactory(this.primary, this.stack, this.cleanup);
+  final Object primary;
+  final StackTrace stack;
+  final Object cleanup;
+  final gateways = <_FailingGateway>[];
+
+  @override
+  Future<MediaSourceGateway> create(
+    MediaSourceView source, {
+    String? passwordOverride,
+    bool clearPassword = false,
+  }) async {
+    final gateway = _FailingGateway(primary, stack, cleanup);
+    gateways.add(gateway);
+    return gateway;
+  }
+}
+
+final class _FailingGateway extends FakeByteRangeGateway
+    implements PlaybackConnectionWarmupGateway {
+  _FailingGateway(this.primary, this.stack, this.cleanup) : super({});
+  final Object primary;
+  final StackTrace stack;
+  final Object cleanup;
+  bool warmupCalled = false;
+  int closeCalls = 0;
+
+  @override
+  Future<void> warmupPlayback(String relativePath) async {
+    warmupCalled = true;
+    Error.throwWithStackTrace(primary, stack);
+  }
+
+  @override
+  Future<void> close() async {
+    closeCalls++;
+    await super.close();
+    if (warmupCalled) throw cleanup;
+  }
+}
+
+final class _GatewayFailureLog implements DiagnosticLogPort {
+  final errors = <({String code, Object error, StackTrace? stack})>[];
+
+  @override
+  void logError({
+    required DiagnosticSubsystem subsystem,
+    required String code,
+    required String message,
+    required Object error,
+    StackTrace? stackTrace,
+    DiagnosticSeverity severity = DiagnosticSeverity.error,
+    String? source,
+    Map<String, Object?> context = const {},
+  }) {
+    errors.add((code: code, error: error, stack: stackTrace));
+  }
+
+  @override
+  void logEvent({
+    required DiagnosticSubsystem subsystem,
+    required String code,
+    required String message,
+    DiagnosticSeverity severity = DiagnosticSeverity.info,
+    String? source,
+    Map<String, Object?> context = const {},
+    Object? error,
+    StackTrace? stackTrace,
+  }) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

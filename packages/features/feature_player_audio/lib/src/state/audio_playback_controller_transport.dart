@@ -578,50 +578,56 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
       item,
     );
     final gateway = await _gatewayFactory.create(item.source);
-    if (!isCurrent()) {
-      await gateway.close();
-      return null;
-    }
-    if (gateway is LocalSourceGateway) {
-      try {
-        return (uri: gateway.resolveAbsolutePath(physicalPath), token: null);
-      } finally {
-        await gateway.close();
-      }
-    }
-    if (gateway is! ByteRangeReadableGateway) {
-      await gateway.close();
-      throw StateError('媒体源网关不支持按区间流式读取: ${item.source.label}');
-    }
-    final byteGateway = gateway as ByteRangeReadableGateway;
-    final ({String token, Uri url}) registered;
+    // 注册成功前网关由本次准备任务持有，成功后由流会话负责释放。
+    var transferred = false;
+    var preparationFailed = false;
     try {
+      if (!isCurrent()) return null;
+      if (gateway is LocalSourceGateway) {
+        return (uri: gateway.resolveAbsolutePath(physicalPath), token: null);
+      }
+      if (gateway is! ByteRangeReadableGateway) {
+        throw StateError('媒体源网关不支持按区间流式读取: ${item.source.label}');
+      }
       if (gateway is PlaybackConnectionWarmupGateway) {
         await (gateway as PlaybackConnectionWarmupGateway).warmupPlayback(
           physicalPath,
         );
       }
-      if (!isCurrent()) {
-        await gateway.close();
-        return null;
-      }
-      registered = await _streamBridge.registerSession(
-        gateway: byteGateway,
+      if (!isCurrent()) return null;
+      final registered = await _streamBridge.registerSession(
+        gateway: gateway as ByteRangeReadableGateway,
         relativePath: physicalPath,
         fileName: item.fileName,
         knownLength: item.knownFileSize,
         ownsGateway: true,
         sourceKind: item.source.kind,
       );
+      transferred = true;
+      if (!isCurrent()) {
+        await _streamBridge.unregisterSession(registered.token);
+        return null;
+      }
+      return (uri: registered.url.toString(), token: registered.token);
     } catch (_) {
-      await gateway.close();
+      preparationFailed = true;
       rethrow;
+    } finally {
+      if (!transferred) {
+        try {
+          await gateway.close();
+        } catch (error, stack) {
+          if (!preparationFailed && isCurrent()) rethrow;
+          // 清理失败不得覆盖连接或路径解析的原始异常；过期任务仍保留诊断。
+          _recordError(
+            code: 'AUDIO_GATEWAY_RELEASE_FAILURE',
+            message: '释放音频媒体网关失败',
+            error: error,
+            stackTrace: stack,
+          );
+        }
+      }
     }
-    if (!isCurrent()) {
-      await _streamBridge.unregisterSession(registered.token);
-      return null;
-    }
-    return (uri: registered.url.toString(), token: registered.token);
   }
 
   void _bindPreparedAudioTarget(

@@ -533,6 +533,8 @@ final class KonataBootstrapContext {
       resources.acquire(_HostResource.cloudSessions, cloudDriveSessions.close);
       final gatewayFactory = MediaSourceGatewayFactory(
         credentialStore: credentialStore,
+        currentSource: (id) =>
+            databases.library.mediaSources.findById(id)?.toReadView(),
         webDavPool: webDavPool,
         documentTreeGatewayBuilder: platform == KonataPlatform.windows
             ? null

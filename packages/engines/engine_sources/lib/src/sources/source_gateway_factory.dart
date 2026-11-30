@@ -13,6 +13,7 @@ class MediaSourceGatewayFactory implements MediaSourceGatewayFactoryPort {
     SourceCredentialStore? credentialStore,
     SecureStoragePort? secureStorage,
     this.webDavPool,
+    this.currentSource,
     this.documentTreeGatewayBuilder,
     this.cloudDriveProviders = const [],
   }) : _credentialStore =
@@ -22,6 +23,9 @@ class MediaSourceGatewayFactory implements MediaSourceGatewayFactoryPort {
            );
 
   final SourceCredentialStore _credentialStore;
+
+  /// 由宿主提供当前未删除媒体源身份，防止旧队列读取新连接的密码。
+  final MediaSourceView? Function(SourceId id)? currentSource;
 
   /// 可选跨网关共享的 WebDAV 连接池。
   final WebDavConnectionPool? webDavPool;
@@ -74,7 +78,23 @@ class MediaSourceGatewayFactory implements MediaSourceGatewayFactoryPort {
         ? null
         : (passwordOverride != null && passwordOverride.isNotEmpty
               ? passwordOverride
-              : await _credentialStore.readPassword(source.id.value));
+              : await _credentialStore.readForSource(
+                  source,
+                  currentSource: currentSource,
+                ));
+
+    if (!clearPassword &&
+        (passwordOverride == null || passwordOverride.isEmpty) &&
+        currentSource != null &&
+        !SourceCredentialStore.sameConnection(
+          source,
+          currentSource!(source.id),
+        )) {
+      throw const SourceAccessException(
+        SourceAccessProblemKind.authentication,
+        '媒体源连接信息已改变，请重新选择媒体源',
+      );
+    }
 
     switch (source.kind) {
       case MediaSourceKind.local:

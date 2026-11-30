@@ -262,6 +262,112 @@ void main() {
     expect(events.map((e) => e.reason), ['created', 'updated', 'updated']);
   });
 
+  test('媒体源改址提交失败保留旧凭据，草稿禁止借用旧认证', () async {
+    final gateways = <MediaSourceView>[];
+    final factory = _FakeGatewayFactory((source, password, clear) {
+      gateways.add(source);
+      return _FakeGateway();
+    });
+    final controller = SourcesController(
+      databases: db,
+      credentialStore: credentialStore,
+      gatewayFactory: factory,
+      eventBus: eventBus,
+      scopedPrefs: prefs,
+    );
+    addTearDown(controller.dispose);
+    final created = await controller.saveSource(
+      kind: MediaSourceKind.webdav,
+      label: '旧源',
+      location: 'https://old.fixture.invalid/dav',
+      username: 'fixture-user',
+      password: 'fixture-old-password',
+    );
+    expect(created.success, isTrue);
+    final old = created.source!;
+    const nextLocation = 'https://next.fixture.invalid/dav';
+    final denied = await controller.testConnection(
+      sourceId: old.id,
+      kind: old.kind,
+      location: nextLocation,
+      username: old.username,
+    );
+    expect(denied.success, isFalse);
+    expect(gateways, isEmpty);
+    await expectLater(
+      controller.openDirectoryBrowseSession(
+        sourceId: old.id,
+        kind: old.kind,
+        location: nextLocation,
+        username: old.username,
+      ),
+      throwsA(isA<SourceAccessException>()),
+    );
+    final explicit = await controller.testConnection(
+      sourceId: old.id,
+      kind: old.kind,
+      location: nextLocation,
+      username: old.username,
+      password: 'fixture-new-password',
+    );
+    expect(explicit.success, isTrue);
+    expect(factory.lastPasswordOverride, 'fixture-new-password');
+    expect(await controller.readSavedPassword(old.id), 'fixture-old-password');
+    db.library.engine.execute("""
+      CREATE TRIGGER reject_source_edit BEFORE UPDATE ON media_sources
+      BEGIN SELECT RAISE(ABORT, '夹具媒体源提交失败'); END;
+    """);
+    final failed = await controller.saveSource(
+      existingId: old.id,
+      kind: old.kind,
+      label: '新源',
+      location: nextLocation,
+      username: old.username,
+      password: 'fixture-new-password',
+    );
+    expect(failed.success, isFalse);
+    expect(
+      db.library.mediaSources.findById(SourceId.trusted(old.id))!.location,
+      old.location,
+    );
+    expect(await controller.readSavedPassword(old.id), 'fixture-old-password');
+    db.library.engine.execute('DROP TRIGGER reject_source_edit');
+    final changed = await controller.saveSource(
+      existingId: old.id,
+      kind: old.kind,
+      label: '新源',
+      location: nextLocation,
+      username: old.username,
+      password: 'fixture-new-password',
+    );
+    expect(changed.success, isTrue);
+    expect(await controller.readSavedPassword(old.id), 'fixture-new-password');
+    final actual = MediaSourceGatewayFactory(
+      credentialStore: credentialStore,
+      currentSource: (id) => db.library.mediaSources.findById(id)?.toReadView(),
+    );
+    await expectLater(
+      actual.create(
+        MediaSourceView(
+          id: SourceId.trusted(old.id),
+          kind: old.kind,
+          label: old.label,
+          location: old.location,
+          username: old.username,
+        ),
+      ),
+      throwsA(isA<SourceAccessException>()),
+    );
+    final fresh =
+        await actual.create(
+              db.library.mediaSources
+                  .findById(SourceId.trusted(old.id))!
+                  .toReadView(),
+            )
+            as WebDavSourceGateway;
+    addTearDown(fresh.close);
+    expect(fresh.password == 'fixture-new-password', isTrue);
+  });
   test('光鸭新源需授权且不保存普通密码，编辑禁止替换绑定', () async {
     var authorized = false;
     final gatewayFactory = _FakeGatewayFactory((source, pwd, clear) {

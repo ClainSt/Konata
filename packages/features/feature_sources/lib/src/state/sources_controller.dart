@@ -266,9 +266,37 @@ GROUP BY mv.${MediaVariantsSchema.colSourceId};
     return SourceScopePrefs.readLastScannedAt(scopedPrefs, sourceId);
   }
 
-  /// 读取媒体源当前是否已保存过敏感密码（以及密码值，供编辑器保留状态与连通测试使用）。
-  Future<String?> readSavedPassword(String sourceId) {
-    return credentialStore.readPassword(sourceId);
+  MediaSourceView? _currentSource(SourceId id) =>
+      databases.library.mediaSources.findById(id)?.toReadView();
+
+  /// 读取当前连接的已存密码，供编辑器确认保留状态。
+  Future<String?> readSavedPassword(String sourceId) async {
+    final source = _currentSource(SourceId.trusted(sourceId));
+    if (source == null || !SourceCredentialStore.usesPassword(source.kind)) {
+      return null;
+    }
+    return credentialStore.readForSource(source, currentSource: _currentSource);
+  }
+
+  Future<String?> _draftPassword(
+    MediaSourceView view, {
+    required String? password,
+    required bool clearPassword,
+    required String? sourceId,
+  }) async {
+    if (!SourceCredentialStore.usesPassword(view.kind) || clearPassword) {
+      return null;
+    }
+    if (password != null && password.isNotEmpty) return password;
+    if (sourceId == null || sourceId.isEmpty) return null;
+    final current = _currentSource(view.id);
+    if (!SourceCredentialStore.sameConnection(current, view)) {
+      throw const SourceAccessException(
+        SourceAccessProblemKind.authentication,
+        '连接信息已改变，请重新输入密码或明确清除密码',
+      );
+    }
+    return credentialStore.readForSource(view, currentSource: _currentSource);
   }
 
   /// 校验并归一化用户输入的本地路径或远程服务地址。
@@ -326,6 +354,21 @@ GROUP BY mv.${MediaVariantsSchema.colSourceId};
     final existing = existingId == null
         ? null
         : await _repository.findSourceById(existingId);
+    final previousView = existing == null
+        ? null
+        : MediaSourceView(
+            id: SourceId.trusted(existing.id),
+            kind: existing.kind,
+            label: existing.label,
+            location: existing.location,
+            username: existing.username,
+          );
+    if (existingId != null && existing == null) {
+      return const SourceActionResult(
+        success: false,
+        errorMessage: '媒体源已移除，请重新打开媒体源列表',
+      );
+    }
     final id =
         existing?.id ??
         existingId ??
@@ -371,15 +414,20 @@ GROUP BY mv.${MediaVariantsSchema.colSourceId};
     );
 
     try {
-      if (kind == MediaSourceKind.local ||
-          kind == MediaSourceKind.cloudDrive ||
-          clearPassword) {
-        await credentialStore.deletePassword(id);
-      } else if (password != null && password.isNotEmpty) {
-        await credentialStore.savePassword(id, password);
-      }
-
-      await _repository.upsertMediaSource(entity);
+      await credentialStore.publishSource(
+        next: MediaSourceView(
+          id: SourceId.trusted(id),
+          kind: entity.kind,
+          label: entity.label,
+          location: entity.location,
+          username: entity.username,
+        ),
+        previous: previousView,
+        currentSource: _currentSource,
+        publish: () => _repository.upsertMediaSource(entity),
+        password: password,
+        clearPassword: clearPassword,
+      );
       eventBus.publish(
         MediaSourceChangedEvent(
           sourceId: SourceId.trusted(id),
@@ -468,21 +516,20 @@ GROUP BY mv.${MediaVariantsSchema.colSourceId};
     );
 
     try {
-      String? passwordOverride;
-      if (kind != MediaSourceKind.local &&
-          kind != MediaSourceKind.cloudDrive &&
-          !clearPassword) {
-        if (password != null && password.isNotEmpty) {
-          passwordOverride = password;
-        } else if (sourceId != null && sourceId.isNotEmpty) {
-          passwordOverride = await credentialStore.readPassword(sourceId);
-        }
-      }
+      final passwordOverride = await _draftPassword(
+        view,
+        password: password,
+        clearPassword: clearPassword,
+        sourceId: sourceId,
+      );
 
       final gateway = await gatewayFactory.create(
         view,
         passwordOverride: passwordOverride,
-        clearPassword: clearPassword,
+        clearPassword:
+            clearPassword ||
+            (SourceCredentialStore.usesPassword(kind) &&
+                passwordOverride == null),
       );
       SourceTestResult result;
       ({Object error, StackTrace stack})? probeError;
@@ -593,27 +640,29 @@ GROUP BY mv.${MediaVariantsSchema.colSourceId};
           : _cleanOptionalText(username),
     );
 
-    String? passwordOverride;
-    if (kind != MediaSourceKind.local &&
-        kind != MediaSourceKind.cloudDrive &&
-        !clearPassword) {
-      if (password != null && password.isNotEmpty) {
-        passwordOverride = password;
-      } else if (sourceId != null && sourceId.isNotEmpty) {
-        passwordOverride = await credentialStore.readPassword(sourceId);
-      }
-    }
+    final passwordOverride = await _draftPassword(
+      view,
+      password: password,
+      clearPassword: clearPassword,
+      sourceId: sourceId,
+    );
 
     final gateway = await gatewayFactory.create(
       view,
       passwordOverride: passwordOverride,
-      clearPassword: clearPassword,
+      clearPassword:
+          clearPassword ||
+          (SourceCredentialStore.usesPassword(kind) &&
+              passwordOverride == null),
     );
     return SourceDirectoryBrowseSession(gateway);
   }
 
   /// 软删除媒体源及其关联索引与安全凭据（绝不触碰或删除物理媒体文件）。
-  Future<SourceDeletionResult> deleteSource(String sourceId) async {
+  Future<SourceDeletionResult> deleteSource(String sourceId) => credentialStore
+      .withSourceLock(sourceId, () => _deleteSourceLocked(sourceId));
+
+  Future<SourceDeletionResult> _deleteSourceLocked(String sourceId) async {
     final now = _nowMs();
     final deletedWorkIds = _repository.deleteSourceRelations(sourceId);
     final failedSteps = <SourceDeletionCleanupStep>{};

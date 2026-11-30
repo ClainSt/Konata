@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -437,6 +438,7 @@ void main() {
       username: 'fixture-user',
     );
     const passwordKey = 'konata_v2_source_secret_src_password_fixture';
+    const boundKey = 'konata_v3_source_secret_src_password_fixture';
     final vault = _SourceFaultVault()..values[passwordKey] = 'old-password';
     final repo = StorageScrapeRepository(db);
     await repo.upsertMediaSource(source);
@@ -497,7 +499,15 @@ void main() {
     await tester.tap(retry);
     await tester.pumpAndSettle();
     expect(find.textContaining('已加密存储，留空保持不变'), findsOneWidget);
-    expect(vault.mutations, isEmpty);
+    expect(vault.mutations, [boundKey, passwordKey]);
+    expect(vault.values[passwordKey], isNull);
+    expect(
+      ((jsonDecode(vault.values[boundKey]!) as Map<String, dynamic>)['entries']
+              as Map)
+          .values
+          .single,
+      'old-password',
+    );
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
 
@@ -513,8 +523,15 @@ void main() {
     await tester.enterText(password, 'replacement-password');
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
-    expect(vault.mutations, [passwordKey]);
-    expect(vault.values[passwordKey], 'replacement-password');
+    expect(vault.mutations, [boundKey, passwordKey, boundKey, passwordKey]);
+    expect(vault.values[passwordKey], isNull);
+    expect(
+      ((jsonDecode(vault.values[boundKey]!) as Map<String, dynamic>)['entries']
+              as Map)
+          .values
+          .single,
+      'replacement-password',
+    );
 
     vault.unreadable = true;
     await openEditor();
@@ -524,8 +541,22 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
-    expect(vault.mutations, [passwordKey, passwordKey]);
+    expect(vault.mutations, [
+      boundKey,
+      passwordKey,
+      boundKey,
+      passwordKey,
+      boundKey,
+      passwordKey,
+    ]);
     expect(vault.values[passwordKey], isNull);
+    expect(
+      ((jsonDecode(vault.values[boundKey]!) as Map<String, dynamic>)['entries']
+              as Map)
+          .values
+          .single,
+      isNull,
+    );
     expect(tester.takeException(), isNull);
   });
 

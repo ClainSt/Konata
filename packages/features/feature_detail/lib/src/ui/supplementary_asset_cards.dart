@@ -79,11 +79,25 @@ class CdDrawerCard extends StatefulWidget {
 }
 
 class _CdDrawerCardState extends State<CdDrawerCard> {
-  static final Map<String, Uint8List> _localCoverCache = <String, Uint8List>{};
+  static final Map<Object, Uint8List> _localCoverCache = <Object, Uint8List>{};
 
   bool _hovered = false;
   Uint8List? _coverBytes;
   int _loadEpoch = 0;
+
+  // 物理条目 ID 可在文件映射或归属变化后保持不变，封面请求须按实际媒体身份隔离。
+  static Object _coverIdentity(CdDrawerCard card) => (
+    card.variant.id,
+    card.variant.workId,
+    card.variant.sourceId,
+    card.variant.relativePath,
+    card.variant.remoteFileId,
+    card.variant.fileSize,
+    card.source?.id,
+    card.source?.kind,
+    card.source?.location,
+    card.source?.username,
+  );
 
   @override
   void initState() {
@@ -94,8 +108,7 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
   @override
   void didUpdateWidget(covariant CdDrawerCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.variant.id != widget.variant.id ||
-        oldWidget.source?.id != widget.source?.id ||
+    if (_coverIdentity(oldWidget) != _coverIdentity(widget) ||
         oldWidget.coverLoader != widget.coverLoader) {
       _loadEpoch++;
       _coverBytes = null;
@@ -122,7 +135,7 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
       return;
     }
     if (!MediaSourceLocation.usesDirectPath(src.kind, src.location)) return;
-    final key = '${src.id}::${widget.variant.relativePath}';
+    final key = _coverIdentity(widget);
     final cached = _localCoverCache[key];
     if (cached != null) {
       _coverBytes = cached.isEmpty ? null : cached;

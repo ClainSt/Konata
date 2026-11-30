@@ -255,6 +255,15 @@ void main() {
         final first = await openFresh();
         final client = boot.playbackEngine.activeNativeClient!;
         expect(boot.playbackEngine.liveNativeClientCount, 1);
+        final initialPosition = client.getPropertyDouble('time-pos')!;
+        await until(
+          () =>
+              (client.getPropertyDouble('time-pos') ?? 0) >
+              initialPosition + .5,
+          '进入原生画中画前真实播放位置未推进',
+        );
+        // 与已有真机 HOME 验收一致，先完成宿主舞台和原生资格的同步帧。
+        await tester.pump(const Duration(milliseconds: 300));
         final beforePip = client.getPropertyDouble('time-pos')!;
         final entered = await systemAction('video-home');
         expect(entered['pinned'], isTrue);

@@ -472,11 +472,7 @@ GROUP BY mv.${MediaVariantsSchema.colSourceId};
   Future<void> removeIgnoredFolder(String sourceId, String relativePath) async {
     final clean = _normalizeRelativePath(relativePath);
     if (clean.isEmpty) return;
-    databases.library.ignoredFolders.softDelete(
-      '$sourceId::$clean',
-      deletedAtMs: _nowMs(),
-      sourceDeviceId: sourceDeviceId,
-    );
+    await _repository.removeIgnoredFolder(sourceId, clean);
     eventBus.publish(
       MediaSourceChangedEvent(
         sourceId: SourceId.trusted(sourceId),

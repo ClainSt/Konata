@@ -1399,10 +1399,19 @@ ON CONFLICT(${IgnoredFoldersSchema.colId}) DO UPDATE SET
   @override
   Future<void> removeIgnoredFolder(String sourceId, String relativePath) async {
     final normalized = relativePath.trim().replaceAll('\\', '/');
+    if (normalized.isEmpty) return;
+    final now = _nowMs();
     _writeLibrarySql(
-      'DELETE FROM ${IgnoredFoldersSchema.table} '
-      'WHERE ${IgnoredFoldersSchema.colId} = ?;',
-      <Object?>['$sourceId::$normalized'],
+      '''
+UPDATE ${IgnoredFoldersSchema.table}
+SET ${IgnoredFoldersSchema.colDeletedAtMs} = ?,
+    ${IgnoredFoldersSchema.colUpdatedAtMs} = ?,
+    ${IgnoredFoldersSchema.colSourceDeviceId} = ?
+WHERE ${IgnoredFoldersSchema.colSourceId} = ?
+  AND ${IgnoredFoldersSchema.colRelativePath} = ?
+  AND ${IgnoredFoldersSchema.colDeletedAtMs} IS NULL;
+''',
+      <Object?>[now, now, sourceDeviceId, sourceId, normalized],
       const <String>{IgnoredFoldersSchema.table},
     );
   }

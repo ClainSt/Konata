@@ -100,6 +100,81 @@ void main() {
     await db.close();
   });
 
+  test('取消忽略按媒体源和目录匹配历史映射主键并保留墓碑', () async {
+    const local = SourceId.trusted('local-ignore-source');
+    const other = SourceId.trusted('other-ignore-source');
+    for (final source in [local, other]) {
+      db.library.mediaSources.upsert(
+        MediaSourceRecord(
+          id: source,
+          kind: MediaSourceKind.webdav,
+          label: source.value,
+          location: 'https://fixture.invalid/${source.value}',
+          updatedAtMs: 1000,
+        ),
+      );
+    }
+    void put(String id, SourceId source, String path, {int? deleted}) {
+      db.library.ignoredFolders.upsert(
+        IgnoredFolderRecord(
+          id: id,
+          canonicalKey: id,
+          sourceId: source,
+          relativePath: path,
+          createdAtMs: 1000,
+          updatedAtMs: 2000,
+          sourceDeviceId: 'remote',
+          deletedAtMs: deleted,
+        ),
+      );
+    }
+
+    put('legacy-foreign::SP', local, 'SP');
+    put('local-ignore-source::SP', local, 'SP');
+    put('old-tombstone::SP', local, 'SP', deleted: 1500);
+    put('local-ignore-source::SP2', local, 'SP2');
+    put('other-ignore-source::SP', other, 'SP');
+
+    final controller = SourcesController(
+      databases: db,
+      credentialStore: credentialStore,
+      gatewayFactory: _FakeGatewayFactory((_, _, _) => _FakeGateway()),
+      eventBus: eventBus,
+      scopedPrefs: prefs,
+      nowMs: () => 5000,
+      sourceDeviceId: 'local',
+    );
+    addTearDown(controller.dispose);
+
+    await controller.removeIgnoredFolder(local.value, 'SP');
+    final localRows = db.library.ignoredFolders.listBySource(
+      local,
+      includeDeleted: true,
+    );
+    final changed = localRows.where(
+      (row) => row.relativePath == 'SP' && row.id != 'old-tombstone::SP',
+    );
+    expect(changed.length, 2);
+    expect(changed.every((row) => row.deletedAtMs == 5000), isTrue);
+    expect(changed.every((row) => row.updatedAtMs == 5000), isTrue);
+    expect(changed.every((row) => row.sourceDeviceId == 'local'), isTrue);
+    expect(changed.every((row) => row.createdAtMs == 1000), isTrue);
+    expect(
+      localRows.singleWhere((row) => row.id == 'old-tombstone::SP').deletedAtMs,
+      1500,
+    );
+    expect(
+      db.library.ignoredFolders
+          .listBySource(local)
+          .map((row) => row.relativePath),
+      ['SP2'],
+    );
+    expect(
+      db.library.ignoredFolders.listBySource(other).single.relativePath,
+      'SP',
+    );
+  });
+
   test('1246 项大目录往返复用同一浏览网关，关闭后重新读取', () async {
     final gateways = <_FakeGateway>[];
     final entries = List.generate(

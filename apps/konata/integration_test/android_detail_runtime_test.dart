@@ -61,6 +61,9 @@ void main() {
     expect(Platform.isAndroid, isTrue);
     const captureUrl = String.fromEnvironment('KONATA_ANDROID_AUDIT_URL');
     const scanContrastOnly = bool.fromEnvironment('KONATA_SCAN_CONTRAST_AUDIT');
+    const coldFilmstripOnly = bool.fromEnvironment(
+      'KONATA_COLD_FILMSTRIP_AUDIT',
+    );
     expect(captureUrl, startsWith('http://127.0.0.1:'));
     final parent = Directory(
       await (await createAndroidStorageRoot()).resolveAppRootPath(),
@@ -275,6 +278,121 @@ void main() {
         tester.element(find.byType(KonataAdaptiveShell)),
       );
       final navigator = container.read(appNavigatorProvider);
+      if (coldFilmstripOnly) {
+        final dataset = ScanGalleryRepository.loadWorkDataset(
+          boot.databases,
+          redWork,
+        );
+        final variants = dataset.scanVariants;
+        expect(variants, hasLength(2));
+        final scheduler = container.read(scanThumbnailSchedulerProvider);
+        final loader = container.read(scanLightboxLoaderProvider);
+        final memory = ScanLightboxMemoryWindow(maxEntries: 2);
+        Future<void> expectColdCache() async {
+          for (final variant in variants) {
+            expect(
+              await scheduler.readCachedThumbnailOnly(
+                workId: redWork.value,
+                workTitle: dataset.work!.title,
+                variant: variant,
+              ),
+              isNull,
+              reason: '定向验收必须使用无磁盘微缩图的冷缓存',
+            );
+          }
+        }
+
+        Future<void> auditFilmstrip(String label) async {
+          await expectColdCache();
+          unawaited(
+            showScanLightboxDialog(
+              tester.element(find.byType(KonataAdaptiveShell)),
+              workId: redWork,
+              workTitle: dataset.work!.title,
+              scans: variants,
+              sourcesById: dataset.sourceViewsById,
+              initialVariant: variants.first,
+              scanSummary: dataset.scanSummary,
+              scheduler: scheduler,
+              loader: loader,
+              memoryWindow: memory,
+              platform: platform,
+            ),
+          );
+          final viewer = find.byType(ScanLightboxDialog);
+          await until(() => viewer.evaluate().isNotEmpty, '冷缓存灯箱未打开');
+          final filmstrip = find.byKey(
+            const ValueKey('scan_lightbox_filmstrip'),
+          );
+          final rawImages = find.descendant(
+            of: filmstrip,
+            matching: find.byType(RawImage),
+          );
+          await until(
+            () =>
+                memory.length == 2 &&
+                tester
+                        .widgetList<RawImage>(rawImages)
+                        .where((raw) => raw.image != null)
+                        .length ==
+                    2,
+            '当前和邻页胶片预览未实际解码',
+          );
+          final dimensions = [
+            for (final raw in tester.widgetList<RawImage>(rawImages))
+              if (raw.image case final image?) [image.width, image.height],
+          ];
+          expect(dimensions, hasLength(2));
+          for (final size in dimensions) {
+            expect(size[0], inInclusiveRange(1, 160));
+            expect(size[1], inInclusiveRange(1, 160));
+          }
+          expect(scheduler.isRemotePaused, isTrue);
+          expect(
+            memory.peek(variants[0].id)!.bytes,
+            await scans[0].readAsBytes(),
+          );
+          expect(
+            memory.peek(variants[1].id)!.bytes,
+            await scans[1].readAsBytes(),
+          );
+          await capture('$label-cold-filmstrip-first');
+          await tap(
+            find.descendant(of: filmstrip, matching: find.text('2')).last,
+          );
+          await until(
+            () => find.textContaining('2 / 2').evaluate().isNotEmpty,
+            '冷缓存胶片第二页未翻页',
+          );
+          await capture('$label-cold-filmstrip-second');
+          Navigator.of(tester.element(viewer)).pop();
+          await until(
+            () => viewer.evaluate().isEmpty && memory.isEmpty,
+            '灯箱关闭后未释放内存滑窗',
+          );
+          expect(scheduler.isRemotePaused, isFalse);
+          await expectColdCache();
+          evidence['${label}_cold_filmstrip_dimensions'] = dimensions;
+        }
+
+        await auditFilmstrip('portrait');
+        if (tablet) {
+          await orient(true);
+          await auditFilmstrip('landscape');
+          await orient(false);
+        }
+        for (final file in files) {
+          expect((
+            file.lengthSync(),
+            file.lastModifiedSync(),
+          ), before[file.path]);
+        }
+        evidence['source_files_unchanged'] = true;
+        expect(tester.takeException(), isNull);
+        binding.reportData = evidence;
+        debugPrint('ANDROID_COLD_FILMSTRIP_EVIDENCE=${jsonEncode(evidence)}');
+        return;
+      }
       final parityFixture = Directory('${root.path}/visual-parity');
       await fetchDetailParityFixture(http, captureUrl, parityFixture);
       if (scanContrastOnly) {

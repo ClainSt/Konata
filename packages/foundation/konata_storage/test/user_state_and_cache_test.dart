@@ -98,9 +98,10 @@ void main() {
 
       // 导出便携切片必须彻底过滤掉 deviceLocal 配置。
       final exported = store.exportPortableEntries();
-      expect(exported.map((e) => e.namespace), equals(<String>[
-        'feature_library.grid_columns',
-      ]));
+      expect(
+        exported.map((e) => e.namespace),
+        equals(<String>['feature_library.grid_columns']),
+      );
 
       // 模拟远端推送更新的 portable 切片与企图覆盖 deviceLocal 的脏切片。
       final plan = store.planPortableMerge(
@@ -127,6 +128,48 @@ void main() {
       expect(store.read(portableSlice), 7);
       // 二次守卫确保本机 deviceLocal 配置绝不被远端同步覆写。
       expect(store.read(localSlice), 'd3d11va-copy');
+    });
+
+    test('严格配置读取仅在无记录时返回默认值，损坏记录不得伪装成缺省', () {
+      final store = ScopedPrefsStore(db);
+      final slice = TypedPrefsSlice<int>(
+        namespace: 'strict_read_fixture',
+        schemaVersion: 1,
+        syncPolicy: SyncPolicy.deviceLocal,
+        defaultValue: 5,
+        encode: (value) => {'columns': value},
+        decode: (json, version) {
+          if (version != 1) throw const FormatException('不支持的配置版本');
+          return json['columns'] as int;
+        },
+      );
+      expect(store.readStrict(slice), 5);
+      store.write(slice, 7);
+      expect(store.readStrict(slice), 7);
+      for (final (version, payload) in [
+        (1, '{broken'),
+        (1, '[]'),
+        (1, '{"columns":"broken"}'),
+        (2, '{"columns":7}'),
+      ]) {
+        final original = ScopedPrefRecord(
+          namespace: slice.namespace,
+          schemaVersion: version,
+          syncPolicy: SyncPolicy.deviceLocal,
+          payloadJson: payload,
+          updatedAtMs: 123,
+        );
+        db.scopedPrefs.upsert(original);
+        expect(store.read(slice), 5);
+        expect(
+          () => store.readStrict(slice),
+          throwsA(anyOf(isA<FormatException>(), isA<TypeError>())),
+        );
+        final after = db.scopedPrefs.findByNamespace(slice.namespace)!;
+        expect(after.payloadJson, original.payloadJson);
+        expect(after.schemaVersion, original.schemaVersion);
+        expect(after.updatedAtMs, original.updatedAtMs);
+      }
     });
 
     test('LyricUserOverrideDao、SyncMetaDao 与多平台 TrackerSyncQueueDao 运转正常', () {
@@ -193,7 +236,10 @@ void main() {
         isEmpty,
       );
       expect(
-        db.trackerSyncQueue.listDueForTracker('bangumi', nowMs: 700).single.retryCount,
+        db.trackerSyncQueue
+            .listDueForTracker('bangumi', nowMs: 700)
+            .single
+            .retryCount,
         1,
       );
     });
@@ -241,20 +287,17 @@ void main() {
       expect(bundle.isCacheOpen, isTrue);
       expect(File(cachePath).existsSync(), isTrue);
 
-      cacheDb.scrapeCandidates.replaceForWork(
-        workId,
-        <ScrapeCandidateRecord>[
-          ScrapeCandidateRecord(
-            workId: workId,
-            rank: 1,
-            tmdbId: 30983,
-            mediaType: TmdbMediaType.tv,
-            title: '幸运星',
-            score: 98.5,
-            reasons: const <String>['exact_title', 'year_match'],
-          ),
-        ],
-      );
+      cacheDb.scrapeCandidates.replaceForWork(workId, <ScrapeCandidateRecord>[
+        ScrapeCandidateRecord(
+          workId: workId,
+          rank: 1,
+          tmdbId: 30983,
+          mediaType: TmdbMediaType.tv,
+          title: '幸运星',
+          score: 98.5,
+          reasons: const <String>['exact_title', 'year_match'],
+        ),
+      ]);
       cacheDb.lyricCache.upsert(
         const LyricCacheEntryRecord(
           trackKey: 'op1',
@@ -295,7 +338,9 @@ void main() {
       expect(File(cachePath).existsSync(), isFalse);
       expect(bundle.library.works.findById(workId)?.title, '幸运星');
       expect(
-        bundle.userState.lyricUserOverrides.findByKey('track::op1')?.offsetMillis,
+        bundle.userState.lyricUserOverrides
+            .findByKey('track::op1')
+            ?.offsetMillis,
         250,
       );
 

@@ -12,7 +12,7 @@
 - **媒体资产库（`library.db`）**：`LibraryDatabase`、`MediaSourceDao`、`SeriesGroupDao`、`WorkDao`、`EpisodeDao`、`MediaVariantDao`、`IgnoredFolderDao`、`StorageLibraryReadAdapter` 及全部独立 `*_schema.dart` 列常量与记录模型。
 - **用户态库（`user_state.db`）**：`UserStateDatabase`、`PlaybackRecordDao`、`ScopedPrefsDao`、`LyricUserOverrideDao`、`SyncMetaDao`、`TrackerSyncQueueDao`、`StoragePlaybackReadAdapter`。
 - **惰性缓存库（`cache.db`）**：`CacheDatabase`（支持冷启动惰性打开与一键删库重建）、`ScrapeCandidateDao`、`LyricCacheDao`、`ArtworkNegativeCacheDao`、`CloudDriveEntryDao`（仅非敏感云盘目录快照，按媒体源隔离）。
-- **配置、日志与路径服务**：`ScopedPrefsStore`、`TypedPrefsSlice`、`DiagnosticLogStore`、`PortableStorageRootService`、`InMemorySecureStorage`。
+- **配置、日志与路径服务**：`ScopedPrefsStore`、`TypedPrefsSlice`、`DiagnosticLogStore`、`PortableStorageRootService`、`InMemorySecureStorage`。普通配置读取保留损坏时的默认值回退；安全敏感配置可通过 `ScopedPrefsStore.readStrict` 区分未写入与已存在记录损坏，保留解析异常并由调用方脱敏处理，不修改原记录。
 
 - **作品可见性契约**：library.db v4 原位移除废弃隐藏字段；未删除作品按匹配状态进入媒体库或复核队列，保留原 ID、系列和媒体关联。作品软删除在同一事务内收敛仍归属该作品的有效剧集和文件索引墓碑；同步可在关系写入后复用收敛方法。
 

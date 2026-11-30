@@ -346,6 +346,15 @@ final class ScopedPrefsStore implements PrefsReadPort {
     return _decodeSlice(slice, record);
   }
 
+  /// 严格读取强类型配置：仅未写入时使用默认值，保留已存在记录的解析异常。
+  /// 适用于必须区分缺省与损坏的配置，调用方负责脱敏处理异常。
+  T readStrict<T>(TypedPrefsSlice<T> slice) {
+    final record = _userStateDb.scopedPrefs.findByNamespace(slice.namespace);
+    return record == null
+        ? slice.defaultValue
+        : _decodeStoredSlice(slice, record);
+  }
+
   /// 写入强类型配置切片并自动标记其声明的 [SyncPolicy]。
   void write<T>(
     TypedPrefsSlice<T> slice,
@@ -515,28 +524,31 @@ final class ScopedPrefsStore implements PrefsReadPort {
     if (record == null) {
       return slice.defaultValue;
     }
-    final decoded = _tryDecodeObjectMap(record.payloadJson);
-    if (decoded == null) {
-      return slice.defaultValue;
-    }
     try {
-      return slice.decode(
-        FieldwisePortablePrefs.valuesOf(decoded),
-        record.schemaVersion,
-      );
+      return _decodeStoredSlice(slice, record);
     } catch (_) {
       return slice.defaultValue;
     }
   }
 
+  T _decodeStoredSlice<T>(TypedPrefsSlice<T> slice, ScopedPrefRecord record) {
+    return slice.decode(
+      FieldwisePortablePrefs.valuesOf(_decodeObjectMap(record.payloadJson)),
+      record.schemaVersion,
+    );
+  }
+
+  static Map<String, Object?> _decodeObjectMap(String rawJson) {
+    final decoded = jsonDecode(rawJson);
+    if (decoded is! Map<String, Object?>) {
+      throw const FormatException('配置记录不是 JSON 对象');
+    }
+    return decoded;
+  }
+
   static Map<String, Object?>? _tryDecodeObjectMap(String rawJson) {
     try {
-      final decoded = jsonDecode(rawJson);
-      if (decoded is! Map<Object?, Object?>) return null;
-      return <String, Object?>{
-        for (final entry in decoded.entries)
-          if (entry.key is String) entry.key! as String: entry.value,
-      };
+      return _decodeObjectMap(rawJson);
     } catch (_) {
       return null;
     }

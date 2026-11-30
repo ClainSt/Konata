@@ -170,8 +170,14 @@ void main() {
           Uri.parse('$captureUrl/$action'),
         )).close().timeout(const Duration(seconds: 40));
         final body = await utf8.decoder.bind(response).join();
+        final result = jsonDecode(body) as Map<String, dynamic>;
+        if (action.startsWith('capture/') && response.statusCode == 500) {
+          expect(result['matched'], isFalse, reason: '截图探针错误必须明确标记未匹配');
+          return result;
+        }
         expect(response.statusCode, 200, reason: '系统视觉探针执行失败：$action $body');
-        return jsonDecode(body) as Map<String, dynamic>;
+        expect(result['matched'], isTrue);
+        return result;
       } finally {
         client.close(force: true);
       }
@@ -344,6 +350,9 @@ void main() {
               state['playbackState'] == 2,
           '系统主题切换后仍需保留无封面暂停态',
         );
+        debugPrint(
+          'ANDROID_NOTIFICATION_THEME_EVIDENCE=${jsonEncode({'platform': platform.name, 'before': initialNightMode, 'after': themed['nightMode'], 'albumArt': themed['albumArt'], 'largeIcon': themed['largeIcon'], 'displayArt': themed['displayArt'], 'playbackState': themed['playbackState']})}',
+        );
         final themedVisual = await visualStep('capture/theme-switched');
         await controller.stopAndClose();
         await awaitNative((state) => state['present'] == false, '停止后通知未移除');
@@ -367,6 +376,10 @@ void main() {
         debugPrint(
           'ANDROID_NOTIFICATION_VISUAL_EVIDENCE=${jsonEncode(evidence)}',
         );
+        for (final capture in [firstVisual, pausedVisual, themedVisual]) {
+          expect(capture['matched'], isTrue, reason: '系统通知卡片视觉验收未闭环：$capture');
+          expect(capture['oldArtworkPresent'], isFalse);
+        }
         return;
       }
       await probe('pause');

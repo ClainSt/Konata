@@ -7,6 +7,128 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 void main() {
+  testWidgets('同地址不同图像版本重新读取，迟到版本不能覆盖当前结果', (tester) async {
+    final cache = KonataSmartCoverAlignmentCache();
+    final requests = <Object?, Completer<Uint8List?>>{};
+    Future<Uint8List?> load(
+      String url, {
+      required int targetWidth,
+      Object? variantKey,
+    }) => requests.putIfAbsent(variantKey, Completer<Uint8List?>.new).future;
+    Alignment? shown;
+    Widget cover(int version) => KonataCoverAlignmentBuilder(
+      url: 'fixture-cover',
+      owner: 'fixture-work',
+      variantKey: version,
+      cache: cache,
+      isPosterFallback: true,
+      loader: load,
+      builder: (_, alignment) {
+        shown = alignment;
+        return const SizedBox.shrink();
+      },
+    );
+    await tester.pumpWidget(cover(1));
+    expect(requests.keys, [1]);
+    await tester.pumpWidget(cover(2));
+    expect(requests.keys, [1, 2]);
+    requests[2]!.complete(null);
+    await tester.pump();
+    requests[1]!.complete(null);
+    await tester.pump();
+    expect(shown, KonataSmartCoverFraming.defaultPosterAlignment);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('取景回退策略变化不能复用另一种策略的在途结果', (tester) async {
+    final cache = KonataSmartCoverAlignmentCache();
+    final pending = <Completer<Uint8List?>>[];
+    Future<Uint8List?> load(
+      String url, {
+      required int targetWidth,
+      Object? variantKey,
+    }) {
+      final next = Completer<Uint8List?>();
+      pending.add(next);
+      return next.future;
+    }
+
+    Alignment? shown;
+    Widget cover(bool poster) => KonataCoverAlignmentBuilder(
+      url: 'fixture-fallback',
+      cache: cache,
+      isPosterFallback: poster,
+      loader: load,
+      builder: (_, alignment) {
+        shown = alignment;
+        return const SizedBox.shrink();
+      },
+    );
+    await tester.pumpWidget(cover(false));
+    await tester.pumpWidget(cover(true));
+    expect(pending, hasLength(2));
+    pending[0].complete(null);
+    await tester.pump();
+    expect(shown, KonataSmartCoverFraming.defaultPosterAlignment);
+    pending[1].complete(null);
+    await tester.pump();
+    expect(shown, KonataSmartCoverFraming.defaultPosterAlignment);
+  });
+
+  testWidgets('旧图片解码使用原画幅与原缓存，切换缓存不污染新所有者', (tester) async {
+    await tester.runAsync(() async {
+      final oldCache = KonataSmartCoverAlignmentCache();
+      final newCache = KonataSmartCoverAlignmentCache();
+      final pending = Completer<Uint8List?>();
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      canvas.drawColor(const ui.Color(0xff808080), ui.BlendMode.src);
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(48, 96);
+      picture.dispose();
+      final data = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+      image.dispose();
+      final bytes = data.buffer.asUint8List(
+        data.offsetInBytes,
+        data.lengthInBytes,
+      );
+      Future<Uint8List?> load(
+        String url, {
+        required int targetWidth,
+        Object? variantKey,
+      }) => url == 'fixture-old' ? pending.future : Future.value(null);
+      Widget cover(
+        String url,
+        double aspect,
+        KonataSmartCoverAlignmentCache cache,
+      ) => KonataCoverAlignmentBuilder(
+        url: url,
+        cache: cache,
+        targetAspectRatio: aspect,
+        loader: load,
+        builder: (_, _) => const SizedBox.shrink(),
+      );
+      final oldKey = KonataSmartCoverFraming.managedCacheKey(
+        url: 'fixture-old',
+        targetAspectRatio: 0.5,
+      );
+      await tester.pumpWidget(cover('fixture-old', 0.5, oldCache));
+      final oldResult = oldCache.deduplicate(oldKey, () async {
+        throw StateError('旧请求未登记');
+      });
+      await tester.pumpWidget(cover('fixture-new', 1.0, newCache));
+      pending.complete(bytes);
+      expect(
+        await oldResult.timeout(const Duration(seconds: 5)),
+        Alignment.center,
+      );
+      expect(oldCache.peek(oldKey), Alignment.center);
+      expect(newCache.peek(oldKey), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   test('目标宽度按档位向上规整并服从解码上限', () {
     expect(quantizeKonataImageWidth(193), 256);
     expect(quantizeKonataImageWidth(960), 960);

@@ -628,15 +628,15 @@ class _KonataImageDecodeObserverState
 /// 封面智能框选对齐锚点有界内存缓存与单飞去重协调器。
 final class KonataSmartCoverAlignmentCache {
   static const int _maxCacheEntries = 96;
-  final Map<String, Alignment> _entries = <String, Alignment>{};
-  final Map<String, Future<Alignment>> _inFlight =
-      <String, Future<Alignment>>{};
+  final Map<Object, Alignment> _entries = <Object, Alignment>{};
+  final Map<Object, Future<Alignment>> _inFlight =
+      <Object, Future<Alignment>>{};
 
   /// 同步读取缓存中的取景对齐锚点。
-  Alignment? peek(String key) => _entries[key];
+  Alignment? peek(Object key) => _entries[key];
 
   /// 写入对齐锚点并在超限时淘汰最早条目。
-  void put(String key, Alignment alignment) {
+  void put(Object key, Alignment alignment) {
     _entries.remove(key);
     _entries[key] = alignment;
     while (_entries.length > _maxCacheEntries) {
@@ -646,7 +646,7 @@ final class KonataSmartCoverAlignmentCache {
 
   /// 对同键并发计算执行单飞去重。
   Future<Alignment> deduplicate(
-    String key,
+    Object key,
     Future<Alignment> Function() compute,
   ) {
     final cached = _entries[key];
@@ -669,19 +669,24 @@ abstract final class KonataSmartCoverFraming {
   /// 竖版海报默认上偏黄金保护锚点（防止居中裁剪切掉角色头部）。
   static const Alignment defaultPosterAlignment = Alignment(0.0, -0.72);
 
-  /// 生成按目标画幅分桶的唯一缓存键。
-  static String managedCacheKey({
+  /// 以结构化身份区分作品、图片版本、取景策略及目标画幅。
+  static Object managedCacheKey({
     required String url,
     String? owner,
+    Object? variantKey,
+    bool isPosterFallback = false,
     double targetAspectRatio = 1.0,
-  }) {
-    final arBucket = (targetAspectRatio.clamp(0.25, 4.0) * 100).round();
-    return 'managed:${owner ?? ''}:$url@ar$arBucket';
-  }
+  }) => (
+    url: url.trim(),
+    owner: owner,
+    variantKey: variantKey,
+    isPosterFallback: isPosterFallback,
+    aspectBucket: (targetAspectRatio.clamp(0.25, 4.0) * 100).round(),
+  );
 
   /// 对低分辨率图像字节执行边缘梯度与暖肤色显著度滑窗寻优。
   static Future<Alignment> computeAndCache(
-    String key,
+    Object key,
     Uint8List bytes, {
     required bool isPosterFallback,
     double targetAspectRatio = 1.0,
@@ -889,7 +894,7 @@ class _KonataCoverAlignmentBuilderState
   static final KonataSmartCoverAlignmentCache _fallbackCache =
       KonataSmartCoverAlignmentCache();
 
-  late String _activeKey;
+  late Object _activeKey;
   late Alignment _alignment;
   int _epoch = 0;
 
@@ -899,72 +904,69 @@ class _KonataCoverAlignmentBuilderState
   @override
   void initState() {
     super.initState();
-    _syncTarget(initial: true);
+    _syncTarget();
   }
 
   @override
   void didUpdateWidget(covariant KonataCoverAlignmentBuilder oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url ||
-        oldWidget.owner != widget.owner ||
-        oldWidget.isPosterFallback != widget.isPosterFallback ||
-        (oldWidget.targetAspectRatio - widget.targetAspectRatio).abs() > 0.05) {
-      _syncTarget(initial: false);
+    if (_targetKey != _activeKey || oldWidget.cache != widget.cache) {
+      _syncTarget();
     }
   }
 
-  void _syncTarget({required bool initial}) {
-    final key = KonataSmartCoverFraming.managedCacheKey(
-      url: widget.url.trim(),
-      owner: widget.owner,
-      targetAspectRatio: widget.targetAspectRatio,
-    );
+  Object get _targetKey => KonataSmartCoverFraming.managedCacheKey(
+    url: widget.url,
+    owner: widget.owner,
+    variantKey: widget.variantKey,
+    isPosterFallback: widget.isPosterFallback,
+    targetAspectRatio: widget.targetAspectRatio,
+  );
+
+  void _syncTarget() {
+    final key = _targetKey;
+    final epoch = ++_epoch;
     _activeKey = key;
     final cached = _effectiveCache.peek(key);
-    final nextInitial =
+    _alignment =
         cached ??
         (widget.isPosterFallback
             ? KonataSmartCoverFraming.defaultPosterAlignment
             : Alignment.center);
-    if (initial) {
-      _alignment = nextInitial;
-    } else if (_alignment != nextInitial) {
-      setState(() => _alignment = nextInitial);
-    }
     if (cached == null && widget.url.trim().isNotEmpty) {
-      unawaited(_resolveAsync(key, ++_epoch));
+      unawaited(_resolveAsync(key, epoch));
     }
   }
 
-  Future<void> _resolveAsync(String key, int epoch) async {
+  Future<void> _resolveAsync(Object key, int epoch) async {
+    // 请求启动时捕获全部参数及缓存所有者，异步完成后不得读取新组件的配置。
+    final cache = _effectiveCache;
+    final loader = widget.loader;
+    final url = widget.url.trim();
+    final variant = widget.variantKey;
+    final posterFallback = widget.isPosterFallback;
+    final aspect = widget.targetAspectRatio;
+    final fallback = posterFallback
+        ? KonataSmartCoverFraming.defaultPosterAlignment
+        : Alignment.center;
     Future<Alignment> compute() async {
       final Uint8List? bytes;
       try {
-        bytes = await widget.loader(
-          widget.url.trim(),
-          targetWidth: 320,
-          variantKey: widget.variantKey,
-        );
+        bytes = await loader(url, targetWidth: 320, variantKey: variant);
       } catch (_) {
-        return widget.isPosterFallback
-            ? KonataSmartCoverFraming.defaultPosterAlignment
-            : Alignment.center;
+        return fallback;
       }
-      if (bytes == null || bytes.isEmpty) {
-        return widget.isPosterFallback
-            ? KonataSmartCoverFraming.defaultPosterAlignment
-            : Alignment.center;
-      }
+      if (bytes == null || bytes.isEmpty) return fallback;
       return KonataSmartCoverFraming.computeAndCache(
         key,
         bytes,
-        isPosterFallback: widget.isPosterFallback,
-        targetAspectRatio: widget.targetAspectRatio,
-        cache: _effectiveCache,
+        isPosterFallback: posterFallback,
+        targetAspectRatio: aspect,
+        cache: cache,
       );
     }
 
-    final computed = await _effectiveCache.deduplicate(key, compute);
+    final computed = await cache.deduplicate(key, compute);
     if (!mounted || epoch != _epoch || key != _activeKey) return;
     if ((computed.x - _alignment.x).abs() > 0.01 ||
         (computed.y - _alignment.y).abs() > 0.01) {

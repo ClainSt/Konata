@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:engine_scraping/engine_scraping.dart' hide WorkMatcher;
 import 'package:engine_scraping/src/matching/work_matcher.dart';
 import 'package:test/test.dart';
@@ -10,12 +11,14 @@ import 'package:test/test.dart';
 void main() {
   final fixture =
       jsonDecode(
-            File('test/scraping_parity/fixtures/r7_scrape_benchmark.json').readAsStringSync(),
+            File(
+              'test/scraping_parity/fixtures/r7_scrape_benchmark.json',
+            ).readAsStringSync(),
           )
           as Map<String, dynamic>;
   final works = (fixture['works'] as List).cast<Map<String, dynamic>>();
 
-  test('r7 benchmark: accuracy, wrong binds and speed', () {
+  test('r7 benchmark: locked accuracy and complete decision snapshot', () {
     final stats = <String, Map<String, int>>{
       'tmdb': {},
       'bangumi': {},
@@ -25,30 +28,108 @@ void main() {
     void count(String group, String key) =>
         stats[group]!.update(key, (n) => n + 1, ifAbsent: () => 1);
     final failures = <String>[];
-    final clock = Stopwatch()..start();
-    final results =
-        <
-          (Map<String, dynamic>, DirectoryInventory, MatchResult, MatchResult)
-        >[];
-    for (final work in works) {
-      final inventory = DirectoryAnalyzer.analyze(work['path'] as String, [
-        for (final file in (work['files'] as List<Object?>).whereType<List<Object?>>())
-          (path: file[0] as String, size: (file[1] as num?)?.toInt()),
-      ]);
-      List<MatchCandidate> candidates(String provider) => [
-        for (final row in (work[provider] as List<Object?>).whereType<Map<String, Object?>>())
-          MatchCandidate.fromJson(provider, row as Map<String, dynamic>),
-      ];
-      final bangumi = WorkMatcher.bangumi(inventory, candidates('bangumi'));
-      final tmdb = WorkMatcher.tmdb(
-        inventory,
-        candidates('tmdb'),
-        bangumi: bangumi,
-      );
-      results.add((work, inventory, tmdb, bangumi));
+    // 单轮完整结果用于正确性锁定；多轮性能专项按阶段计划延后。
+    (
+      List<
+        (Map<String, dynamic>, DirectoryInventory, MatchResult, MatchResult)
+      >,
+      int,
+    )
+    runRound() {
+      final clock = Stopwatch()..start();
+      final results =
+          <
+            (Map<String, dynamic>, DirectoryInventory, MatchResult, MatchResult)
+          >[];
+      for (final work in works) {
+        final inventory = DirectoryAnalyzer.analyze(work['path'] as String, [
+          for (final file
+              in (work['files'] as List<Object?>).whereType<List<Object?>>())
+            (path: file[0] as String, size: (file[1] as num?)?.toInt()),
+        ]);
+        List<MatchCandidate> candidates(String provider) => [
+          for (final row
+              in (work[provider] as List<Object?>)
+                  .whereType<Map<String, Object?>>())
+            MatchCandidate.fromJson(provider, row as Map<String, dynamic>),
+        ];
+        final bangumi = WorkMatcher.bangumi(inventory, candidates('bangumi'));
+        final tmdb = WorkMatcher.tmdb(
+          inventory,
+          candidates('tmdb'),
+          bangumi: bangumi,
+        );
+        results.add((work, inventory, tmdb, bangumi));
+      }
+      clock.stop();
+      return (results, clock.elapsedMicroseconds);
     }
-    clock.stop();
 
+    // 完整顺序、未舍入分数和判定依据均进入摘要，而非仅比较榜首或绑定总数。
+    Object matchSnapshot(MatchResult result) => [
+      result.tier.name,
+      result.siblingIds,
+      for (final scored in result.ranking)
+        [
+          scored.candidate.key,
+          scored.score,
+          scored.season,
+          scored.cumulativeOffsetMatched,
+          scored.seasonNameMatched,
+          scored.tmdbMarkerSeasonMatched,
+          scored.reasons,
+        ],
+    ];
+    String digest(
+      List<(Map<String, dynamic>, DirectoryInventory, MatchResult, MatchResult)>
+      results,
+    ) {
+      final snapshot = [
+        for (final (work, inventory, tmdb, bangumi) in results)
+          [
+            work['path'],
+            inventory.folder,
+            inventory.title,
+            inventory.year,
+            inventory.fileYear,
+            inventory.tmdbId,
+            inventory.tmdbType,
+            inventory.bangumiId,
+            inventory.season,
+            inventory.folderMovieMarker,
+            inventory.fileMovieMarker,
+            inventory.shape.name,
+            inventory.titleHints,
+            inventory.fileHints,
+            [
+              for (final item in inventory.main)
+                [
+                  item.key,
+                  item.title,
+                  item.episode,
+                  item.season,
+                  item.episodeEnd,
+                  item.files,
+                  item.titles,
+                ],
+            ],
+            inventory.extras,
+            matchSnapshot(tmdb),
+            matchSnapshot(bangumi),
+          ],
+      ];
+      return sha256.convert(utf8.encode(jsonEncode(snapshot))).toString();
+    }
+
+    final (results, warmupUs) = runRound();
+    final baselineDigest = digest(results);
+    // 固定已验收的 182 部作品完整结果；算法变更须逐条复核后才可更新摘要。
+    expect(works, hasLength(182));
+    expect(
+      baselineDigest,
+      'beaf0bacad314398d448c0ec519529194c7953ad50db9badaf593bbfa52226bd',
+      reason: '离线匹配结果偏离已锁定基线',
+    );
     for (final (work, inventory, tmdb, bangumi) in results) {
       final expect = work['expect'] as Map<String, dynamic>;
       final r7 = work['r7'] as Map<String, dynamic>;
@@ -65,9 +146,9 @@ void main() {
             : 'anime:$want';
         final result = provider == 'tmdb' ? tmdb : bangumi;
         final got = result.candidate?.key;
-        final offered = (work[provider] as List<Object?>).whereType<Map<String, Object?>>().any(
-          (c) => '${c['type'] ?? 'anime'}:${c['id']}' == wantKey,
-        );
+        final offered = (work[provider] as List<Object?>)
+            .whereType<Map<String, Object?>>()
+            .any((c) => '${c['type'] ?? 'anime'}:${c['id']}' == wantKey);
         final r7Got = '${r7[provider] ?? ''}'.startsWith('confirmed')
             ? '${r7[provider]}'.split(':').skip(2).join(':')
             : null;
@@ -116,7 +197,7 @@ void main() {
       }
     }
     stdout.writeln(
-      'r7 benchmark: ${works.length} works in ${clock.elapsedMilliseconds} ms\n'
+      'r7 benchmark: ${works.length} works in ${warmupUs ~/ 1000} ms\n'
       '${stats.entries.map((e) => '  ${e.key}: ${e.value}').join('\n')}\n'
       '${failures.join('\n')}',
     );

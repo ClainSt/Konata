@@ -540,4 +540,76 @@ void main() {
     expect(await storage.read(BangumiOAuthSessionStore.storageKey), isNull);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('开发验收配置仅本机保存，默认遮挡且配置后开放登录', (tester) async {
+    final db = KonataDatabaseBundle.openInMemory();
+    addTearDown(db.close);
+    final storage = InMemorySecureStorage();
+    final eventBus = InMemoryDomainEventBus();
+    addTearDown(eventBus.dispose);
+    final flow = _FakeAuthorizationFlow();
+    final deps = FeatureTrackerSyncDependencies(
+      databases: db,
+      secureStorage: storage,
+      scopedPrefs: ScopedPrefsStore(db.userState),
+      domainEventBus: eventBus,
+      diagnosticLog: _FakeLog(),
+      httpClient: _FakeHttpClientPort(),
+      urlOpener: _FakeUrlOpener(),
+      platform: KonataPlatform.androidPhone,
+      localBangumiOAuthClientId: 'fixture-app',
+      bangumiAuthorizationFlowOverride: flow,
+      rawHttpClientOverride: MockClient((_) async => http.Response('{}', 500)),
+    );
+    tester.view.physicalSize = const Size(390, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final toast = KonataToastController();
+    addTearDown(toast.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          featureTrackerSyncDependenciesProvider.overrideWithValue(deps),
+        ],
+        child: MaterialApp(
+          theme: KonataTheme.darkTheme(),
+          home: KonataToastScope(
+            controller: toast,
+            child: const Scaffold(
+              body: SingleChildScrollView(child: SettingsBangumiSyncCard()),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+    expect(field, findsOneWidget);
+    expect(tester.widget<TextField>(field).obscureText, isTrue);
+    await tester.tap(find.text('登录 Bangumi'));
+    await tester.pumpAndSettle();
+    expect(flow.isRunning, isFalse);
+    await tester.enterText(field, 'fixture-local-only');
+    await tester.tap(find.text('保存本机应用配置'));
+    await tester.pumpAndSettle();
+    expect(field, findsNothing);
+    expect(
+      await storage.read(
+        BangumiSyncConfigStore.localOAuthSecretKey('fixture-app'),
+      ),
+      'fixture-local-only',
+    );
+    await tester.tap(find.text('修改本机应用配置'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller?.text, isEmpty);
+    await tester.tap(find.text('取消修改'));
+    await tester.pumpAndSettle();
+    expect(field, findsNothing);
+    await tester.tap(find.text('登录 Bangumi'));
+    await tester.pumpAndSettle();
+    expect(flow.isRunning, isTrue);
+    await tester.tap(find.text('取消授权'));
+    await tester.pumpAndSettle();
+    expect(flow.isRunning, isFalse);
+    expect(tester.takeException(), isNull);
+  });
 }

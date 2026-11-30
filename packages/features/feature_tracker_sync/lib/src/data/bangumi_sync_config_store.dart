@@ -15,6 +15,7 @@ final class BangumiSyncConfigStore {
     required this._secureStorage,
     required this._syncMetaDao,
     this.oauthSession,
+    this.localOAuthClientId,
     Future<String> Function()? loadClientSecret,
   }) : _loadClientSecret = loadClientSecret {
     if ((oauthSession == null) != (loadClientSecret == null)) {
@@ -23,6 +24,34 @@ final class BangumiSyncConfigStore {
   }
 
   final BangumiOAuthSessionStore? oauthSession;
+  final String? localOAuthClientId;
+
+  static String localOAuthSecretKey(String clientId) =>
+      'feature_tracker_sync.bangumi.local_oauth_app.$clientId';
+
+  /// 不读取密钥内容至界面，仅返回是否已配置。
+  Future<bool> hasLocalOAuthSecret() async {
+    final id = localOAuthClientId;
+    if (id == null) return true;
+    return (await _secureStorage.read(
+          localOAuthSecretKey(id),
+        ))?.trim().isNotEmpty ??
+        false;
+  }
+
+  /// 开发验收凭据通过本机安全存储写入，既不进入偏好也不返回明文。
+  Future<void> saveLocalOAuthSecret(String value) async {
+    final id = localOAuthClientId;
+    if (id == null || value.trim().isEmpty) {
+      throw const BangumiOAuthException('未提供有效的本机应用配置');
+    }
+    try {
+      await _secureStorage.write(localOAuthSecretKey(id), value.trim());
+    } catch (_) {
+      throw const BangumiOAuthException('本机安全存储写入失败');
+    }
+  }
+
   final Future<String> Function()? _loadClientSecret;
 
   /// `SecureStoragePort` 中保存 Bangumi PAT 的唯一键名。

@@ -149,6 +149,20 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   bool get oauthAvailable =>
       _authorizationFlow != null && _configStore.oauthSession != null;
   bool get hasOAuthSession => _hasOAuthSession;
+
+  /// 开发验收模式只展示配置状态，不向界面暴露已保存密钥。
+  bool get localOAuthSetupRequired =>
+      _configStore.localOAuthClientId != null && !_hasLocalOAuthSecret;
+  bool get localOAuthConfigurable => _configStore.localOAuthClientId != null;
+  bool _hasLocalOAuthSecret = false;
+
+  Future<void> configureLocalOAuth(String value) => _enqueueSerial(() async {
+    if (_isOAuthAuthorizing || _isBusy) {
+      throw const BangumiOAuthException('请等待当前同步或授权操作结束');
+    }
+    await _configStore.saveLocalOAuthSecret(value);
+    await _refreshTokenPresence();
+  });
   bool get hasPendingOAuth => _hasPendingOAuth;
   bool get isOAuthAuthorizing => _isOAuthAuthorizing;
   bool get isAwaitingOAuthBrowser => _isAwaitingOAuthBrowser;
@@ -491,6 +505,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   }
 
   Future<void> _refreshTokenPresence() async {
+    _hasLocalOAuthSecret = await _configStore.hasLocalOAuthSecret();
     _hasToken = await _configStore.hasToken();
     _hasOAuthSession = await _configStore.oauthSession?.hasSession() ?? false;
     _hasPendingOAuth =

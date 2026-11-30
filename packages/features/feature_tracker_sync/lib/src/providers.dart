@@ -25,6 +25,7 @@ final class FeatureTrackerSyncDependencies {
     required this.platform,
     this.rawHttpClientOverride,
     this.bangumiOAuthClient,
+    this.localBangumiOAuthClientId,
     this.loadBangumiClientSecret,
     this.bangumiAuthorizationFlowOverride,
     this.additionalProviders = const <ProgressTrackerProvider>[],
@@ -62,6 +63,9 @@ final class FeatureTrackerSyncDependencies {
 
   /// 网页授权客户端及运行时密钥来源，未配置时继续使用旧绑定。
   final BangumiOAuthClient? bangumiOAuthClient;
+
+  /// 仅开发验收构建注入公开应用编号，应用密钥由本机安全存储提供。
+  final String? localBangumiOAuthClientId;
   final Future<String> Function()? loadBangumiClientSecret;
   final BangumiAuthorizationFlow? bangumiAuthorizationFlowOverride;
 
@@ -90,21 +94,54 @@ final featureTrackerSyncDependenciesProvider =
 final DelegatingBangumiTrackerProvider manifestBangumiTrackerProvider =
     DelegatingBangumiTrackerProvider();
 
+/// 开发验收使用的本机应用凭据，与用户授权令牌分开保存。
+final _localBangumiOAuthProvider =
+    Provider<
+      ({BangumiOAuthClient client, Future<String> Function() loadSecret})?
+    >((ref) {
+      final deps = ref.watch(featureTrackerSyncDependenciesProvider);
+      final clientId = deps.localBangumiOAuthClientId?.trim();
+      if (clientId == null || clientId.isEmpty) return null;
+      if (deps.bangumiOAuthClient != null ||
+          deps.loadBangumiClientSecret != null) {
+        throw ArgumentError('不得混用开发验收与独立网页授权配置');
+      }
+      final transport = http.Client();
+      ref.onDispose(transport.close);
+      return (
+        client: BangumiOAuthClient(
+          clientId: clientId,
+          redirectUri: Uri.parse('http://127.0.0.1:18765/bangumi/callback'),
+          httpClient: transport,
+        ),
+        loadSecret: () async =>
+            await deps.secureStorage.read(
+              BangumiSyncConfigStore.localOAuthSecretKey(clientId),
+            ) ??
+            '',
+      );
+    });
+
 /// Bangumi 配置与 PAT 安全仓库提供者。
 final bangumiSyncConfigStoreProvider = Provider<BangumiSyncConfigStore>((ref) {
   final deps = ref.watch(featureTrackerSyncDependenciesProvider);
+  final local = ref.watch(_localBangumiOAuthProvider);
+  final oauth = deps.bangumiOAuthClient ?? local?.client;
   return BangumiSyncConfigStore(
+    localOAuthClientId: local == null
+        ? null
+        : deps.localBangumiOAuthClientId!.trim(),
     scopedPrefs: deps.scopedPrefs,
     secureStorage: deps.secureStorage,
     syncMetaDao: deps.databases.userState.syncMeta,
-    oauthSession: deps.bangumiOAuthClient == null
+    oauthSession: oauth == null
         ? null
         : BangumiOAuthSessionStore(
             secureStorage: deps.secureStorage,
-            oauthClient: deps.bangumiOAuthClient!,
+            oauthClient: oauth,
             apiClient: ref.watch(bangumiSyncClientProvider),
           ),
-    loadClientSecret: deps.loadBangumiClientSecret,
+    loadClientSecret: deps.loadBangumiClientSecret ?? local?.loadSecret,
   );
 });
 
@@ -139,6 +176,9 @@ final trackerSyncCoordinatorProvider = Provider<TrackerSyncCoordinator>((ref) {
   final configStore = ref.watch(bangumiSyncConfigStoreProvider);
   final client = ref.watch(bangumiSyncClientProvider);
   final primary = ref.watch(bangumiTrackerProvider);
+  final local = ref.watch(_localBangumiOAuthProvider);
+  final oauth = deps.bangumiOAuthClient ?? local?.client;
+  final loadSecret = deps.loadBangumiClientSecret ?? local?.loadSecret;
 
   final coordinator = TrackerSyncCoordinator(
     databases: deps.databases,
@@ -149,11 +189,11 @@ final trackerSyncCoordinatorProvider = Provider<TrackerSyncCoordinator>((ref) {
     bangumiProvider: primary,
     authorizationFlow:
         deps.bangumiAuthorizationFlowOverride ??
-        (deps.bangumiOAuthClient != null && deps.loadBangumiClientSecret != null
+        (oauth != null && loadSecret != null
             ? BangumiBrowserAuthorization(
-                client: deps.bangumiOAuthClient!,
+                client: oauth,
                 urlOpener: deps.urlOpener,
-                loadClientSecret: deps.loadBangumiClientSecret!,
+                loadClientSecret: loadSecret,
               )
             : null),
     additionalProviders: deps.additionalProviders,

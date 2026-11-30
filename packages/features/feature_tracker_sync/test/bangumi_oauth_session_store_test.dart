@@ -72,6 +72,39 @@ void main() {
 
   Future<String> secret() async => 'test-runtime-secret';
 
+  test('开发应用凭据独立存入安全仓库，不写入同步配置', () async {
+    final db = KonataDatabaseBundle.openInMemory();
+    addTearDown(db.close);
+    final config = BangumiSyncConfigStore(
+      scopedPrefs: ScopedPrefsStore(db.userState),
+      secureStorage: storage,
+      syncMetaDao: db.userState.syncMeta,
+      localOAuthClientId: 'test-app',
+    );
+    expect(await config.hasLocalOAuthSecret(), isFalse);
+    await expectLater(
+      config.saveLocalOAuthSecret('  '),
+      throwsA(isA<BangumiOAuthException>()),
+    );
+    await config.saveLocalOAuthSecret('fixture-only');
+    expect(await config.hasLocalOAuthSecret(), isTrue);
+    expect(
+      await storage.read(
+        BangumiSyncConfigStore.localOAuthSecretKey('test-app'),
+      ),
+      'fixture-only',
+    );
+    expect(
+      jsonEncode(config.readConfig().toJson()),
+      isNot(contains('fixture-only')),
+    );
+    expect(
+      db.userState.syncMeta.readAllMap().values,
+      isNot(contains('fixture-only')),
+    );
+    expect(await config.hasToken(), isFalse);
+  });
+
   test('同步配置优先使用网页会话，暂时失败不回退旧凭据', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);

@@ -34,7 +34,9 @@ class _SettingsBangumiSyncCardState
   );
 
   final TextEditingController _patController = TextEditingController();
+  final TextEditingController _localAppController = TextEditingController();
   bool _obscureToken = true;
+  bool _editingLocalApp = false;
   bool _isWorking = false;
   String? _inlineFeedback;
   bool _inlineIsError = false;
@@ -49,6 +51,7 @@ class _SettingsBangumiSyncCardState
   @override
   void dispose() {
     _patController.dispose();
+    _localAppController.dispose();
     super.dispose();
   }
 
@@ -100,6 +103,32 @@ class _SettingsBangumiSyncCardState
           _isWorking = false;
         });
       }
+    }
+  }
+
+  Future<void> _onConfigureLocalOAuth() async {
+    final value = _localAppController.text;
+    _localAppController.clear();
+    setState(() {
+      _isWorking = true;
+      _inlineFeedback = null;
+    });
+    try {
+      await _coordinator.configureLocalOAuth(value);
+      if (!mounted) return;
+      setState(() {
+        _editingLocalApp = false;
+        _inlineFeedback = '本机应用配置已保存，可以开始授权。';
+        _inlineIsError = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _inlineFeedback = '本机应用配置未保存，请检查输入或安全存储。';
+        _inlineIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _isWorking = false);
     }
   }
 
@@ -299,6 +328,45 @@ class _SettingsBangumiSyncCardState
                 const SizedBox(height: 14),
               ],
               if (coordinator.oauthAvailable) ...[
+                if (coordinator.localOAuthSetupRequired ||
+                    _editingLocalApp) ...[
+                  Text(
+                    '开发验收模式：请先配置本机应用凭据。仅保存在本机，不参与同步。',
+                    style: TextStyle(color: tokens.textSecondary, fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  KonataSoftTextField(
+                    controller: _localAppController,
+                    hintText: 'App Secret',
+                    obscureText: true,
+                    keyboardType: TextInputType.visiblePassword,
+                    prefixIcon: Icons.vpn_key_outlined,
+                  ),
+                  const SizedBox(height: 8),
+                  KonataPillButton.secondary(
+                    label: '保存本机应用配置',
+                    compact: true,
+                    onPressed: isBusy ? null : _onConfigureLocalOAuth,
+                  ),
+                  if (!coordinator.localOAuthSetupRequired)
+                    KonataPillButton.ghost(
+                      label: '取消修改',
+                      compact: true,
+                      onPressed: isBusy
+                          ? null
+                          : () {
+                              _localAppController.clear();
+                              setState(() => _editingLocalApp = false);
+                            },
+                    ),
+                ] else if (coordinator.localOAuthConfigurable)
+                  KonataPillButton.ghost(
+                    label: '修改本机应用配置',
+                    compact: true,
+                    onPressed: isBusy
+                        ? null
+                        : () => setState(() => _editingLocalApp = true),
+                  ),
                 if (coordinator.isOAuthAuthorizing)
                   Text(
                     coordinator.isAwaitingOAuthBrowser
@@ -342,7 +410,12 @@ class _SettingsBangumiSyncCardState
                             : '登录 Bangumi',
                         icon: Icons.open_in_new_rounded,
                         compact: true,
-                        onPressed: isBusy ? null : _onOAuth,
+                        onPressed:
+                            isBusy ||
+                                coordinator.localOAuthSetupRequired ||
+                                _editingLocalApp
+                            ? null
+                            : _onOAuth,
                       ),
                     if (coordinator.hasToken)
                       KonataPillButton.ghost(

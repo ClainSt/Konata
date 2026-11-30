@@ -454,6 +454,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
             'workTitle': widget.bundle.work.title,
             'seriesId': widget.bundle.work.seriesId,
             'inlineRail': true,
+            'onDarkBackdrop': widget.onDarkBackdrop,
           },
         ),
       );

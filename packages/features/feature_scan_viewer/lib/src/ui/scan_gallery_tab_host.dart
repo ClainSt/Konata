@@ -25,6 +25,7 @@ class ScanGalleryTabHost extends ConsumerStatefulWidget {
     this.scrollController,
     this.onScanTap,
     this.inlineRail = false,
+    this.onDarkBackdrop = false,
     this.searchQuery = '',
   });
 
@@ -42,6 +43,9 @@ class ScanGalleryTabHost extends ConsumerStatefulWidget {
 
   /// 详情页内嵌横向轨道，而非完整画廊。
   final bool inlineRail;
+
+  /// 详情舞台实际背景，独立于应用主题。
+  final bool onDarkBackdrop;
 
   /// 完整列表搜索词。
   final String searchQuery;
@@ -191,7 +195,7 @@ class _ScanGalleryTabHostState extends ConsumerState<ScanGalleryTabHost> {
                 workId: widget.workId.value,
                 workTitle: state.workTitle,
                 showSeriesSharedBadge: state.showSeriesSharedBadge,
-                onDarkBackdrop: true,
+                onDarkBackdrop: widget.onDarkBackdrop,
                 cardWidth: width,
                 fillAvailableWidth: false,
                 frameAspectRatio: 4 / 3,
@@ -296,6 +300,7 @@ class _ScanGalleryTabHostState extends ConsumerState<ScanGalleryTabHost> {
                     (value: chip.key, label: '${chip.label} (${chip.count})'),
                 ],
                 selected: state.selectedVolumeKey,
+                onDarkBackdrop: widget.onDarkBackdrop,
                 onSelected: (key) {
                   if (_effectiveScrollController.hasClients) {
                     _effectiveScrollController.jumpTo(0);

@@ -845,6 +845,47 @@ void main() {
       await ctrl.load();
     });
 
+    testWidgets('扩展扫图轨道继承详情实际舞台明暗属性', (tester) async {
+      final values = <Object?>[];
+      final probe = DetailTabContribution(
+        id: 'scan_viewer',
+        label: 'Scan',
+        kind: DetailTabKind.scan,
+        iconKey: 'scan',
+        order: 40,
+        viewBuilder: (slot) {
+          values.add(slot.arguments['onDarkBackdrop']);
+          return const SizedBox.shrink();
+        },
+      );
+      final controller = harness.createController(
+        const WorkId.trusted('w_ui_1'),
+        detailTabs: [probe],
+      );
+      await tester.runAsync(controller.load);
+      for (final dark in [false, true]) {
+        await tester.pumpWidget(
+          wrapDetailTestApp(
+            child: DetailBottomDrawer(
+              bundle: controller.bundle!,
+              imageLoader: createStubImageLoader(),
+              displayPreferences: const DetailDisplayPreferences(),
+              initialTabId: 'scan_viewer',
+              expanded: true,
+              onDarkBackdrop: dark,
+              onTapEpisode: (_) {},
+              onTapCdVariant: (_) {},
+              onInspectEpisodeInfo: (_) {},
+              onOpenFullList: (_) {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(values, isNotEmpty);
+        expect(values.last, dark);
+        expect(tester.takeException(), isNull);
+      }
+    });
     testWidgets('续播按钮只显示继续播放，目标剧集及原断点保持不变', (tester) async {
       tester.view.physicalSize = const Size(1440, 900);
       tester.view.devicePixelRatio = 1;

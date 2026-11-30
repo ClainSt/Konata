@@ -44,6 +44,7 @@ abstract final class ScanViewerAvailability {
     return ScanGalleryTabHost(
       workId: workId,
       inlineRail: context.arguments['inlineRail'] == true,
+      onDarkBackdrop: context.arguments['onDarkBackdrop'] == true,
       searchQuery: context.arguments['searchQuery'] is String
           ? context.arguments['searchQuery'] as String
           : '',

@@ -33,6 +33,118 @@ Future<Uint8List> _makePng(int width, int height, Color color) async {
 }
 
 void main() {
+  testWidgets('扫图扩展轨道按舞台背景而非固定白字显示标题、大小及分卷', (tester) async {
+    final root = Directory.systemTemp.createTempSync('konata_scan_contrast_');
+    final db = KonataDatabaseBundle.openInMemory();
+    addTearDown(() async {
+      await db.close();
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+    final workId = WorkId('contrast_work');
+    final sourceId = SourceId('contrast_source');
+    db.library.works.upsert(WorkRecord(id: workId, title: '扫图对比度'));
+    db.library.mediaSources.upsert(
+      MediaSourceRecord(
+        id: sourceId,
+        kind: MediaSourceKind.webdav,
+        label: '隔离源',
+        location: 'https://fixture.invalid',
+      ),
+    );
+    for (var i = 0; i < 2; i++) {
+      db.library.mediaVariants.upsert(
+        MediaVariantRecord(
+          id: VariantId('contrast_$i'),
+          workId: workId,
+          sourceId: sourceId,
+          relativePath: 'Scans/Vol.${i + 1}/page_$i.png',
+          fileName: 'page_$i.png',
+          fileSize: 1024,
+          assetKind: AssetKind.scanGallery,
+        ),
+      );
+    }
+    final deps = FeatureScanViewerDependencies(
+      databases: db,
+      storageRoot: PortableStorageRootService(overrideRootPath: root.path),
+      diagnosticLog: DiagnosticLogStore(),
+      scopedPrefs: ScopedPrefsStore(db.userState),
+      gatewayFactory: MediaSourceGatewayFactory(),
+      photosStorage: PhotosStorage(overrideRoot: root),
+      platform: KonataPlatform.windows,
+      customStreamOpener: (_, _, _) async =>
+          (stream: const Stream<List<int>>.empty(), close: () async {}),
+    );
+    for (final dark in [false, true, false]) {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            featureScanViewerDependenciesProvider.overrideWithValue(deps),
+          ],
+          child: MaterialApp(
+            theme: KonataTheme.lightTheme(),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  height: 256,
+                  child: Builder(
+                    builder: (ctx) =>
+                        featureScanViewerManifest.detailTabs.single.viewBuilder(
+                              ViewSlotContext(
+                                platformContext: ctx,
+                                workId: workId,
+                                arguments: {
+                                  'inlineRail': true,
+                                  'onDarkBackdrop': dark,
+                                },
+                              ),
+                            )
+                            as Widget,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 60)),
+      );
+      await tester.pumpAndSettle();
+      final tile = find.byKey(const ValueKey('scan_inline_tile_contrast_0'));
+      expect(tile, findsOneWidget);
+      final palette = tester.element(tile).palette;
+      final texts = tester
+          .widgetList<EllipsisTextWithTooltip>(
+            find.descendant(
+              of: tile,
+              matching: find.byType(EllipsisTextWithTooltip),
+            ),
+          )
+          .toList();
+      expect(texts, hasLength(2));
+      expect(
+        texts[0].style.color,
+        dark ? KonataTheme.overlayWhiteTextStrong : palette.textPrimary,
+      );
+      expect(
+        texts[1].style.color,
+        dark ? KonataTheme.overlayWhiteTextSub : palette.textSecondary,
+      );
+      expect(
+        tester
+            .widget<KonataSecondaryFilterBar<String?>>(
+              find.byType(KonataSecondaryFilterBar<String?>),
+            )
+            .onDarkBackdrop,
+        dark,
+      );
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
   group('ScanGalleryView 与 ScanLightboxDialog 组件及多视口测试', () {
     testWidgets('经 DetailTabContribution 挂载渲染双模式切换、滚动划走自动取消 ticket 与灯箱交互', (
       tester,

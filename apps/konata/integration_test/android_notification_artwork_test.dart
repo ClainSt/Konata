@@ -17,7 +17,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 const _package = 'com.anime.konata.android_audit.validation';
-const _requestName = 'konata-notification-audit-request';
+const _probeDirectory = 'konata-notification-audit';
 
 /// 静音 PCM 夹具仍走真实解码与播放会话，不产生可听声音或访问媒体库。
 Future<void> _writeSilentWave(File target) async {
@@ -94,7 +94,9 @@ void main() {
       await (await createAndroidStorageRoot()).resolveAppRootPath(),
     );
     expect(parent.path.split(Platform.pathSeparator), contains(_package));
-    final request = File('${parent.path}/$_requestName');
+    final probeDirectory = Directory('${parent.path}/$_probeDirectory');
+    expect(probeDirectory.existsSync(), isTrue, reason: '隔离原生探针未创建私有目录');
+    final request = File('${probeDirectory.path}/request.json');
     expect(request.existsSync(), isFalse);
     final root = await parent.createTemp('konata-notification-artwork-audit-');
     final media = Directory('${root.path}/media');

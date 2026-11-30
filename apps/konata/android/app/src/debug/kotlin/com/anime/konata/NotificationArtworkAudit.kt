@@ -21,22 +21,25 @@ import org.json.JSONObject
 class NotificationArtworkAuditProvider : ContentProvider() {
     private var observer: FileObserver? = null
     private val handler = Handler(Looper.getMainLooper())
-    private val requestName = "konata-notification-audit-request"
+    private val requestName = "request.json"
 
     override fun onCreate(): Boolean {
         val host = context ?: return false
         if (host.packageName != "com.anime.konata.android_audit.validation") return true
-        observer = object : FileObserver(host.filesDir.path, CLOSE_WRITE) {
+        // 独立目录避免同进程内多个 FileObserver 监听同一路径时共享底层 watch descriptor。
+        val directory = File(host.filesDir, "konata-notification-audit")
+        check(directory.isDirectory || directory.mkdirs())
+        observer = object : FileObserver(directory.path, CLOSE_WRITE) {
             override fun onEvent(event: Int, path: String?) {
-                if (path == requestName) handler.post { respond(host) }
+                if (path == requestName) handler.post { respond(host, directory) }
             }
         }.also { it.startWatching() }
         return true
     }
 
     @Suppress("DEPRECATION")
-    private fun respond(host: Context) {
-        val request = JSONObject(File(host.filesDir, requestName).readText())
+    private fun respond(host: Context, directory: File) {
+        val request = JSONObject(File(directory, requestName).readText())
         val seq = request.getInt("seq")
         require(seq in 1..10000)
         val result = JSONObject().put("seq", seq)
@@ -71,7 +74,7 @@ class NotificationArtworkAuditProvider : ContentProvider() {
         } catch (error: Exception) {
             result.put("error", error.javaClass.simpleName)
         }
-        val target = File(host.filesDir, "konata-notification-audit-response-$seq.json")
+        val target = File(directory, "response-$seq.json")
         val temporary = File(host.filesDir, "${target.name}.tmp")
         temporary.writeText(result.toString())
         check(temporary.renameTo(target))

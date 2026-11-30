@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:feature_detail/feature_detail.dart';
 import 'package:feature_settings/feature_settings.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,12 @@ const detailParityFiles = [
   'media/Glass Sky/Scan/01.png',
 ];
 
+/// 在独立合成素材中加入实际存在的分轨清单，确保只隐藏展示，不删除索引。
+const _cuePath = 'media/Glass Sky/CD/Hidden Index.CUE';
+const _cueContents =
+    'FILE "01 - Blue Hour.wav" WAVE\n'
+    '  TRACK 01 AUDIO\n    TITLE "Blue Hour"\n    INDEX 01 00:00:00\n';
+
 /// 手机通过受限回环下载同一份夹具，随后完全按本地只读源运行。
 Future<void> fetchDetailParityFixture(
   HttpClient http,
@@ -39,6 +46,10 @@ Future<void> fetchDetailParityFixture(
     await response.pipe(file.openWrite());
     expect(file.lengthSync(), greaterThan(0));
   }
+  // 仅写入本次新建的合成素材目录，不触碰真实媒体或已有素材。
+  final cue = File('${destination.path}/$_cuePath');
+  expect(cue.existsSync(), isFalse);
+  await cue.writeAsString(_cueContents, flush: true);
 }
 
 /// 使用生产宿主、真实详情路由和设置控制器建立可比较的截图基线。
@@ -55,7 +66,7 @@ Future<Map<String, Object?>> auditDetailVisualParity({
   const title = '玻璃之空 · Glass Sky';
   final db = bootstrap.databases.library;
   final before = {
-    for (final path in detailParityFiles)
+    for (final path in [...detailParityFiles, _cuePath])
       path: (
         File('${fixture.path}/$path').lengthSync(),
         File('${fixture.path}/$path').lastModifiedSync(),
@@ -117,6 +128,12 @@ Future<Map<String, Object?>> auditDetailVisualParity({
       AssetKind.cdAlbum,
     ),
     (
+      'visual-parity-cue',
+      null,
+      'Glass Sky/CD/Hidden Index.CUE',
+      AssetKind.cdAlbum,
+    ),
+    (
       'visual-parity-scan',
       null,
       'Glass Sky/Scan/01.png',
@@ -137,6 +154,25 @@ Future<Map<String, Object?>> auditDetailVisualParity({
       ),
     );
   }
+  final coverBytes = await File(
+    '${fixture.path}/media/Glass Sky/CD/cover.png',
+  ).readAsBytes();
+  bool hasActualCover(Finder card) {
+    if (card.evaluate().length != 1) return false;
+    final images = tester.widgetList<Image>(
+      find.descendant(of: card, matching: find.byType(Image)),
+    );
+    final decoded = tester.widgetList<RawImage>(
+      find.descendant(of: card, matching: find.byType(RawImage)),
+    );
+    return images.any((image) {
+          final provider = image.image;
+          return provider is MemoryImage &&
+              listEquals(provider.bytes, coverBytes);
+        }) &&
+        decoded.any((raw) => raw.image != null);
+  }
+
   final nav = container.read(appNavigatorProvider);
   final settings = container.read(settingsControllerProvider);
   final previous = settings.themeMode;
@@ -268,7 +304,53 @@ Future<Map<String, Object?>> auditDetailVisualParity({
             '对照资源未出现 $item',
           );
         }
-        await capture('parity-$label-$tab'.replaceAll('_', '-'));
+        if (tab == 'cd') {
+          final card = find.byKey(const ValueKey('cd_card_visual-parity-cd'));
+          await until(() => hasActualCover(card), '真实专辑封面尚未解码显示');
+          expect(find.byType(CdDrawerCard), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('cd_card_visual-parity-cue')),
+            findsNothing,
+          );
+          expect(
+            tester
+                .widget<DetailSecondaryFilterBar>(
+                  find.byType(DetailSecondaryFilterBar),
+                )
+                .cdCount,
+            1,
+          );
+          await capture('parity-$label-cd');
+          await tap(find.byKey(const Key('detail_drawer_view_all_button')));
+          final dialog = find.byType(DetailFullListDialog);
+          await until(() => dialog.evaluate().isNotEmpty, 'CD完整列表未出现');
+          final fullCard = find.byKey(
+            const ValueKey('full_list_cd_visual-parity-cd'),
+          );
+          await until(() => hasActualCover(fullCard), '完整列表实际封面未显示');
+          expect(
+            find.descendant(of: dialog, matching: find.byType(CdDrawerCard)),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('full_list_cd_visual-parity-cue')),
+            findsNothing,
+          );
+          expect(
+            db.mediaVariants.findById(
+              const VariantId.trusted('visual-parity-cue'),
+            ),
+            isNotNull,
+          );
+          await capture('parity-$label-cd-full-list');
+          evidence['${label}_cd_visible_count'] = 1;
+          evidence['${label}_cue_hidden_index_preserved'] = true;
+          evidence['${label}_cd_cover_actual_bytes_decoded'] = true;
+          await nav.pop();
+          await until(() => dialog.evaluate().isEmpty, 'CD完整列表未关闭');
+        } else {
+          await capture('parity-$label-$tab'.replaceAll('_', '-'));
+        }
         expect(tester.takeException(), isNull);
       }
       await tap(find.byKey(const Key('detail_gear_menu_button')));
@@ -282,7 +364,7 @@ Future<Map<String, Object?>> auditDetailVisualParity({
   } finally {
     settings.setThemeMode(previous);
   }
-  for (final path in detailParityFiles) {
+  for (final path in [...detailParityFiles, _cuePath]) {
     final file = File('${fixture.path}/$path');
     expect((file.lengthSync(), file.lastModifiedSync()), before[path]);
   }

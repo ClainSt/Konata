@@ -4,6 +4,8 @@ import 'dart:ui';
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_library/feature_library.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -314,6 +316,245 @@ class _ArtworkAuditHttp extends _FakeHttpClient {
 }
 
 void main() {
+  group('媒体库读取结果', () {
+    final captureRoot = Platform.environment['KONATA_LIBRARY_READ_CAPTURES'];
+    const captureKey = ValueKey('library_read_capture');
+    late KonataDatabaseBundle db;
+    late StorageScrapeRepository repository;
+    late ProviderContainer container;
+
+    void prepare(KonataPlatform platform) {
+      db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      repository = StorageScrapeRepository(db);
+      final eventBus = InMemoryDomainEventBus();
+      addTearDown(eventBus.dispose);
+      final root = Directory.systemTemp.createTempSync('konata_library_read_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final storage = _TestStorageRoot(root.path);
+      final photos = PhotosStorage(storageRoot: storage);
+      container = ProviderContainer(
+        overrides: [
+          featureLibraryDependenciesProvider.overrideWithValue(
+            FeatureLibraryDependencies(
+              databases: db,
+              storageRoot: storage,
+              diagnosticLog: _FakeDiagnosticLog(),
+              scopedPrefs: ScopedPrefsStore(db.userState),
+              domainEventBus: eventBus,
+              navigator: _FakeNavigator(),
+              httpClient: _FakeHttpClient(),
+              photosStorage: photos,
+              artworkCache: ArtworkDiskCache(photosStorage: photos),
+              platform: platform,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+    }
+
+    Future<void> openLibrary(WidgetTester tester) async {
+      if (captureRoot != null) {
+        final font = File(
+          '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
+        );
+        await tester.runAsync(() {
+          final loader = FontLoader('KonataNotoCJK')
+            ..addFont(font.readAsBytes().then(ByteData.sublistView));
+          return loader.load();
+        });
+      }
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: KonataTheme.darkTheme(),
+            home: const RepaintBoundary(
+              key: captureKey,
+              child: Scaffold(body: LibraryPage()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> capture(WidgetTester tester, String name) async {
+      if (captureRoot == null) return;
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(captureKey),
+      );
+      await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        try {
+          final png = (await image.toByteData(format: ImageByteFormat.png))!;
+          File('$captureRoot/$name.png').writeAsBytesSync(
+            png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
+          );
+        } finally {
+          image.dispose();
+        }
+      });
+    }
+
+    void failReads() =>
+        db.library.engine.execute('ALTER TABLE works RENAME TO offline_works');
+    void restoreReads() =>
+        db.library.engine.execute('ALTER TABLE offline_works RENAME TO works');
+
+    for (final (platform, viewport) in const [
+      (KonataPlatform.windows, Size(560, 550)),
+      (KonataPlatform.androidPhone, Size(320, 540)),
+      (KonataPlatform.androidTablet, Size(720, 500)),
+    ]) {
+      testWidgets('${platform.name} 首次查询失败可访问且可重试', (tester) async {
+        prepare(platform);
+        tester.view.physicalSize = viewport;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        failReads();
+        await openLibrary(tester);
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('媒体库暂无作品'), findsNothing);
+        expect(find.bySemanticsLabel('媒体库读取失败'), findsOneWidget);
+        expect(find.bySemanticsLabel('重试'), findsOneWidget);
+        expect(find.text('前往添加媒体源'), findsNothing);
+        await capture(tester, '${platform.name}-initial-failure');
+
+        restoreReads();
+        await tester.tap(find.text('重试'));
+        await tester.pumpAndSettle();
+        expect(find.text('媒体库读取失败'), findsNothing);
+        expect(find.text('媒体库暂无作品'), findsOneWidget);
+        await capture(tester, '${platform.name}-recovered');
+      });
+    }
+
+    testWidgets('刷新查询失败保留海报、搜索、筛选和滚动位置', (tester) async {
+      prepare(KonataPlatform.windows);
+      for (var index = 0; index < 30; index++) {
+        await repository.upsertWork(
+          Work(
+            id: 'read-$index',
+            title: 'Konata $index',
+            year: 2024,
+            scrapeStatus: ScrapeStatus.matched,
+          ),
+        );
+      }
+      await openLibrary(tester);
+      final controller = container.read(libraryControllerProvider);
+      controller.setYearFilter(2024);
+      controller.setSearchQuery('Konata');
+      await tester.pumpAndSettle();
+      final grid = find.byType(GridView);
+      await tester.drag(grid, const Offset(0, -360));
+      await tester.pumpAndSettle();
+      final position = tester.widget<GridView>(grid).controller!.position;
+      final offset = position.pixels;
+      expect(offset, greaterThan(0));
+
+      failReads();
+      await controller.reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text('媒体库刷新失败'), findsOneWidget);
+      expect(controller.displayedItems, hasLength(30));
+      expect(controller.searchQuery, 'Konata');
+      expect(controller.prefs.yearFilter, 2024);
+      expect(
+        tester.widget<GridView>(grid).controller!.position,
+        same(position),
+      );
+      expect(position.pixels, offset);
+
+      await capture(tester, 'windows-refresh-failure');
+      restoreReads();
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(find.text('媒体库刷新失败'), findsNothing);
+      expect(controller.displayedItems, hasLength(30));
+      expect(position.pixels, offset);
+    });
+
+    testWidgets('成功空库与有藏品但筛选零结果各有提示', (tester) async {
+      prepare(KonataPlatform.windows);
+      await openLibrary(tester);
+      expect(find.text('媒体库暂无作品'), findsOneWidget);
+      await repository.upsertWork(
+        const Work(
+          id: 'read-work',
+          title: 'Konata',
+          year: 2024,
+          scrapeStatus: ScrapeStatus.matched,
+        ),
+      );
+      final controller = container.read(libraryControllerProvider);
+      await controller.reload();
+      controller.setYearFilter(1990);
+      await tester.pumpAndSettle();
+
+      expect(find.text('未找到匹配的作品'), findsOneWidget);
+      expect(find.text('媒体库暂无作品'), findsNothing);
+      expect(find.text('重试'), findsNothing);
+    });
+
+    testWidgets('重试合并且期间的变更仍被下一次读取收录', (tester) async {
+      prepare(KonataPlatform.windows);
+      failReads();
+      await openLibrary(tester);
+      final controller = container.read(libraryControllerProvider);
+      restoreReads();
+
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+      final retry = controller.retryRead();
+      expect(controller.retryRead(), same(retry));
+      await retry;
+      expect(notifications, 1);
+
+      final refresh = controller.reload();
+      await Future<void>.microtask(() async {
+        await repository.upsertWork(
+          const Work(
+            id: 'read-during-refresh',
+            title: 'During refresh',
+            scrapeStatus: ScrapeStatus.matched,
+          ),
+        );
+      });
+      await refresh;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('read-during-refresh')), findsOneWidget);
+      expect(notifications, 3);
+      expect(find.text('媒体库刷新失败'), findsNothing);
+    });
+
+    test('退出后挂起的读取失败不再通知', () async {
+      final databases = KonataDatabaseBundle.openInMemory();
+      addTearDown(databases.close);
+      final eventBus = InMemoryDomainEventBus();
+      addTearDown(eventBus.dispose);
+      final controller = LibraryController(
+        databases: databases,
+        scopedPrefs: ScopedPrefsStore(databases.userState),
+        eventBus: eventBus,
+        autoStart: false,
+      );
+      databases.library.engine.execute(
+        'ALTER TABLE works RENAME TO offline_works',
+      );
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+      final pending = controller.reload();
+      await Future<void>.microtask(controller.dispose);
+      await pending;
+      expect(notifications, 0);
+    });
+  });
+
   testWidgets('海报长标题仅在静止悬停时显示全文，短标题及滚动期不挂载提示', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;

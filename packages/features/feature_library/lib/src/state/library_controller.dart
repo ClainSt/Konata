@@ -13,6 +13,9 @@ import '../data/library_search_matcher.dart';
 /// 桌面端海报墙卡片自动保活的最大作品数量阈值（超过时禁用以控制内存与纹理句柄）。
 const int desktopKeepAliveWorkLimit = 400;
 
+/// 海报墙最近一次读取失败时，是否有成功快照可继续展示。
+enum LibraryReadFailure { initial, refresh }
+
 /// 媒体库海报墙与待复核队列状态控制器（零 `Riverpod` 纯构造注入）。
 ///
 /// 职责边界：
@@ -60,6 +63,8 @@ class LibraryController extends ChangeNotifier {
   LibraryPrefsState _prefs;
   String _searchQuery = '';
   bool _isLoading = true;
+  bool _hasSuccessfulRead = false;
+  LibraryReadFailure? _readFailure;
   bool _videoPlaybackActive = false;
   bool _disposed = false;
   bool _reloadRequested = false;
@@ -84,6 +89,9 @@ class LibraryController extends ChangeNotifier {
 
   /// 是否仍处于首次快照载入中。
   bool get isLoading => _isLoading;
+
+  /// 最近一次读取失败，成功读取后清除。
+  LibraryReadFailure? get readFailure => _readFailure;
 
   /// 宿主当前是否正在进行全屏视频播放（用于释放桌面离屏卡片保活句柄）。
   bool get videoPlaybackActive => _videoPlaybackActive;
@@ -148,6 +156,9 @@ class LibraryController extends ChangeNotifier {
     return _reloadFuture ??= Future<void>.microtask(_drainReloads);
   }
 
+  /// 手动重试共享正在处理的请求。数据变更仍通过 [reload] 追读。
+  Future<void> retryRead() => _reloadFuture ?? reload();
+
   Future<void> _drainReloads() async {
     try {
       while (_reloadRequested && !_disposed) {
@@ -175,10 +186,6 @@ class LibraryController extends ChangeNotifier {
       final allEpisodes = results[2] as List<Episode>;
       final sources = results[3] as List<MediaSource>;
       final orderMetadata = databases.library.works.listOrderMetadata();
-      _insertionOrder = {
-        for (var i = 0; i < orderMetadata.length; i++)
-          orderMetadata[i].id.value: i,
-      };
       if (!ReleaseGroups.isLoaded &&
           allVariants.any((variant) => variant.assetKind == AssetKind.video)) {
         await ReleaseGroups.prepare();
@@ -226,37 +233,46 @@ class LibraryController extends ChangeNotifier {
         await ChinesePinyinCollator.prepare();
         if (_disposed) return;
       }
-      _updatedAtByWorkId = <String, int>{
-        for (final rec in orderMetadata) rec.id.value: rec.updatedAtMs,
-      };
-      _sources = List<MediaSource>.unmodifiable(sources);
-      _reviewWorks = _sortWorksByTitle(
+      final reviewWorks = _sortWorksByTitle(
         allWorks.where(
           (w) =>
               !w.isManualLocked && w.scrapeStatus == ScrapeStatus.needsReview,
         ),
       );
-      _allVisibleItems = annotateCrossSourceBadges(rawWall);
+      final visibleItems = annotateCrossSourceBadges(rawWall);
+      _insertionOrder = {
+        for (var i = 0; i < orderMetadata.length; i++)
+          orderMetadata[i].id.value: i,
+      };
+      _updatedAtByWorkId = <String, int>{
+        for (final rec in orderMetadata) rec.id.value: rec.updatedAtMs,
+      };
+      _sources = List<MediaSource>.unmodifiable(sources);
+      _reviewWorks = reviewWorks;
+      _allVisibleItems = visibleItems;
       _cachedYears = null;
       _cachedReleaseGroups = null;
-      _isLoading = false;
       _recomputeDisplayedItems();
-      if (!_disposed) {
-        notifyListeners();
-      }
+      _hasSuccessfulRead = true;
+      _readFailure = null;
     } catch (error) {
-      _isLoading = false;
-      diagnosticLog?.logError(
+      if (_disposed) return;
+      _readFailure = _hasSuccessfulRead
+          ? LibraryReadFailure.refresh
+          : LibraryReadFailure.initial;
+      diagnosticLog?.logEvent(
         subsystem: DiagnosticSubsystem.ui,
         code: 'library_reload_failed',
+        severity: DiagnosticSeverity.error,
         message:
-            '加载媒体库海报墙数据失败: ${DiagnosticTextSanitizer.redactSecrets('$error')}',
-        error: error,
+            '加载媒体库海报墙数据失败: ${DiagnosticTextSanitizer.redactForExport('$error')}',
         source: 'LibraryController.reload',
+        context: <String, Object?>{'errorType': error.runtimeType.toString()},
       );
-      if (!_disposed) {
-        notifyListeners();
-      }
+    }
+    _isLoading = false;
+    if (!_disposed) {
+      notifyListeners();
     }
   }
 

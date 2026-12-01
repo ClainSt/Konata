@@ -396,6 +396,19 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                     )
                   : const SizedBox.shrink(),
             ),
+            if (controller.readFailure == LibraryReadFailure.refresh)
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPad,
+                  0,
+                  horizontalPad,
+                  bottomHeaderPad,
+                ),
+                child: _LibraryReadNotice(
+                  title: '媒体库刷新失败',
+                  onRetry: controller.retryRead,
+                ),
+              ),
             Expanded(
               child: _buildWallBody(
                 context,
@@ -423,6 +436,23 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     required double gridBottomPad,
   }) {
     final p = context.palette;
+    if (controller.readFailure == LibraryReadFailure.initial) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPad,
+            24,
+            horizontalPad,
+            gridBottomPad,
+          ),
+          child: _LibraryReadNotice(
+            title: '媒体库读取失败',
+            onRetry: controller.retryRead,
+          ),
+        ),
+      );
+    }
+
     // 仅在有序展示快照变化时重建映射，高频滚动和无关重建复用原索引。
     if (!identical(_indexedItems, items)) {
       _indexedItems = items;
@@ -582,6 +612,38 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           },
         ),
       ),
+    );
+  }
+}
+
+class _LibraryReadNotice extends StatelessWidget {
+  const _LibraryReadNotice({required this.title, required this.onRetry});
+
+  final String title;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            title,
+            textAlign: TextAlign.center,
+            style: KonataTheme.cardTitleStyle(context.palette),
+          ),
+        ),
+        KonataPillButton.secondary(
+          label: '重试',
+          icon: Icons.refresh_rounded,
+          onPressed: onRetry,
+        ),
+      ],
     );
   }
 }

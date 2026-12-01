@@ -203,6 +203,106 @@ Future<void> _seedRichWork(DetailTestHarness harness) async {
 }
 
 void main() {
+  testWidgets('详情舞台按净视口临界点切换并避开不对称安全区', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1024, 700);
+    tester.view.padding = const FakeViewPadding(
+      left: 52,
+      top: 24,
+      right: 64,
+      bottom: 40,
+    );
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final (harness, ctrl) = (await tester.runAsync(() async {
+      final harness = await DetailTestHarness.create();
+      await _seedRichWork(harness);
+      final ctrl = harness.createController(
+        const WorkId.trusted('w_ui_1'),
+        platform: KonataPlatform.androidTablet,
+      );
+      await ctrl.load();
+      return (harness, ctrl);
+    }))!;
+    await tester.pumpWidget(
+      wrapDetailTestApp(
+        materialHost: true,
+        dependencies: harness.buildDependencies(
+          platform: KonataPlatform.androidTablet,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: WorkDetailPage(
+            workId: const WorkId.trusted('w_ui_1'),
+            controllerOverride: ctrl,
+            imageLoaderOverride: createStubImageLoader(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final wide = find.byKey(
+      const ValueKey<String>('detail_wide_backdrop_stage'),
+    );
+    final portrait = find.byKey(
+      const ValueKey<String>('detail_scrollable_stage'),
+    );
+    final drawer = find.byType(DetailBottomDrawer);
+    final cdTab = find.byKey(const ValueKey('detail_tab_cd'));
+    final cdCard = find.byKey(const ValueKey('cd_card_var_ui_cd1'));
+    final play = find.byKey(const Key('detail_primary_play_button'));
+
+    void expectSafeGeometry() {
+      final bounds = tester.getRect(drawer);
+      expect(bounds.left, greaterThanOrEqualTo(52.0));
+      expect(
+        bounds.right,
+        lessThanOrEqualTo(tester.view.physicalSize.width - 64),
+      );
+      expect(tester.getRect(play).left, greaterThanOrEqualTo(52.0));
+      if (wide.evaluate().isNotEmpty) {
+        expect(
+          bounds.bottom,
+          lessThanOrEqualTo(tester.view.physicalSize.height - 40),
+        );
+      }
+    }
+
+    expect(wide, findsOneWidget);
+    expectSafeGeometry();
+    await tester.tap(cdTab);
+    await tester.pumpAndSettle();
+    final state = tester.state(drawer);
+    expect(cdCard, findsOneWidget);
+
+    for (final (size, scale, useWide) in [
+      (const Size(876, 588), 1.0, true),
+      (const Size(875, 588), 1.0, false),
+      (const Size(876, 587), 1.0, false),
+      (const Size(876, 588), 1.0, true),
+      (const Size(996, 668), 2.0, true),
+      (const Size(995, 668), 2.0, false),
+      (const Size(996, 667), 2.0, false),
+      (const Size(1024, 700), 1.0, true),
+    ]) {
+      tester.view.physicalSize = size;
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      await tester.pumpAndSettle();
+      expect(
+        useWide ? wide : portrait,
+        findsOneWidget,
+        reason: '$size / $scale',
+      );
+      expect(useWide ? portrait : wide, findsNothing);
+      expect(tester.state(drawer), same(state));
+      expect(cdCard, findsOneWidget);
+      expectSafeGeometry();
+      expect(tester.takeException(), isNull, reason: '$size / $scale');
+    }
+  });
+
   testWidgets('详情宽窄布局切换保留当前抽屉分类和组件身份', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1280, 800);

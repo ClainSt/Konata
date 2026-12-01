@@ -141,6 +141,9 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
         ? work.posterPath!.trim()
         : (work.bangumiPosterPath?.trim() ?? '');
     final bgPath = hasBackdrop ? effectiveBackdrop.path : fallbackPoster;
+    final padLeft = math.max(36.0, safePad.left + 12);
+    final padRight = math.max(36.0, safePad.right + 12);
+    final padBottom = math.max(12.0, math.max(bottomClearance, safePad.bottom));
 
     final stage = KonataTheme.artworkOverlayScope(
       child: Stack(
@@ -177,7 +180,7 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
                     child: SingleChildScrollView(
                       controller: heroScrollController,
                       hitTestBehavior: HitTestBehavior.deferToChild,
-                      padding: const EdgeInsets.fromLTRB(36, 8, 36, 14),
+                      padding: EdgeInsets.fromLTRB(padLeft, 8, padRight, 14),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
@@ -206,12 +209,7 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
                   ),
                 ),
                 Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    36.0,
-                    0,
-                    36.0,
-                    math.max(12.0, bottomClearance),
-                  ),
+                  padding: EdgeInsets.fromLTRB(padLeft, 0, padRight, padBottom),
                   child: DetailBottomDrawer(
                     key: drawerKey,
                     bundle: bundle,
@@ -394,7 +392,9 @@ class DetailPortraitStageLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final work = bundle.work;
-    final padH = math.max(16.0, safePad.left + 12);
+    final padLeft = math.max(16.0, safePad.left + 12);
+    final padRight = math.max(16.0, safePad.right + 12);
+    final horizontalPadding = EdgeInsets.only(left: padLeft, right: padRight);
     final isCompactLayout =
         isPhone ||
         viewport.width < DetailPortraitHeroGeometry.widePortraitWidth;
@@ -416,7 +416,9 @@ class DetailPortraitStageLayout extends StatelessWidget {
         SingleChildScrollView(
           key: const ValueKey<String>('detail_scrollable_stage'),
           controller: scrollController,
-          padding: EdgeInsets.only(bottom: 24 + bottomClearance),
+          padding: EdgeInsets.only(
+            bottom: 24 + math.max(bottomClearance, safePad.bottom),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -435,7 +437,7 @@ class DetailPortraitStageLayout extends StatelessWidget {
                     children: [
                       SizedBox(height: artworkClearance),
                       Padding(
-                        padding: EdgeInsets.fromLTRB(padH, 0, padH, 0),
+                        padding: horizontalPadding,
                         child: DetailHeroInfo(
                           bundle: bundle,
                           imageLoader: imageLoader,
@@ -457,14 +459,11 @@ class DetailPortraitStageLayout extends StatelessWidget {
               ),
               if (reviewBanner != null) ...[
                 const SizedBox(height: 12),
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: padH),
-                  child: reviewBanner!,
-                ),
+                Padding(padding: horizontalPadding, child: reviewBanner!),
               ],
               const SizedBox(height: 14),
               Padding(
-                padding: EdgeInsets.symmetric(horizontal: padH),
+                padding: horizontalPadding,
                 child: DetailBottomDrawer(
                   key: drawerKey,
                   bundle: bundle,
@@ -491,7 +490,7 @@ class DetailPortraitStageLayout extends StatelessWidget {
                 const SizedBox(height: 12),
                 Padding(
                   key: const Key('detail_portrait_synopsis_section'),
-                  padding: EdgeInsets.symmetric(horizontal: padH),
+                  padding: horizontalPadding,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -518,8 +517,8 @@ class DetailPortraitStageLayout extends StatelessWidget {
         ),
         Positioned(
           top: safePad.top + 10,
-          left: padH,
-          right: padH,
+          left: padLeft,
+          right: padRight,
           child: WorkDetailTopBar(
             showDesktopChrome: showDesktopChrome,
             onBack: onBack,

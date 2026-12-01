@@ -150,6 +150,9 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
             onChanged: (key) => setState(() => _selectedKey = key),
           ),
           width: KonataPlaybackTokens.videoSideSheetWidth,
+          fillSafeHeight:
+              widget.controller.env.platform == KonataPlatform.androidPhone &&
+              mq.orientation == Orientation.landscape,
           bottomInset: desiredBottomInset,
           onClose: widget.onClose,
           child: LayoutBuilder(

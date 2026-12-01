@@ -1134,6 +1134,11 @@ void main() {
         orientationCalls.clear();
         tester.view.physicalSize = entry.size;
         tester.view.devicePixelRatio = 1.0;
+        final phone = entry.platform == KonataPlatform.androidPhone;
+        tester.view.padding = phone
+            ? const FakeViewPadding(top: 12, bottom: 18, right: 28)
+            : FakeViewPadding.zero;
+        addTearDown(tester.view.resetPadding);
 
         final harness = await VideoTestHarness.create(platform: entry.platform);
         final seeded = await harness.seedSampleAnime();
@@ -1214,7 +1219,7 @@ void main() {
           );
         }
 
-        // 验证三端横屏视口打开侧滑面板无溢出且底部避让停留在播控胶囊上方。
+        // 手机横屏使用安全区全部高度，桌面和平板保留底部播控避让。
         await tester.tap(
           find.byKey(const ValueKey('video_episodes_sheet_button')),
         );
@@ -1230,11 +1235,62 @@ void main() {
         final capsuleRect = tester.getRect(
           find.byKey(const ValueKey('embedded_video_bottom_capsule')),
         );
-        expect(
-          sheetRect.bottom,
-          lessThanOrEqualTo(capsuleRect.top + 0.5),
-          reason: '侧栏底边必须避让 52px 播控胶囊上方 (${entry.size})',
-        );
+        if (phone) {
+          expect(sheetRect.top, closeTo(12, .5));
+          expect(sheetRect.bottom, closeTo(entry.size.height - 18, .5));
+          expect(sheetRect.right, lessThanOrEqualTo(entry.size.width - 28));
+          final header = find.descendant(
+            of: sheetFinder,
+            matching: find.byType(KonataSegmentedCapsule<String>),
+          );
+          for (final tab in VideoSideSheetTab.values) {
+            final label = find.descendant(
+              of: header,
+              matching: find.text(tab.label),
+            );
+            expect(label.hitTestable(), findsOneWidget);
+            await tester.tap(label);
+            await tester.pumpAndSettle();
+            expect(
+              tester.widget<KonataSegmentedCapsule<String>>(header).selected,
+              tab.name,
+            );
+            final body = find.byKey(const ValueKey('video_side_sheet_content'));
+            expect(body.hitTestable(), findsOneWidget);
+            expect(tester.takeException(), isNull);
+          }
+          final headerRect = tester.getRect(header);
+          final pictureBody = find.byKey(
+            const ValueKey('video_side_sheet_content'),
+          );
+          final scrollable = find
+              .descendant(of: pictureBody, matching: find.byType(Scrollable))
+              .first;
+          final lastSection = find.text('自定义显卡着色器脚本');
+          await tester.scrollUntilVisible(
+            lastSection,
+            160,
+            scrollable: scrollable,
+          );
+          await tester.pumpAndSettle();
+          expect(lastSection.hitTestable(), findsOneWidget);
+          expect(tester.getRect(header), headerRect);
+          final close = find.descendant(
+            of: sheetFinder,
+            matching: find.byType(KonataGlassCloseButton),
+          );
+          await tester.tap(close);
+          await tester.pumpAndSettle();
+          expect(sheetFinder, findsNothing);
+          expect(
+            find
+                .byKey(const ValueKey('embedded_video_bottom_capsule'))
+                .hitTestable(),
+            findsOneWidget,
+          );
+        } else {
+          expect(sheetRect.bottom, lessThanOrEqualTo(capsuleRect.top + 0.5));
+        }
         expect(tester.takeException(), isNull);
 
         await tester.pumpWidget(const SizedBox.shrink());

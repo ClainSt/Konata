@@ -839,9 +839,8 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
       AudioOutputRouteMode.androidBitPerfectUsb => 'USB DAC 逐位直通',
     };
     final detailSpec = [
-      if (snap.formattedAudioSpec.isNotEmpty) snap.formattedAudioSpec,
-      if (snap.channelCount > 0) '${snap.channelCount}声道',
-      routeLabel,
+      if (snap.audioSpecDescription.isNotEmpty) snap.audioSpecDescription,
+      '输出模式：$routeLabel',
     ].join(' · ');
 
     final menuBody = SingleChildScrollView(
@@ -867,7 +866,7 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                     const SizedBox(width: 8),
                     const Expanded(
                       child: Text(
-                        '无损输出链路',
+                        '音频格式与输出',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 14,
@@ -886,7 +885,7 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  detailSpec.isNotEmpty ? detailSpec : routeLabel,
+                  detailSpec,
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.72),
                     fontSize: 12.5,

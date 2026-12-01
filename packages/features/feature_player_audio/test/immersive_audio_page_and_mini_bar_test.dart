@@ -977,6 +977,59 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     expect(mpv.commands.where((c) => c.first == 'loadfile').length, loads);
     expect(h.controller.currentTrackPositionSeconds, closeTo(65, 0.1));
   });
+  testWidgets('队列保留外组编号、分轨缩进与截断曲名的全文提示', (tester) async {
+    final h = createHarness();
+    addTearDown(() async {
+      h.controller.dispose();
+      await h.db.close();
+    });
+    const title = 'Watch Me (Long Version for the Special Anniversary Concert)';
+    final source = makeTestSource();
+    final album = makeTestCdVariant(id: 'album', relativePath: 'CD/album.flac');
+    final queue = AudioPlaybackQueueBuilder.buildInitialQueue(
+      work: makeTestWork(),
+      variants: [
+        album,
+        makeTestCdVariant(id: 'cue', relativePath: 'CD/album.cue'),
+        makeTestCdVariant(id: 'bonus', relativePath: 'CD/Bonus.flac'),
+      ],
+      sourceById: {source.id.value: source},
+      initialVariant: album,
+      initialCueSheet: CueParser.parseText('''
+TITLE "专辑"
+FILE "album.flac" WAVE
+  TRACK 01 AUDIO
+    TITLE "$title"
+    INDEX 01 00:00:00
+'''),
+    );
+    await tester.pumpWidget(
+      _wrapWithApp(
+        Center(
+          child: SizedBox(
+            width: 300,
+            height: 400,
+            child: AudioQueueListView(
+              controller: h.controller,
+              snapshot: AudioPlaybackSnapshot(queue: queue, currentIndex: -1),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('01'), findsOneWidget);
+    expect(find.text('02'), findsOneWidget);
+    final track = find.text(title);
+    expect(tester.widget<Text>(track).maxLines, 1);
+    expect(
+      tester.getTopLeft(track).dx,
+      greaterThan(tester.getTopLeft(find.text('Bonus')).dx),
+    );
+    await tester.longPress(track);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text(title, findRichText: true), findsNWidgets(2));
+  });
   testWidgets('长队列定位当前曲目，普通重建不抢占滚动，换曲重新定位且边缘渐隐', (tester) async {
     final h = createHarness();
     addTearDown(() async {
@@ -2085,6 +2138,9 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
       find.byKey(const ValueKey('audio_lossless_chain_card')),
       findsOneWidget,
     );
+    expect(find.textContaining('源编码：FLAC'), findsOneWidget);
+    expect(find.textContaining('解码：24bit/96kHz'), findsOneWidget);
+    expect(find.textContaining('输出模式：'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('embedded_lyrics_menu_slot')),
       findsOneWidget,

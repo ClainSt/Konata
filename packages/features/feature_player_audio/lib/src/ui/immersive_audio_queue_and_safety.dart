@@ -503,10 +503,8 @@ class _QueueRowTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  EllipsisTextWithTooltip(
+                    text: title,
                     style: TextStyle(
                       color: isActive
                           ? Colors.white

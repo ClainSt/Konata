@@ -398,7 +398,7 @@ class AudioTrackHeading extends StatelessWidget {
             ConstrainedBox(
               constraints: BoxConstraints(maxWidth: constraints.maxWidth * .55),
               child: KonataTooltip(
-                message: spec,
+                message: snapshot.audioSpecDescription,
                 child: KonataSpecBadge(
                   key: const ValueKey('audio_portrait_format_badge'),
                   label: spec,

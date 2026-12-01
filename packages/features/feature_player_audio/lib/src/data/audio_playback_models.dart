@@ -378,7 +378,7 @@ class AudioPlaybackSnapshot {
   /// 探测到的当前音频采样率（Hz）。
   final int sampleRateHz;
 
-  /// 探测到的当前量化位深（bit）。
+  /// 播放后端报告的解码样本位宽。
   final int bitDepth;
 
   /// 探测到的当前声道数。
@@ -422,29 +422,29 @@ class AudioPlaybackSnapshot {
     return queue[currentIndex];
   }
 
-  /// 生成用于展示的规范音质规格徽标文本（如 `FLAC · 24bit/96kHz`）。
-  String get formattedAudioSpec {
-    final codec = audioCodecName.trim().toUpperCase();
-    final parts = <String>[];
-    if (codec.isNotEmpty) {
-      parts.add(codec);
-    }
-    if (bitDepth > 0 && sampleRateHz > 0) {
-      final khz = sampleRateHz % 1000 == 0
+  String get _decodedSampleSpec => [
+    if (bitDepth > 0) '${bitDepth}bit',
+    if (sampleRateHz > 0)
+      sampleRateHz % 1000 == 0
           ? '${sampleRateHz ~/ 1000}kHz'
-          : '${(sampleRateHz / 1000.0).toStringAsFixed(1)}kHz';
-      parts.add('${bitDepth}bit/$khz');
-    } else if (sampleRateHz > 0) {
-      final khz = sampleRateHz % 1000 == 0
-          ? '${sampleRateHz ~/ 1000}kHz'
-          : '${(sampleRateHz / 1000.0).toStringAsFixed(1)}kHz';
-      parts.add(khz);
-    }
-    if (bitrateKbps > 0 && bitDepth <= 0) {
-      parts.add('${bitrateKbps}kbps');
-    }
-    return parts.join(' · ');
-  }
+          : '${(sampleRateHz / 1000.0).toStringAsFixed(1)}kHz',
+  ].join('/');
+
+  /// 紧凑徽标保留源编码和解码规格的简写。
+  String get formattedAudioSpec => [
+    if (audioCodecName.trim().isNotEmpty) audioCodecName.trim().toUpperCase(),
+    if (_decodedSampleSpec.isNotEmpty) _decodedSampleSpec,
+    if (bitrateKbps > 0 && bitDepth <= 0) '${bitrateKbps}kbps',
+  ].join(' · ');
+
+  /// 区分源编码与解码样本，避免将软件探测值误作物理输出规格。
+  String get audioSpecDescription => [
+    if (audioCodecName.trim().isNotEmpty)
+      '源编码：${audioCodecName.trim().toUpperCase()}',
+    if (bitrateKbps > 0) '源码率：${bitrateKbps}kbps',
+    if (_decodedSampleSpec.isNotEmpty) '解码：$_decodedSampleSpec',
+    if (channelCount > 0) '解码声道：$channelCount',
+  ].join(' · ');
 
   /// 复制并局部更新状态快照。
   AudioPlaybackSnapshot copyWith({

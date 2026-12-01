@@ -824,7 +824,7 @@ class AudioPlaybackCapsule extends StatelessWidget {
                             if (spec.isNotEmpty)
                               Flexible(
                                 child: KonataTooltip(
-                                  message: spec,
+                                  message: snapshot.audioSpecDescription,
                                   child: KonataSpecBadge(
                                     key: const ValueKey('audio_format_badge'),
                                     label: spec,

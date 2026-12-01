@@ -86,6 +86,59 @@ void main() {
     }
   });
 
+  testWidgets('键盘压缩设置视口时保持输入焦点与分栏', (tester) async {
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    final controller = TextEditingController();
+    final focus = FocusNode();
+    addTearDown(controller.dispose);
+    addTearDown(focus.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KonataTheme.darkTheme(),
+        home: Scaffold(
+          body: AdaptiveSettingsContainer<String>(
+            categories: [
+              AdaptiveSettingsCategory(
+                value: 'network',
+                icon: Icons.settings,
+                title: '网络',
+                summary: '',
+                panel: (_) => KonataSoftTextField(
+                  controller: controller,
+                  focusNode: focus,
+                ),
+              ),
+            ],
+            selected: 'network',
+            onSelected: (_) {},
+            onDetailVisibilityChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(KonataSoftTextField));
+    await tester.pumpAndSettle();
+    expect(focus.hasFocus, isTrue);
+    final editor = find.byType(EditableText);
+    final originalState = tester.state(editor);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 350);
+    await tester.pumpAndSettle();
+    expect(editor, findsOneWidget);
+    expect(tester.state(editor), same(originalState));
+    expect(focus.hasFocus, isTrue);
+    await tester.enterText(editor, 'example');
+    expect(controller.text, 'example');
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(tester.state(editor), same(originalState));
+    expect(focus.hasFocus, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('设置分栏跟随父级净宽，窄窗口仍可进入详情', (tester) async {
     final widths = ValueNotifier<double>(700);
     addTearDown(widths.dispose);

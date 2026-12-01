@@ -263,14 +263,26 @@ class _SettingsDetailRouteState<T> extends State<_SettingsDetailRoute<T>> {
   }
 }
 
-/// 侧栏和内容面板必须同时容纳各自最小可读宽度。
+/// 按实际窗口净空间分栏；输入法只压缩滚动区，不应销毁编辑焦点。
 bool _settingsCanUseColumns(BuildContext context, BoxConstraints constraints) {
   final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+  final viewport = MediaQuery.sizeOf(context);
   final space = KonataLayoutSpace.fromConstraints(
     constraints,
-    fallback: MediaQuery.sizeOf(context),
+    fallback: viewport,
   );
-  return space.fits(
+  final view = View.of(context);
+  final ime = view.viewInsets.bottom / view.devicePixelRatio;
+  // 父级 Scaffold 已消费的键盘高度不再存在于局部 MediaQuery 中。
+  final consumedIme = (ime - MediaQuery.viewInsetsOf(context).bottom).clamp(
+    0.0,
+    ime,
+  );
+  final stableHeight = (space.size.height + consumedIme).clamp(
+    0.0,
+    viewport.height,
+  );
+  return KonataLayoutSpace(Size(space.size.width, stableHeight)).fits(
     minHeight: 420,
     minWidth:
         KonataAdaptiveTokens.settingsRailWidth + 360 * scale.clamp(1.0, 2.0),

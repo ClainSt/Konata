@@ -12,6 +12,92 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'support/video_test_harness.dart';
 
 void main() {
+  testWidgets('画中画退出后控制层重挂载安全发布新原生规格', (tester) async {
+    tester.view.physicalSize = const Size(810, 386);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late final VideoTestHarness harness;
+    late final VideoPlaybackController controller;
+    late final VideoLaunchRequest request;
+    final client = FakeLibMpvClient();
+    await tester.runAsync(() async {
+      harness = await VideoTestHarness.create(
+        platform: KonataPlatform.androidPhone,
+      );
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      controller = harness.createController(
+        libMpvClientFactory: () => client,
+        enablePeriodicTimers: false,
+      );
+      addTearDown(controller.dispose);
+      request = VideoLaunchRequest(workId: seeded.work.id);
+      await controller.initialize(request).timeout(const Duration(seconds: 10));
+    });
+    expect(tester.takeException(), isNull);
+    expect(client.isInitialized, isTrue);
+    await tester.pumpWidget(
+      wrapVideoTestApp(
+        child: Stack(
+          children: [
+            ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) => const SizedBox.shrink(),
+            ),
+            Positioned.fill(
+              child: EmbeddedVideoPage(
+                request: request,
+                controller: controller,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    final top = find.byKey(const ValueKey('embedded_video_top_bar'));
+    expect(top, findsOneWidget);
+    controller.setSystemPipActive(true);
+    await tester.pump();
+    tester.view.physicalSize = const Size(190, 108);
+    controller.setSystemPipActive(false);
+    await tester.pump();
+    expect(top, findsNothing);
+    expect(controller.currentSubtitleHudLiftPercent, 0);
+    client.setPropertyInt64('video-params/w', 1920);
+    client.setPropertyInt64('video-params/h', 1080);
+    client.setPropertyString('video-codec', 'hevc');
+    expect(controller.state.probeStats.videoWidth, isNot(1920));
+
+    tester.view.physicalSize = const Size(810, 386);
+    await tester.pump();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(top, findsOneWidget);
+    expect(controller.state.probeStats.videoWidth, 1920);
+    expect(controller.state.probeStats.videoHeight, 1080);
+    expect(controller.state.probeStats.videoCodec, 'hevc');
+
+    final lock = find.byKey(const ValueKey('video_screen_lock_button'));
+    await tester.tap(lock);
+    await tester.pump();
+    expect(top, findsNothing);
+    expect(controller.currentSubtitleHudLiftPercent, 0);
+    client.setPropertyInt64('video-params/w', 1280);
+    await tester.tap(lock);
+    await tester.pump();
+    await tester.pump();
+    expect(top, findsOneWidget);
+    expect(controller.state.probeStats.videoWidth, 1280);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(controller.currentSubtitleHudLiftPercent, 0);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('字幕搜索仅筛选界面，选择重复语言轨道后使用真实 MPV ID', (tester) async {
     tester.view.physicalSize = const Size(1280, 720);
     tester.view.devicePixelRatio = 1;

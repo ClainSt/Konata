@@ -77,6 +77,7 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
   double _lastViewportHeight = 0.0;
   double _lastBottomOffset = 0.0;
   bool? _lastReportedHudVisible;
+  bool _hudVisibilitySyncQueued = false;
 
   bool get _effectiveHudVisible => _hudVisible && !widget.screenLocked;
 
@@ -85,7 +86,7 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
     super.initState();
     widget.controller.addListener(_onControllerChanged);
     _lastIsPlaying = widget.controller.state.isPlaying;
-    widget.controller.setHudVisible(_effectiveHudVisible);
+    _scheduleHudVisibilitySync();
     _syncAutoHideTimer();
   }
 
@@ -107,13 +108,13 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
       oldWidget.controller.removeListener(_onControllerChanged);
       widget.controller.addListener(_onControllerChanged);
       _lastIsPlaying = widget.controller.state.isPlaying;
-      widget.controller.setHudVisible(_effectiveHudVisible);
+      _scheduleHudVisibilitySync();
       _syncSubtitleHudLift();
       _syncAutoHideTimer();
     }
     if (oldWidget.screenLocked != widget.screenLocked) {
       _lastReportedHudVisible = _effectiveHudVisible;
-      widget.controller.setHudVisible(_effectiveHudVisible);
+      _scheduleHudVisibilitySync();
       _syncSubtitleHudLift();
       _syncAutoHideTimer();
     }
@@ -134,6 +135,18 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
     _wheelOsdTimer = null;
     _focusNode.dispose();
     super.dispose();
+  }
+
+  /// 挂载、重挂载与锁定属性更新发生在构建阶段，探针通知必须在本帧结束后发布。
+  /// 合并同帧请求并读取当前控制器与显隐状态，卸载后不再唤醒旧会话。
+  void _scheduleHudVisibilitySync() {
+    if (_hudVisibilitySyncQueued) return;
+    _hudVisibilitySyncQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _hudVisibilitySyncQueued = false;
+      if (!mounted) return;
+      widget.controller.setHudVisible(_effectiveHudVisible);
+    });
   }
 
   double _resolveBottomCapsuleMargin(double safeBottom) {

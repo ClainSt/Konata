@@ -6,7 +6,8 @@ import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_detail/feature_detail.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/rendering.dart'
+    show RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -465,6 +466,162 @@ void main() {
       );
     }
     expect(measurements['fallback']!.hero, measurements['poster']!.hero);
+  });
+  testWidgets('平板大字详情首次打开首屏主操作可达', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(813, 1219);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 32);
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    if (Platform.environment['KONATA_DETAIL_CAPTURE'] != null) {
+      await tester.runAsync(() async {
+        final font = FontLoader('KonataNotoCJK')
+          ..addFont(
+            File(
+              '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
+            ).readAsBytes().then(ByteData.sublistView),
+          );
+        await font.load();
+        final iconPath = Platform.environment['KONATA_DETAIL_CAPTURE_ICONS'];
+        if (iconPath != null) {
+          final icons = FontLoader('MaterialIcons')
+            ..addFont(File(iconPath).readAsBytes().then(ByteData.sublistView));
+          await icons.load();
+        }
+      });
+    }
+    const longTitle = '少女终末旅行：在漫长冬夜寻找废墟都市中的微光与希望特别纪念篇';
+    final bytes = (await tester.runAsync(
+      () => _portraitFixtureBytes(const Color(0xFF6786B7)),
+    ))!;
+    for (final enabled in [true, false]) {
+      final (harness, ctrl) = (await tester.runAsync(() async {
+        final harness = await DetailTestHarness.create();
+        await _seedRichWork(
+          harness,
+          title: longTitle,
+          portraitPath: '/large-text-portrait.png',
+        );
+        DetailDisplayPreferencesStore(
+          harness.scopedPrefs,
+        ).setShowMainHeroBackdrop(enabled);
+        final ctrl = harness.createController(
+          const WorkId.trusted('w_ui_1'),
+          platform: KonataPlatform.androidTablet,
+        );
+        await ctrl.load();
+        return (harness, ctrl);
+      }))!;
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('portrait_detail_capture'),
+          child: wrapDetailTestApp(
+            materialHost: true,
+            dependencies: harness.buildDependencies(
+              platform: KonataPlatform.androidTablet,
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: WorkDetailPage(
+                workId: const WorkId.trusted('w_ui_1'),
+                controllerOverride: ctrl,
+                imageLoaderOverride: (url, {targetWidth, imageSize}) async =>
+                    bytes,
+              ),
+            ),
+          ),
+        ),
+      );
+      for (var i = 0; i < 8; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+      final stage = find.byKey(const ValueKey('detail_scrollable_stage'));
+      final scroll = tester.widget<SingleChildScrollView>(stage).controller!;
+      expect(scroll.offset, 0);
+      final artwork = find.byKey(
+        const ValueKey('detail_portrait_hero_artwork'),
+      );
+      if (enabled) {
+        final raw = find.descendant(
+          of: artwork,
+          matching: find.byType(RawImage),
+        );
+        expect(tester.widget<RawImage>(raw).image, isNotNull);
+      } else {
+        expect(artwork, findsNothing);
+      }
+      final title = find.text(longTitle);
+      final text = tester.widget<Text>(title);
+      final paragraph = tester.renderObject<RenderParagraph>(title);
+      final back = find.byKey(const ValueKey('detail_back_button'));
+      final meta = find.byKey(const ValueKey('detail_hero_metadata'));
+      final play = find.byKey(const Key('detail_primary_play_button'));
+      final series = find.byKey(const Key('series_switcher_capsule'));
+      final drawer = find.byType(DetailBottomDrawer);
+      final tab = find.byKey(const ValueKey('detail_tab_episodes'));
+      final card = find.byKey(const ValueKey('episode_card_ep_ui_1'));
+      final titleBounds = tester.getRect(title);
+      final metaBounds = tester.getRect(meta);
+      const safe = Rect.fromLTRB(0, 24, 813, 1187);
+      final bounds = <String, Finder>{
+        '返回': back,
+        '标题': title,
+        '元信息': meta,
+        '播放': play,
+        '系列': series,
+        '内容区': drawer,
+        '正片分类': tab,
+        if (card.evaluate().isNotEmpty) '首卡': card,
+      };
+      final visible = StringBuffer();
+      for (var i = 0; i < longTitle.length; i++) {
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: i, extentOffset: i + 1),
+        );
+        if (boxes.isNotEmpty) visible.write(longTitle[i]);
+      }
+      debugPrint(
+        '首屏 头图=$enabled 偏移=${scroll.offset} 标题最大行数=${text.maxLines} 省略=${paragraph.didExceedMaxLines} 可见字符=$visible',
+      );
+      for (final entry in bounds.entries) {
+        debugPrint(
+          '首屏 头图=$enabled ${entry.key}=${tester.getRect(entry.value)} 命中=${entry.value.hitTestable().evaluate().isNotEmpty}',
+        );
+      }
+      await _capturePortraitDetail(
+        tester,
+        enabled ? 'large-text-artwork-zero' : 'large-text-disabled-zero',
+      );
+      expect(text.overflow, TextOverflow.ellipsis);
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(visible.toString(), longTitle);
+      expect(titleBounds.bottom, lessThanOrEqualTo(metaBounds.top));
+      expect(metaBounds.bottom, lessThanOrEqualTo(tester.getRect(play).top));
+      expect(titleBounds.overlaps(tester.getRect(back)), isFalse);
+      for (final target in [back, title, meta, play, series]) {
+        final rect = tester.getRect(target);
+        expect(
+          safe.contains(rect.topLeft) &&
+              safe.contains(rect.bottomRight - const Offset(.01, .01)),
+          isTrue,
+          reason: '平板首屏应完整显示主信息与操作：$target',
+        );
+      }
+      for (final target in [back, play, series, tab]) {
+        expect(target.hitTestable(), findsOneWidget);
+      }
+      expect(scroll.offset, 0);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    }
   });
   testWidgets('平板长标题大字与头图开关保留抽屉分类并可滚动', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;

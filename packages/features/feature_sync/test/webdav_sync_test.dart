@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:engine_scraping/engine_scraping.dart';
 import 'package:engine_sources/engine_sources.dart';
 import 'package:feature_sync/feature_sync.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:konata_contracts/konata_contracts.dart';
@@ -281,6 +283,236 @@ final class _WriteFaultVault implements SecureStoragePort {
 }
 
 void main() {
+  test('真实磁盘与HTTP同步传播忽略目录逻辑墓碑', () async {
+    final backend = _InMemoryWebDavServer(requireDigestAuth: true);
+    final listener = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => listener.close(force: true));
+    final errors = <Object>[];
+    final subscription = listener.listen((incoming) async {
+      try {
+        final request = http.Request(incoming.method, incoming.requestedUri);
+        incoming.headers.forEach((name, values) {
+          request.headers[name] = values.join(', ');
+        });
+        request.bodyBytes = await incoming.fold<List<int>>(
+          <int>[],
+          (bytes, chunk) => bytes..addAll(chunk),
+        );
+        final result = await backend.handle(request);
+        final bytes = await result.stream.toBytes();
+        incoming.response.statusCode = result.statusCode;
+        result.headers.forEach(incoming.response.headers.set);
+        incoming.response.contentLength = bytes.length;
+        incoming.response.add(bytes);
+        await incoming.response.close();
+      } catch (error) {
+        errors.add(error);
+        await incoming.response.close();
+      }
+    });
+    addTearDown(subscription.cancel);
+    final parent = Directory('.dart_tool/ignored_folder_network').absolute;
+    await parent.create(recursive: true);
+    final root = await parent.createTemp('isolated-');
+    addTearDown(() => root.delete(recursive: true));
+    final pathsA = PortableStorageRootService(
+      overrideRootPath: '${root.path}/a',
+    );
+    final pathsB = PortableStorageRootService(
+      overrideRootPath: '${root.path}/b',
+    );
+    var a = await KonataDatabaseBundle.openFromStorageRoot(pathsA);
+    addTearDown(() => a.close());
+    var b = await KonataDatabaseBundle.openFromStorageRoot(pathsB);
+    addTearDown(() => b.close());
+    final pool = WebDavConnectionPool();
+    addTearDown(pool.dispose);
+    final transport = WebDavSyncTransport(
+      connectionPool: pool,
+      requestTimeout: const Duration(seconds: 5),
+    );
+    final config = WebDavSyncConfig(
+      enabled: true,
+      baseUrl: 'http://127.0.0.1:${listener.port}/dav',
+      remoteDir: 'konata-sync',
+      username: 'konata',
+      password: 'ignored-network-fixture',
+      selectedSliceIds: {LibraryCatalogSyncSlice.id},
+    );
+    const sourceA = SourceId.trusted('disk-a');
+    const sourceB = SourceId.trusted('disk-b');
+    const address = 'https://fixture.invalid/dav';
+    for (final (db, source, device) in [
+      (a, sourceA, 'device_a'),
+      (b, sourceB, 'device_b'),
+    ]) {
+      db.userState.syncMeta.put(
+        SyncDeviceStore.metaKeyDeviceId,
+        device,
+        updatedAtMs: 1,
+      );
+      db.library.mediaSources.upsert(
+        MediaSourceRecord(
+          id: source,
+          kind: MediaSourceKind.webdav,
+          label: '隔离同址源',
+          location: address,
+          updatedAtMs: 1000,
+        ),
+      );
+    }
+
+    void put(
+      KonataDatabaseBundle db,
+      SourceId source,
+      String id,
+      String path, {
+      int timestamp = 2000,
+      int? deleted,
+    }) {
+      db.library.ignoredFolders.upsert(
+        IgnoredFolderRecord(
+          id: id,
+          sourceId: source,
+          relativePath: path,
+          createdAtMs: 500,
+          updatedAtMs: timestamp,
+          deletedAtMs: deleted,
+          sourceDeviceId: 'fixture',
+        ),
+      );
+    }
+
+    put(a, sourceA, 'disk-a::SP', 'SP');
+    put(a, sourceA, 'legacy-a::SP', 'SP', timestamp: 1800);
+    put(
+      a,
+      sourceA,
+      'legacy-deleted-a::SP',
+      'SP',
+      timestamp: 3000,
+      deleted: 3000,
+    );
+    put(a, sourceA, 'disk-a::sp', 'sp');
+    put(a, sourceA, 'disk-a::SP2', 'SP2');
+    put(b, sourceB, 'disk-b::SP', 'SP', timestamp: 1900);
+    put(b, sourceB, 'legacy-b::SP', 'SP', timestamp: 1700);
+    put(
+      b,
+      sourceB,
+      'legacy-deleted-b::SP',
+      'SP',
+      timestamp: 1500,
+      deleted: 1500,
+    );
+
+    WebDavSyncCoordinator coordinator(KonataDatabaseBundle db) =>
+        WebDavSyncCoordinator(
+          databases: db,
+          scopedPrefs: ScopedPrefsStore(db.userState),
+          deviceStore: SyncDeviceStore(db.userState.syncMeta),
+          transport: transport,
+          nowMs: () => 9000,
+        );
+
+    Set<String> active(KonataDatabaseBundle db, SourceId source) => db
+        .library
+        .ignoredFolders
+        .listBySource(source)
+        .map((row) => row.relativePath)
+        .toSet();
+
+    List<IgnoredFolderRecord> allSp(KonataDatabaseBundle db, SourceId source) =>
+        db.library.ignoredFolders
+            .listBySource(source, includeDeleted: true)
+            .where((row) => row.relativePath == 'SP')
+            .toList();
+
+    await coordinator(a).testConnection(config);
+    expect(backend.files, isEmpty);
+    final first = await coordinator(a).syncNow(config);
+    expect(first.uploadedShards, 1);
+    final receive = await coordinator(b).syncNow(config);
+    expect(receive.downloadedShards, 1);
+    expect(active(b, sourceB), {'SP', 'sp', 'SP2'});
+    expect(
+      b.library.mediaSources.listAll().where((row) => row.location == address),
+      hasLength(1),
+    );
+
+    // 走实际生产仓储入口取消忽略，随后经真实HTTP同步传播到另一份磁盘库。
+    await StorageScrapeRepository(
+      b,
+      sourceDeviceId: 'device_b',
+      nowMs: () => 6000,
+    ).removeIgnoredFolder(sourceB.value, 'SP');
+    expect(active(b, sourceB), {'sp', 'SP2'});
+    expect(allSp(b, sourceB).every((row) => row.deletedAtMs != null), isTrue);
+    expect(
+      allSp(
+        b,
+        sourceB,
+      ).singleWhere((row) => row.id == 'legacy-deleted-b::SP').deletedAtMs,
+      1500,
+    );
+    expect(
+      allSp(b, sourceB).where((row) => row.deletedAtMs == 6000),
+      hasLength(2),
+    );
+    final publish = await coordinator(b).syncNow(config);
+    expect(publish.uploadedShards, 1);
+    final remoteDelete = await coordinator(a).syncNow(config);
+    expect(remoteDelete.downloadedShards, 1);
+    expect(active(a, sourceA), {'sp', 'SP2'});
+    expect(allSp(a, sourceA).every((row) => row.deletedAtMs != null), isTrue);
+    expect(
+      allSp(a, sourceA).where((row) => row.deletedAtMs == 6000).length,
+      greaterThanOrEqualTo(2),
+    );
+    expect(
+      allSp(
+        a,
+        sourceA,
+      ).singleWhere((row) => row.id == 'legacy-deleted-a::SP').deletedAtMs,
+      3000,
+    );
+
+    await a.close();
+    await b.close();
+    a = await KonataDatabaseBundle.openFromStorageRoot(pathsA);
+    b = await KonataDatabaseBundle.openFromStorageRoot(pathsB);
+    for (final (db, source) in [(a, sourceA), (b, sourceB)]) {
+      expect(active(db, source), {'sp', 'SP2'});
+      expect(allSp(db, source).every((row) => row.deletedAtMs != null), isTrue);
+      for (final engine in [db.library.engine, db.userState.engine]) {
+        expect(engine.select('PRAGMA journal_mode;').single.columnAt(0), 'wal');
+        expect(
+          engine.select('PRAGMA integrity_check;').single.columnAt(0),
+          'ok',
+        );
+        expect(engine.select('PRAGMA foreign_key_check;'), isEmpty);
+      }
+      expect(db.isCacheOpen, isFalse);
+    }
+    // 先接收对方合并后的版本，再验证双方无变化不再反复上传或下载。
+    await coordinator(b).syncNow(config);
+    await coordinator(a).syncNow(config);
+    await coordinator(b).syncNow(config);
+    for (final db in [a, b]) {
+      final unchanged = await coordinator(db).syncNow(config);
+      expect(unchanged.uploadedShards, 0);
+      expect(unchanged.downloadedShards, 0);
+    }
+    expect(active(a, sourceA), {'sp', 'SP2'});
+    expect(active(b, sourceB), {'sp', 'SP2'});
+    expect(backend.countRequests('GET'), greaterThan(0));
+    expect(backend.countRequests('PUT'), greaterThan(0));
+    expect(errors, isEmpty);
+    debugPrint(
+      'IGNORED_FOLDER_DISK_NETWORK_EVIDENCE=${jsonEncode({'realLoopbackHttp': true, 'diskWalReopen': true, 'sameAddressSourceMapping': true, 'legacyAliasesDeleted': true, 'caseDistinctPreserved': true, 'oldTombstonePreserved': true, 'noOpSync': true, 'requests': backend.requestLog.length})}',
+    );
+  });
+
   group('WebDavSyncConfigRepository 凭据隔离仓储', () {
     late KonataDatabaseBundle db;
     late ScopedPrefsStore prefs;

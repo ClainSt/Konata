@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:engine_scraping/engine_scraping.dart';
@@ -71,6 +72,7 @@ class WorkArtworkPickerDialog extends StatefulWidget {
 class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
   final TextEditingController _customPathCtrl = TextEditingController();
   final ScrollController _gridCtrl = ScrollController();
+  final GlobalKey _formKey = GlobalKey();
 
   List<WorkArtworkOption> _candidates = const <WorkArtworkOption>[];
   List<VideoFrameSample> _extractedFrames = const <VideoFrameSample>[];
@@ -437,119 +439,233 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
           onPressed: _saving ? null : _applySelection,
         ),
       ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final hasFrameAction = widget.kind == WorkArtworkKind.backdrop;
-              final narrow =
-                  constraints.maxWidth < (hasFrameAction ? 480 : 320);
-              final pathField = KonataSoftTextField(
-                controller: _customPathCtrl,
-                label: isLogo
-                    ? '透明徽标 URL、TMDB 路径或本地 PNG/WebP 路径'
-                    : '图片 URL、TMDB 路径或本地路径',
-                hintText: 'https://... 或本地图片路径',
-                onChanged: (value) => setState(() {
-                  _selectedVideoFrameIndex = null;
-                  _selectedPath = value.trim();
-                }),
-              );
-              final buttons = Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  KonataPillButton.secondary(
-                    key: const ValueKey('artwork_picker_local_image_btn'),
-                    label: '本地图片',
-                    icon: Icons.folder_open_rounded,
-                    compact: true,
-                    onPressed: _saving ? null : _pickLocalImage,
-                  ),
-                  if (hasFrameAction)
-                    KonataPillButton.secondary(
-                      key: const ValueKey(
-                        'artwork_picker_extract_video_frames_btn',
-                      ),
-                      label: _extractingFrames
-                          ? '抽帧中...'
-                          : (_extractedFrames.isEmpty ? '视频抽帧' : '换一批'),
-                      icon: _extractedFrames.isEmpty
-                          ? Icons.movie_filter_rounded
-                          : Icons.refresh_rounded,
-                      compact: true,
-                      onPressed: (_saving || _extractingFrames)
-                          ? null
-                          : _extractMainVideoFrames,
-                    ),
-                ],
-              );
-              if (narrow) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    pathField,
-                    const SizedBox(height: 8),
-                    Align(alignment: Alignment.centerRight, child: buttons),
-                  ],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(child: pathField),
-                  const SizedBox(width: 8),
-                  buttons,
-                ],
-              );
-            },
-          ),
-          if (relayHealth.isDegraded && relayHealth.message != null) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: p.warning.withValues(alpha: 0.14),
-                borderRadius: KonataTheme.borderRadiusSm,
-                border: Border.all(
-                  color: p.warning.withValues(alpha: 0.35),
-                  width: 0.9,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final scale =
+              MediaQuery.textScalerOf(context).scale(KonataTheme.fontSizeBody) /
+              KonataTheme.fontSizeBody;
+          // 矮视口或大字体时让表单随候选区滚动，避免固定表单挤占图片操作空间。
+          final scrollForm = constraints.maxHeight < 180 + 140 * scale;
+          final form = KeyedSubtree(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final hasFrameAction =
+                        widget.kind == WorkArtworkKind.backdrop;
+                    final narrow =
+                        constraints.maxWidth < (hasFrameAction ? 480 : 320);
+                    final pathField = KonataSoftTextField(
+                      controller: _customPathCtrl,
+                      label: isLogo
+                          ? '透明徽标 URL、TMDB 路径或本地 PNG/WebP 路径'
+                          : '图片 URL、TMDB 路径或本地路径',
+                      hintText: 'https://... 或本地图片路径',
+                      onChanged: (value) => setState(() {
+                        _selectedVideoFrameIndex = null;
+                        _selectedPath = value.trim();
+                      }),
+                    );
+                    final buttons = Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        KonataPillButton.secondary(
+                          key: const ValueKey('artwork_picker_local_image_btn'),
+                          label: '本地图片',
+                          icon: Icons.folder_open_rounded,
+                          compact: true,
+                          onPressed: _saving ? null : _pickLocalImage,
+                        ),
+                        if (hasFrameAction)
+                          KonataPillButton.secondary(
+                            key: const ValueKey(
+                              'artwork_picker_extract_video_frames_btn',
+                            ),
+                            label: _extractingFrames
+                                ? '抽帧中...'
+                                : (_extractedFrames.isEmpty ? '视频抽帧' : '换一批'),
+                            icon: _extractedFrames.isEmpty
+                                ? Icons.movie_filter_rounded
+                                : Icons.refresh_rounded,
+                            compact: true,
+                            onPressed: (_saving || _extractingFrames)
+                                ? null
+                                : _extractMainVideoFrames,
+                          ),
+                      ],
+                    );
+                    if (narrow) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          pathField,
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: buttons,
+                          ),
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(child: pathField),
+                        const SizedBox(width: 8),
+                        buttons,
+                      ],
+                    );
+                  },
                 ),
-              ),
-              child: Text(
-                relayHealth.message!,
-                style: KonataTheme.captionStyle(
-                  p,
-                ).copyWith(color: p.warning, height: 1.4),
-              ),
+                if (relayHealth.isDegraded && relayHealth.message != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.warning.withValues(alpha: 0.14),
+                      borderRadius: KonataTheme.borderRadiusSm,
+                      border: Border.all(
+                        color: p.warning.withValues(alpha: 0.35),
+                        width: 0.9,
+                      ),
+                    ),
+                    child: Text(
+                      relayHealth.message!,
+                      style: KonataTheme.captionStyle(
+                        p,
+                      ).copyWith(color: p.warning, height: 1.4),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                Text(
+                  _extractedFrames.isNotEmpty
+                      ? '正片视频抽帧候选 (${_extractedFrames.length})'
+                      : _buildCandidateHeaderText(),
+                  style: KonataTheme.bodyLabelStyle(
+                    p,
+                    color: p.textSecondary,
+                    fontSize: KonataTheme.fontSizeBodyXs,
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
             ),
-          ],
-          const SizedBox(height: 14),
-          Text(
-            _extractedFrames.isNotEmpty
-                ? '正片视频抽帧候选 (${_extractedFrames.length})'
-                : _buildCandidateHeaderText(),
-            style: KonataTheme.bodyLabelStyle(
-              p,
-              color: p.textSecondary,
-              fontSize: KonataTheme.fontSizeBodyXs,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: _buildGalleryBody(
-              p: p,
-              isPoster: isPoster,
-              isLogo: isLogo,
-              logoOrientation: logoOrientation,
-              selectedIndex: selectedIndex,
-              currentSavedIndex: currentSavedIndex,
-            ),
-          ),
-        ],
+          );
+          final gallery = _buildGalleryBody(
+            p: p,
+            isPoster: isPoster,
+            isLogo: isLogo,
+            logoOrientation: logoOrientation,
+            selectedIndex: selectedIndex,
+            currentSavedIndex: currentSavedIndex,
+            scrollHeader: scrollForm ? form : null,
+          );
+          if (scrollForm) return gallery;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              form,
+              Expanded(child: gallery),
+            ],
+          );
+        },
       ),
+    );
+  }
+
+  double _minimumBadgeTileWidth(BuildContext context, double aspectRatio) {
+    final style = DefaultTextStyle.of(context).style.copyWith(
+      fontSize: KonataTheme.fontSizeBadge,
+      fontWeight: FontWeight.w700,
+      height: 1.2,
+    );
+    Size badgeSize(String label) {
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final size = Size(painter.width + 14, painter.height + 7);
+      painter.dispose();
+      return size;
+    }
+
+    final selected = badgeSize('当前');
+    var requiredWidth = 0.0;
+    for (final item in _candidates) {
+      final source = badgeSize(item.sourceLabel);
+      final language = item.langTag?.trim();
+      final lang = language == null || language.isEmpty
+          ? Size.zero
+          : badgeSize(language);
+      final topWidth =
+          source.width +
+          (lang.width > 0 ? 4 + lang.width : 0) +
+          4 +
+          selected.width;
+      final resolution = badgeSize(item.resolutionLabel ?? '9999×9999');
+      final topHeight = math.max(
+        selected.height,
+        math.max(source.height, lang.height),
+      );
+      // 同时满足上下角标的横向内容宽度和纵向间隔，卡片画幅不变。
+      final width = math.max(topWidth + 14, resolution.width + 14);
+      final height = topHeight + resolution.height + 18;
+      requiredWidth = math.max(
+        requiredWidth,
+        math.max(width, height * aspectRatio),
+      );
+    }
+    return requiredWidth;
+  }
+
+  SliverGridDelegate _artworkGridDelegate(
+    BuildContext context,
+    double usableWidth, {
+    required bool isPoster,
+    required bool isLogo,
+    required _ClearLogoGalleryOrientation logoOrientation,
+  }) {
+    const spacing = 12.0;
+    final ratio = isPoster
+        ? 2 / 3
+        : (isLogo ? logoOrientation.tileAspectRatio : 16 / 9);
+    final minBadgeWidth = _minimumBadgeTileWidth(context, ratio);
+    if (!isPoster && !isLogo) {
+      return KonataMinTileWidthGridDelegate(
+        minTileWidth: math.max(240, minBadgeWidth),
+        mainAxisSpacing: spacing,
+        crossAxisSpacing: spacing,
+        childAspectRatio: ratio,
+      );
+    }
+    final preferredExtent = isPoster
+        ? 152.0
+        : logoOrientation.maxCrossAxisExtent;
+    final preferredColumns = math.max(
+      1,
+      (usableWidth / (preferredExtent + spacing)).ceil(),
+    );
+    final readableColumns = KonataLayoutSpace.columnsFor(
+      usableWidth: usableWidth,
+      minTileWidth: math.max(1, minBadgeWidth),
+      spacing: spacing,
+    );
+    return SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: math.min(preferredColumns, readableColumns),
+      mainAxisSpacing: spacing,
+      crossAxisSpacing: spacing,
+      childAspectRatio: ratio,
     );
   }
 
@@ -560,128 +676,138 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     required _ClearLogoGalleryOrientation logoOrientation,
     required int selectedIndex,
     required int currentSavedIndex,
+    Widget? scrollHeader,
   }) {
-    if (_loading ||
-        (_extractingFrames &&
-            _extractedFrames.isEmpty &&
-            _candidates.isEmpty)) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(),
-            if (_extractingFrames) ...[
-              const SizedBox(height: 12),
-              Text(
-                '正在从正片视频抽取候选画面（严格跳过特典）...',
-                style: KonataTheme.bodyLabelStyle(
-                  p,
-                  color: p.textSecondary,
-                  fontSize: KonataTheme.fontSizeBodyXs,
-                ),
-              ),
-            ],
+    Widget wrapGalleryState(Widget child) {
+      if (scrollHeader == null) return child;
+      return KonataDraggableScrollbar(
+        controller: _gridCtrl,
+        builder: (_, ctrl) => CustomScrollView(
+          controller: ctrl,
+          slivers: [
+            SliverToBoxAdapter(child: scrollHeader),
+            SliverFillRemaining(hasScrollBody: false, child: child),
           ],
         ),
       );
     }
 
-    if (_extractedFrames.isEmpty && _candidates.isEmpty) {
-      return _buildSinglePreview(p, isPoster: isPoster, isLogo: isLogo);
+    if (_loading ||
+        (_extractingFrames &&
+            _extractedFrames.isEmpty &&
+            _candidates.isEmpty)) {
+      return wrapGalleryState(
+        Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              if (_extractingFrames) ...[
+                const SizedBox(height: 12),
+                Text(
+                  '正在从正片视频抽取候选画面（严格跳过特典）...',
+                  style: KonataTheme.bodyLabelStyle(
+                    p,
+                    color: p.textSecondary,
+                    fontSize: KonataTheme.fontSizeBodyXs,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
     }
 
-    final gridDelegate = isPoster
-        ? const SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 152,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            childAspectRatio: 2 / 3,
-          )
-        : isLogo
-        ? SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: logoOrientation.maxCrossAxisExtent,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            childAspectRatio: logoOrientation.tileAspectRatio,
-          )
-        : const KonataMinTileWidthGridDelegate(
-            minTileWidth: 240,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            childAspectRatio: 16 / 9,
-          );
+    if (_extractedFrames.isEmpty && _candidates.isEmpty) {
+      return wrapGalleryState(
+        _buildSinglePreview(p, isPoster: isPoster, isLogo: isLogo),
+      );
+    }
 
     return KonataDraggableScrollbar(
       controller: _gridCtrl,
-      builder: (_, ctrl) => CustomScrollView(
-        controller: ctrl,
-        slivers: [
-          if (_extractedFrames.isNotEmpty)
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
-              sliver: SliverGrid(
-                gridDelegate: const KonataMinTileWidthGridDelegate(
-                  minTileWidth: 240,
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 16 / 9,
-                ),
-                delegate: SliverChildBuilderDelegate((_, index) {
-                  return VideoFrameCandidateTile(
-                    key: ValueKey('video_frame_candidate_$index'),
-                    sample: _extractedFrames[index],
-                    selected: _selectedVideoFrameIndex == index,
-                    onTap: () => setState(() {
-                      _selectedVideoFrameIndex = index;
-                      _selectedPath = null;
-                      _customPathCtrl.clear();
-                    }),
-                  );
-                }, childCount: _extractedFrames.length),
-              ),
-            ),
-          if (_candidates.isNotEmpty) ...[
-            if (_extractedFrames.isNotEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 6, 4, 10),
-                  child: Text(
-                    _buildCandidateHeaderText(),
-                    style: KonataTheme.bodyLabelStyle(
-                      p,
-                      color: p.textSecondary,
-                      fontSize: KonataTheme.fontSizeBodyXs,
+      builder: (_, ctrl) => LayoutBuilder(
+        builder: (context, constraints) {
+          final gridDelegate = _artworkGridDelegate(
+            context,
+            math.max(0.0, constraints.maxWidth - 8),
+            isPoster: isPoster,
+            isLogo: isLogo,
+            logoOrientation: logoOrientation,
+          );
+          return CustomScrollView(
+            controller: ctrl,
+            slivers: [
+              if (scrollHeader != null) SliverToBoxAdapter(child: scrollHeader),
+              if (_extractedFrames.isNotEmpty)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
+                  sliver: SliverGrid(
+                    gridDelegate: const KonataMinTileWidthGridDelegate(
+                      minTileWidth: 240,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      childAspectRatio: 16 / 9,
                     ),
+                    delegate: SliverChildBuilderDelegate((_, index) {
+                      return VideoFrameCandidateTile(
+                        key: ValueKey('video_frame_candidate_$index'),
+                        sample: _extractedFrames[index],
+                        selected: _selectedVideoFrameIndex == index,
+                        onTap: () => setState(() {
+                          _selectedVideoFrameIndex = index;
+                          _selectedPath = null;
+                          _customPathCtrl.clear();
+                        }),
+                      );
+                    }, childCount: _extractedFrames.length),
                   ),
                 ),
-              ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
-              sliver: SliverGrid(
-                gridDelegate: gridDelegate,
-                delegate: SliverChildBuilderDelegate((_, index) {
-                  final item = _candidates[index];
-                  return _ArtworkGridTile(
-                    key: ValueKey(item.filePath),
-                    option: item,
-                    kind: widget.kind,
-                    workId: widget.work.id,
-                    imageLoader: widget.imageLoader,
-                    selected:
-                        _selectedVideoFrameIndex == null &&
-                        index == selectedIndex,
-                    isCurrentSaved: index == currentSavedIndex,
-                    onTap: () => setState(() {
-                      _selectedVideoFrameIndex = null;
-                      _selectedPath = item.filePath;
-                      _customPathCtrl.text = item.filePath;
-                    }),
-                  );
-                }, childCount: _candidates.length),
-              ),
-            ),
-          ],
-        ],
+              if (_candidates.isNotEmpty) ...[
+                if (_extractedFrames.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 6, 4, 10),
+                      child: Text(
+                        _buildCandidateHeaderText(),
+                        style: KonataTheme.bodyLabelStyle(
+                          p,
+                          color: p.textSecondary,
+                          fontSize: KonataTheme.fontSizeBodyXs,
+                        ),
+                      ),
+                    ),
+                  ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+                  sliver: SliverGrid(
+                    gridDelegate: gridDelegate,
+                    delegate: SliverChildBuilderDelegate((_, index) {
+                      final item = _candidates[index];
+                      return _ArtworkGridTile(
+                        key: ValueKey(item.filePath),
+                        option: item,
+                        kind: widget.kind,
+                        workId: widget.work.id,
+                        imageLoader: widget.imageLoader,
+                        selected:
+                            _selectedVideoFrameIndex == null &&
+                            index == selectedIndex,
+                        isCurrentSaved: index == currentSavedIndex,
+                        onTap: () => setState(() {
+                          _selectedVideoFrameIndex = null;
+                          _selectedPath = item.filePath;
+                          _customPathCtrl.text = item.filePath;
+                        }),
+                      );
+                    }, childCount: _candidates.length),
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -765,6 +891,34 @@ class _ArtworkGridTile extends StatefulWidget {
 class _ArtworkGridTileState extends State<_ArtworkGridTile> {
   bool _hovered = false;
   Size? _resolvedSize;
+  int _resolutionEpoch = 0;
+
+  @override
+  void didUpdateWidget(covariant _ArtworkGridTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.option.filePath != widget.option.filePath ||
+        oldWidget.option.previewPath != widget.option.previewPath ||
+        oldWidget.imageLoader != widget.imageLoader ||
+        oldWidget.workId != widget.workId ||
+        oldWidget.kind != widget.kind) {
+      _resolutionEpoch++;
+      _resolvedSize = null;
+    }
+  }
+
+  void _observeResolution(ui.Image image, ImageProvider provider) {
+    if (!mounted || _resolvedSize != null) return;
+    final epoch = _resolutionEpoch;
+    final size = Size(image.width.toDouble(), image.height.toDouble());
+    // 缓存首帧可能在构建期同步送达，仅保留尺寸并在本帧布局后更新同一候选。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || epoch != _resolutionEpoch || _resolvedSize != null) {
+        return;
+      }
+      setState(() => _resolvedSize = size);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -831,66 +985,71 @@ class _ArtworkGridTileState extends State<_ArtworkGridTile> {
                     decodeWidth: isLogo ? 720 : 480,
                     fit: isLogo ? BoxFit.contain : BoxFit.cover,
                     compact: true,
-                    onImageResolved: (ui.Image image, _) {
-                      if (!mounted || _resolvedSize != null) return;
-                      setState(() {
-                        _resolvedSize = Size(
-                          image.width.toDouble(),
-                          image.height.toDouble(),
-                        );
-                      });
-                    },
+                    onImageResolved: resolutionText == null
+                        ? _observeResolution
+                        : null,
                   ),
                 ),
                 Positioned(
                   left: 6,
-                  right: (selected || widget.isCurrentSaved) ? 44 : 6,
+                  right: 6,
                   top: 6,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _buildSourceBadge(option),
-                        if (option.langTag != null &&
-                            option.langTag!.trim().isNotEmpty) ...[
-                          const SizedBox(width: 4),
-                          ArtworkOverlayMiniBadge(
-                            text: option.langTag!,
-                            backgroundColor: KonataTheme.scrimBlackDeep,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _buildSourceBadge(option),
+                                if (option.langTag != null &&
+                                    option.langTag!.trim().isNotEmpty) ...[
+                                  const SizedBox(width: 4),
+                                  ArtworkOverlayMiniBadge(
+                                    text: option.langTag!,
+                                    backgroundColor: KonataTheme.scrimBlackDeep,
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
-                        ],
+                        ),
+                      ),
+                      if (selected || widget.isCurrentSaved) ...[
+                        const SizedBox(width: 4),
+                        ArtworkOverlayMiniBadge(
+                          text: selected ? '已选' : '当前',
+                          backgroundColor: selected
+                              ? p.accent
+                              : KonataTheme.scrimBlackDeep,
+                          borderColor: selected
+                              ? KonataTheme.overlayWhiteTextMid
+                              : null,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ],
-                    ),
+                    ],
                   ),
                 ),
-                if (selected)
-                  Positioned(
-                    top: 6,
-                    right: 6,
-                    child: ArtworkOverlayMiniBadge(
-                      text: '已选',
-                      backgroundColor: p.accent,
-                      borderColor: KonataTheme.overlayWhiteTextMid,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  )
-                else if (widget.isCurrentSaved)
-                  const Positioned(
-                    top: 6,
-                    right: 6,
-                    child: ArtworkOverlayMiniBadge(
-                      text: '当前',
-                      backgroundColor: KonataTheme.scrimBlackDeep,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
                 if (resolutionText != null)
                   Positioned(
+                    left: 6,
                     right: 6,
                     bottom: 6,
-                    child: ArtworkOverlayMiniBadge.resolution(resolutionText),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: ArtworkOverlayMiniBadge.resolution(
+                          resolutionText,
+                        ),
+                      ),
+                    ),
                   ),
               ],
             ),

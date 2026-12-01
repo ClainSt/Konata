@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_adaptive_tokens.dart';
@@ -107,7 +108,10 @@ class KonataListTile extends StatefulWidget {
   const KonataListTile({
     super.key,
     required this.title,
+    this.titleFontSize = KonataTheme.fontSizeSubtitle,
     this.subtitle,
+    this.subtitleMaxLines = 4,
+    this.keyboardActivation = false,
     this.leading,
     this.trailing,
     this.estimatedTrailingWidth = 68.0,
@@ -119,8 +123,17 @@ class KonataListTile extends StatefulWidget {
   /// 主标题。
   final String title;
 
+  /// 标题绘制及换位测量共用的逻辑字号。
+  final double titleFontSize;
+
   /// 可选副标题。
   final String? subtitle;
+
+  /// 副标题行数限制；必要授权或风险说明可显式取消限制。
+  final int? subtitleMaxLines;
+
+  /// 分类等纯整行操作可显式开启键盘聚焦与激活。
+  final bool keyboardActivation;
 
   /// 可选左侧图标或徽标。
   final Widget? leading;
@@ -146,6 +159,7 @@ class KonataListTile extends StatefulWidget {
 
 class _KonataListTileState extends State<KonataListTile> {
   bool _hovered = false;
+  bool _focused = false;
 
   void _setHovered(bool hovered) {
     if (_hovered == hovered || !mounted) return;
@@ -163,7 +177,7 @@ class _KonataListTileState extends State<KonataListTile> {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: p.textPrimary,
-            fontSize: KonataTheme.fontSizeSubtitle,
+            fontSize: widget.titleFontSize,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -171,8 +185,10 @@ class _KonataListTileState extends State<KonataListTile> {
           const SizedBox(height: 3),
           Text(
             widget.subtitle!,
-            maxLines: 4,
-            overflow: TextOverflow.ellipsis,
+            maxLines: widget.subtitleMaxLines,
+            overflow: widget.subtitleMaxLines == null
+                ? TextOverflow.clip
+                : TextOverflow.ellipsis,
             style: TextStyle(
               color: p.textSecondary,
               fontSize: KonataTheme.fontSizeBodyXs,
@@ -217,8 +233,8 @@ class _KonataListTileState extends State<KonataListTile> {
         text: TextSpan(
           text: widget.title,
           style: DefaultTextStyle.of(context).style.merge(
-            const TextStyle(
-              fontSize: KonataTheme.fontSizeSubtitle,
+            TextStyle(
+              fontSize: widget.titleFontSize,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -252,11 +268,54 @@ class _KonataListTileState extends State<KonataListTile> {
       child: _buildContent(context, p),
     );
 
-    // 不可点击行或触屏 Android 直接跳过鼠标悬停监听与动画控制器，降低列表重建与内存开销。
+    // 非交互行不创建焦点或悬停目标；普通触屏列表维持轻量点击路径。
     if (!clickable) {
       return content;
     }
-    if (KonataAdaptiveTokens.isAndroid) {
+    final android = KonataAdaptiveTokens.isAndroid;
+    final hoverFill = KonataTheme.surfaceCardSubtleBorder(p);
+    if (widget.keyboardActivation) {
+      return FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowHoverHighlight: _setHovered,
+        onShowFocusHighlight: (focused) {
+          if (_focused != focused && mounted) {
+            setState(() => _focused = focused);
+          }
+        },
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap?.call();
+              return null;
+            },
+          ),
+        },
+        child: Builder(
+          builder: (context) => GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              // 桌面从二级路由返回时由焦点作用域恢复上一次分类焦点。
+              if (!android) Focus.of(context).requestFocus();
+              widget.onTap?.call();
+            },
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: !android && _hovered ? hoverFill : Colors.transparent,
+                border: _focused ? Border.all(color: p.accent) : null,
+                borderRadius: KonataTheme.borderRadiusCard,
+              ),
+              child: content,
+            ),
+          ),
+        ),
+      );
+    }
+    if (android) {
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
@@ -264,7 +323,6 @@ class _KonataListTileState extends State<KonataListTile> {
       );
     }
 
-    final hoverFill = KonataTheme.surfaceCardSubtleBorder(p);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => _setHovered(true),

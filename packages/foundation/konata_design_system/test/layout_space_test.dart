@@ -255,6 +255,16 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('外观面板'), findsOneWidget);
+    final category = find.byKey(const ValueKey('settings_category_a'));
+    final initialWidth = tester.getSize(category).width;
+    widths.value = 800;
+    await tester.pumpAndSettle();
+    expect(tester.getSize(category).width, greaterThan(initialWidth));
+    expect(
+      tester.widget<Text>(find.text('外观')).style?.fontSize,
+      KonataTheme.fontSizeTitleLg,
+    );
+    expect(tester.getSize(category).height, greaterThanOrEqualTo(48));
     widths.value = 390;
     await tester.pumpAndSettle();
     expect(find.text('外观面板'), findsNothing);

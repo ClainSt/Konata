@@ -303,25 +303,39 @@ class _SettingsColumns<T> extends StatelessWidget {
   final double bottomClearance;
 
   @override
-  Widget build(BuildContext context) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: <Widget>[
-      SizedBox(
-        width: KonataAdaptiveTokens.settingsRailWidth,
-        child: _SettingsCategories<T>(
-          categories: categories,
-          selected: selected.value,
-          onTap: onTap,
-          bottomClearance: bottomClearance,
-        ),
-      ),
-      Expanded(
-        child: _SettingsPanel<T>(
-          category: selected,
-          bottomClearance: bottomClearance,
-        ),
-      ),
-    ],
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
+        1.0,
+        2.0,
+      );
+      // 分类栏可随净宽展开，始终为设置面板预留分栏阈值要求的宽度。
+      final available = constraints.maxWidth - 360 * scale;
+      final width = (constraints.maxWidth * 0.32).clamp(
+        KonataAdaptiveTokens.settingsRailWidth,
+        available.clamp(KonataAdaptiveTokens.settingsRailWidth, 320.0),
+      );
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          SizedBox(
+            width: width,
+            child: _SettingsCategories<T>(
+              categories: categories,
+              selected: selected.value,
+              onTap: onTap,
+              bottomClearance: bottomClearance,
+            ),
+          ),
+          Expanded(
+            child: _SettingsPanel<T>(
+              category: selected,
+              bottomClearance: bottomClearance,
+            ),
+          ),
+        ],
+      );
+    },
   );
 }
 
@@ -366,10 +380,8 @@ class _SettingsCategoriesState<T> extends State<_SettingsCategories<T>> {
           for (final c in widget.categories)
             DecoratedBox(
               decoration: BoxDecoration(
-                color: !widget.opensDetailRoute && c.value == widget.selected
-                    ? null
-                    : Colors.transparent,
-                gradient: !widget.opensDetailRoute && c.value == widget.selected
+                color: c.value == widget.selected ? null : Colors.transparent,
+                gradient: c.value == widget.selected
                     ? KonataTheme.opticalSheenGradient(
                         context.palette,
                         baseColor: context.palette.softFill,
@@ -378,17 +390,22 @@ class _SettingsCategoriesState<T> extends State<_SettingsCategories<T>> {
                 borderRadius: BorderRadius.circular(
                   KonataAdaptiveTokens.settingsRadius,
                 ),
-                border: !widget.opensDetailRoute && c.value == widget.selected
+                border: c.value == widget.selected
                     ? Border.all(color: context.palette.hairline, width: 0.9)
                     : null,
               ),
               child: Semantics(
+                selected: c.value == widget.selected,
+                button: true,
                 hint: c.summary.isNotEmpty && c.summary != c.title
                     ? c.summary
                     : null,
                 child: KonataListTile(
                   key: ValueKey('settings_category_${c.value}'),
                   title: c.title,
+                  titleFontSize: KonataTheme.fontSizeTitleLg,
+                  keyboardActivation: true,
+                  estimatedTrailingWidth: 24,
                   leading: Icon(c.icon, color: context.palette.textSecondary),
                   trailing: widget.opensDetailRoute
                       ? Icon(

@@ -9,7 +9,9 @@ import 'package:flutter_acrylic/flutter_acrylic.dart' as acrylic;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:konata/bootstrap/android_platform_bridges.dart';
 import 'package:konata/bootstrap/app_bootstrap.dart';
+import 'package:konata/bootstrap/host_storage_adapters.dart';
 import 'package:konata/bootstrap/windows_platform_bridges.dart';
 import 'package:konata/bootstrap/windows_window_host.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -31,26 +33,53 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
-  testWidgets('真实本地视频连续跨会话续播与资源释放', (tester) async {
-    expect(Platform.isWindows, isTrue);
+  testWidgets('真实视频连续跨会话续播与资源释放', (tester) async {
+    const remote = bool.fromEnvironment('KONATA_REAL_WEBDAV_LIFECYCLE');
+    const dav = String.fromEnvironment('KONATA_REAL_WEBDAV');
+    const scanRoot = String.fromEnvironment('KONATA_REAL_WEBDAV_SCAN_ROOT');
     const sourcePath = String.fromEnvironment('KONATA_LOCAL_LIFECYCLE_ROOT');
-    expect(sourcePath, isNotEmpty);
-    final source = Directory(sourcePath);
-    expect(source.existsSync(), isTrue);
-    final before = _sourceStats(source);
-    expect(before, isNotEmpty);
-    final parent = File(Platform.resolvedExecutable).parent;
-    final root = await parent.createTemp('konata-local-lifecycle-');
-    final material = WindowMaterialController();
-    await acrylic.Window.initialize();
-    final window = wm.WindowManager.instance.getCurrent()!;
-    window.isFullScreen = false;
-    if (window.isMaximized) window.unmaximize();
-    window.titleBarStyle = wm.TitleBarStyle.hidden;
-    window.setSize(wm.SizeToNative(const Size(1280, 800)).toNative(), false);
-    window.center();
-    window.show();
-    final host = WindowsPlaybackWindowAdapter(materialController: material);
+    final windows = Platform.isWindows;
+    expect(windows || (remote && Platform.isAndroid), isTrue);
+    final view = binding.platformDispatcher.views.first;
+    final platform = windows
+        ? KonataPlatform.windows
+        : view.physicalSize.shortestSide / view.devicePixelRatio >= 600
+        ? KonataPlatform.androidTablet
+        : KonataPlatform.androidPhone;
+    final source = remote ? null : Directory(sourcePath);
+    if (remote) {
+      final uri = Uri.parse(dav);
+      expect(uri.scheme, 'http');
+      expect(uri.host, '127.0.0.1');
+      expect(scanRoot, isNotEmpty);
+    } else {
+      expect(sourcePath, isNotEmpty);
+      expect(source!.existsSync(), isTrue);
+    }
+    final before = remote ? null : _sourceStats(source!);
+    if (!remote) expect(before, isNotEmpty);
+    final parent = windows
+        ? File(Platform.resolvedExecutable).parent
+        : Directory(
+            await (await createAndroidStorageRoot()).resolveAppRootPath(),
+          );
+    await parent.create(recursive: true);
+    final root = await parent.createTemp('konata-media-lifecycle-');
+    final material = windows ? WindowMaterialController() : null;
+    final PlaybackHostWindowPort host;
+    if (windows) {
+      await acrylic.Window.initialize();
+      final window = wm.WindowManager.instance.getCurrent()!;
+      window.isFullScreen = false;
+      if (window.isMaximized) window.unmaximize();
+      window.titleBarStyle = wm.TitleBarStyle.hidden;
+      window.setSize(wm.SizeToNative(const Size(1280, 800)).toNative(), false);
+      window.center();
+      window.show();
+      host = WindowsPlaybackWindowAdapter(materialController: material!);
+    } else {
+      host = AndroidPlaybackWindowAdapter();
+    }
     KonataBootstrapContext? boot;
     ActiveVideoSessionManager? manager;
     final evidence = <Map<String, Object>>[];
@@ -70,16 +99,23 @@ void main() {
 
     try {
       final bootstrap = await KonataBootstrapContext.initialize(
-        platform: KonataPlatform.windows,
+        platform: platform,
         storageRoot: PortableStorageRootService(overrideRootPath: root.path),
         secureStorage: InMemorySecureStorage(),
         filePicker: const NoopFilePickerPort(),
         backupFilePort: const NoopBackupFilePort(),
         urlOpener: const NoopUrlOpenerPort(),
         hostWindow: host,
-        desktopSurfaceBridge: WindowsD3d11VideoBridge(),
-        desktopProfileDelegate: createWindowsMpvProfileDelegate(),
-        legacyCodePageDecoder: windowsLegacyCodePageDecoder,
+        desktopSurfaceBridge: windows ? WindowsD3d11VideoBridge() : null,
+        desktopProfileDelegate: windows
+            ? createWindowsMpvProfileDelegate()
+            : null,
+        legacyCodePageDecoder: windows ? windowsLegacyCodePageDecoder : null,
+        androidSurfacePort: windows ? null : AndroidVideoSurfaceAdapter(),
+        androidAudioRoutePort: windows ? null : AndroidAudioRouteAdapter(),
+        androidAudioFocusPort: windows ? null : AndroidAudioFocusAdapter(),
+        androidMediaSessionPort: windows ? null : AndroidMediaSessionAdapter(),
+        androidPipPort: windows ? null : AndroidPipAdapter(),
         useInMemoryDatabases: false,
         autoStartDetailWarmupAndBackfill: false,
         autoStartOngoingWorksSync: false,
@@ -91,9 +127,10 @@ void main() {
       const workId = WorkId.trusted('lifecycle-work');
       final sourceRecord = MediaSourceRecord(
         id: sourceId,
-        kind: MediaSourceKind.local,
-        label: '真实只读本地源',
-        location: source.path,
+        kind: remote ? MediaSourceKind.webdav : MediaSourceKind.local,
+        label: remote ? '真实只读远程源' : '真实只读本地源',
+        location: remote ? dav : source!.path,
+        username: remote ? 'anonymous' : null,
         createdAtMs: 1,
         updatedAtMs: 1,
       );
@@ -105,7 +142,7 @@ void main() {
       try {
         scan = await const DirectoryScanner().scan(
           gateway,
-          scanRoots: const [],
+          scanRoots: remote ? [scanRoot] : const [],
           enableSnapshotReuse: false,
           enableCheckpointResume: false,
         );
@@ -119,7 +156,55 @@ void main() {
               .toList()
             ..sort((a, b) => a.relativePath.compareTo(b.relativePath));
       expect(candidates.length, greaterThanOrEqualTo(2));
-      final videos = candidates.take(3).toList();
+      final List<ScannedFileEntry> videos;
+      if (remote) {
+        // 真实正片和特典分属不同目录；避免将预告等短片选入续播验证。
+        final main = candidates.where(
+          (file) =>
+              file.relativePath.startsWith('$scanRoot/') &&
+              !file.relativePath.substring(scanRoot.length + 1).contains('/'),
+        );
+        final extra = candidates.where(
+          (file) =>
+              file.relativePath.startsWith('$scanRoot/SPs/') &&
+              file.fileSize > 64 * 1024 * 1024,
+        );
+        expect(main.length, greaterThanOrEqualTo(2));
+        expect(extra, isNotEmpty);
+        videos = [...main.take(2), extra.first];
+      } else {
+        videos = candidates.take(3).toList();
+      }
+      // 仅列举选中媒体所在目录，核对远程源的文件大小与服务端版本元数据。
+      Future<Map<String, (int, DateTime?, String?)>> remoteStats() async {
+        final check = await bootstrap.gatewayFactory.create(
+          sourceRecord.toReadView(),
+        );
+        try {
+          final paths = videos.map((file) => file.relativePath).toSet();
+          final parents = paths
+              .map((path) => path.substring(0, path.lastIndexOf('/')))
+              .toSet();
+          final result = <String, (int, DateTime?, String?)>{};
+          for (final parent in parents) {
+            for (final entry in await check.listDirectory(parent)) {
+              if (!entry.isDirectory && paths.contains(entry.relativePath)) {
+                result[entry.relativePath] = (
+                  entry.size,
+                  entry.modifiedAt,
+                  entry.etag,
+                );
+              }
+            }
+          }
+          expect(result.length, videos.length);
+          return result;
+        } finally {
+          await check.close();
+        }
+      }
+
+      final remoteBefore = remote ? await remoteStats() : null;
       db.works.upsert(
         const WorkRecord(
           id: workId,
@@ -139,7 +224,10 @@ void main() {
             workId: workId,
             seasonNumber: 1,
             episodeNumber: i + 1,
-            category: EpisodeCategory.main,
+            category: remote && i == 2
+                ? EpisodeCategory.extra
+                : EpisodeCategory.main,
+            extraType: remote && i == 2 ? ExtraKind.sp : null,
             title: '真实视频 ${i + 1}',
             updatedAtMs: 1,
           ),
@@ -162,8 +250,10 @@ void main() {
       await tester.pumpWidget(
         KonataBootstrapApp(
           bootstrap: bootstrap,
-          platformLabel: KonataPlatform.windows.name,
-          windowHost: WindowsWindowHost(materialController: material),
+          platformLabel: platform.name,
+          windowHost: windows
+              ? WindowsWindowHost(materialController: material!)
+              : null,
         ),
       );
       await until(
@@ -201,6 +291,9 @@ void main() {
             final client = bootstrap.playbackEngine.activeNativeClient!;
             expect(client, isNot(same(retiredClient)));
             expect(bootstrap.playbackEngine.liveNativeClientCount, 1);
+            if (remote) {
+              expect(bootstrap.streamBridge.activeSessionCount, greaterThan(0));
+            }
             await until(
               () => (client.getPropertyDouble('duration') ?? 0) > 45,
               '真实视频时长不足以完成独立续播场景',
@@ -281,6 +374,7 @@ void main() {
             evidence.add({
               'lap': lap + 1,
               'video': i + 1,
+              if (remote) 'category': i == 2 ? 'extra' : 'main',
               'source_bytes': videos[i].fileSize,
               'subtitle_count': videos[i].externalSubtitles.length,
               'duration': duration,
@@ -303,18 +397,29 @@ void main() {
         }
       }
       expect(evidence.length, videos.length * 2);
-      expect(_sourceStats(source), before);
+      if (remote) {
+        expect(await remoteStats(), remoteBefore);
+      } else {
+        expect(_sourceStats(source!), before);
+      }
       expect(tester.takeException(), isNull);
       final result = {
-        'platform': 'windows',
+        'platform': platform.name,
+        if (remote) 'source': 'webdav',
         'real_videos': videos.length,
         'sessions': evidence.length,
         'elapsed_seconds': watch.elapsedMilliseconds / 1000,
-        'source_files_unchanged': true,
+        if (remote)
+          'source_metadata_unchanged': true
+        else
+          'source_files_unchanged': true,
         'steps': evidence,
       };
       binding.reportData = result;
-      debugPrint('REAL_LOCAL_LIFECYCLE_EVIDENCE=${jsonEncode(result)}');
+      const marker = remote
+          ? 'REAL_WEBDAV_LIFECYCLE_EVIDENCE'
+          : 'REAL_LOCAL_LIFECYCLE_EVIDENCE';
+      debugPrint('$marker=${jsonEncode(result)}');
     } finally {
       if (manager?.hasActiveSession == true) {
         await manager!.closeActiveSession();
@@ -322,7 +427,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
       await boot?.dispose();
-      await host.exitDesktopMiniWindow();
+      if (windows) await host.exitDesktopMiniWindow();
       await root.delete(recursive: true);
     }
   }, timeout: const Timeout(Duration(minutes: 8)));

@@ -561,7 +561,11 @@ final class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
   }
 
   @override
-  String? getPropertyString(String name) => properties[name] as String?;
+  String? getPropertyString(String name) {
+    // MPV 的字符串属性读取会将整数轨道 ID 转为字符串。
+    final value = properties[name];
+    return value is int ? value.toString() : value as String?;
+  }
 
   @override
   bool? getPropertyFlag(String name) => properties[name] as bool?;

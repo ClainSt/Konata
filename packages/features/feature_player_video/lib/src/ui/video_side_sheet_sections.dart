@@ -418,49 +418,37 @@ class _VideoAndShadersSection extends StatelessWidget {
             const SizedBox(height: 12),
             Text('画面比例', style: KonataTheme.bodyLabelStyle(p)),
             const SizedBox(height: 8),
-            for (final mode in VideoAspectMode.values)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: state.aspectMode == mode
-                    ? KonataPillButton.primary(
-                        compact: true,
-                        label: mode.label,
-                        onPressed: () => controller.setAspectMode(mode),
-                      )
-                    : KonataPillButton.secondary(
-                        compact: true,
-                        label: mode.label,
-                        onPressed: () => controller.setAspectMode(mode),
-                      ),
-              ),
+            KonataDropdown<VideoAspectMode>(
+              value: state.aspectMode,
+              options: [
+                for (final mode in VideoAspectMode.values)
+                  KonataDropdownOption(value: mode, label: mode.label),
+              ],
+              onChanged: controller.setAspectMode,
+            ),
             const SizedBox(height: 12),
             Text('播放倍速', style: KonataTheme.bodyLabelStyle(p)),
             const SizedBox(height: 8),
-            for (final speed in [
-              0.5,
-              0.75,
-              1.0,
-              1.25,
-              1.5,
-              1.75,
-              2.0,
-              2.5,
-              3.0,
-            ])
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: (state.speed - speed).abs() < 0.01
-                    ? KonataPillButton.primary(
-                        compact: true,
-                        label: '${speed}x',
-                        onPressed: () => controller.setPlaybackSpeed(speed),
-                      )
-                    : KonataPillButton.secondary(
-                        compact: true,
-                        label: '${speed}x',
-                        onPressed: () => controller.setPlaybackSpeed(speed),
-                      ),
-              ),
+            KonataDropdown<double>(
+              value: state.speed,
+              options: [
+                // 保留实际会话倍速，包括合法的非预设值，不在界面层重新量化。
+                for (final speed in (<double>{
+                  0.5,
+                  0.75,
+                  1.0,
+                  1.25,
+                  1.5,
+                  1.75,
+                  2.0,
+                  2.5,
+                  3.0,
+                  state.speed,
+                }.toList()..sort()))
+                  KonataDropdownOption(value: speed, label: '${speed}x'),
+              ],
+              onChanged: controller.setPlaybackSpeed,
+            ),
             const SizedBox(height: 12),
             AdaptiveSettingTile(
               title: '纯音频模式',

@@ -7,6 +7,7 @@ param(
     [string]$Branch = '',
     [string]$Base = 'main',
     [switch]$Force,
+    [string]$EvidenceArchive = '',
     [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload')]
     [string]$Mode = 'Module',
     [string]$StageTag = 'work',
@@ -75,7 +76,13 @@ function Copy-UntrackedPrerequisites([string]$TargetWorktreeRoot) {
         if (Test-Path -LiteralPath $src) {
             $parent = Split-Path $dst -Parent
             [System.IO.Directory]::CreateDirectory($parent) | Out-Null
-            Copy-Item -LiteralPath $src -Destination $dst -Force
+            if (Test-Path -LiteralPath $dst) {
+                if ((Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash) {
+                    throw "目标车道已存在不同的本机构建配置，禁止覆盖：$rel"
+                }
+            } else {
+                Copy-Item -LiteralPath $src -Destination $dst
+            }
         }
     }
 
@@ -124,6 +131,10 @@ function Invoke-LaneNew {
         throw '创建车道必须通过 `-Allow` 指定至少一个授权修改路径前缀（如 `packages/engines/engine_scraping/`）'
     }
 
+    $worktreeCount = @($worktreeListLines | Where-Object { $_.StartsWith('worktree ') }).Count
+    if ($worktreeCount -ge 6) { Write-Warning "已有 $worktreeCount 个工作树；优先复用或回收已完成车道，并在接力记录解释新增必要性。" }
+    $drive = [System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot($projectsRoot))
+    if ($drive.AvailableFreeSpace -lt 50GB) { Write-Warning '项目磁盘剩余不足 50 GiB，应先审计可回收产物。' }
     $branchName = if ([string]::IsNullOrWhiteSpace($Branch)) { "lane/$Name" } else { $Branch.Trim() }
     [System.IO.Directory]::CreateDirectory($lanesRoot) | Out-Null
     $lanePath = Join-Path $lanesRoot $Name
@@ -179,13 +190,14 @@ function Invoke-LaneStatus {
     }
 }
 
-# 向单个或全部活跃车道同步未受版本控制的本机前置文件。
+# 仅向指定活跃车道同步未受版本控制的本机前置文件。
 function Invoke-LaneSyncEnv {
-    $targets = @()
-    if (-not [string]::IsNullOrWhiteSpace($Name)) {
-        $targets += (Join-Path $lanesRoot $Name)
-    } elseif (Test-Path -LiteralPath $lanesRoot) {
-        $targets = @(Get-ChildItem -Directory -LiteralPath $lanesRoot | ForEach-Object { $_.FullName })
+    if ($Name -notmatch '^[a-z][a-z0-9_-]{0,31}$') {
+        throw 'sync-env 必须通过 -Name 指定单个活跃车道，禁止批量同步历史车道。'
+    }
+    $targets = @(Join-Path $lanesRoot $Name)
+    if (-not (Test-Path -LiteralPath (Join-Path $targets[0] '.git'))) {
+        throw '指定车道不存在或不是有效工作树。'
     }
     $count = 0
     foreach ($dir in $targets) {
@@ -198,39 +210,133 @@ function Invoke-LaneSyncEnv {
     Write-Output "共完成 $count 条车道环境同步。"
 }
 
-# 安全回收已合入的短命车道工作树并清理对应分支。
-function Invoke-LaneCleanup {
-    if ([string]::IsNullOrWhiteSpace($Name)) {
-        throw '执行 cleanup 必须通过 `-Name` 指定目标车道名称'
+# 逐项验证已归档的文件；遇到目录联接、缺失或内容不一致时停止。
+function Assert-RetirementCopy([string]$Source, [string]$Backup) {
+    $item = Get-Item -LiteralPath $Source -Force
+    if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        throw "回收前必须独立审查链接：$Source"
     }
-    $lanePath = Join-Path $lanesRoot $Name
-    if (-not (Test-Path -LiteralPath $lanePath)) {
-        throw "未找到目标车道目录：$lanePath"
+    if (-not (Test-Path -LiteralPath $Backup)) {
+        throw "归档缺少对应文件或目录：$Source"
     }
-    $branchName = (& git -C $lanePath branch --show-current).Trim()
-    $dirtyCount = @(& git -C $lanePath status --porcelain).Count
-    if ($dirtyCount -gt 0 -and -not $Force) {
-        throw "车道 [$Name] 存在 $dirtyCount 处未提交改动，已中止回收（确认丢弃请显式加 -Force）"
+    $copy = Get-Item -LiteralPath $Backup -Force
+    if ($copy.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        throw "归档不得使用链接代替文件：$Backup"
     }
+    if ($item.PSIsContainer -ne $copy.PSIsContainer) {
+        throw "归档类型不一致：$Source"
+    }
+    if ($item.PSIsContainer) {
+        foreach ($child in Get-ChildItem -LiteralPath $Source -Force) {
+            Assert-RetirementCopy -Source $child.FullName -Backup (Join-Path $Backup $child.Name)
+        }
+    } elseif ((Get-FileHash -LiteralPath $Source -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $Backup -Algorithm SHA256).Hash) {
+        throw "归档内容不一致：$Source"
+    }
+}
 
-    $removeArgs = @('worktree', 'remove')
-    if ($Force) { $removeArgs += '--force' }
-    $removeArgs += $lanePath
-    & git -C $mainRepoRoot @removeArgs
-    if ($LASTEXITCODE -ne 0) {
-        throw "移除工作树失败：$lanePath"
-    }
-
-    if (-not [string]::IsNullOrWhiteSpace($branchName) -and $branchName -ne 'main') {
-        $delFlag = if ($Force) { '-D' } else { '-d' }
-        & git -C $mainRepoRoot branch $delFlag $branchName 2>$null
-        if ($LASTEXITCODE -eq 0) {
-            Write-Output "已同时删除分支：$branchName"
+# 生成物必须先经过人工或 Agent 的证据与用户数据检查，再单独清理。
+function Assert-RetirementArtifacts([string]$LanePath, [string]$ArchiveRoot) {
+    $ignored = @(& git -C $LanePath -c core.quotePath=false ls-files --others --ignored --exclude-standard --directory)
+    if ($LASTEXITCODE -ne 0) { throw '无法枚举被忽略的文件，禁止回收。' }
+    foreach ($entry in $ignored) {
+        $rel = $entry.TrimEnd('/')
+        if ($rel.StartsWith('"') -or [System.IO.Path]::IsPathRooted($rel) -or $rel.Split('/') -contains '..') {
+            throw '无法安全解析被忽略的路径，禁止回收。'
+        }
+        $source = Join-Path $LanePath $rel
+        if ($rel -match '(^|/)(build|\.dart_tool|\.gradle|\.kotlin|ephemeral)$') {
+            throw "仍存在生成目录：$rel。先归档验收证据、核对业务数据并清理可重建产物。"
+        }
+        if ($rel -in @('apps/konata/android/local.properties', 'dart_defines.dev.json', 'native/konata-native/android', 'native/konata-native/windows')) {
+            Assert-RetirementCopy -Source $source -Backup (Join-Path $mainRepoRoot $rel)
+        } elseif ($rel -in @('apps/konata/.flutter-plugins-dependencies', 'apps/konata/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java')) {
+            $item = Get-Item -LiteralPath $source -Force
+            if ($item.PSIsContainer -or ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+                throw "生成文件类型异常：$rel"
+            }
         } else {
-            Write-Output "分支 $branchName 尚未合入 main，已保留分支仅移除工作树。"
+            Assert-RetirementCopy -Source $source -Backup (Join-Path $ArchiveRoot $rel)
         }
     }
-    Write-Output "车道 [$Name] 回收完成。"
+}
+
+# 仅回收已合入且干净的短命车道；先保留提交引用与归档记录。
+function Invoke-LaneCleanup {
+    if ($Force) { throw '禁止强制回收。历史脏车道或未合入分支必须先专项审查。' }
+    if ($Name -notmatch '^[a-z][a-z0-9_-]{0,31}$') {
+        throw 'cleanup 必须通过 -Name 指定有效车道名称。'
+    }
+    $lanePath = (Resolve-Path -LiteralPath (Join-Path $lanesRoot $Name)).Path
+    if ($lanePath -eq $currentWorktreeRoot -or $lanePath -eq $mainRepoRoot) {
+        throw '禁止回收当前工作树或主仓。请从其他工作树执行。'
+    }
+    $laneItem = Get-Item -LiteralPath $lanePath -Force
+    if ($laneItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        throw '禁止回收目录联接形式的车道。'
+    }
+    $registered = @($worktreeListLines | Where-Object { $_.StartsWith('worktree ') } | ForEach-Object { [System.IO.Path]::GetFullPath($_.Substring(9)) })
+    if ($registered -notcontains $lanePath) { throw '目标不是已登记的工作树。' }
+    $branchName = (& git -C $lanePath branch --show-current).Trim()
+    if ($LASTEXITCODE -ne 0 -or $branchName -ne "lane/$Name") {
+        throw '目标分支与车道不匹配，禁止回收。'
+    }
+    $status = @(& git -C $lanePath status --porcelain --untracked-files=all)
+    if ($LASTEXITCODE -ne 0 -or $status.Count -ne 0) { throw '目标工作树不干净或状态不可读，禁止回收。' }
+    $head = (& git -C $lanePath rev-parse HEAD).Trim()
+    if ($LASTEXITCODE -ne 0) { throw '无法读取目标提交。' }
+    & git -C $mainRepoRoot merge-base --is-ancestor $head main
+    if ($LASTEXITCODE -ne 0) { throw '目标提交不是 main 的祖先，必须先专项审查并保留独有修改。' }
+
+    if ([string]::IsNullOrWhiteSpace($EvidenceArchive) -or -not (Test-Path -LiteralPath $EvidenceArchive -PathType Container)) {
+        throw '必须通过 -EvidenceArchive 指定已存在的仓外证据归档目录。'
+    }
+    $archiveRoot = (Resolve-Path -LiteralPath $EvidenceArchive).Path
+    foreach ($worktree in $registered) {
+        if ($archiveRoot -eq $worktree -or $archiveRoot.StartsWith($worktree.TrimEnd('\') + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw '证据归档必须独立于所有工作树。'
+        }
+    }
+    $archiveItem = Get-Item -LiteralPath $archiveRoot -Force
+    while ($null -ne $archiveItem) {
+        if ($archiveItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw '证据归档路径不得经过目录联接。' }
+        $archiveItem = $archiveItem.Parent
+    }
+    if (@(Get-ChildItem -LiteralPath $archiveRoot -Force).Count -eq 0) { throw '证据归档为空，必须先保存真实验收记录。' }
+
+    Assert-RetirementArtifacts -LanePath $lanePath -ArchiveRoot $archiveRoot
+    $gitDir = (& git -C $lanePath rev-parse --absolute-git-dir).Trim()
+    if ($LASTEXITCODE -ne 0) { throw '无法读取车道元数据目录。' }
+    foreach ($pending in @('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'index.lock')) {
+        if (Test-Path -LiteralPath (Join-Path $gitDir $pending)) { throw '车道存在进行中的 Git 操作。' }
+    }
+    $meta = Join-Path $gitDir 'konata-lane.json'
+    if (Test-Path -LiteralPath $meta -PathType Leaf) {
+        $metaBackup = Join-Path $archiveRoot "konata-lane-$Name.json"
+        if (-not (Test-Path -LiteralPath $metaBackup)) { Copy-Item -LiteralPath $meta -Destination $metaBackup }
+        Assert-RetirementCopy -Source $meta -Backup $metaBackup
+    }
+    $archiveRef = "refs/konata-retired/managed/$Name/$head"
+    & git -C $mainRepoRoot update-ref $archiveRef $head
+    if ($LASTEXITCODE -ne 0 -or (& git -C $mainRepoRoot rev-parse $archiveRef).Trim() -ne $head) {
+        throw '提交归档引用创建或复核失败。'
+    }
+    $recordPath = Join-Path $archiveRoot ("retirement-$Name-" + (Get-Date -Format 'yyyyMMddHHmmssfff') + '.json')
+    $record = [ordered]@{ lane = $Name; branch = $branchName; head = $head; worktree = $lanePath; archiveRef = $archiveRef; retired = $false; createdAt = (Get-Date -Format 'o') }
+    [System.IO.File]::WriteAllText($recordPath, ($record | ConvertTo-Json), $utf8NoBom)
+    $currentStatus = @(& git -C $lanePath status --porcelain --untracked-files=all)
+    if ($LASTEXITCODE -ne 0 -or $currentStatus.Count -ne 0 -or (& git -C $lanePath rev-parse HEAD).Trim() -ne $head) {
+        throw '目标工作树在归档期间发生变化，禁止回收。'
+    }
+    Assert-RetirementArtifacts -LanePath $lanePath -ArchiveRoot $archiveRoot
+    & git -C $mainRepoRoot worktree remove $lanePath
+    if ($LASTEXITCODE -ne 0) { throw '移除工作树失败，保留归档引用；不得改用强制删除。' }
+    $record.retired = $true
+    & git -C $mainRepoRoot branch -d $branchName
+    $record.branchRemoved = ($LASTEXITCODE -eq 0)
+    [System.IO.File]::WriteAllText($recordPath, ($record | ConvertTo-Json), $utf8NoBom)
+    if (-not $record.branchRemoved) { Write-Warning '分支名称仍保留；提交已归档，不得强制删除。' }
+    Write-Output "车道 [$Name] 回收完成，归档：$recordPath"
 }
 
 # 经跨进程独占文件锁串行执行真机门禁，防止多车道并发争抢设备。

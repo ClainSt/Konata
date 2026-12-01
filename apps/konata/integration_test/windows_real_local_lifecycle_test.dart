@@ -20,6 +20,7 @@ import 'package:konata_storage/konata_storage.dart';
 import 'package:window_manager/window_manager.dart' as wm;
 
 import 'support/real_webdav_audio_lifecycle.dart';
+import 'support/real_webdav_read_gate.dart';
 
 Map<String, (int, DateTime)> _sourceStats(Directory source) {
   final result = <String, (int, DateTime)>{};
@@ -40,6 +41,8 @@ void main() {
     const audioOnly = bool.fromEnvironment(
       'KONATA_REAL_WEBDAV_AUDIO_LIFECYCLE',
     );
+    const resilience = bool.fromEnvironment('KONATA_REAL_WEBDAV_RESILIENCE');
+    expect(!resilience || (videoRemote && !audioOnly), isTrue);
     const remote = videoRemote || audioOnly;
     expect(videoRemote && audioOnly, isFalse);
     const dav = String.fromEnvironment('KONATA_REAL_WEBDAV');
@@ -87,9 +90,11 @@ void main() {
     } else {
       host = AndroidPlaybackWindowAdapter();
     }
+    RealWebdavReadGate? readGate;
     KonataBootstrapContext? boot;
     ActiveVideoSessionManager? manager;
     final evidence = <Map<String, Object>>[];
+    Map<String, Object>? interruption;
 
     Future<void> until(
       bool Function() predicate,
@@ -105,6 +110,7 @@ void main() {
     }
 
     try {
+      if (resilience) readGate = await RealWebdavReadGate.start(Uri.parse(dav));
       final bootstrap = await KonataBootstrapContext.initialize(
         platform: platform,
         storageRoot: PortableStorageRootService(overrideRootPath: root.path),
@@ -136,7 +142,7 @@ void main() {
         id: sourceId,
         kind: remote ? MediaSourceKind.webdav : MediaSourceKind.local,
         label: remote ? '真实只读远程源' : '真实只读本地源',
-        location: remote ? dav : source!.path,
+        location: remote ? readGate?.rootUri.toString() ?? dav : source!.path,
         username: remote ? 'anonymous' : null,
         createdAtMs: 1,
         updatedAtMs: 1,
@@ -300,8 +306,9 @@ void main() {
       final saved = <int, int>{};
       Object? retiredClient;
       final watch = Stopwatch()..start();
-      // 两轮跨文件循环，保持真实解码时钟运行，不采集或比较性能分数。
-      for (var lap = 0; lap < 2; lap++) {
+      // 常规两轮；独立韧性模式增加到十轮，保留全部原生时钟及释放断言。
+      const laps = resilience ? 10 : 2;
+      for (var lap = 0; lap < laps; lap++) {
         for (var i = 0; i < videos.length; i++) {
           final route = navigator.openVideoPlayer(
             workId: workId,
@@ -363,6 +370,67 @@ void main() {
               seconds: 20,
             );
             expect(client.getPropertyFlag('pause'), isFalse);
+            if (resilience && lap == 0 && i == 0) {
+              final gate = readGate!;
+              final lease =
+                  bootstrap.playbackEngine.mainStreamLease!.leaseToken;
+              final beforeBlocked = gate.blockedReadCount;
+              final target = duration * .65;
+              gate.holdReads();
+              try {
+                await controller.seekToSeconds(target);
+                await until(
+                  () => gate.blockedReadCount > beforeBlocked,
+                  '远端真实 Range 字节未被隔离停顿',
+                  seconds: 20,
+                );
+                await until(
+                  () =>
+                      client.getPropertyFlag('seeking') == true ||
+                      client.getPropertyFlag('paused-for-cache') == true,
+                  '实际原生播放未进入等待远端读取状态',
+                  seconds: 10,
+                );
+                await Future<void>.delayed(const Duration(seconds: 2));
+                expect(
+                  client.getPropertyFlag('seeking') == true ||
+                      client.getPropertyFlag('paused-for-cache') == true,
+                  isTrue,
+                );
+                expect(
+                  bootstrap.playbackEngine.activeNativeClient,
+                  same(client),
+                );
+                expect(controller.state.errorMessage, isNull);
+              } finally {
+                gate.resumeReads();
+              }
+              await until(
+                () =>
+                    client.getPropertyFlag('seeking') != true &&
+                    client.getPropertyFlag('paused-for-cache') != true &&
+                    (client.getPropertyDouble('time-pos') ?? 0) > target + 1 &&
+                    (client.getPropertyDouble('time-pos') ?? 0) < target + 12,
+                '真实远端读取恢复后原生时钟未继续推进',
+              );
+              expect(bootstrap.playbackEngine.activeNativeClient, same(client));
+              expect(
+                bootstrap.playbackEngine.mainStreamLease!.leaseToken,
+                lease,
+              );
+              expect(controller.state.errorMessage, isNull);
+              interruption = {
+                'blocked_reads': gate.blockedReadCount - beforeBlocked,
+                'blocked_bytes': gate.blockedBytes,
+                'seek_target_seconds': target,
+                'resumed_seconds': client.getPropertyDouble('time-pos')!,
+                'same_native_client': true,
+                'same_stream_lease': true,
+              };
+              debugPrint(
+                'REAL_WEBDAV_INTERRUPTION=${jsonEncode(interruption)}',
+              );
+            }
             await controller.setPlaying(false);
             await until(
               () => client.getPropertyFlag('pause') == true,
@@ -411,6 +479,8 @@ void main() {
               'saved_position': record.positionSeconds,
               'native_clients_after_close': 0,
               'stream_sessions_after_close': 0,
+              if (resilience && windows)
+                'process_rss_bytes': ProcessInfo.currentRss,
             });
             debugPrint(
               'REAL_LOCAL_LIFECYCLE_STEP=${jsonEncode(evidence.last)}',
@@ -424,7 +494,14 @@ void main() {
           }
         }
       }
-      expect(evidence.length, videos.length * 2);
+      expect(evidence.length, videos.length * laps);
+      if (resilience) {
+        expect(interruption, isNotNull);
+        expect(
+          readGate!.methods.difference({'GET', 'HEAD', 'PROPFIND'}),
+          isEmpty,
+        );
+      }
       if (remote) {
         expect(await remoteStats(), remoteBefore);
       } else {
@@ -436,6 +513,7 @@ void main() {
         if (remote) 'source': 'webdav',
         'real_videos': videos.length,
         'sessions': evidence.length,
+        if (resilience) 'interruption': interruption!,
         'elapsed_seconds': watch.elapsedMilliseconds / 1000,
         if (remote)
           'source_metadata_unchanged': true
@@ -444,7 +522,9 @@ void main() {
         'steps': evidence,
       };
       binding.reportData = result;
-      const marker = remote
+      const marker = resilience
+          ? 'REAL_WEBDAV_RESILIENCE_EVIDENCE'
+          : remote
           ? 'REAL_WEBDAV_LIFECYCLE_EVIDENCE'
           : 'REAL_LOCAL_LIFECYCLE_EVIDENCE';
       debugPrint('$marker=${jsonEncode(result)}');
@@ -455,8 +535,9 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
       await boot?.dispose();
+      await readGate?.close();
       if (windows) await host.exitDesktopMiniWindow();
       await root.delete(recursive: true);
     }
-  }, timeout: const Timeout(Duration(minutes: 8)));
+  }, timeout: const Timeout(Duration(minutes: 12)));
 }

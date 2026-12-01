@@ -17,6 +17,26 @@ typedef KonataManagedImageLoader =
       Object? variantKey,
     });
 
+/// 受管图片组件自身能够确定的失败阶段，业务加载异常仍原样传播。
+enum KonataManagedImageFailureKind { emptyAddress, emptyBytes, decode }
+
+/// 记录解码阶段及已确认的内存字节缓存命中，不推断网络或磁盘缓存原因。
+final class KonataManagedImageFailure extends StateError {
+  KonataManagedImageFailure(
+    this.kind, {
+    this.fromMemoryCache = false,
+    this.cause,
+  }) : super(switch (kind) {
+         KonataManagedImageFailureKind.emptyAddress => '图片地址为空',
+         KonataManagedImageFailureKind.emptyBytes => '图片字节为空',
+         KonataManagedImageFailureKind.decode => '图片解码失败',
+       });
+
+  final KonataManagedImageFailureKind kind;
+  final bool fromMemoryCache;
+  final Object? cause;
+}
+
 /// 将物理目标像素宽度向上规整至离散档位，避免窗口拖拽微调或不同尺寸卡片导致重复解码纹理。
 int quantizeKonataImageWidth(int rawPhysicalWidth, {int maxWidth = 3840}) {
   const buckets = <int>[
@@ -237,6 +257,7 @@ class KonataManagedImageProvider extends ImageProvider<KonataManagedImageKey> {
     final generation = lru?._generation;
     try {
       bytes = lru?.get(key);
+      final fromMemoryCache = bytes != null && bytes.isNotEmpty;
       if (bytes == null || bytes.isEmpty) {
         bytes = await loader(
           key.url,
@@ -251,24 +272,38 @@ class KonataManagedImageProvider extends ImageProvider<KonataManagedImageKey> {
         }
       }
       if (bytes == null || bytes.isEmpty) {
-        throw StateError('受管图片字节为空：${key.url}');
+        throw KonataManagedImageFailure(
+          KonataManagedImageFailureKind.emptyBytes,
+        );
       }
-      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-      if (!key.applyDecodeWidthCap || key.targetWidth <= 0) {
-        return await decode(buffer);
+      // 只在真实解码边界转换异常，加载器抛出的网络、文件等错误不改变类型。
+      try {
+        final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+        if (!key.applyDecodeWidthCap || key.targetWidth <= 0) {
+          return await decode(buffer);
+        }
+        return await decode(
+          buffer,
+          getTargetSize: (int intrinsicWidth, int intrinsicHeight) {
+            if (intrinsicWidth > key.targetWidth) {
+              return ui.TargetImageSize(width: key.targetWidth);
+            }
+            return ui.TargetImageSize(
+              width: intrinsicWidth,
+              height: intrinsicHeight,
+            );
+          },
+        );
+      } catch (error, stack) {
+        Error.throwWithStackTrace(
+          KonataManagedImageFailure(
+            KonataManagedImageFailureKind.decode,
+            fromMemoryCache: fromMemoryCache,
+            cause: error,
+          ),
+          stack,
+        );
       }
-      return await decode(
-        buffer,
-        getTargetSize: (int intrinsicWidth, int intrinsicHeight) {
-          if (intrinsicWidth > key.targetWidth) {
-            return ui.TargetImageSize(width: key.targetWidth);
-          }
-          return ui.TargetImageSize(
-            width: intrinsicWidth,
-            height: intrinsicHeight,
-          );
-        },
-      );
     } catch (_) {
       // 解码失败时移除对应编码字节，避免重试反复命中损坏数据。
       if (bytes != null) byteLru?.evictIfSame(key, bytes);
@@ -398,7 +433,11 @@ class _KonataManagedImageState extends State<KonataManagedImage> {
   Widget _buildForLogicalWidth(BuildContext context, double logicalWidth) {
     final cleanUrl = widget.url?.trim() ?? '';
     if (cleanUrl.isEmpty) {
-      return _buildError(context, StateError('图片地址为空'), null);
+      return _buildError(
+        context,
+        KonataManagedImageFailure(KonataManagedImageFailureKind.emptyAddress),
+        null,
+      );
     }
 
     final int target;

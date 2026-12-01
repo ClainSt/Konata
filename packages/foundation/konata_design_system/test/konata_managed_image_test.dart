@@ -597,7 +597,13 @@ void main() {
         }
 
         try {
-          expect(await resolve(), isNotNull);
+          final error = await resolve();
+          expect(error, isA<KonataManagedImageFailure>());
+          expect(
+            (error as KonataManagedImageFailure).kind,
+            KonataManagedImageFailureKind.decode,
+          );
+          expect(error.fromMemoryCache, isFalse);
           await Future<void>.delayed(Duration.zero);
           expect(calls, 1);
           expect(lru.get(key), isNull, reason: '损坏字节不得滞留热点缓存');
@@ -609,6 +615,22 @@ void main() {
           await provider.evict();
           expect(await resolve(), isNull);
           expect(calls, 2, reason: '正常编码字节仍可复用');
+          await provider.evict();
+          lru.put(key, broken);
+          final cachedError = await resolve();
+          expect(cachedError, isA<KonataManagedImageFailure>());
+          expect(
+            (cachedError as KonataManagedImageFailure).kind,
+            KonataManagedImageFailureKind.decode,
+          );
+          expect(cachedError.fromMemoryCache, isTrue);
+          expect(calls, 2, reason: '命中损坏内存字节时未调用加载器');
+          expect(lru.get(key), isNull);
+          expect(lru.get('unrelated'), same(other));
+          // 缩放提供器在错误通知后以微任务驱逐对应的缩放缓存键。
+          await Future<void>.delayed(Duration.zero);
+          expect(await resolve(), isNull);
+          expect(calls, 3);
         } finally {
           await provider.evict();
           lru.clear();

@@ -1,10 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_sources/feature_sources.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
+import 'package:flutter/rendering.dart'
+    show RenderParagraph, RenderRepaintBoundary;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -419,7 +424,256 @@ final class _SourceFaultVault implements SecureStoragePort {
   };
 }
 
+Future<void> _captureScanResult(WidgetTester tester, String name) async {
+  final root = Platform.environment['KONATA_SCAN_CAPTURE'];
+  if (root == null) return;
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(const ValueKey('scan_result_capture')),
+  );
+  await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    try {
+      final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+      Directory(root).createSync(recursive: true);
+      File('$root/$name.png').writeAsBytesSync(
+        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+      );
+    } finally {
+      image.dispose();
+    }
+  });
+}
+
 void main() {
+  for (final (name, size, scale, platform, target, inline) in [
+    (
+      '390-1x',
+      const Size(390, 844),
+      1.0,
+      KonataPlatform.androidPhone,
+      TargetPlatform.android,
+      true,
+    ),
+    (
+      '390-2x',
+      const Size(390, 844),
+      2.0,
+      KonataPlatform.androidPhone,
+      TargetPlatform.android,
+      true,
+    ),
+    (
+      '320-2x',
+      const Size(320, 700),
+      2.0,
+      KonataPlatform.androidPhone,
+      TargetPlatform.android,
+      false,
+    ),
+    (
+      '780-1x',
+      const Size(780, 390),
+      1.0,
+      KonataPlatform.androidPhone,
+      TargetPlatform.android,
+      true,
+    ),
+    (
+      '580-2x',
+      const Size(580, 700),
+      2.0,
+      KonataPlatform.windows,
+      TargetPlatform.windows,
+      true,
+    ),
+    (
+      '813-2x',
+      const Size(813, 1219),
+      2.0,
+      KonataPlatform.androidTablet,
+      TargetPlatform.android,
+      true,
+    ),
+  ]) {
+    testWidgets('真实媒体源首页扫描完成状态与操作 $name', (tester) async {
+      debugDefaultTargetPlatformOverride = target;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 32);
+      addTearDown(tester.view.reset);
+      if (Platform.environment['KONATA_SCAN_CAPTURE'] != null) {
+        await tester.runAsync(() async {
+          final font = FontLoader('KonataNotoCJK')
+            ..addFont(
+              File(
+                '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
+              ).readAsBytes().then(ByteData.sublistView),
+            );
+          await font.load();
+          final iconPath = Platform.environment['KONATA_DETAIL_CAPTURE_ICONS'];
+          if (iconPath != null) {
+            final icons = FontLoader(
+              'MaterialIcons',
+            )..addFont(File(iconPath).readAsBytes().then(ByteData.sublistView));
+            await icons.load();
+          }
+        });
+      }
+      final root = Directory('.dart_tool/konata-scan-banner');
+      root.createSync(recursive: true);
+      final dir = root.createTempSync('fixture-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      final bus = InMemoryDomainEventBus();
+      addTearDown(bus.dispose);
+      final storageRoot = _TestStorageRoot(dir.path);
+      final prefs = ScopedPrefsStore(db.userState);
+      final http = _FakeHttpClient();
+      final gateway = _FakeGatewayFactory();
+      final repo = StorageScrapeRepository(db);
+      const source = MediaSource(
+        id: 'src_scan_banner',
+        kind: MediaSourceKind.local,
+        label: '本地动画收藏媒体源·高码率原盘及特典归档',
+        location: 'D:/Anime',
+      );
+      await repo.upsertMediaSource(source);
+      final deps = FeatureSourcesDependencies(
+        databases: db,
+        storageRoot: storageRoot,
+        secureStorage: InMemorySecureStorage(),
+        diagnosticLog: _FakeDiagnosticLog(),
+        scopedPrefs: prefs,
+        domainEventBus: bus,
+        navigator: _FakeNavigator(),
+        filePicker: _FakeFilePicker(null),
+        httpClient: http,
+        gatewayFactory: gateway,
+        photosStorage: PhotosStorage(storageRoot: storageRoot),
+        platform: platform,
+      );
+      final controller = SourceScrapeController(
+        databases: db,
+        storageRoot: storageRoot,
+        scopedPrefs: prefs,
+        eventBus: bus,
+        httpClient: http,
+        gatewayFactory: gateway,
+        mappingLoaderOverride: () async => null,
+        pipelineBuilder: ({required repository, required mappingIndex}) =>
+            _StubWidgetPipeline(
+              repository: repository,
+              httpClient: http,
+              onRun: (src, _) async => ScrapeProgress(
+                phase: ScrapePhase.completed,
+                sourceId: src.id,
+                sourceLabel: src.label,
+                scannedDirectories: 1234,
+                foundFiles: 2468,
+                totalWorks: 1234,
+                processedWorks: 1234,
+                matchedWorks: 1000,
+                reviewWorks: 234,
+              ),
+            ),
+      );
+      addTearDown(controller.dispose);
+      await controller.scanSource(source, scanRootsOverride: const ['2024']);
+      expect(controller.phase, isA<ScrapeCompletedPhase>());
+      final toast = KonataToastController();
+      addTearDown(toast.dispose);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('scan_result_capture'),
+          child: await _wrapTestApp(
+            deps: deps,
+            toastCtrl: toast,
+            scrapeControllerOverride: controller,
+            child: const SourcesPage(),
+          ),
+        ),
+      );
+      await _pumpFrames(tester, count: 12);
+      await tester.pumpAndSettle();
+      final banner = find.byType(ScrapeProgressBanner);
+      expect(banner, findsOneWidget);
+      Finder within(Finder f) => find.descendant(of: banner, matching: f);
+      final sourceName = within(
+        find.byKey(const ValueKey('scan_result_source')),
+      );
+      final status = within(find.byKey(const ValueKey('scan_result_status')));
+      final inspect = within(find.widgetWithText(KonataPillButton, '查看详情'));
+      final dismiss = within(
+        find.byWidgetPredicate(
+          (widget) => widget is KonataTooltip && widget.message == '关闭提示',
+        ),
+      );
+      final counts = within(find.byKey(const ValueKey('scan_result_counts')));
+      await _captureScanResult(tester, 'scan-completed-$name');
+      debugPrint(
+        '扫描完成 $name 名称=${tester.getRect(sourceName)} 状态=${tester.getRect(status)} 详情=${tester.getRect(inspect)} 关闭=${tester.getRect(dismiss)} 统计=${tester.getRect(counts)}',
+      );
+      if (inline) {
+        expect(
+          tester.getCenter(status).dy,
+          closeTo(tester.getCenter(inspect).dy, 2),
+        );
+        expect(
+          tester.getCenter(status).dy,
+          closeTo(tester.getCenter(dismiss).dy, 2),
+        );
+      }
+      final statusRect = tester.getRect(status);
+      final inspectRect = tester.getRect(inspect);
+      final dismissRect = tester.getRect(dismiss);
+      expect(statusRect.overlaps(inspectRect), isFalse);
+      expect(statusRect.overlaps(dismissRect), isFalse);
+      expect(inspectRect.overlaps(dismissRect), isFalse);
+      for (final rect in [statusRect, inspectRect, dismissRect]) {
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(size.width));
+        expect(tester.getRect(counts).top, greaterThanOrEqualTo(rect.bottom));
+      }
+      expect(
+        tester.getRect(sourceName).bottom,
+        lessThanOrEqualTo(tester.getRect(status).top),
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(sourceName).didExceedMaxLines,
+        isFalse,
+      );
+      expect(within(find.text('扫描完成')), findsOneWidget);
+      expect(within(find.text('刮削完成')), findsNothing);
+      for (final label in ['作品 1234/1234', '已匹配 1000', '待复核 234', '未识别 0']) {
+        expect(within(find.text(label)), findsOneWidget);
+      }
+      await tester.ensureVisible(inspect);
+      await tester.pumpAndSettle();
+      expect(inspect.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      if (name == '390-1x') {
+        await tester.tap(inspect);
+        await _pumpFrames(tester);
+        expect(find.textContaining('扫描与刮削进度'), findsOneWidget);
+        await tester.tap(find.widgetWithText(KonataPillButton, '关闭'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('扫描与刮削进度'), findsNothing);
+      }
+      await tester.ensureVisible(dismiss);
+      await tester.pumpAndSettle();
+      expect(dismiss.hitTestable(), findsOneWidget);
+      await tester.tap(dismiss);
+      await tester.pumpAndSettle();
+      expect(find.byType(ScrapeProgressBanner), findsNothing);
+      expect(controller.phase, isA<ScrapeIdlePhase>());
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('媒体源密码不可读时保留原记录，支持重试、替换及明确清除', (tester) async {
     final root = Directory('.dart_tool/konata-source-recovery');
     root.createSync(recursive: true);

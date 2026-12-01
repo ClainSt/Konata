@@ -76,58 +76,61 @@ class ScrapeProgressBanner extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          AdaptiveResponsiveRow(
-            minLeadingWidth: 200,
-            estimatedTrailingWidth: 250,
-            leading: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildLeadingIndicator(p, isFailed: isFailed),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (phase.sourceLabel.isNotEmpty)
+          if (!phase.isActive)
+            _buildTerminalHeader(p, actions, isFailed: isFailed)
+          else
+            AdaptiveResponsiveRow(
+              minLeadingWidth: 200,
+              estimatedTrailingWidth: 250,
+              leading: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildLeadingIndicator(p, isFailed: isFailed),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (phase.sourceLabel.isNotEmpty)
+                          Text(
+                            phase.sourceLabel,
+                            key: const ValueKey('scan_result_source'),
+                            style: TextStyle(
+                              color: p.textSecondary,
+                              fontSize: KonataTheme.fontSizeCaption,
+                            ),
+                          ),
                         Text(
-                          phase.sourceLabel,
-                          key: const ValueKey('scan_result_source'),
+                          phase.statusLabel,
+                          key: const ValueKey('scan_result_status'),
                           style: TextStyle(
-                            color: p.textSecondary,
-                            fontSize: KonataTheme.fontSizeCaption,
+                            color: isFailed ? p.danger : p.textPrimary,
+                            fontSize: KonataTheme.fontSizeBody,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                      Text(
-                        phase.statusLabel,
-                        key: const ValueKey('scan_result_status'),
-                        style: TextStyle(
-                          color: isFailed ? p.danger : p.textPrimary,
-                          fontSize: KonataTheme.fontSizeBody,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (phase.isActive && phase.currentItemName.isNotEmpty)
-                        Text(
-                          phase.currentItemName,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: p.textSecondary,
-                            fontSize: KonataTheme.fontSizeCaption,
+                        if (phase.isActive && phase.currentItemName.isNotEmpty)
+                          Text(
+                            phase.currentItemName,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: p.textSecondary,
+                              fontSize: KonataTheme.fontSizeCaption,
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
+              trailing: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: actions,
+              ),
             ),
-            trailing: Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: actions,
-            ),
-          ),
           if (phase.isActive) ...[
             const SizedBox(height: 10),
             ClipRRect(
@@ -165,6 +168,63 @@ class ScrapeProgressBanner extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+
+  Widget _buildTerminalHeader(
+    KonataPalette p,
+    List<Widget> actions, {
+    required bool isFailed,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (phase.sourceLabel.isNotEmpty) ...[
+          Text(
+            phase.sourceLabel,
+            key: const ValueKey('scan_result_source'),
+            style: TextStyle(
+              color: p.textSecondary,
+              fontSize: KonataTheme.fontSizeCaption,
+            ),
+          ),
+          const SizedBox(height: 6),
+        ],
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 6,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _buildLeadingIndicator(p, isFailed: isFailed),
+                  Text(
+                    phase.statusLabel,
+                    key: const ValueKey('scan_result_status'),
+                    style: TextStyle(
+                      color: isFailed ? p.danger : p.textPrimary,
+                      fontSize: KonataTheme.fontSizeBody,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: actions,
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

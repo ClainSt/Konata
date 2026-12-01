@@ -62,12 +62,24 @@ try {
         if ($scanContrastAudit -and $coldFilmstripAudit) { throw '扫图定向验收模式互斥' }
         $multitrackAudit = $env:KONATA_MULTITRACK_AUDIT -eq 'true'
         $pipDismissAudit = $env:KONATA_PIP_DISMISS_AUDIT -eq 'true'
-        if (@($storageAudit, $detailAudit, $multitrackAudit, $notificationArtworkAudit, $pipDismissAudit).Where({ $_ }).Count -gt 1) {
+        $realWebdavAudit = $env:KONATA_REAL_WEBDAV_FUNCTION -eq 'true'
+        if (@($storageAudit, $detailAudit, $multitrackAudit, $notificationArtworkAudit, $pipDismissAudit, $realWebdavAudit).Where({ $_ }).Count -gt 1) {
             throw '存储、详情和多轨验收不可同时启用'
         }
         $notificationVisualAudit = $env:KONATA_NOTIFICATION_VISUAL_AUDIT -eq 'true'
         if ($notificationVisualAudit -and !$notificationArtworkAudit) { throw '通知视觉验收必须启用通知封面验收' }
-        $needReverse = !$storageAudit -and (!$notificationArtworkAudit -or $notificationVisualAudit)
+        $needReverse = !$realWebdavAudit -and !$storageAudit -and (!$notificationArtworkAudit -or $notificationVisualAudit)
+        $realDavUri = $null
+        $realDavPort = 48764
+        $davMapped = $false
+        $davMappingsBefore = @()
+        if ($realWebdavAudit) {
+            if (![Uri]::TryCreate($env:KONATA_REAL_WEBDAV, [UriKind]::Absolute, [ref]$realDavUri) -or $realDavUri.Scheme -ne 'http' -or $realDavUri.Host -ne '127.0.0.1' -or $realDavUri.UserInfo -or $realDavUri.Query -or $realDavUri.Fragment -or [string]::IsNullOrWhiteSpace($env:KONATA_REAL_WEBDAV_SCAN_ROOT)) {
+                throw '真实远程验收仅接受宿主回环地址及明确作品目录'
+            }
+            $davMappingsBefore = @(& $adb -s $serial reverse --list | Where-Object { $_.Trim() })
+            if ($LASTEXITCODE -ne 0 -or ($davMappingsBefore -match "tcp:$realDavPort(?:\s|$)")) { throw '真实远程隔离端口不可用' }
+        }
         $nightBefore = $null
         $nightSettingsBefore = @{}
         if ($notificationVisualAudit) {
@@ -105,10 +117,16 @@ try {
                 Invoke-Checked $adb @('-s', $serial, 'reverse', 'tcp:48763', 'tcp:48763')
                 $mapped = $true
             }
+            if ($realWebdavAudit) {
+                Invoke-Checked $adb @('-s', $serial, 'reverse', '--no-rebind', "tcp:$realDavPort", "tcp:$($realDavUri.Port)")
+                $davMapped = $true
+            }
             $env:KONATA_ISOLATED_VALIDATION = '1'
             Push-Location (Join-Path $root 'apps/konata')
             $pushed = $true
-            $androidTest = if ($credentialProcessAudit) {
+            $androidTest = if ($realWebdavAudit) {
+                'integration_test/playback_real_source_benchmark_test.dart'
+            } elseif ($credentialProcessAudit) {
                 'integration_test/android_credential_process_test.dart'
             } elseif ($dualWalCrashAudit) {
                 'integration_test/android_dual_wal_crash_test.dart'
@@ -137,6 +155,11 @@ try {
             if ($needReverse) { $arguments += '--dart-define=KONATA_ANDROID_AUDIT_URL=http://127.0.0.1:48763' }
             if ($notificationVisualAudit) { $arguments += '--dart-define=KONATA_NOTIFICATION_VISUAL_AUDIT=true' }
             if ($pipDismissAudit) { $arguments += '--dart-define=KONATA_PIP_DISMISS_AUDIT=true' }
+            if ($realWebdavAudit) {
+                $deviceDav = [UriBuilder]::new($realDavUri)
+                $deviceDav.Port = $realDavPort
+                $arguments += @('--dart-define=KONATA_REAL_WEBDAV_FUNCTION=true', '--dart-define=KONATA_REAL_ROUNDS=1', '--dart-define=KONATA_REAL_ASSETS=true', "--dart-define=KONATA_REAL_WEBDAV=$($deviceDav.Uri.AbsoluteUri)", "--dart-define=KONATA_REAL_WEBDAV_SCAN_ROOT=$env:KONATA_REAL_WEBDAV_SCAN_ROOT")
+            }
             Invoke-Checked 'flutter' $arguments
         } catch {
             $primaryFailure = $_
@@ -146,6 +169,26 @@ try {
             if ($mapped) {
                 & $adb -s $serial reverse --remove tcp:48763
                 if ($LASTEXITCODE -ne 0) { $cleanupFailures.Add('隔离回环端口清理失败') }
+            }
+            if ($davMapped) {
+                $currentDavMappings = @(& $adb -s $serial reverse --list | Where-Object { $_.Trim() })
+                if ($LASTEXITCODE -ne 0) {
+                    $cleanupFailures.Add('无法核验真实远程隔离映射')
+                } else {
+                    $own = @($currentDavMappings | Where-Object { $_ -match "\btcp:$realDavPort\s+tcp:$($realDavUri.Port)\s*$" })
+                    if ($own.Count -ne 1) {
+                        $cleanupFailures.Add('真实远程隔离映射归属发生变化')
+                    } else {
+                        & $adb -s $serial reverse --remove "tcp:$realDavPort"
+                        if ($LASTEXITCODE -ne 0) { $cleanupFailures.Add('真实远程隔离映射清理失败') }
+                    }
+                    $davMappingsAfter = @(& $adb -s $serial reverse --list | Where-Object { $_.Trim() })
+                    if ($LASTEXITCODE -ne 0 -or (($davMappingsBefore | Sort-Object) -join '|') -ne (($davMappingsAfter | Sort-Object) -join '|')) {
+                        $cleanupFailures.Add('真实远程验收原始映射未恢复')
+                    } else {
+                        Write-Output '真实远程验收原始端口映射已恢复'
+                    }
+                }
             }
             $installed = @(& $adb -s $serial shell pm list packages $package)
             if ($LASTEXITCODE -ne 0) {

@@ -69,6 +69,12 @@ void main() {
     final selected = <String, ScannedFileEntry>{};
     final sources = <String, MediaSourceRecord>{};
     const rounds = int.fromEnvironment('KONATA_REAL_ROUNDS', defaultValue: 5);
+    const webdavOnly = bool.fromEnvironment('KONATA_REAL_WEBDAV_FUNCTION');
+    List<String> sourceOrder(int round) => webdavOnly
+        ? const ['webdav']
+        : round.isEven
+        ? const ['local', 'webdav']
+        : const ['webdav', 'local'];
 
     Future<void> until(
       bool Function() predicate,
@@ -97,8 +103,8 @@ void main() {
       var local = const String.fromEnvironment('KONATA_REAL_LOCAL');
       const dav = String.fromEnvironment('KONATA_REAL_WEBDAV');
       const scanRoot = String.fromEnvironment('KONATA_REAL_WEBDAV_SCAN_ROOT');
-      expect(local, isNotEmpty);
-      if (!windows) {
+      if (!webdavOnly) expect(local, isNotEmpty);
+      if (!windows && !webdavOnly) {
         final expectedFolder = local.split('/').last;
         debugPrint('REAL_PICK_DIRECTORY: $expectedFolder');
         final selected = await const HostFilePickerAdapter().pickDirectory(
@@ -139,7 +145,7 @@ void main() {
       final db = bootstrap.databases.library;
       // 独立媒体源记录，不修改用户真实媒体库或凭据。
       for (final (name, kind, location) in [
-        ('local', MediaSourceKind.local, local),
+        if (!webdavOnly) ('local', MediaSourceKind.local, local),
         ('webdav', MediaSourceKind.webdav, dav),
       ]) {
         final source = MediaSourceRecord(
@@ -157,8 +163,7 @@ void main() {
 
       final files = <String, List<ScannedFileEntry>>{};
       for (var round = 0; round < rounds; round++) {
-        for (final name
-            in round.isEven ? ['local', 'webdav'] : ['webdav', 'local']) {
+        for (final name in sourceOrder(round)) {
           if (failures.any(
             (x) => x['source'] == name && x['stage'] == 'scan',
           )) {
@@ -228,7 +233,16 @@ void main() {
       if (localVideos.isNotEmpty) {
         selected.putIfAbsent('local', () => localVideos.first);
       }
-      if (remoteVideos.isNotEmpty) {
+      if (webdavOnly) {
+        // 独立功能验收选作品根目录内的正片，避免误选特典短视频。
+        final main = remoteVideos.where(
+          (file) =>
+              file.relativePath.startsWith('$scanRoot/') &&
+              !file.relativePath.substring(scanRoot.length + 1).contains('/'),
+        );
+        expect(main, isNotEmpty, reason: '真实作品根目录缺少正片');
+        selected['webdav'] = main.first;
+      } else if (remoteVideos.isNotEmpty) {
         // 本地存储不可读时仍独立测试远程源。
         selected.putIfAbsent('webdav', () => remoteVideos.first);
       }
@@ -331,8 +345,7 @@ void main() {
       await player.setVolume(5);
       final pipeline = prefs.read().qualityConfig.outputPipelineMode.name;
       for (var round = 0; round < rounds; round++) {
-        for (final name
-            in round.isEven ? ['local', 'webdav'] : ['webdav', 'local']) {
+        for (final name in sourceOrder(round)) {
           if (!selected.containsKey(name)) continue;
           // 每轮从零启播，不继承上一轮跳转断点。
           bootstrap.databases.userState.playbackRecords.clearAll(
@@ -567,7 +580,7 @@ void main() {
         }
       }
       if (const bool.fromEnvironment('KONATA_REAL_ASSETS')) {
-        for (final name in ['local', 'webdav']) {
+        for (final name in sourceOrder(0)) {
           if (!files.containsKey(name)) continue;
           try {
             await sampleSupplementaryAssets(
@@ -604,6 +617,17 @@ void main() {
         'REAL_SOURCE_SUMMARY: samples=${samples.length} failures=${failures.length}',
       );
       expect(failures, isEmpty, reason: '真实媒体验证存在失败');
+      if (webdavOnly) {
+        for (final media in ['scan', 'video', 'audio', 'scan_image']) {
+          expect(
+            samples.any(
+              (row) => row['source'] == 'webdav' && row['media'] == media,
+            ),
+            isTrue,
+            reason: '真实远程功能缺少 $media 实证',
+          );
+        }
+      }
     } finally {
       if (audio?.activeListenable.value == true) await audio!.stopAndClose();
       if (manager?.hasActiveSession == true) {

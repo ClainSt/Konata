@@ -221,6 +221,21 @@ try {
         exit 0
     }
     if ($Mode -eq 'Playback') {
+        if ($env:KONATA_REAL_WEBDAV_FUNCTION -eq 'true') {
+            if ([string]::IsNullOrWhiteSpace($env:KONATA_REAL_WEBDAV) -or [string]::IsNullOrWhiteSpace($env:KONATA_REAL_WEBDAV_SCAN_ROOT)) {
+                throw '真实远程功能验收缺少只读媒体源或作品目录'
+            }
+            if ($env:KONATA_DETAIL_AUDIT -eq 'true' -or $env:KONATA_MULTITRACK_AUDIT -eq 'true' -or ![string]::IsNullOrWhiteSpace($env:KONATA_LOCAL_LIFECYCLE_ROOT)) {
+                throw '真实远程功能验收与其他播放模式互斥'
+            }
+            Push-Location (Join-Path $root 'apps/konata')
+            try {
+                Invoke-Checked 'flutter' @('test', 'integration_test/playback_real_source_benchmark_test.dart', '-d', 'windows', '--dart-define=KONATA_REAL_WEBDAV_FUNCTION=true', '--dart-define=KONATA_REAL_ROUNDS=1', '--dart-define=KONATA_REAL_ASSETS=true', "--dart-define=KONATA_REAL_WEBDAV=$env:KONATA_REAL_WEBDAV", "--dart-define=KONATA_REAL_WEBDAV_SCAN_ROOT=$env:KONATA_REAL_WEBDAV_SCAN_ROOT")
+            } finally {
+                Pop-Location
+            }
+            exit 0
+        }
         $realLocalRoot = $env:KONATA_LOCAL_LIFECYCLE_ROOT
         if (![string]::IsNullOrWhiteSpace($realLocalRoot)) {
             if (!(Test-Path -LiteralPath $realLocalRoot -PathType Container)) {

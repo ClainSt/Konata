@@ -14,6 +14,7 @@ import 'package:konata/bootstrap/feature_runtime_wiring.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
+import 'package:material_ui/material_ui.dart' show ScrollbarTheme;
 
 const _captureKey = ValueKey('settings_acceptance_capture');
 
@@ -313,13 +314,14 @@ void main() {
     await _frames(tester);
   });
 
-  for (final (platform, size, scale, brightness, name) in const [
+  for (final (platform, size, scale, brightness, name, columns) in const [
     (
       KonataPlatform.windows,
       Size(1440, 900),
       1.0,
       Brightness.dark,
       'windows-wide-1x-dark',
+      true,
     ),
     (
       KonataPlatform.windows,
@@ -327,6 +329,7 @@ void main() {
       2.0,
       Brightness.light,
       'windows-wide-2x-light',
+      true,
     ),
     (
       KonataPlatform.windows,
@@ -334,6 +337,7 @@ void main() {
       1.0,
       Brightness.light,
       'windows-narrow-1x-light',
+      false,
     ),
     (
       KonataPlatform.androidPhone,
@@ -341,6 +345,7 @@ void main() {
       2.0,
       Brightness.dark,
       'phone-portrait-2x-dark',
+      false,
     ),
     (
       KonataPlatform.androidPhone,
@@ -348,6 +353,7 @@ void main() {
       1.0,
       Brightness.light,
       'phone-landscape-1x-light',
+      false,
     ),
     (
       KonataPlatform.androidTablet,
@@ -355,6 +361,7 @@ void main() {
       2.0,
       Brightness.light,
       'tablet-portrait-2x-light',
+      false,
     ),
     (
       KonataPlatform.androidTablet,
@@ -362,6 +369,7 @@ void main() {
       2.0,
       Brightness.dark,
       'tablet-landscape-2x-dark',
+      true,
     ),
   ]) {
     testWidgets('真实设置首页分类与详情几何 $name', (tester) async {
@@ -384,7 +392,9 @@ void main() {
           .getSize(find.byType(AdaptiveSettingsContainer<String>))
           .width;
       final rail = tester.widget<KonataListTile>(target);
-      final compact = rail.trailing != null;
+      expect(rail.trailing == null, columns, reason: '夹具预期设置布局：$name');
+      final back = find.byKey(const ValueKey('settings_detail_back'));
+      expect(back, findsNothing);
       final clipped = paragraph.didExceedMaxLines;
       await _capture(tester, '$name-home');
       for (final category in container.categories) {
@@ -408,39 +418,69 @@ void main() {
         }
       }
       await _select(tester, longest.value);
-      if (compact) {
-        expect(
-          find.byKey(const ValueKey('settings_detail_back')),
-          findsOneWidget,
-        );
-        await tester.tap(find.byKey(const ValueKey('settings_detail_back')));
+      final selectedPanel = find.byWidgetPredicate(
+        (widget) =>
+            widget is KeyedSubtree &&
+            widget.key == ValueKey<String>(longest.value),
+      );
+      expect(selectedPanel, findsOneWidget);
+      expect(target, columns ? findsOneWidget : findsNothing);
+      expect(back, columns ? findsNothing : findsOneWidget);
+      if (!columns) {
+        await tester.tap(back);
         await _frames(tester);
+        expect(target, findsOneWidget);
       }
       expect(_container(tester).selected, longest.value);
       await _select(tester, 'network');
       final panel = find.byType(SettingsNetworkPanel);
       expect(panel, findsOneWidget);
       final panelWidth = tester.getSize(panel).width;
+      final outer = find
+          .ancestor(of: panel, matching: find.byType(KonataDraggableScrollbar))
+          .first;
+      final outerWidth = tester.getSize(outer).width;
+      final outerContext = tester.element(outer);
+      final gutter =
+          KonataTheme.scrollbarMaxThickness +
+          KonataTheme.scrollbarContentGap +
+          (ScrollbarTheme.of(outerContext).crossAxisMargin ?? 0.0) +
+          MediaQuery.paddingOf(outerContext).right;
+      final inset = gutter > KonataAdaptiveTokens.horizontalInset
+          ? gutter
+          : KonataAdaptiveTokens.horizontalInset;
+      expect(
+        panelWidth,
+        closeTo(outerWidth - 2 * inset, 0.01),
+        reason: '业务面板扣除对称滚动轨道留白',
+      );
+      expect(_category('network'), columns ? findsOneWidget : findsNothing);
+      expect(back, columns ? findsNothing : findsOneWidget);
       await _capture(tester, '$name-network');
       debugPrint(
-        'SETTINGS_GEOMETRY name=$name net=$netWidth label=${longest.title} row=${row.width}x${row.height} font=${titleWidget.style?.fontSize} panel=$panelWidth compact=$compact clipped=$clipped',
+        '设置几何 样本=$name 净宽=$netWidth 分类=${longest.title} 行=${row.width}×${row.height} 字号=${titleWidget.style?.fontSize} 右栏=$outerWidth 业务面板=$panelWidth 留白=$inset 双栏=$columns 截断=$clipped',
       );
       expect(row.height, greaterThanOrEqualTo(48));
       expect(clipped, isFalse);
       expect(titleWidget.style?.fontSize, KonataTheme.fontSizeTitleLg);
       expect(tester.takeException(), isNull);
-      if (compact) {
-        expect(
-          find.byKey(const ValueKey('settings_detail_back')),
-          findsOneWidget,
-        );
-        await tester.tap(find.byKey(const ValueKey('settings_detail_back')));
+      if (!columns) {
+        await tester.tap(back);
         await _frames(tester);
-        expect(_container(tester).selected, 'network');
+        expect(_category('network'), findsOneWidget);
       } else {
-        expect(panelWidth, greaterThan(300));
-        expect(_container(tester).selected, 'network');
+        final minimumReservedWidth = 360 * scale.clamp(1.0, 2.0);
+        expect(outerWidth, greaterThanOrEqualTo(minimumReservedWidth));
+        expect(
+          panelWidth,
+          greaterThanOrEqualTo(minimumReservedWidth - 2 * inset),
+        );
+        expect(
+          tester.getRect(_category('network')).right,
+          lessThanOrEqualTo(tester.getRect(outer).left),
+        );
       }
+      expect(_container(tester).selected, 'network');
       await tester.pumpWidget(const SizedBox.shrink());
       await _frames(tester);
     });

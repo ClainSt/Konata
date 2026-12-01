@@ -11,6 +11,7 @@ Konata v3 纯 Dart 番剧文件解析、合集拆分、多源匹配打分与有�
   - `WorkMatcher` 多信号打分、多版本归并、系列自动串联、疑难作品救援、四通道上墙资格与艺术图优选（统一输出 `ArtworkRef`）；标题载体词、中文章节数字、汉字规范化和罗马音篇章桥接由内部 `WorkMatcherTitleRules` 统一维护，保留原公共入口、候选顺序及全部词表规则；
   - TMDB / Bangumi / Fanart.tv 客户端、Bangumi-TMDB 离线二进制索引与纯 Dart 静默热更新器；
   - 有序 `ScrapePipeline` 与全离线评测工具 `tool/eval_scraper.dart`（准确率严禁回退）。
+- `TmdbService.fetchImageBytes` 的终态可通过 `ArtworkFetchFailure` 区分网络、响应、缺失、无效数据、本地路径与明确取消；仅真实缓存读取异常或无效载荷作为附加证据，成功回源不报失败，强制刷新不读取旧缓存，明确取消不继续图源回退。
 - 目录枚举、断点快照、频控与字幕匹配复用 `engine_sources`，刮削入口向共享扫描器注入完整识别规则。
 - 随包映射由宿主经 `AssetDataLoaderPort` 读入，已校验的本机更新与包内快照按版本和日期择优生效。
 - 发行组词表由宿主按需读取，刮削计算会话启动时把同一份压缩数据传给其后台隔离线程。

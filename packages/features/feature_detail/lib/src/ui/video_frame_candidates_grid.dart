@@ -161,10 +161,14 @@ class ArtworkErrorFallback extends StatelessWidget {
   const ArtworkErrorFallback({
     super.key,
     required this.compact,
+    required this.message,
     required this.onRetry,
   });
 
-  /// 是否使用紧凑单行样式。
+  /// 从实际加载异常映射出的可读提示。
+  final String message;
+
+  /// 是否使用紧凑样式。
   final bool compact;
 
   /// 点击重试回调。
@@ -194,8 +198,8 @@ class ArtworkErrorFallback extends StatelessWidget {
                     const SizedBox(width: 5),
                     Flexible(
                       child: Text(
-                        '图片加载失败，点击重试',
-                        maxLines: 1,
+                        message,
+                        maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: p.textSecondary,
@@ -217,8 +221,9 @@ class ArtworkErrorFallback extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '图片加载失败，点击重试',
-                      maxLines: 1,
+                      message,
+                      textAlign: TextAlign.center,
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: p.textSecondary,

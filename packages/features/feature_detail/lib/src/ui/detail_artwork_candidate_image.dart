@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:flutter/widgets.dart';
+import 'package:konata_design_system/konata_design_system.dart';
 
 import 'detail_artwork_view.dart';
 import 'video_frame_candidates_grid.dart';
@@ -55,11 +56,40 @@ class _DetailArtworkCandidateImageState
     }
   }
 
-  Widget _failure(BuildContext context, Object error, StackTrace? stackTrace) =>
-      ArtworkErrorFallback(
-        compact: widget.compact,
-        onRetry: () => setState(() => _retryEpoch++),
-      );
+  Widget _failure(BuildContext context, Object error, StackTrace? stackTrace) {
+    final reason = error is ArtworkFetchFailure
+        ? switch (error.kind) {
+            ArtworkFetchFailureKind.network => '网络请求失败',
+            ArtworkFetchFailureKind.httpResponse => '图源响应异常',
+            ArtworkFetchFailureKind.notFound => '图源返回不存在',
+            ArtworkFetchFailureKind.invalidData => '图片数据无效',
+            ArtworkFetchFailureKind.localMissing => '本地图片不存在',
+            ArtworkFetchFailureKind.localRead => '本地图片读取失败',
+            ArtworkFetchFailureKind.invalidPath => '图片地址无效',
+            ArtworkFetchFailureKind.cancelled => '图片请求已取消',
+          }
+        : error is KonataManagedImageFailure
+        ? switch (error.kind) {
+            KonataManagedImageFailureKind.emptyAddress => '图片地址为空',
+            KonataManagedImageFailureKind.emptyBytes => '图片字节为空',
+            KonataManagedImageFailureKind.decode =>
+              error.fromMemoryCache ? '缓存图片解码失败' : '图片解码失败',
+          }
+        : '图片加载失败';
+    final cacheReason = error is ArtworkFetchFailure
+        ? switch (error.cacheIssue) {
+            ArtworkCacheReadIssue.readFailed => '缓存读取失败',
+            ArtworkCacheReadIssue.invalidPayload => '缓存数据无效',
+            null => null,
+          }
+        : null;
+    final message = [reason, ?cacheReason, '点击重试'].join('，');
+    return ArtworkErrorFallback(
+      compact: widget.compact,
+      message: message,
+      onRetry: () => setState(() => _retryEpoch++),
+    );
+  }
 
   DetailManagedImage _image(String path, ImageErrorWidgetBuilder onError) =>
       DetailManagedImage(
@@ -79,6 +109,10 @@ class _DetailArtworkCandidateImageState
   Widget build(BuildContext context) {
     final original = widget.originalPath?.trim();
     return _image(widget.previewPath, (context, error, stackTrace) {
+      if (error is ArtworkFetchFailure &&
+          error.kind == ArtworkFetchFailureKind.cancelled) {
+        return _failure(context, error, stackTrace);
+      }
       if (original != null &&
           original.isNotEmpty &&
           original != widget.previewPath.trim()) {

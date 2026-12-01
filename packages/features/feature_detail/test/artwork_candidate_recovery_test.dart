@@ -57,6 +57,57 @@ void main() {
     expect(requests, ['preview', 'original']);
     expect(find.byKey(const ValueKey('test_original_0')), findsOneWidget);
     expect(find.text('图片加载失败，点击重试'), findsNothing);
+    expect(find.text('图片解码失败，点击重试'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('明确取消不自动回退原图，手动重试仍可恢复同一候选', (tester) async {
+    final requests = <String>[];
+    var decoded = 0;
+    Future<Uint8List> loader(
+      String url, {
+      int? targetWidth,
+      TmdbImageSize? imageSize,
+    }) async {
+      requests.add(url);
+      if (requests.length == 1) {
+        throw ArtworkFetchFailure(ArtworkFetchFailureKind.cancelled);
+      }
+      return kMinimalValidPngBytes;
+    }
+
+    await tester.pumpWidget(
+      wrapDetailTestApp(
+        child: Center(
+          child: SizedBox(
+            width: 180,
+            height: 220,
+            child: DetailArtworkCandidateImage(
+              previewPath: 'preview',
+              originalPath: 'original',
+              loader: loader,
+              owner: 'work',
+              artwork: ManagedArtwork.poster,
+              decodeWidth: 480,
+              fit: BoxFit.cover,
+              compact: true,
+              keyPrefix: 'cancelled',
+              onImageResolved: (_, _) => decoded++,
+            ),
+          ),
+        ),
+      ),
+    );
+    final retry = find.text('图片请求已取消，点击重试');
+    await _until(tester, () => retry.evaluate().isNotEmpty);
+    expect(requests, ['preview']);
+    expect(decoded, 0);
+    await tester.tap(retry);
+    await tester.pump();
+    await _until(tester, () => decoded == 1);
+    expect(requests, ['preview', 'preview']);
+    expect(retry, findsNothing);
+    expect(find.byKey(const ValueKey('cancelled_preview_1')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -109,7 +160,7 @@ void main() {
         ),
       ),
     );
-    final retry = find.text('图片加载失败，点击重试');
+    final retry = find.text('图片解码失败，点击重试');
     await _until(tester, () => retry.evaluate().isNotEmpty);
     final sentinel = MemoryImage(kMinimalValidPngBytes);
     await tester.runAsync(

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:http/http.dart' as http;
 import 'package:konata_contracts/konata_contracts.dart';
 
 import '../formatting/image_header_parser.dart';
@@ -11,6 +13,47 @@ import '../models/fanart_models.dart';
 import '../models/tmdb_models.dart';
 import '../scraping/artwork_ranker.dart';
 import '../scraping/search_query_sanitizer.dart';
+
+/// 图片获取终态，只记录实际失败边界，不包含地址或凭证。
+enum ArtworkFetchFailureKind {
+  network,
+  httpResponse,
+  notFound,
+  invalidData,
+  localMissing,
+  localRead,
+  invalidPath,
+  cancelled,
+}
+
+/// 已观察到的远程缓存读入问题，仅在最终获取失败时作为补充证据。
+enum ArtworkCacheReadIssue { readFailed, invalidPayload }
+
+/// 供候选图界面识别的结构化获取异常，保留原有状态异常兼容性。
+final class ArtworkFetchFailure extends StateError {
+  ArtworkFetchFailure(this.kind, {this.statusCode, this.cacheIssue})
+    : super(switch (kind) {
+        ArtworkFetchFailureKind.network => '图片网络请求失败',
+        ArtworkFetchFailureKind.httpResponse => '图源响应异常',
+        ArtworkFetchFailureKind.notFound => '图源返回不存在',
+        ArtworkFetchFailureKind.invalidData => '图片数据无效或格式不受支持',
+        ArtworkFetchFailureKind.localMissing => '本地图片文件不存在',
+        ArtworkFetchFailureKind.localRead => '本地图片读取失败',
+        ArtworkFetchFailureKind.invalidPath => '图片地址无效',
+        ArtworkFetchFailureKind.cancelled => '图片请求已取消',
+      });
+
+  final ArtworkFetchFailureKind kind;
+  final int? statusCode;
+  final ArtworkCacheReadIssue? cacheIssue;
+
+  factory ArtworkFetchFailure.fromStatus(int statusCode) => ArtworkFetchFailure(
+    statusCode == 404 || statusCode == 410
+        ? ArtworkFetchFailureKind.notFound
+        : ArtworkFetchFailureKind.httpResponse,
+    statusCode: statusCode,
+  );
+}
 
 /// TMDB API 强类型业务客户端（支持 v3 Key / v4 Bearer 双凭证、详情聚合与图片缓存）。
 class TmdbService {
@@ -503,23 +546,42 @@ class TmdbService {
     final requestCache = store is RequestScopedArtworkCacheStore
         ? store.captureRequestScope()
         : store;
+    ArtworkCacheReadIssue? cacheIssue;
+    Future<Uint8List?> readCache(String key, {int minimumQuality = 0}) =>
+        _readRemoteArtworkCache(
+          requestCache,
+          key,
+          minimumQuality: minimumQuality,
+          owner: ownerWorkId,
+          subfolder: subfolder,
+          onIssue: (issue) => cacheIssue ??= issue,
+        );
+
+    Never throwTerminal(Object error, StackTrace stack) {
+      if (error is ArtworkFetchFailure &&
+          error.kind != ArtworkFetchFailureKind.cancelled &&
+          cacheIssue != null) {
+        Error.throwWithStackTrace(
+          ArtworkFetchFailure(
+            error.kind,
+            statusCode: error.statusCode,
+            cacheIssue: cacheIssue,
+          ),
+          stack,
+        );
+      }
+      Error.throwWithStackTrace(error, stack);
+    }
 
     // 1. 支持自定义 HTTP/HTTPS 图片链接（含官方域名 -> 备用图片镜像自动回退与非位图脏数据校验）
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       final cacheKey = 'url:$trimmed';
-      final cached = forceRefresh
-          ? null
-          : await _readRemoteArtworkCache(
-              requestCache,
-              cacheKey,
-              owner: ownerWorkId,
-              subfolder: subfolder,
-            );
-      if (cached != null &&
-          !ImageHeaderParser.isObviouslyNonRasterPayload(cached)) {
-        return cached;
+      final primaryUri = Uri.tryParse(trimmed);
+      if (primaryUri == null || primaryUri.host.isEmpty) {
+        throw ArtworkFetchFailure(ArtworkFetchFailureKind.invalidPath);
       }
-      final primaryUri = Uri.parse(trimmed);
+      final cached = forceRefresh ? null : await readCache(cacheKey);
+      if (cached != null) return cached;
       final backupUri = _resolveBackupImageUrl(primaryUri);
       Uint8List bytes;
       try {
@@ -528,18 +590,26 @@ class TmdbService {
           backupUri: backupUri,
           priority: priority,
         );
-      } catch (_) {
+      } catch (error, stack) {
+        if (error is ArtworkFetchFailure &&
+            error.kind == ArtworkFetchFailureKind.cancelled) {
+          rethrow;
+        }
         // Fanart 的预览图可能缺失，而对应原图仍然可用。沿同源原图及其镜像继续加载。
         final original = Uri.parse(FanartUrlHelper.toOriginalUrl(trimmed));
         if (primaryUri.host.toLowerCase() != 'assets.fanart.tv' ||
             original == primaryUri) {
-          rethrow;
+          throwTerminal(error, stack);
         }
-        bytes = await _fetchValidatedRasterBytes(
-          primaryUri: original,
-          backupUri: _resolveBackupImageUrl(original),
-          priority: priority,
-        );
+        try {
+          bytes = await _fetchValidatedRasterBytes(
+            primaryUri: original,
+            backupUri: _resolveBackupImageUrl(original),
+            priority: priority,
+          );
+        } catch (error, stack) {
+          throwTerminal(error, stack);
+        }
       }
       await _writeRemoteArtworkCache(
         requestCache,
@@ -552,16 +622,31 @@ class TmdbService {
     }
 
     // 2. 支持本地磁盘图片（如 `C:\...`、`file:///...` 或多段 POSIX 路径；跳过 TMDB 单段 `/xxx.jpg` 误探测）
-    final localResult = await _tryReadExplicitLocalImage(
-      trimmed,
-      artworkCache: requestCache,
-      ownerWorkId: ownerWorkId,
-      subfolder: subfolder,
-    );
+    final ({bool isExplicitLocal, Uint8List? bytes}) localResult;
+    try {
+      localResult = await _tryReadExplicitLocalImage(
+        trimmed,
+        artworkCache: requestCache,
+        ownerWorkId: ownerWorkId,
+        subfolder: subfolder,
+      );
+    } on FormatException {
+      throw ArtworkFetchFailure(ArtworkFetchFailureKind.invalidPath);
+    } on ArgumentError {
+      throw ArtworkFetchFailure(ArtworkFetchFailureKind.invalidPath);
+    } on FileSystemException {
+      throw ArtworkFetchFailure(ArtworkFetchFailureKind.localRead);
+    }
     if (localResult.isExplicitLocal) {
       final bytes = localResult.bytes;
-      if (bytes != null) return bytes;
-      throw FileSystemException('本地图片文件不存在', trimmed);
+      if (bytes != null) {
+        if (bytes.isEmpty ||
+            ImageHeaderParser.isObviouslyNonRasterPayload(bytes)) {
+          throw ArtworkFetchFailure(ArtworkFetchFailureKind.invalidData);
+        }
+        return bytes;
+      }
+      throw ArtworkFetchFailure(ArtworkFetchFailureKind.localMissing);
     }
 
     // 3. 标准 TMDB 相对路径：自动将 `.svg` 矢量徽标改写为 CDN 栅格化 `.png`，并校验位图载荷再缓存
@@ -576,17 +661,8 @@ class TmdbService {
 
     final cached = forceRefresh
         ? null
-        : await _readRemoteArtworkCache(
-            requestCache,
-            cacheKey,
-            minimumQuality: effectiveSize.qualityRank,
-            owner: ownerWorkId,
-            subfolder: subfolder,
-          );
-    if (cached != null &&
-        !ImageHeaderParser.isObviouslyNonRasterPayload(cached)) {
-      return cached;
-    }
+        : await readCache(cacheKey, minimumQuality: effectiveSize.qualityRank);
+    if (cached != null) return cached;
 
     final backupBase = _http.config.normalizedTmdbBackupImageBase;
     final tiersToTry = _buildFallbackTiers(
@@ -596,6 +672,7 @@ class TmdbService {
     );
 
     Object? lastError;
+    StackTrace? lastStack;
     for (final tier in tiersToTry) {
       final primaryUri = Uri.parse(
         '${TmdbNetworkConfig.defaultImageBase}/${tier.apiSegment}$normalizedPath',
@@ -625,27 +702,28 @@ class TmdbService {
           subfolder: subfolder,
         );
         return bytes;
-      } catch (e) {
+      } catch (e, stack) {
+        if (e is ArtworkFetchFailure &&
+            e.kind == ArtworkFetchFailureKind.cancelled) {
+          rethrow;
+        }
         lastError = e;
+        lastStack = stack;
       }
     }
     if (!forceRefresh) {
       // 全部网络清晰度档位失败（如大图超时或临时离线）时，按清晰度从高到低回退读取已落盘的同源本地缓存图。
       for (final tier in tiersToTry) {
-        final staleCached = await _readRemoteArtworkCache(
-          requestCache,
+        final staleCached = await readCache(
           buildSizedArtworkCacheKey(tier, normalizedPath),
-          minimumQuality: 0,
-          owner: ownerWorkId,
-          subfolder: subfolder,
         );
-        if (staleCached != null &&
-            !ImageHeaderParser.isObviouslyNonRasterPayload(staleCached)) {
-          return staleCached;
-        }
+        if (staleCached != null) return staleCached;
       }
     }
-    throw lastError ?? StateError('图片加载失败');
+    throwTerminal(
+      lastError ?? StateError('图片加载失败'),
+      lastStack ?? StackTrace.current,
+    );
   }
 
   /// 远程艺术图缓存属于可再生数据，读取故障按未命中处理。
@@ -655,15 +733,23 @@ class TmdbService {
     int minimumQuality = 0,
     String? owner,
     PhotoSubfolder? subfolder,
+    required void Function(ArtworkCacheReadIssue) onIssue,
   }) async {
     try {
-      return await cache?.read(
+      final bytes = await cache?.read(
         key,
         minimumQuality: minimumQuality,
         owner: owner,
         subfolder: subfolder,
       );
+      if (bytes != null &&
+          ImageHeaderParser.isObviouslyNonRasterPayload(bytes)) {
+        onIssue(ArtworkCacheReadIssue.invalidPayload);
+        return null;
+      }
+      return bytes;
     } catch (error) {
+      onIssue(ArtworkCacheReadIssue.readFailed);
       developer.log(
         '远程艺术图缓存读取失败，按未命中处理',
         name: 'konata.tmdb_service',
@@ -751,36 +837,52 @@ class TmdbService {
     required Uri? backupUri,
     required RequestPriority priority,
   }) async {
-    final response = await _http.getWithFallback(
-      primaryUri,
-      backupUri: backupUri,
-      priority: priority,
-    );
-    if (response.statusCode == 200 && _isValidHttpImageResponse(response)) {
-      return response.bodyBytes;
-    }
-
-    // 主源返回 HTTP 200 但载荷为 HTML 拦截页、SVG 文本或半截断流时，显式直试备用镜像兜底。
-    if (backupUri != null && backupUri != primaryUri) {
-      final backupResp = await _http.get(
-        backupUri,
+    try {
+      final response = await _http.getWithFallback(
+        primaryUri,
+        backupUri: backupUri,
         priority: priority,
-        dedupeKey: 'img_backup:${backupUri.toString()}',
       );
-      if (backupResp.statusCode == 200 &&
-          _isValidHttpImageResponse(backupResp)) {
-        return backupResp.bodyBytes;
+      if (response.statusCode == 200 && _isValidHttpImageResponse(response)) {
+        return response.bodyBytes;
       }
-      if (backupResp.statusCode != 200) {
-        throw StateError('图片加载失败: HTTP ${backupResp.statusCode}');
-      }
-      throw StateError('图片数据无效或格式不受支持');
-    }
 
-    if (response.statusCode != 200) {
-      throw StateError('图片加载失败: HTTP ${response.statusCode}');
+      // 主源返回无效载荷时，继续尝试原有备用镜像。
+      if (backupUri != null && backupUri != primaryUri) {
+        final backupResp = await _http.get(
+          backupUri,
+          priority: priority,
+          dedupeKey: 'img_backup:${backupUri.toString()}',
+        );
+        if (backupResp.statusCode == 200 &&
+            _isValidHttpImageResponse(backupResp)) {
+          return backupResp.bodyBytes;
+        }
+        if (backupResp.statusCode != 200) {
+          throw ArtworkFetchFailure.fromStatus(backupResp.statusCode);
+        }
+        throw ArtworkFetchFailure(ArtworkFetchFailureKind.invalidData);
+      }
+
+      if (response.statusCode != 200) {
+        throw ArtworkFetchFailure.fromStatus(response.statusCode);
+      }
+      throw ArtworkFetchFailure(ArtworkFetchFailureKind.invalidData);
+    } on http.RequestAbortedException {
+      throw ArtworkFetchFailure(ArtworkFetchFailureKind.cancelled);
+    } on RateLimitedHttpException {
+      throw ArtworkFetchFailure.fromStatus(429);
+    } on TimeoutException {
+      throw ArtworkFetchFailure(ArtworkFetchFailureKind.network);
+    } on SocketException {
+      throw ArtworkFetchFailure(ArtworkFetchFailureKind.network);
+    } on TlsException {
+      throw ArtworkFetchFailure(ArtworkFetchFailureKind.network);
+    } on HttpException {
+      throw ArtworkFetchFailure(ArtworkFetchFailureKind.network);
+    } on http.ClientException {
+      throw ArtworkFetchFailure(ArtworkFetchFailureKind.network);
     }
-    throw StateError('图片数据无效或格式不受支持');
   }
 
   static bool _isValidHttpImageResponse(KonataHttpResponse response) {

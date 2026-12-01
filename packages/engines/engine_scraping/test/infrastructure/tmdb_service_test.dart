@@ -61,6 +61,79 @@ final class _FaultingArtworkCache implements ArtworkCacheStore {
 void main() {
   for (final path in [
     '/candidate.jpg',
+    'https://lain.bgm.tv/pic/cover/l/candidate.jpg',
+  ]) {
+    test('缓存读取故障与图源终态分别保留，单图刷新不虚构缓存问题：$path', () async {
+      final cache = _FaultingArtworkCache(failRead: true, failWrite: false);
+      final client = TmdbHttpClient(
+        config: const TmdbNetworkConfig(credential: 'v3_test'),
+        scheduler: PriorityHttpScheduler(maxRetries: 0),
+        httpClient: MockClient((_) async => http.Response('missing', 404)),
+      );
+      addTearDown(client.close);
+      final service = TmdbService(httpClient: client, artworkCache: cache);
+      await expectLater(
+        service.fetchImageBytes(path, size: TmdbImageSize.w500),
+        throwsA(
+          isA<ArtworkFetchFailure>()
+              .having((e) => e.kind, '图源终态', ArtworkFetchFailureKind.notFound)
+              .having((e) => e.statusCode, '状态码', 404)
+              .having(
+                (e) => e.cacheIssue,
+                '实际缓存异常',
+                ArtworkCacheReadIssue.readFailed,
+              ),
+        ),
+      );
+      final reads = cache.readCount;
+      expect(reads, greaterThan(0));
+      await expectLater(
+        service.fetchImageBytes(
+          path,
+          size: TmdbImageSize.w500,
+          forceRefresh: true,
+        ),
+        throwsA(
+          isA<ArtworkFetchFailure>()
+              .having((e) => e.kind, '图源终态', ArtworkFetchFailureKind.notFound)
+              .having((e) => e.cacheIssue, '未读取缓存', isNull),
+        ),
+      );
+      expect(cache.readCount, reads);
+    });
+  }
+
+  test('明确请求取消不触发备用图源和清晰度降档', () async {
+    var requests = 0;
+    final client = TmdbHttpClient(
+      config: const TmdbNetworkConfig(credential: 'v3_test'),
+      scheduler: PriorityHttpScheduler(maxRetries: 0),
+      httpClient: MockClient((request) async {
+        requests++;
+        throw http.RequestAbortedException(request.url);
+      }),
+    );
+    addTearDown(client.close);
+    final service = TmdbService(httpClient: client);
+    await expectLater(
+      service.fetchImageBytes(
+        '/aborted.jpg',
+        size: TmdbImageSize.original,
+        subfolder: PhotoSubfolder.backdrops,
+      ),
+      throwsA(
+        isA<ArtworkFetchFailure>().having(
+          (e) => e.kind,
+          '取消类型',
+          ArtworkFetchFailureKind.cancelled,
+        ),
+      ),
+    );
+    expect(requests, 1);
+  });
+
+  for (final path in [
+    '/candidate.jpg',
     'https://lain.bgm.tv/pic/cover/l/retry.jpg',
   ]) {
     test('显式重试只回源目标图片并更新缓存：$path', () async {

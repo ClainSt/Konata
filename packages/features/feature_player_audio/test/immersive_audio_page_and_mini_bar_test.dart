@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_audio/feature_player_audio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
     show kSecondaryMouseButton, PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +23,26 @@ Widget _wrapWithApp(Widget child, {ThemeData? theme}) {
     theme: theme ?? KonataTheme.darkTheme(),
     home: Scaffold(body: child),
   );
+}
+
+Future<void> _captureAudioStage(WidgetTester tester, String name) async {
+  final root = Platform.environment['KONATA_AUDIO_CAPTURE'];
+  if (root == null) return;
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(const ValueKey('audio_capture')),
+  );
+  await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    try {
+      final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+      Directory(root).createSync(recursive: true);
+      File('$root/$name.png').writeAsBytesSync(
+        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+      );
+    } finally {
+      image.dispose();
+    }
+  });
 }
 
 final class _RelaySpy implements DesktopRelayGateway {
@@ -1310,6 +1333,191 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     expect(providedCtrl, isA<AudioPlaybackController>());
   });
 
+  for (final scenario in [
+    (
+      label: 'Windows宽窗',
+      size: const Size(1440, 900),
+      platform: KonataPlatform.windows,
+      scale: 1.0,
+    ),
+    (
+      label: 'Android平板横屏',
+      size: const Size(1024, 700),
+      platform: KonataPlatform.androidTablet,
+      scale: 1.0,
+    ),
+    (
+      label: 'Android手机横屏',
+      size: const Size(780, 390),
+      platform: KonataPlatform.androidPhone,
+      scale: 1.0,
+    ),
+    (
+      label: 'Windows宽窗大字',
+      size: const Size(1440, 900),
+      platform: KonataPlatform.windows,
+      scale: 2.0,
+    ),
+    (
+      label: 'Android平板横屏大字',
+      size: const Size(1024, 700),
+      platform: KonataPlatform.androidTablet,
+      scale: 2.0,
+    ),
+    (
+      label: 'Android手机横屏大字',
+      size: const Size(780, 390),
+      platform: KonataPlatform.androidPhone,
+      scale: 2.0,
+    ),
+    (
+      label: 'Android短横屏',
+      size: const Size(640, 360),
+      platform: KonataPlatform.androidPhone,
+      scale: 1.0,
+    ),
+  ]) {
+    testWidgets('横屏播控信息与边缘进度统一：${scenario.label}', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scenario.scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      if (Platform.environment['KONATA_AUDIO_CAPTURE'] != null) {
+        await tester.runAsync(() async {
+          final font = FontLoader('KonataNotoCJK')
+            ..addFont(
+              File(
+                '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
+              ).readAsBytes().then(ByteData.sublistView),
+            );
+          await font.load();
+          final iconPath = Platform.environment['KONATA_DETAIL_CAPTURE_ICONS'];
+          if (iconPath != null) {
+            final icons = FontLoader(
+              'MaterialIcons',
+            )..addFont(File(iconPath).readAsBytes().then(ByteData.sublistView));
+            await icons.load();
+          }
+        });
+      }
+      await tester.binding.setSurfaceSize(scenario.size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final h = createHarness();
+      addTearDown(() async {
+        h.controller.dispose();
+        await h.db.close();
+      });
+      await h.controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [
+          makeTestCdVariant(
+            id: 'v1',
+            relativePath: 'CD/专辑目录/01. First Song.flac',
+          ),
+        ],
+        sources: [makeTestSource()],
+      );
+      final mpv = h.clients.single;
+      mpv.emitEvent(
+        const MpvPropertyChangeEvent(
+          name: 'audio-codec-name',
+          replyUserdata: 14,
+          format: MpvFormat.string,
+          stringValue: 'flac',
+        ),
+      );
+      mpv.emitEvent(
+        const MpvPropertyChangeEvent(
+          name: 'audio-params/samplerate',
+          replyUserdata: 12,
+          format: MpvFormat.int64,
+          intValue: 96000,
+        ),
+      );
+      mpv.emitEvent(
+        const MpvPropertyChangeEvent(
+          name: 'audio-params/format',
+          replyUserdata: 13,
+          format: MpvFormat.string,
+          stringValue: 's24',
+        ),
+      );
+      mpv.emitDuration(240.0);
+      mpv.emitTimePos(65.0);
+      await tester.pump();
+      final trackId = h.controller.snapshot.currentItem?.itemId;
+      final loadCount = mpv.commands.where((c) => c.first == 'loadfile').length;
+      await tester.pumpWidget(
+        _wrapWithApp(
+          RepaintBoundary(
+            key: const ValueKey('audio_capture'),
+            child: ImmersiveAudioPage(
+              controller: h.controller,
+              paletteCache: ArtworkPaletteCache(),
+              alignmentCache: SmartCoverAlignmentCache(),
+              platform: scenario.platform,
+              lyricsViewportBuilder: (_, viewport) => const SizedBox.expand(),
+              onMinimizeToMiniBar: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await _captureAudioStage(tester, scenario.label);
+      final capsule = find.byKey(const ValueKey('salt_smoke_playback_capsule'));
+      final play = find.byKey(
+        const ValueKey('audio_desktop_play_pause_button'),
+      );
+      final queue = find.byKey(const ValueKey('audio_desktop_queue_button'));
+      final title = find.byKey(const ValueKey('audio_track_heading_title'));
+      final badge = find.byKey(const ValueKey('audio_format_badge'));
+      final progress = find.byKey(
+        const ValueKey('salt_smoke_top_progress_line'),
+      );
+      final volume = find.byType(KonataVolumeControl);
+      debugPrint(
+        '${scenario.label} 胶囊=${capsule.evaluate().length} 音量=${volume.evaluate().length} 曲名=${tester.getRect(title)}',
+      );
+      expect(tester.takeException(), isNull);
+      expect(capsule, findsOneWidget);
+      expect(find.descendant(of: capsule, matching: title), findsOneWidget);
+      expect(find.descendant(of: capsule, matching: badge), findsOneWidget);
+      final c = tester.getRect(capsule);
+      final p = tester.getRect(play);
+      final t = tester.getRect(title);
+      final f = tester.getRect(badge);
+      final edge = tester.getRect(progress);
+      debugPrint('${scenario.label} 胶囊=$c 曲名=$t 格式=$f 播放=$p 进度=$edge');
+      expect(t.width, greaterThanOrEqualTo(64));
+      expect(f.width, greaterThanOrEqualTo(96));
+      expect(t.right, lessThanOrEqualTo(p.left));
+      expect(f.left, greaterThanOrEqualTo(p.right));
+      expect((t.center.dy - p.center.dy).abs(), lessThan(1.0));
+      expect((f.center.dy - p.center.dy).abs(), lessThan(1.0));
+      expect((edge.top - c.top).abs(), lessThanOrEqualTo(2.0));
+      expect(find.text('专辑目录'), findsNothing);
+      expect(play.hitTestable(), findsOneWidget);
+      expect(queue.hitTestable(), findsOneWidget);
+      if (scenario.platform == KonataPlatform.windows) {
+        expect(volume, findsOneWidget);
+        expect(
+          tester.getRect(volume).left,
+          greaterThanOrEqualTo(tester.getRect(queue).right),
+        );
+      } else {
+        expect(volume, findsNothing);
+      }
+      await tester.tap(queue);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(h.controller.snapshot.currentItem?.itemId, trackId);
+      expect(h.clients.single, same(mpv));
+      expect(h.controller.currentTrackPositionSeconds, closeTo(65, .1));
+      expect(
+        mpv.commands.where((c) => c.first == 'loadfile').length,
+        loadCount,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('Salt 级舞台在浅色系统主题下保持恒定深邃暗底、纯白发光排版、无白边倒影与烟熏顶边胶囊', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1406,8 +1614,11 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     final format = find.byKey(const ValueKey('audio_format_badge'));
     expect(format, findsOneWidget);
     expect(
-      tester.getRect(find.byKey(const ValueKey('audio_track_heading'))).bottom,
-      lessThanOrEqualTo(tester.getRect(glassFinder).top),
+      find.descendant(
+        of: glassFinder,
+        matching: find.byKey(const ValueKey('audio_track_heading_title')),
+      ),
+      findsOneWidget,
     );
     await tester.tap(format);
     await tester.pump();
@@ -1500,9 +1711,7 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Android 手机锁纯竖屏、无作品详情、格式徽标紧贴曲名右侧、顶栏极简且右上菜单统筹歌词与无损信息', (
-    tester,
-  ) async {
+  testWidgets('Android 手机随视口旋转、竖屏无作品详情、保留格式徽标与统一播放菜单', (tester) async {
     final recordedOrientations = <Object?>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -1618,11 +1827,8 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     expect(playButton.icon, expectedIcon);
     expect(tester.getSize(playPause), const Size(60, 60));
 
-    // 1. 进入 Android 手机舞台即锁定纯竖屏 DeviceOrientation.portraitUp。
-    expect(
-      recordedOrientations,
-      contains(equals(const ['DeviceOrientation.portraitUp'])),
-    );
+    // 进入音频舞台不覆盖系统方向，随真实视口切换布局。
+    expect(recordedOrientations, isEmpty);
 
     // 2. 封面态顶栏中央留空，彻底移除「作品详情」按钮，格式徽标直接位于曲名右侧。
     expect(
@@ -1705,7 +1911,18 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     expect(find.text('已内嵌:true'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    // 5. 四档多视口与横屏尺寸验证零溢出、停用手机横屏妥协布局并最终恢复系统方向。
+    // 多视口与横竖屏切换保留当前会话和队列面板，禁止播放器重建。
+    await tester.tap(menu);
+    await tester.pump(const Duration(milliseconds: 300));
+    mpv.emitDuration(240.0);
+    mpv.emitTimePos(65.0);
+    await tester.pump();
+    final rotationTrack = h.controller.snapshot.currentItem!.itemId;
+    final rotationLoadCount = mpv.commands
+        .where((c) => c.first == 'loadfile')
+        .length;
+    await tester.tap(find.byKey(const ValueKey('audio_portrait_queue_button')));
+    await tester.pump(const Duration(milliseconds: 300));
     for (final scenario in <({Size size, KonataPlatform platform})>[
       (size: const Size(390, 780), platform: KonataPlatform.androidPhone),
       (size: const Size(780, 380), platform: KonataPlatform.androidPhone),
@@ -1728,14 +1945,44 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
           ),
         ),
       );
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 300));
+      final wide = scenario.size.width >= scenario.size.height;
+      expect(
+        find.byKey(
+          ValueKey(
+            wide ? 'audio_desktop_queue_stage' : 'audio_portrait_queue_stage',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(
+          ValueKey(
+            wide
+                ? 'salt_smoke_playback_capsule'
+                : 'salt_portrait_bottom_controls',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(h.controller.snapshot.currentItem!.itemId, rotationTrack);
+      expect(h.clients.single, same(mpv));
+      expect(h.controller.currentTrackPositionSeconds, closeTo(65, .1));
+      expect(
+        mpv.commands.where((c) => c.first == 'loadfile').length,
+        rotationLoadCount,
+      );
+      if (scenario.platform != KonataPlatform.windows) {
+        expect(find.byType(KonataVolumeControl), findsNothing);
+      }
+      expect(recordedOrientations, isEmpty);
       expect(tester.takeException(), isNull);
     }
 
-    // 销毁页面后恢复系统旋转方向为空列表。
+    // 页面销毁同样不覆盖系统方向设置。
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
-    expect(recordedOrientations.last, isEmpty);
+    expect(recordedOrientations, isEmpty);
   });
 
   for (final desktop in [false, true]) {

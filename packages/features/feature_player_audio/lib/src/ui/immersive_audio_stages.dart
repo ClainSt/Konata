@@ -221,7 +221,7 @@ class DesktopAudioDualStage extends StatelessWidget {
   }
 }
 
-/// 纯竖屏单栏舞台（Android 手机独占与平板竖屏）：支持封面态与居中歌词态丝滑切换。
+/// 单栏舞台（竖屏或无法容纳双栏的视口）：支持封面态与居中歌词态切换。
 class PortraitPhoneAudioStage extends StatelessWidget {
   /// 构造竖屏舞台。
   const PortraitPhoneAudioStage({

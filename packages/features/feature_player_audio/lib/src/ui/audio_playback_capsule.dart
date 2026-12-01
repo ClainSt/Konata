@@ -387,12 +387,15 @@ class _TopEdgeGlowProgressBarState extends State<_TopEdgeGlowProgressBar> {
 /// 仅直连播放进度与总时长通知器的紧凑双时钟标签，避免父级胶囊随帧率重建。
 class _LeafCapsuleClock extends StatelessWidget {
   const _LeafCapsuleClock({
+    super.key,
     required this.positionListenable,
     required this.durationListenable,
+    this.stacked = false,
   });
 
   final ValueListenable<Duration> positionListenable;
   final ValueListenable<Duration> durationListenable;
+  final bool stacked;
 
   @override
   Widget build(BuildContext context) {
@@ -416,24 +419,36 @@ class _LeafCapsuleClock extends StatelessWidget {
                 0,
                 (position.inMilliseconds / 1000.0).round(),
               );
+              final current = Text(
+                PlaybackRecordHelper.formatClock(posSec),
+                style: style,
+              );
+              final totalLabel = totalSec > 0
+                  ? PlaybackRecordHelper.formatClock(totalSec)
+                  : '--:--';
+              final totalStyle = style.copyWith(
+                color: Colors.white.withValues(alpha: 0.50),
+              );
+              if (stacked) {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    current,
+                    Text('/ $totalLabel', style: totalStyle),
+                  ],
+                );
+              }
               return Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(PlaybackRecordHelper.formatClock(posSec), style: style),
+                  current,
                   Text(
                     ' / ',
                     style: style.copyWith(
                       color: Colors.white.withValues(alpha: 0.36),
                     ),
                   ),
-                  Text(
-                    totalSec > 0
-                        ? PlaybackRecordHelper.formatClock(totalSec)
-                        : '--:--',
-                    style: style.copyWith(
-                      color: Colors.white.withValues(alpha: 0.50),
-                    ),
-                  ),
+                  Text(totalLabel, style: totalStyle),
                 ],
               );
             },
@@ -451,6 +466,7 @@ class AudioPlaybackCapsule extends StatelessWidget {
     super.key,
     required this.controller,
     required this.snapshot,
+    required this.platform,
     required this.sidePanels,
     required this.onToggleQueue,
 
@@ -467,6 +483,9 @@ class AudioPlaybackCapsule extends StatelessWidget {
 
   /// 低频不可变会话快照。
   final AudioPlaybackSnapshot snapshot;
+
+  /// 宿主平台决定触控尺寸与音量入口，不以屏幕宽度推断平台。
+  final KonataPlatform platform;
 
   /// 按 `PlayerMediaMode.audio` 过滤后的声明式扩展侧栏按钮。
   final List<PlayerSidePanelContribution> sidePanels;
@@ -593,15 +612,41 @@ class AudioPlaybackCapsule extends StatelessWidget {
       );
     }
 
+    final touch = platform != KonataPlatform.windows;
+    final title = snapshot.currentItem?.title ?? '未选择音轨';
+    final spec = snapshot.formattedAudioSpec;
+    final hasExtraActions =
+        quickSidePanels.isNotEmpty ||
+        onRelayToDesktop != null ||
+        onToggleDesktopMini != null;
     return Theme(
       data: KonataTheme.darkTheme(),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final maxW = constraints.maxWidth.isFinite
-              ? constraints.maxWidth
-              : 880.0;
-          final showVolume = maxW >= 600.0;
-
+          final gap = constraints.maxWidth < 640 ? 4.0 : 8.0;
+          // 保留字号及双时间，空间不足时仅在时钟自身内纵向排列，不另加舞台信息行。
+          final durationSeconds = controller.durationListenable.value.inSeconds;
+          final clockSample = PlaybackRecordHelper.formatClock(
+            math.max(60, durationSeconds),
+          );
+          final clockPainter = TextPainter(
+            text: TextSpan(
+              text: '$clockSample / $clockSample',
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout();
+          final clockWidth = clockPainter.width;
+          clockPainter.dispose();
+          final controlsWidth = touch ? 256.0 : 229.0;
+          final metadataWidth =
+              constraints.maxWidth - 38 - controlsWidth - 3 * gap;
+          final stackClock = metadataWidth - clockWidth < 220;
           return KonataGlassCapsule(
             key: const ValueKey('salt_smoke_playback_capsule'),
             radius: 999,
@@ -610,22 +655,34 @@ class AudioPlaybackCapsule extends StatelessWidget {
             child: Stack(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 18, 10),
+                  padding: const EdgeInsets.fromLTRB(20, 12, 18, 10),
                   child: Row(
                     children: [
-                      // 左侧仅保留叶子实时钟，曲目信息统一置于进度条之前。
                       Expanded(
-                        flex: 3,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: _LeafCapsuleClock(
-                            positionListenable: controller.positionListenable,
-                            durationListenable: controller.durationListenable,
+                        flex: 2,
+                        child: KonataTooltip(
+                          message: title,
+                          child: Text(
+                            title,
+                            key: const ValueKey('audio_track_heading_title'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: .96),
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      // 居中：无框播控簇（播放模式、上一曲、播放/暂停、下一曲）。
+                      SizedBox(width: gap),
+                      _LeafCapsuleClock(
+                        key: const ValueKey('audio_capsule_clock'),
+                        positionListenable: controller.positionListenable,
+                        durationListenable: controller.durationListenable,
+                        stacked: stackClock,
+                      ),
+                      SizedBox(width: gap),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -633,21 +690,21 @@ class AudioPlaybackCapsule extends StatelessWidget {
                             icon: loopIcon,
                             tooltip: loopTooltip,
                             color: Colors.white.withValues(
-                              alpha: loopActive ? 0.96 : 0.68,
+                              alpha: loopActive ? .96 : .68,
                             ),
                             showHoverBackground: false,
                             onTap: controller.cycleLoopMode,
                             size: 18,
-                            fixedSize: 34.0,
+                            fixedSize: touch ? 48 : 34,
                           ),
                           const SizedBox(width: 4),
                           KonataCapsuleIconButton(
                             icon: Icons.skip_previous_rounded,
                             tooltip: '上一曲',
-                            color: Colors.white.withValues(alpha: 0.92),
+                            color: Colors.white.withValues(alpha: .92),
                             onTap: () => unawaited(controller.previous()),
                             size: 22,
-                            fixedSize: 38.0,
+                            fixedSize: touch ? 48 : 38,
                           ),
                           const SizedBox(width: 6),
                           ValueListenableBuilder<bool>(
@@ -663,7 +720,7 @@ class AudioPlaybackCapsule extends StatelessWidget {
                                       : Icons.play_arrow_rounded,
                                   tooltip: playing ? '暂停' : '播放',
                                   color: Colors.white,
-                                  fixedSize: 40,
+                                  fixedSize: touch ? 48 : 40,
                                   size: 24,
                                   onTap: () =>
                                       unawaited(controller.togglePlayPause()),
@@ -673,11 +730,11 @@ class AudioPlaybackCapsule extends StatelessWidget {
                           KonataCapsuleIconButton(
                             icon: Icons.skip_next_rounded,
                             tooltip: '下一曲',
-                            color: Colors.white.withValues(alpha: 0.92),
+                            color: Colors.white.withValues(alpha: .92),
                             onTap: () =>
                                 unawaited(controller.next(manual: true)),
                             size: 22,
-                            fixedSize: 38.0,
+                            fixedSize: touch ? 48 : 38,
                           ),
                           KonataCapsuleIconButton(
                             key: const ValueKey('audio_desktop_queue_button'),
@@ -686,85 +743,105 @@ class AudioPlaybackCapsule extends StatelessWidget {
                                 : Icons.queue_music_rounded,
                             tooltip: isQueueOpen ? '歌词' : '播放队列',
                             color: Colors.white,
-                            fixedSize: 34,
+                            fixedSize: touch ? 48 : 34,
                             size: 19,
                             showHoverBackground: false,
                             onTap: onToggleQueue,
                           ),
+                          if (!touch)
+                            KonataVolumeControl(
+                              volume: snapshot.volume / 100.0,
+                              isMuted: snapshot.isMuted,
+                              onVolumeChanged: (v) =>
+                                  unawaited(controller.setVolume(v * 100.0)),
+                              onToggleMute: () =>
+                                  unawaited(controller.toggleMute()),
+                            ),
                         ],
                       ),
-                      const SizedBox(width: 12),
-                      // 右侧：扩展侧栏按钮与音量滑块。
+                      SizedBox(width: gap),
                       Expanded(
                         flex: 3,
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                for (final panel in quickSidePanels) ...[
-                                  KonataCapsuleIconButton(
-                                    icon: KonataIconRegistry.resolve(
-                                      panel.iconKey,
-                                    ),
-                                    tooltip: panel.label,
-                                    color: Colors.white.withValues(alpha: 0.86),
-                                    highlighted: activeSidePanelId == panel.id,
-                                    size: 18,
-                                    fixedSize: 34.0,
-                                    onTap: () => onOpenSidePanel(panel),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            if (hasExtraActions)
+                              Expanded(
+                                child: SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      for (final panel in quickSidePanels)
+                                        KonataCapsuleIconButton(
+                                          icon: KonataIconRegistry.resolve(
+                                            panel.iconKey,
+                                          ),
+                                          tooltip: panel.label,
+                                          color: Colors.white.withValues(
+                                            alpha: .86,
+                                          ),
+                                          highlighted:
+                                              activeSidePanelId == panel.id,
+                                          size: 18,
+                                          fixedSize: touch ? 48 : 34,
+                                          onTap: () => onOpenSidePanel(panel),
+                                        ),
+                                      if (onRelayToDesktop != null)
+                                        KonataCapsuleIconButton(
+                                          icon: Icons.open_in_new_rounded,
+                                          tooltip: '外部播放器',
+                                          color: Colors.white.withValues(
+                                            alpha: .82,
+                                          ),
+                                          size: 18,
+                                          fixedSize: 34,
+                                          onTap: onRelayToDesktop,
+                                        ),
+                                      if (onToggleDesktopMini != null)
+                                        KonataCapsuleIconButton(
+                                          icon: snapshot.layoutDesktopMiniWindow
+                                              ? Icons.open_in_full_rounded
+                                              : Icons
+                                                    .picture_in_picture_alt_rounded,
+                                          tooltip:
+                                              snapshot.layoutDesktopMiniWindow
+                                              ? '恢复窗口'
+                                              : '桌面小窗',
+                                          color: Colors.white.withValues(
+                                            alpha: .82,
+                                          ),
+                                          highlighted:
+                                              snapshot.layoutDesktopMiniWindow,
+                                          size: 18,
+                                          fixedSize: 34,
+                                          onTap: onToggleDesktopMini,
+                                        ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 4),
-                                ],
-                                if (onRelayToDesktop != null) ...[
-                                  KonataCapsuleIconButton(
-                                    icon: Icons.open_in_new_rounded,
-                                    tooltip: '外部播放器',
-                                    color: Colors.white.withValues(alpha: 0.82),
-                                    size: 18,
-                                    fixedSize: 34.0,
-                                    onTap: onRelayToDesktop,
+                                ),
+                              ),
+                            if (spec.isNotEmpty)
+                              Flexible(
+                                child: KonataTooltip(
+                                  message: spec,
+                                  child: KonataSpecBadge(
+                                    key: const ValueKey('audio_format_badge'),
+                                    label: spec,
+                                    highlighted: snapshot
+                                        .audiophilePlan
+                                        .safetyLimiterEngaged,
+                                    darkOverlay: true,
                                   ),
-                                  const SizedBox(width: 4),
-                                ],
-                                if (onToggleDesktopMini != null) ...[
-                                  KonataCapsuleIconButton(
-                                    icon: snapshot.layoutDesktopMiniWindow
-                                        ? Icons.open_in_full_rounded
-                                        : Icons.picture_in_picture_alt_rounded,
-                                    tooltip: snapshot.layoutDesktopMiniWindow
-                                        ? '恢复窗口'
-                                        : '桌面小窗',
-                                    color: Colors.white.withValues(alpha: 0.82),
-                                    highlighted:
-                                        snapshot.layoutDesktopMiniWindow,
-                                    size: 18,
-                                    fixedSize: 34.0,
-                                    onTap: onToggleDesktopMini,
-                                  ),
-                                  const SizedBox(width: 4),
-                                ],
-                                if (showVolume)
-                                  KonataVolumeControl(
-                                    volume: snapshot.volume / 100.0,
-                                    isMuted: snapshot.isMuted,
-                                    onVolumeChanged: (v) => unawaited(
-                                      controller.setVolume(v * 100.0),
-                                    ),
-                                    onToggleMute: () =>
-                                        unawaited(controller.toggleMute()),
-                                  ),
-                              ],
-                            ),
-                          ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
-                // 顶边细白发光进度线。
+                // 顶边进度线保持在胶囊原有边缘，独立监听与定位行为不变。
                 Positioned(
                   left: 30,
                   right: 30,

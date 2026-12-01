@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:engine_playback/engine_playback.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -19,7 +18,7 @@ import 'mini_audio_bar.dart';
 
 /// Salt 风格全屏流光音频舞台主页面。
 ///
-/// 支持桌面双栏、平板横/竖屏与 Android 手机独占纯竖屏自适应布局；
+/// 按可用视口在横屏双栏和竖屏单栏之间自适应切换；
 /// 全舞台恒定锁定深邃暗光域与纯白发光排版，绝不随外部浅色主题漂白；
 /// 仅依赖 `konata_contracts` 动态拼装外挂歌词视口与 `PlayerMediaMode.audio` 面板。
 class ImmersiveAudioPage extends StatefulWidget {
@@ -84,39 +83,7 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
   bool _menuOpen = false;
   bool _topChromeHovered = false;
   bool _relayBusy = false;
-  bool _didLockPortraitOrientation = false;
   PlayerSidePanelContribution? _activeSidePanel;
-
-  @override
-  void initState() {
-    super.initState();
-    _syncOrientationLock();
-  }
-
-  @override
-  void didUpdateWidget(covariant ImmersiveAudioPage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.platform != widget.platform) {
-      _syncOrientationLock();
-    }
-  }
-
-  void _syncOrientationLock() {
-    if (kIsWeb) return;
-    if (widget.platform == KonataPlatform.androidPhone) {
-      _didLockPortraitOrientation = true;
-      unawaited(
-        SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
-          DeviceOrientation.portraitUp,
-        ]),
-      );
-    } else if (_didLockPortraitOrientation) {
-      _didLockPortraitOrientation = false;
-      unawaited(
-        SystemChrome.setPreferredOrientations(const <DeviceOrientation>[]),
-      );
-    }
-  }
 
   List<PlayerSidePanelContribution> get _eligibleSidePanels {
     final matched = widget.extraSidePanels
@@ -228,11 +195,6 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
 
   @override
   void dispose() {
-    if (_didLockPortraitOrientation && !kIsWeb) {
-      unawaited(
-        SystemChrome.setPreferredOrientations(const <DeviceOrientation>[]),
-      );
-    }
     _keyboardFocusNode.dispose();
     super.dispose();
   }
@@ -325,13 +287,17 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                     final height = constraints.maxHeight;
                     final scale =
                         MediaQuery.textScalerOf(context).scale(16) / 16;
+                    final touch = widget.platform != KonataPlatform.windows;
+                    // 横屏至少容纳五个播控热区、两侧曲目信息、时钟和边距；短横屏仍保留双栏。
                     final isVertical =
                         !KonataLayoutSpace.fromConstraints(
                           constraints,
                           fallback: MediaQuery.sizeOf(context),
                         ).fits(
-                          minWidth: 720 + 120 * (scale - 1).clamp(0, 1),
-                          minHeight: 440,
+                          minWidth: touch
+                              ? 600 + 80 * (scale - 1).clamp(0, 1)
+                              : 720 + 120 * (scale - 1).clamp(0, 1),
+                          minHeight: touch ? 280 : 440,
                           minAspectRatio: 1,
                         );
                     final isTabletPortrait = isVertical && width >= 600;
@@ -353,7 +319,7 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                                     currentItem: currentItem,
                                     sidePanels: sidePanels,
                                   ),
-                            // 核心舞台：Android 手机锁纯竖屏，桌面与平板横屏双栏。
+                            // 核心舞台：横屏共享双栏，竖屏保留单栏封面与歌词切换。
                             Expanded(
                               child: isVertical
                                   ? AnimatedSwitcher(
@@ -402,18 +368,24 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                                           widget.lyricsViewportBuilder,
                                     ),
                             ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(24, 4, 24, 6),
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 720,
+                            if (isVertical)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  24,
+                                  4,
+                                  24,
+                                  6,
                                 ),
-                                child: AudioTrackHeading(
-                                  snapshot: snap,
-                                  compact: isVertical,
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 720,
+                                  ),
+                                  child: AudioTrackHeading(
+                                    snapshot: snap,
+                                    compact: true,
+                                  ),
                                 ),
                               ),
-                            ),
                             // 底部区：宽屏为超轻烟熏玻璃隐形胶囊，手机竖屏为纯白通透播控区。
                             isVertical
                                 ? _buildPortraitBottomControls(
@@ -429,13 +401,16 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                                     ),
                                     child: Center(
                                       child: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: KonataPlaybackTokens
-                                              .capsuleAudioMaxWidth,
+                                        constraints: BoxConstraints(
+                                          maxWidth:
+                                              KonataPlaybackTokens
+                                                  .capsuleAudioMaxWidth +
+                                              240 * (scale - 1).clamp(0, 1),
                                         ),
                                         child: AudioPlaybackCapsule(
                                           controller: widget.controller,
                                           snapshot: snap,
+                                          platform: widget.platform,
                                           sidePanels: const [],
                                           compact: false,
                                           isQueueOpen:

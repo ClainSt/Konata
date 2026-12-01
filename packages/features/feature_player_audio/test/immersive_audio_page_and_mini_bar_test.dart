@@ -1246,6 +1246,23 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     expect(find.text('桌面端外部音频转发接力'), findsNothing);
     expect(find.textContaining('Beefweb'), findsNothing);
     expect(featurePlayerAudioManifest.settingsSections.single.title, '音频');
+    final precision = find.byKey(const ValueKey('audio_resampler_precision'));
+    await tester.ensureVisible(precision);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(precision).width, lessThan(150));
+    await tester.tap(precision);
+    await tester.pumpAndSettle();
+    final precisionMenu = find.descendant(
+      of: find.byType(CompositedTransformFollower),
+      matching: find.byType(KonataGlassPanel),
+    );
+    expect(tester.getSize(precisionMenu).width, lessThan(150));
+    await tester.tap(
+      find.descendant(of: precisionMenu, matching: find.text('24-bit (高精)')),
+    );
+    await tester.pumpAndSettle();
+    expect(h.prefsRepo.read().audioResamplerPrecision, 24);
+
     final engine = find.byKey(const ValueKey('audio_engine_selector'));
     expect(engine, findsOneWidget);
     await tester.ensureVisible(engine);

@@ -86,7 +86,7 @@ class KonataDropdown<T> extends StatefulWidget {
   /// 紧凑模式（用于表格行或弹窗工具栏）。
   final bool dense;
 
-  /// 下拉面板自定义宽度（为空时自动与触发器同宽且保证最小可视宽度）。
+  /// 下拉面板自定义宽度，受视口限制。为空时按触发器宽度及默认最小宽度计算。
   final double? menuWidth;
 
   /// 下拉面板最大高度。
@@ -278,6 +278,7 @@ class _KonataDropdownState<T> extends State<KonataDropdown<T>>
   void _toggleMenu() => _toggleDropdownOverlay(
     canOpen: widget.enabled && widget.options.isNotEmpty,
     menuWidth: widget.menuWidth,
+    clampExplicitWidth: true,
     maxMenuHeight: widget.maxMenuHeight,
     builder: (width, maxHeight, openUpward, horizontalShift, triggerHeight) =>
         _FrostedDropdownOverlay<T>(

@@ -105,6 +105,10 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final textScale = MediaQuery.textScalerOf(context).scale(13) / 13;
+    // 按各组选项的长标签预留文字宽度，并保留菜单留白和勾选位。
+    final presetWidth = 63 + 151 * textScale;
+    final pipelineWidth = 63 + 257 * textScale;
     final store = _resolvePrefsStore();
     final shaderService = _resolveShaderService();
     final platform = _resolvePlatform();
@@ -185,18 +189,22 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                     ),
                   AdaptiveSettingTile(
                     title: '画质缩放滤镜档位',
-                    estimatedTrailingWidth: 240,
-                    trailing: KonataDropdown<VideoQualityPreset>(
-                      value: quality.preset,
-                      options: [
-                        for (final preset in VideoQualityPreset.values)
-                          KonataDropdownOption(
-                            value: preset,
-                            label: preset.label,
-                          ),
-                      ],
-                      onChanged: (next) => store.updateQualityConfig(
-                        (q) => q.copyWith(preset: next),
+                    estimatedTrailingWidth: presetWidth,
+                    trailing: SizedBox(
+                      width: presetWidth,
+                      child: KonataDropdown<VideoQualityPreset>(
+                        value: quality.preset,
+                        menuWidth: presetWidth,
+                        options: [
+                          for (final preset in VideoQualityPreset.values)
+                            KonataDropdownOption(
+                              value: preset,
+                              label: preset.label,
+                            ),
+                        ],
+                        onChanged: (next) => store.updateQualityConfig(
+                          (q) => q.copyWith(preset: next),
+                        ),
                       ),
                     ),
                   ),
@@ -204,18 +212,22 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                     AdaptiveSettingTile(
                       title: '桌面端视频渲染管线',
                       subtitle: '支持高色深及 HDR 输出。',
-                      estimatedTrailingWidth: 260,
-                      trailing: KonataDropdown<VideoOutputPipelineMode>(
-                        value: quality.outputPipelineMode,
-                        options: [
-                          for (final mode in VideoOutputPipelineMode.values)
-                            KonataDropdownOption(
-                              value: mode,
-                              label: mode.label,
-                            ),
-                        ],
-                        onChanged: (next) => store.updateQualityConfig(
-                          (q) => q.copyWith(outputPipelineMode: next),
+                      estimatedTrailingWidth: pipelineWidth,
+                      trailing: SizedBox(
+                        width: pipelineWidth,
+                        child: KonataDropdown<VideoOutputPipelineMode>(
+                          value: quality.outputPipelineMode,
+                          menuWidth: pipelineWidth,
+                          options: [
+                            for (final mode in VideoOutputPipelineMode.values)
+                              KonataDropdownOption(
+                                value: mode,
+                                label: mode.label,
+                              ),
+                          ],
+                          onChanged: (next) => store.updateQualityConfig(
+                            (q) => q.copyWith(outputPipelineMode: next),
+                          ),
                         ),
                       ),
                     ),

@@ -25,6 +25,8 @@ class VideoAudioRouteControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final windows = platform == KonataPlatform.windows;
+    final routeWidth =
+        63 + 117 * MediaQuery.textScalerOf(context).scale(13) / 13;
     final mode = windows
         ? preferences.bitstreamPassthrough
               ? AudioOutputRouteMode.bitstreamPassthrough
@@ -42,31 +44,38 @@ class VideoAudioRouteControls extends StatelessWidget {
       children: [
         Text('输出模式', style: KonataTheme.bodyLabelStyle(context.palette)),
         const SizedBox(height: 8),
-        KonataDropdown<AudioOutputRouteMode>(
-          key: const ValueKey('video_audio_route_mode'),
-          value: mode,
-          options: [
-            const KonataDropdownOption(
-              value: AudioOutputRouteMode.sharedResampled,
-              label: '系统共享输出',
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: SizedBox(
+            width: routeWidth,
+            child: KonataDropdown<AudioOutputRouteMode>(
+              key: const ValueKey('video_audio_route_mode'),
+              value: mode,
+              menuWidth: routeWidth,
+              options: [
+                const KonataDropdownOption(
+                  value: AudioOutputRouteMode.sharedResampled,
+                  label: '系统共享输出',
+                ),
+                if (windows) ...[
+                  const KonataDropdownOption(
+                    value: AudioOutputRouteMode.exclusiveAudioOutput,
+                    label: 'WASAPI 独占',
+                  ),
+                  const KonataDropdownOption(
+                    value: AudioOutputRouteMode.bitstreamPassthrough,
+                    label: 'HDMI / S/PDIF 透传',
+                  ),
+                ] else
+                  const KonataDropdownOption(
+                    value: AudioOutputRouteMode.androidBitPerfectUsb,
+                    label: 'USB DAC 逐位直通',
+                  ),
+              ],
+              onChanged: (mode) =>
+                  store.setAudioOutputRoute(mode, platform: platform),
             ),
-            if (windows) ...[
-              const KonataDropdownOption(
-                value: AudioOutputRouteMode.exclusiveAudioOutput,
-                label: 'WASAPI 独占',
-              ),
-              const KonataDropdownOption(
-                value: AudioOutputRouteMode.bitstreamPassthrough,
-                label: 'HDMI / S/PDIF 透传',
-              ),
-            ] else
-              const KonataDropdownOption(
-                value: AudioOutputRouteMode.androidBitPerfectUsb,
-                label: 'USB DAC 逐位直通',
-              ),
-          ],
-          onChanged: (mode) =>
-              store.setAudioOutputRoute(mode, platform: platform),
+          ),
         ),
         const SizedBox(height: 8),
         if (mode == AudioOutputRouteMode.bitstreamPassthrough)

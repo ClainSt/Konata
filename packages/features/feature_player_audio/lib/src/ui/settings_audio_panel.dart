@@ -50,6 +50,9 @@ class SettingsAudioPanel extends StatelessWidget {
         MediaQuery.sizeOf(context).width <
             KonataAdaptiveTokens.compactContentWidth;
     final dropdownWidth = compact ? 128.0 : 165.0;
+    // 菜单留白和勾选位保持固定，文字预留宽度随系统字号缩放。
+    final precisionWidth =
+        63 + 77 * MediaQuery.textScalerOf(context).scale(13) / 13;
     final sliderWidth = compact ? 136.0 : 180.0;
     return StreamBuilder<AudioPlaybackPrefsData>(
       stream: preferences.watch(),
@@ -187,13 +190,14 @@ class SettingsAudioPanel extends StatelessWidget {
                       AdaptiveSettingTile(
                         title: '重采样精度',
                         minLeadingWidth: compact ? 112 : 140,
-                        estimatedTrailingWidth: dropdownWidth,
+                        estimatedTrailingWidth: precisionWidth,
                         trailing: SizedBox(
-                          width: dropdownWidth,
+                          width: precisionWidth,
                           child: KonataDropdown<int>(
                             key: const ValueKey('audio_resampler_precision'),
                             value: prefs.audioResamplerPrecision,
                             dense: true,
+                            menuWidth: precisionWidth,
                             options: const [
                               KonataDropdownOption(
                                 value: 20,

@@ -12,6 +12,72 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'support/video_test_harness.dart';
 
 void main() {
+  testWidgets('画质、渲染管线和输出模式下拉在宽窗保持紧凑，窄窗可选', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final harness = await VideoTestHarness.create(
+      platform: KonataPlatform.windows,
+    );
+    addTearDown(harness.dispose);
+    final panel = wrapVideoTestApp(
+      dependencies: harness.buildDependencies(),
+      child: const SingleChildScrollView(child: SettingsPlayersPanel()),
+    );
+    for (final (size, scale) in const [
+      (Size(1100, 900), 1.0),
+      (Size(320, 720), 1.5),
+    ]) {
+      tester.view.physicalSize = size;
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(panel);
+      await tester.pumpAndSettle();
+      for (final (control, widthLimit, option) in [
+        (
+          find.byType(KonataDropdown<VideoQualityPreset>),
+          230.0,
+          VideoQualityPreset.values[1].label,
+        ),
+        (
+          find.byType(KonataDropdown<VideoOutputPipelineMode>),
+          340.0,
+          VideoOutputPipelineMode.values.first.label,
+        ),
+        (
+          find.byKey(const ValueKey('video_audio_route_mode')),
+          190.0,
+          'WASAPI 独占',
+        ),
+      ]) {
+        await tester.ensureVisible(control);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(control).width,
+          lessThanOrEqualTo(scale == 1 ? widthLimit : size.width),
+        );
+        await tester.tap(control);
+        await tester.pumpAndSettle();
+        final menu = find.descendant(
+          of: find.byType(CompositedTransformFollower),
+          matching: find.byType(KonataGlassPanel),
+        );
+        final bounds = tester.getRect(menu);
+        expect(
+          bounds.width,
+          lessThanOrEqualTo(scale == 1 ? widthLimit : size.width - 24),
+        );
+        expect(bounds.left, greaterThanOrEqualTo(11.9));
+        expect(bounds.right, lessThanOrEqualTo(size.width - 11.9));
+        final row = find.descendant(of: menu, matching: find.text(option));
+        expect(row.hitTestable(), findsOneWidget);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        expect(menu, findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('画中画退出后控制层重挂载安全发布新原生规格', (tester) async {
     tester.view.physicalSize = const Size(810, 386);
     tester.view.devicePixelRatio = 1;

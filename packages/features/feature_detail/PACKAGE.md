@@ -29,7 +29,8 @@ Konata v3 番剧详情页、正片 / 特典 / CD 编排、正片单并发流式�
   - `DetailHeroInfo`（统一保留 `[开始/继续播放]` + `[系列胶囊]` 双胶囊主操作行）、`DetailStylizedTitleBlock`、`SeriesSwitcherDropdown` + `showSeriesSelectorModal`（手机底部全宽抽屉 / 桌面平板居中宽弹窗，支持 `全部 / TV / 剧场版 / OVA` 筛选与实时搜索）；
   - 系列入口、集数选择、重新抓取进度与返回按钮复用 `KonataGlassPanel`，保留业务状态色、背景对比度和原有几何布局；分集映射选择器通过根层 `OverlayPortal` 保留触发位置的文字、主题、输入上下文，并随锚点卸载自动回收；
   - `DetailSecondaryFilterBar`、`DetailBottomDrawer`（三端统一单条毛玻璃分类胶囊、展开态右端弹性伸出 `⊞`、彻底移除 `⌄`、三端保留横向大剧照选集卡轨道）、`EpisodeDrawerCard`、`CdDrawerCard`、`DetailGearMenu`（九项内置管理动作按固定顺序展示，移除作品需二次确认）、`DetailFullListDialog`；
-  - `WorkArtworkPickerDialog`（含 `WorkArtworkKind.portraitBackdrop` 竖版无字原画挑选、本地裁切与重置）、`ArtworkCropDialog`、`VideoFrameCandidateTile`、`WorkManualEditDialog`、`ManualMatchDialog`、`SeriesManageDialog`、`VariantPickerDialog`、`EpisodeMediaInfoDialog`、`FileMappingPanel`、`EpisodeSlotPickerButton`、`SupplementaryScopePanel`、`SourceFilesReviewDialog`、`WorkMergeTargetDialog`。
+  - `SeriesManageDialog`（系列成员名称完整换行，按成员卡净宽与文字倍率在同排及分层操作区之间切换，成员身份与编辑标签随排序保持，保存事务不变）；
+  - `WorkArtworkPickerDialog`（含 `WorkArtworkKind.portraitBackdrop` 竖版无字原画挑选、本地裁切与重置）、`ArtworkCropDialog`、`VideoFrameCandidateTile`、`WorkManualEditDialog`、`ManualMatchDialog`、`VariantPickerDialog`、`EpisodeMediaInfoDialog`、`FileMappingPanel`、`EpisodeSlotPickerButton`、`SupplementaryScopePanel`、`SourceFilesReviewDialog`、`WorkMergeTargetDialog`。
 
 ## 验证说明
 

@@ -259,6 +259,264 @@ Future<void> _capturePortraitDetail(WidgetTester tester, String name) async {
 }
 
 void main() {
+  for (final (name, viewport, platform, scale, dark) in const [
+    ('390-2x', Size(390, 844), KonataPlatform.androidPhone, 2.0, true),
+    ('320-1x', Size(320, 700), KonataPlatform.androidPhone, 1.0, false),
+    ('780-1x', Size(780, 390), KonataPlatform.androidPhone, 1.0, true),
+    ('580-2x', Size(580, 700), KonataPlatform.windows, 2.0, false),
+    ('1440-1x', Size(1440, 900), KonataPlatform.windows, 1.0, true),
+    ('813-2x', Size(813, 1219), KonataPlatform.androidTablet, 2.0, true),
+    ('1280-1x', Size(1280, 800), KonataPlatform.androidTablet, 1.0, false),
+  ]) {
+    testWidgets('详情管理系列长名完整且操作可达 $name', (tester) async {
+      debugDefaultTargetPlatformOverride = platform == KonataPlatform.windows
+          ? TargetPlatform.windows
+          : TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = viewport;
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 32);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      if (Platform.environment['KONATA_DETAIL_CAPTURE'] != null) {
+        await tester.runAsync(() async {
+          final font = FontLoader('KonataNotoCJK')
+            ..addFont(
+              File(
+                '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
+              ).readAsBytes().then(ByteData.sublistView),
+            );
+          await font.load();
+          final iconPath = Platform.environment['KONATA_DETAIL_CAPTURE_ICONS'];
+          if (iconPath != null) {
+            final icons = FontLoader(
+              'MaterialIcons',
+            )..addFont(File(iconPath).readAsBytes().then(ByteData.sublistView));
+            await icons.load();
+          }
+        });
+      }
+      const longTitle = '少女终末旅行：在漫长冬夜寻找废墟都市中的微光与希望特别纪念篇';
+      const secondTitle = '少女终末旅行 · 特别纪念篇';
+      final (harness, ctrl) = (await tester.runAsync(() async {
+        final harness = await DetailTestHarness.create();
+        await _seedRichWork(harness, title: longTitle);
+        final ctrl = harness.createController(
+          const WorkId.trusted('w_ui_1'),
+          platform: platform,
+        );
+        await ctrl.load();
+        return (harness, ctrl);
+      }))!;
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('portrait_detail_capture'),
+          child: wrapDetailTestApp(
+            materialHost: true,
+            dark: dark,
+            dependencies: harness.buildDependencies(platform: platform),
+            child: Material(
+              type: MaterialType.transparency,
+              child: WorkDetailPage(
+                workId: const WorkId.trusted('w_ui_1'),
+                controllerOverride: ctrl,
+                imageLoaderOverride: createStubImageLoader(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final play = find.byKey(const Key('detail_primary_play_button'));
+      final series = find.byKey(const Key('series_switcher_capsule'));
+      final playVisual = find.descendant(
+        of: play,
+        matching: find.byType(AnimatedContainer),
+      );
+      final seriesVisual = find.descendant(
+        of: series,
+        matching: find.byType(KonataGlassPanel),
+      );
+      final playDecoration =
+          tester.widget<AnimatedContainer>(playVisual).decoration!
+              as BoxDecoration;
+      expect(
+        playDecoration.borderRadius,
+        tester.widget<KonataGlassPanel>(seriesVisual).corners,
+      );
+      expect(
+        tester.getSize(playVisual).height,
+        closeTo(tester.getSize(seriesVisual).height, .1),
+      );
+      expect(
+        tester.getCenter(playVisual).dy,
+        closeTo(tester.getCenter(seriesVisual).dy, .1),
+      );
+      await tester.tap(find.byKey(const Key('detail_gear_menu_button')));
+      await tester.pumpAndSettle();
+      const labels = [
+        '重新抓取数据',
+        '手动编辑信息',
+        '手动精确匹配',
+        '管理系列编组',
+        '并入其他作品',
+        '编辑封面海报',
+        '编辑横版背景',
+        '编辑标题徽标',
+        '移除这部作品',
+      ];
+      Finder menuLabel(String label) => find.descendant(
+        of: find.byType(KonataPopoverOptionTile),
+        matching: find.text(label),
+      );
+      await _capturePortraitDetail(tester, 'detail-menu-$name');
+      for (final label in labels) {
+        final item = menuLabel(label);
+        await tester.ensureVisible(item);
+        await tester.pumpAndSettle();
+        expect(
+          tester.renderObject<RenderParagraph>(item).didExceedMaxLines,
+          isFalse,
+          reason: '管理操作完整显示：$label',
+        );
+        final row = find.ancestor(
+          of: item,
+          matching: find.byType(KonataPopoverOptionTile),
+        );
+        final rowBounds = tester.getRect(row);
+        final labelBounds = tester.getRect(item);
+        expect(
+          rowBounds.contains(labelBounds.topLeft) &&
+              rowBounds.contains(
+                labelBounds.bottomRight - const Offset(.01, .01),
+              ),
+          isTrue,
+        );
+        final paragraph = tester.renderObject<RenderParagraph>(item);
+        for (var i = 0; i < label.length; i++) {
+          expect(
+            paragraph.getBoxesForSelection(
+              TextSelection(baseOffset: i, extentOffset: i + 1),
+            ),
+            isNotEmpty,
+          );
+        }
+        expect(item.hitTestable(), findsOneWidget);
+      }
+      final manage = menuLabel('管理系列编组');
+      await tester.ensureVisible(manage);
+      await tester.pumpAndSettle();
+      await tester.tap(manage);
+      await tester.pumpAndSettle();
+      final dialog = find.byType(SeriesManageDialog);
+      expect(dialog, findsOneWidget);
+      Finder member(String name) =>
+          find.descendant(of: dialog, matching: find.text(name));
+      final title = member(longTitle);
+      final other = member(secondTitle);
+      await _capturePortraitDetail(tester, 'series-manage-$name');
+      final paragraph = tester.renderObject<RenderParagraph>(title);
+      debugPrint(
+        '系列管理 $name 标题=${tester.getRect(title)} 省略=${paragraph.didExceedMaxLines}',
+      );
+      expect(paragraph.didExceedMaxLines, isFalse, reason: '系列作品长名不得省略');
+      for (var i = 0; i < longTitle.length; i++) {
+        expect(
+          paragraph.getBoxesForSelection(
+            TextSelection(baseOffset: i, extentOffset: i + 1),
+          ),
+          isNotEmpty,
+        );
+      }
+      expect(tester.takeException(), isNull);
+      Finder rowOf(Finder name) => find
+          .ancestor(of: name, matching: find.byType(KonataSurfaceCard))
+          .first;
+      Finder action(Finder row, String tooltip) => find.descendant(
+        of: row,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is KonataCapsuleIconButton && widget.tooltip == tooltip,
+        ),
+      );
+      final list = find.descendant(of: dialog, matching: find.byType(ListView));
+      final listController = tester.widget<ListView>(list).controller!;
+      final scrollable = find
+          .descendant(of: list, matching: find.byType(Scrollable))
+          .first;
+      final row = rowOf(title);
+      final field = find.descendant(
+        of: row,
+        matching: find.byType(EditableText),
+      );
+      await tester.ensureVisible(field);
+      await tester.pumpAndSettle();
+      await tester.enterText(field, '纪念篇');
+      await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      final titleBounds = tester.getRect(title);
+      expect(titleBounds.overlaps(tester.getRect(field)), isFalse);
+      final down = action(row, '下移');
+      await tester.ensureVisible(down);
+      await tester.pumpAndSettle();
+      expect(down.hitTestable(), findsOneWidget);
+      if (platform != KonataPlatform.windows) {
+        expect(tester.getSize(down).shortestSide, greaterThanOrEqualTo(48));
+      }
+      await tester.tap(down);
+      await tester.pumpAndSettle();
+      listController.jumpTo(0);
+      await tester.pumpAndSettle();
+      final firstCard = find
+          .descendant(of: dialog, matching: find.byType(KonataSurfaceCard))
+          .first;
+      expect(find.descendant(of: firstCard, matching: other), findsOneWidget);
+      await tester.scrollUntilVisible(title, 100, scrollable: scrollable);
+      await tester.pumpAndSettle();
+      final moved = rowOf(title);
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(of: moved, matching: find.byType(EditableText)),
+            )
+            .controller
+            .text,
+        '纪念篇',
+      );
+      final up = action(moved, '上移');
+      await tester.ensureVisible(up);
+      await tester.pumpAndSettle();
+      expect(up.hitTestable(), findsOneWidget);
+      await tester.tap(up);
+      await tester.pumpAndSettle();
+      listController.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: firstCard, matching: title), findsOneWidget);
+      final save = find.descendant(of: dialog, matching: find.text('保存系列编组'));
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      expect(save.hitTestable(), findsOneWidget);
+      await tester.tap(save);
+      for (var i = 0; i < 8; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      final saved = await tester.runAsync(
+        () => harness.repository.findWorkById('w_ui_1'),
+      );
+      expect(saved?.seriesId, 'ser_ui');
+      expect(saved?.seriesLabel, '纪念篇');
+      expect(saved?.seriesOrder, 1);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('平板竖屏无可用头图时不保留无意义原画占位', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

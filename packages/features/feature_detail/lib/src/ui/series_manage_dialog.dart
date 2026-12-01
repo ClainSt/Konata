@@ -187,9 +187,180 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
     }
   }
 
+  Widget _buildMemberCard(
+    BuildContext context,
+    _SeriesMemberRowState row,
+    int index,
+    String poster,
+  ) {
+    final p = context.palette;
+    final textScale =
+        MediaQuery.textScalerOf(context).scale(KonataTheme.fontSizeBody) /
+        KonataTheme.fontSizeBody;
+    final buttonExtent = KonataAdaptiveTokens.isAndroid
+        ? KonataAdaptiveTokens.touchTarget
+        : 30.0;
+    final buttonCount = _members.length > 1 ? 3 : 2;
+    final buttonWidth = buttonExtent * buttonCount + 4 * (buttonCount - 1);
+    final labelWidth = (KonataTheme.fontSizeBody * 4 * textScale + 24).clamp(
+      132.0,
+      220.0,
+    );
+    final controlsWidth = labelWidth + 8 + buttonWidth;
+    final title = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ClipRRect(
+          borderRadius: KonataTheme.borderRadiusChip,
+          child: SizedBox(
+            width: 32,
+            height: 46,
+            child: poster.isNotEmpty
+                ? DetailManagedImage(
+                    poster,
+                    loader: widget.imageLoader,
+                    owner: row.work.id,
+                    artwork: ManagedArtwork.poster,
+                    decodeWidth: 160,
+                  )
+                : DecoratedBox(decoration: BoxDecoration(color: p.softFill)),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                row.work.title,
+                style: KonataTheme.cardTitleStyle(
+                  p,
+                  fontSize: KonataTheme.fontSizeBodySm,
+                ),
+              ),
+              if (row.work.year != null)
+                Text(
+                  '${row.work.year}',
+                  style: KonataTheme.captionStyle(
+                    p,
+                  ).copyWith(color: p.textMuted),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final label = KonataSoftTextField(
+      controller: row.labelCtrl,
+      dense: true,
+      hintText: '展示标签',
+    );
+    final buttons = Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      children: [
+        KonataCapsuleIconButton(
+          icon: Icons.keyboard_arrow_up_rounded,
+          tooltip: '上移',
+          color: p.textSecondary,
+          size: 18,
+          fixedSize: buttonExtent,
+          onTap: index > 0 && !_saving ? () => _moveMember(index, -1) : null,
+        ),
+        KonataCapsuleIconButton(
+          icon: Icons.keyboard_arrow_down_rounded,
+          tooltip: '下移',
+          color: p.textSecondary,
+          size: 18,
+          fixedSize: buttonExtent,
+          onTap: index < _members.length - 1 && !_saving
+              ? () => _moveMember(index, 1)
+              : null,
+        ),
+        if (_members.length > 1)
+          KonataCapsuleIconButton(
+            icon: Icons.close_rounded,
+            tooltip: '移出系列',
+            color: p.danger,
+            size: 17,
+            fixedSize: buttonExtent,
+            onTap: _saving ? null : () => _removeMemberAt(index),
+          ),
+      ],
+    );
+    return KonataSurfaceCard(
+      key: ValueKey(row.work.id),
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              // 按净宽和字号保留标题、标签及按钮空间；不足时将操作移至独立行。
+              final controls = constraints.maxWidth >= controlsWidth
+                  ? Row(
+                      children: [
+                        Expanded(child: label),
+                        const SizedBox(width: 8),
+                        buttons,
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        label,
+                        const SizedBox(height: 6),
+                        Align(alignment: Alignment.centerRight, child: buttons),
+                      ],
+                    );
+              if (constraints.maxWidth >=
+                  controlsWidth + 54 + 180 * textScale) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(child: title),
+                    const SizedBox(width: 12),
+                    SizedBox(width: controlsWidth, child: controls),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [title, const SizedBox(height: 8), controls],
+              );
+            },
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final preset in _presets)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _saving
+                      ? null
+                      : () => setState(() {
+                          row.labelCtrl.text = preset;
+                        }),
+                  child: KonataSpecBadge(
+                    label: preset,
+                    highlighted: row.labelCtrl.text.trim() == preset,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final textScale =
+        MediaQuery.textScalerOf(context).scale(KonataTheme.fontSizeBody) /
+        KonataTheme.fontSizeBody;
     final existingIds = _members.map((e) => e.work.id).toSet();
     final q = _searchQuery.trim().toLowerCase();
     final addCandidates = _allWorks
@@ -204,7 +375,7 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
 
     return KonataGlassDialog(
       width: 680,
-      maxHeight: 620,
+      maxHeight: 620 * textScale.clamp(1.0, 2.0),
       title: '管理系列与季度编组',
       onClose: _saving ? null : () => Navigator.of(context).pop(false),
       actions: [
@@ -244,128 +415,17 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
               builder: (_, ctrl) => ListView.separated(
                 controller: ctrl,
                 itemCount: _members.length,
+                findItemIndexCallback: (key) {
+                  final index = _members.indexWhere(
+                    (row) => ValueKey(row.work.id) == key,
+                  );
+                  return index < 0 ? null : index;
+                },
                 separatorBuilder: (_, _) => const SizedBox(height: 8),
                 itemBuilder: (_, index) {
                   final row = _members[index];
                   final poster = row.work.posterPath?.trim() ?? '';
-                  return KonataSurfaceCard(
-                    padding: const EdgeInsets.all(10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            ClipRRect(
-                              borderRadius: KonataTheme.borderRadiusChip,
-                              child: SizedBox(
-                                width: 32,
-                                height: 46,
-                                child: poster.isNotEmpty
-                                    ? DetailManagedImage(
-                                        poster,
-                                        loader: widget.imageLoader,
-                                        owner: row.work.id,
-                                        artwork: ManagedArtwork.poster,
-                                        decodeWidth: 160,
-                                      )
-                                    : DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          color: p.softFill,
-                                        ),
-                                      ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    row.work.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: KonataTheme.cardTitleStyle(
-                                      p,
-                                      fontSize: KonataTheme.fontSizeBodySm,
-                                    ),
-                                  ),
-                                  if (row.work.year != null)
-                                    Text(
-                                      '${row.work.year}',
-                                      style: KonataTheme.captionStyle(
-                                        p,
-                                      ).copyWith(color: p.textMuted),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            SizedBox(
-                              width: 132,
-                              child: KonataSoftTextField(
-                                controller: row.labelCtrl,
-                                dense: true,
-                                hintText: '展示标签',
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            KonataCapsuleIconButton(
-                              icon: Icons.keyboard_arrow_up_rounded,
-                              tooltip: '上移',
-                              color: p.textSecondary,
-                              size: 18,
-                              padding: const EdgeInsets.all(6),
-                              onTap: index > 0 && !_saving
-                                  ? () => _moveMember(index, -1)
-                                  : null,
-                            ),
-                            KonataCapsuleIconButton(
-                              icon: Icons.keyboard_arrow_down_rounded,
-                              tooltip: '下移',
-                              color: p.textSecondary,
-                              size: 18,
-                              padding: const EdgeInsets.all(6),
-                              onTap: index < _members.length - 1 && !_saving
-                                  ? () => _moveMember(index, 1)
-                                  : null,
-                            ),
-                            if (_members.length > 1)
-                              KonataCapsuleIconButton(
-                                icon: Icons.close_rounded,
-                                tooltip: '移出系列',
-                                color: p.danger,
-                                size: 17,
-                                padding: const EdgeInsets.all(6),
-                                onTap: _saving
-                                    ? null
-                                    : () => _removeMemberAt(index),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            for (final preset in _presets)
-                              GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: _saving
-                                    ? null
-                                    : () => setState(() {
-                                        row.labelCtrl.text = preset;
-                                      }),
-                                child: KonataSpecBadge(
-                                  label: preset,
-                                  highlighted:
-                                      row.labelCtrl.text.trim() == preset,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  );
+                  return _buildMemberCard(context, row, index, poster);
                 },
               ),
             ),

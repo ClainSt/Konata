@@ -254,6 +254,7 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
     );
     return KonataSystemBars(
       statusSurface: KonataTheme.cinemaObsidian,
+      statusTreatment: KonataStatusBarTreatment.artworkScrim,
       navigationSurface: KonataTheme.cinemaObsidian,
       child: stage,
     );
@@ -536,6 +537,7 @@ class DetailPortraitStageLayout extends StatelessWidget {
       statusSurface: displayPreferences.showMainHeroBackdrop
           ? KonataTheme.cinemaObsidian
           : dissolveColor,
+      statusTreatment: KonataStatusBarTreatment.artworkScrim,
       navigationSurface: dissolveColor,
       child: stage,
     );

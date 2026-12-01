@@ -3,6 +3,18 @@ import 'package:flutter/widgets.dart';
 
 import '../tokens/konata_adaptive_tokens.dart';
 
+/// 状态栏底色由页面的实际背景决定，而非系统主题。
+enum KonataStatusBarTreatment {
+  /// 安全区需要独立纯色底面。
+  solid,
+
+  /// 页面已绘制连续且具有可靠对比度的背景。
+  continuous,
+
+  /// 不确定亮度的原画上保留渐隐的前景保护层。
+  artworkScrim,
+}
+
 /// Android 系统栏前景跟随页面实际安全区底色，不依赖系统主题或播放器全屏状态。
 class KonataSystemBars extends StatelessWidget {
   const KonataSystemBars({
@@ -11,6 +23,7 @@ class KonataSystemBars extends StatelessWidget {
     required this.navigationSurface,
     required this.child,
     this.paintSafeArea = true,
+    this.statusTreatment = KonataStatusBarTreatment.solid,
   });
 
   /// 状态栏下方的实色对比基准。
@@ -21,6 +34,9 @@ class KonataSystemBars extends StatelessWidget {
 
   /// 全屏页面绘制安全区底色；宿主兜底标注不覆盖路由自己的画面。
   final bool paintSafeArea;
+
+  /// 顶部背景处理；不改变内容安全区及底部导航栏。
+  final KonataStatusBarTreatment statusTreatment;
 
   final Widget child;
 
@@ -39,7 +55,8 @@ class KonataSystemBars extends StatelessWidget {
             fit: StackFit.passthrough,
             children: [
               child,
-              if (padding.top > 0)
+              if (padding.top > 0 &&
+                  statusTreatment == KonataStatusBarTreatment.solid)
                 Positioned(
                   left: 0,
                   right: 0,
@@ -52,6 +69,9 @@ class KonataSystemBars extends StatelessWidget {
                     ),
                   ),
                 ),
+              if (padding.top > 0 &&
+                  statusTreatment == KonataStatusBarTreatment.artworkScrim)
+                _ArtworkStatusScrim(inset: padding.top, foreground: status),
               if (padding.bottom > 0)
                 Positioned(
                   left: 0,
@@ -82,6 +102,41 @@ class KonataSystemBars extends StatelessWidget {
         systemNavigationBarContrastEnforced: paintSafeArea ? false : null,
       ),
       child: content,
+    );
+  }
+}
+
+/// 安全区内维持最坏背景的前景对比度，边缘渐隐以保留原画连续性。
+class _ArtworkStatusScrim extends StatelessWidget {
+  const _ArtworkStatusScrim({required this.inset, required this.foreground});
+
+  final double inset;
+  final Brightness foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = foreground == Brightness.light
+        ? const Color(0xFF000000).withValues(alpha: 0.62)
+        : const Color(0xFFFFFFFF).withValues(alpha: 0.52);
+    final height = inset + inset.clamp(0.0, 24.0);
+    return Positioned(
+      left: 0,
+      right: 0,
+      top: 0,
+      height: height,
+      child: IgnorePointer(
+        child: DecoratedBox(
+          key: const ValueKey('konata_status_bar_scrim'),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [color, color, color.withValues(alpha: 0)],
+              stops: [0, inset / height, 1],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

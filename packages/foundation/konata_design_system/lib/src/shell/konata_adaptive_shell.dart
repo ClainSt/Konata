@@ -145,6 +145,7 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
           : KonataTheme.themePreviewLightCanvas;
       return KonataSystemBars(
         statusSurface: canvasColor,
+        statusTreatment: KonataStatusBarTreatment.continuous,
         navigationSurface: canvasColor,
         child: CallbackShortcuts(
           bindings: shortcuts,

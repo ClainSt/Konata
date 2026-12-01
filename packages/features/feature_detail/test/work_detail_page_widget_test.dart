@@ -1,6 +1,7 @@
 import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_detail/feature_detail.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -1489,10 +1490,14 @@ void main() {
     testWidgets(
       'Android 手机竖屏展示 portraitBackdropRef 溶底、横向选集卡与底部系列抽屉，空时回退海报绝不强裁 16:9 横图',
       (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
         tester.view.physicalSize = const Size(390, 844);
         tester.view.devicePixelRatio = 1.0;
+        tester.view.padding = const FakeViewPadding(top: 24, bottom: 20);
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPadding);
 
         await tester.pumpWidget(
           wrapDetailTestApp(
@@ -1515,6 +1520,15 @@ void main() {
         );
         expect(bars.statusSurface, KonataTheme.cinemaObsidian);
         expect(bars.paintSafeArea, isTrue);
+        expect(bars.statusTreatment, KonataStatusBarTreatment.artworkScrim);
+        expect(
+          find.byKey(const ValueKey('konata_status_bar_scrim')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('konata_status_bar_surface')),
+          findsNothing,
+        );
         expect(
           find.byKey(const ValueKey<String>('detail_portrait_hero_artwork')),
           findsOneWidget,

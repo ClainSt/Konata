@@ -21,6 +21,7 @@ class KonataGlassSideSheet extends StatefulWidget {
     required this.child,
     this.width = 420,
     this.bottomInset = 16.0,
+    this.fillSafeHeight = false,
     this.prioritizeBodyOnKeyboard = false,
   });
 
@@ -41,6 +42,9 @@ class KonataGlassSideSheet extends StatefulWidget {
 
   /// 距容器底部的安全避让间距。
   final double bottomInset;
+
+  /// 使用安全区内的全部高度，键盘出现时仍避让尚未消费的键盘区域。
+  final bool fillSafeHeight;
 
   /// 极矮键盘视口优先保留输入和完整结果；键盘收起后恢复原头部。
   final bool prioritizeBodyOnKeyboard;
@@ -208,9 +212,11 @@ class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
           ),
         ),
         Positioned(
-          top: topInset,
+          top: widget.fillSafeHeight ? safe.top : topInset,
           right: rightInset,
-          bottom: bottomInset,
+          bottom: widget.fillSafeHeight
+              ? keyboardOverlap + safe.bottom
+              : bottomInset,
           width: effectiveWidth,
           child: ValueListenableBuilder<double>(
             valueListenable: _dragDx,

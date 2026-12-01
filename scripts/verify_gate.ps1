@@ -62,7 +62,10 @@ try {
         if ($scanContrastAudit -and $coldFilmstripAudit) { throw '扫图定向验收模式互斥' }
         $multitrackAudit = $env:KONATA_MULTITRACK_AUDIT -eq 'true'
         $pipDismissAudit = $env:KONATA_PIP_DISMISS_AUDIT -eq 'true'
-        $realLifecycleAudit = $env:KONATA_REAL_WEBDAV_LIFECYCLE -eq 'true'
+        $realAudioAudit = $env:KONATA_REAL_WEBDAV_AUDIO_LIFECYCLE -eq 'true'
+        $realVideoAudit = $env:KONATA_REAL_WEBDAV_LIFECYCLE -eq 'true'
+        if ($realAudioAudit -and $realVideoAudit) { throw '真实远程音频与视频生命周期模式互斥' }
+        $realLifecycleAudit = $realVideoAudit -or $realAudioAudit
         $realWebdavAudit = $env:KONATA_REAL_WEBDAV_FUNCTION -eq 'true' -or $realLifecycleAudit
         if ($realLifecycleAudit -and $env:KONATA_REAL_WEBDAV_FUNCTION -eq 'true') { throw '真实远程功能与生命周期模式互斥' }
         if (@($storageAudit, $detailAudit, $multitrackAudit, $notificationArtworkAudit, $pipDismissAudit, $realWebdavAudit).Where({ $_ }).Count -gt 1) {
@@ -163,7 +166,9 @@ try {
                 $deviceDav = [UriBuilder]::new($realDavUri)
                 $deviceDav.Port = $realDavPort
                 $arguments += @("--dart-define=KONATA_REAL_WEBDAV=$($deviceDav.Uri.AbsoluteUri)", "--dart-define=KONATA_REAL_WEBDAV_SCAN_ROOT=$env:KONATA_REAL_WEBDAV_SCAN_ROOT")
-                if ($realLifecycleAudit) {
+                if ($realAudioAudit) {
+                    $arguments += '--dart-define=KONATA_REAL_WEBDAV_AUDIO_LIFECYCLE=true'
+                } elseif ($realVideoAudit) {
                     $arguments += '--dart-define=KONATA_REAL_WEBDAV_LIFECYCLE=true'
                 } else {
                     $arguments += @('--dart-define=KONATA_REAL_WEBDAV_FUNCTION=true', '--dart-define=KONATA_REAL_ROUNDS=1', '--dart-define=KONATA_REAL_ASSETS=true')
@@ -273,13 +278,17 @@ try {
         exit 0
     }
     if ($Mode -eq 'Playback') {
-        if ($env:KONATA_REAL_WEBDAV_LIFECYCLE -eq 'true') {
+        $realAudioAudit = $env:KONATA_REAL_WEBDAV_AUDIO_LIFECYCLE -eq 'true'
+        $realVideoAudit = $env:KONATA_REAL_WEBDAV_LIFECYCLE -eq 'true'
+        if ($realAudioAudit -and $realVideoAudit) { throw '真实远程音频与视频生命周期模式互斥' }
+        if ($realAudioAudit -or $realVideoAudit) {
             if ($env:KONATA_REAL_WEBDAV_FUNCTION -eq 'true' -or $env:KONATA_DETAIL_AUDIT -eq 'true' -or $env:KONATA_MULTITRACK_AUDIT -eq 'true' -or ![string]::IsNullOrWhiteSpace($env:KONATA_LOCAL_LIFECYCLE_ROOT)) { throw '真实远程生命周期与其他播放模式互斥' }
             $uri = $null
             if (![Uri]::TryCreate($env:KONATA_REAL_WEBDAV, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne 'http' -or $uri.Host -ne '127.0.0.1' -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or [string]::IsNullOrWhiteSpace($env:KONATA_REAL_WEBDAV_SCAN_ROOT)) { throw '真实远程生命周期缺少回环媒体源或作品目录' }
             Push-Location (Join-Path $root 'apps/konata')
             try {
-                Invoke-Checked 'flutter' @('test', 'integration_test/windows_real_local_lifecycle_test.dart', '-d', 'windows', '--dart-define=KONATA_REAL_WEBDAV_LIFECYCLE=true', "--dart-define=KONATA_REAL_WEBDAV=$env:KONATA_REAL_WEBDAV", "--dart-define=KONATA_REAL_WEBDAV_SCAN_ROOT=$env:KONATA_REAL_WEBDAV_SCAN_ROOT")
+                $lifecycleDefine = if ($realAudioAudit) { '--dart-define=KONATA_REAL_WEBDAV_AUDIO_LIFECYCLE=true' } else { '--dart-define=KONATA_REAL_WEBDAV_LIFECYCLE=true' }
+                Invoke-Checked 'flutter' @('test', 'integration_test/windows_real_local_lifecycle_test.dart', '-d', 'windows', $lifecycleDefine, "--dart-define=KONATA_REAL_WEBDAV=$env:KONATA_REAL_WEBDAV", "--dart-define=KONATA_REAL_WEBDAV_SCAN_ROOT=$env:KONATA_REAL_WEBDAV_SCAN_ROOT")
             } finally {
                 Pop-Location
             }

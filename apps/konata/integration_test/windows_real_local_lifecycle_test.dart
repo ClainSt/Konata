@@ -19,6 +19,8 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:window_manager/window_manager.dart' as wm;
 
+import 'support/real_webdav_audio_lifecycle.dart';
+
 Map<String, (int, DateTime)> _sourceStats(Directory source) {
   final result = <String, (int, DateTime)>{};
   for (final entry in source.listSync(recursive: true, followLinks: false)) {
@@ -34,7 +36,12 @@ void main() {
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   testWidgets('真实视频连续跨会话续播与资源释放', (tester) async {
-    const remote = bool.fromEnvironment('KONATA_REAL_WEBDAV_LIFECYCLE');
+    const videoRemote = bool.fromEnvironment('KONATA_REAL_WEBDAV_LIFECYCLE');
+    const audioOnly = bool.fromEnvironment(
+      'KONATA_REAL_WEBDAV_AUDIO_LIFECYCLE',
+    );
+    const remote = videoRemote || audioOnly;
+    expect(videoRemote && audioOnly, isFalse);
     const dav = String.fromEnvironment('KONATA_REAL_WEBDAV');
     const scanRoot = String.fromEnvironment('KONATA_REAL_WEBDAV_SCAN_ROOT');
     const sourcePath = String.fromEnvironment('KONATA_LOCAL_LIFECYCLE_ROOT');
@@ -142,7 +149,11 @@ void main() {
       try {
         scan = await const DirectoryScanner().scan(
           gateway,
-          scanRoots: remote ? [scanRoot] : const [],
+          scanRoots: audioOnly
+              ? ['$scanRoot/CDs']
+              : remote
+              ? [scanRoot]
+              : const [],
           enableSnapshotReuse: false,
           enableCheckpointResume: false,
         );
@@ -150,6 +161,23 @@ void main() {
         await gateway.close();
       }
       expect(scan.cancelled, isFalse);
+      if (audioOnly) {
+        binding.reportData = await verifyRealWebdavAudioLifecycle(
+          tester: tester,
+          bootstrap: bootstrap,
+          source: sourceRecord,
+          files: scan.files,
+          platform: platform,
+          hostApp: KonataBootstrapApp(
+            bootstrap: bootstrap,
+            platformLabel: platform.name,
+            windowHost: windows
+                ? WindowsWindowHost(materialController: material!)
+                : null,
+          ),
+        );
+        return;
+      }
       final candidates =
           scan.files
               .where((f) => f.assetKind == AssetKind.video && f.fileSize > 0)

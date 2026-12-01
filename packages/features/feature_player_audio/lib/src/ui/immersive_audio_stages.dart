@@ -326,89 +326,90 @@ class PortraitPhoneAudioStage extends StatelessWidget {
   }
 }
 
-/// 三端共用播放信息区，随曲目低频更新，始终位于进度轨道之前。
+/// 竖屏播控信息与进度轨道共用宽度，长曲名保持单行并提供完整标题提示。
 class AudioTrackHeading extends StatelessWidget {
-  const AudioTrackHeading({
-    super.key,
-    required this.snapshot,
-    required this.compact,
-  });
+  const AudioTrackHeading({super.key, required this.snapshot});
 
   final AudioPlaybackSnapshot snapshot;
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final current = snapshot.currentItem;
-    final byline = [
-      if (current?.artist.trim().isNotEmpty == true) current!.artist,
-      if (current?.album.trim().isNotEmpty == true) current!.album,
-    ].join(' · ');
-    return Column(
+    final title = snapshot.currentItem?.title ?? '未选择音轨';
+    final spec = snapshot.formattedAudioSpec;
+    final theme = Theme.of(context);
+    return LayoutBuilder(
       key: const ValueKey('audio_track_heading'),
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final title = Text(
-              current?.title ?? '未选择音轨',
-              key: const ValueKey('audio_track_heading_title'),
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: .96),
-                fontSize: compact ? 19.5 : 18,
-                fontWeight: FontWeight.w700,
-                height: 1.2,
-              ),
-            );
-            if (snapshot.formattedAudioSpec.isEmpty) return title;
-            final badge = KonataSpecBadge(
-              key: ValueKey(
-                compact ? 'audio_portrait_format_badge' : 'audio_format_badge',
-              ),
-              label: snapshot.formattedAudioSpec,
-              highlighted: snapshot.audiophilePlan.safetyLimiterEngaged,
-              darkOverlay: true,
-            );
-            final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-            if (constraints.maxWidth < 200 * scale) {
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [title, const SizedBox(height: 4), badge],
-              );
-            }
-            return Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(child: title),
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: constraints.maxWidth * .6,
-                  ),
-                  child: badge,
+      builder: (context, constraints) => Row(
+        children: [
+          Expanded(
+            child: Theme(
+              data: theme.copyWith(
+                tooltipTheme: theme.tooltipTheme.copyWith(
+                  preferBelow: false,
+                  triggerMode: TooltipTriggerMode.longPress,
+                  margin: const EdgeInsets.symmetric(horizontal: 12),
                 ),
-              ],
-            );
-          },
-        ),
-        if (byline.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Text(
-            byline,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: .66),
-              fontSize: 13,
+              ),
+              child: KonataTooltip(
+                message: title,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                constraints: const BoxConstraints(maxWidth: 420),
+                textStyle: theme.textTheme.bodyMedium?.copyWith(
+                  color: KonataTheme.tooltipTextColor(context.palette),
+                  fontSize: KonataTheme.fontSizeCaption,
+                  fontWeight: FontWeight.w500,
+                  height: 1.35,
+                ),
+                decoration: BoxDecoration(
+                  color: KonataTheme.tooltipSurface(context.palette),
+                  borderRadius: KonataTheme.borderRadiusSm,
+                  border: Border.all(
+                    color: KonataTheme.tooltipBorder(context.palette),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: KonataTheme.tooltipShadow(context.palette),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Text(
+                  title,
+                  key: const ValueKey('audio_track_heading_title'),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: .96),
+                    fontSize: 19.5,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                  ),
+                ),
+              ),
             ),
           ),
+          if (spec.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth * .55),
+              child: KonataTooltip(
+                message: spec,
+                child: KonataSpecBadge(
+                  key: const ValueKey('audio_portrait_format_badge'),
+                  label: spec,
+                  highlighted: snapshot.audiophilePlan.safetyLimiterEngaged,
+                  darkOverlay: true,
+                ),
+              ),
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }

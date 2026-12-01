@@ -1518,6 +1518,189 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     });
   }
 
+  for (final scenario in [
+    (
+      label: 'phone-390-1x',
+      size: const Size(390, 780),
+      scale: 1.0,
+      platform: KonataPlatform.androidPhone,
+    ),
+    (
+      label: 'phone-320-2x',
+      size: const Size(320, 700),
+      scale: 2.0,
+      platform: KonataPlatform.androidPhone,
+    ),
+    (
+      label: 'tablet-813-2x',
+      size: const Size(813, 1219),
+      scale: 2.0,
+      platform: KonataPlatform.androidTablet,
+    ),
+    (
+      label: 'windows-580-2x',
+      size: const Size(580, 700),
+      scale: 2.0,
+      platform: KonataPlatform.windows,
+    ),
+  ]) {
+    testWidgets('竖屏长曲名同排与全名提示：${scenario.label}', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scenario.scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      if (Platform.environment['KONATA_AUDIO_CAPTURE'] != null) {
+        await tester.runAsync(() async {
+          final font = FontLoader('KonataNotoCJK')
+            ..addFont(
+              File(
+                '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
+              ).readAsBytes().then(ByteData.sublistView),
+            );
+          await font.load();
+          final iconPath = Platform.environment['KONATA_DETAIL_CAPTURE_ICONS'];
+          if (iconPath != null) {
+            final icons = FontLoader(
+              'MaterialIcons',
+            )..addFont(File(iconPath).readAsBytes().then(ByteData.sublistView));
+            await icons.load();
+          }
+        });
+      }
+      await tester.binding.setSurfaceSize(scenario.size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final h = createHarness();
+      addTearDown(() async {
+        h.controller.dispose();
+        await h.db.close();
+      });
+      await h.controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [
+          makeTestCdVariant(
+            id: 'v1',
+            relativePath:
+                'CD/专辑目录/01. Watch Me (Long Version for the Special Anniversary Concert).flac',
+          ),
+        ],
+        sources: [makeTestSource()],
+      );
+      final mpv = h.clients.single;
+      mpv.emitEvent(
+        const MpvPropertyChangeEvent(
+          name: 'audio-codec-name',
+          replyUserdata: 14,
+          format: MpvFormat.string,
+          stringValue: 'flac',
+        ),
+      );
+      mpv.emitEvent(
+        const MpvPropertyChangeEvent(
+          name: 'audio-params/samplerate',
+          replyUserdata: 12,
+          format: MpvFormat.int64,
+          intValue: 96000,
+        ),
+      );
+      mpv.emitEvent(
+        const MpvPropertyChangeEvent(
+          name: 'audio-params/format',
+          replyUserdata: 13,
+          format: MpvFormat.string,
+          stringValue: 's24',
+        ),
+      );
+      mpv.emitDuration(240.0);
+      mpv.emitTimePos(65.0);
+      await tester.pump();
+      final current = h.controller.snapshot.currentItem!;
+      final loadCount = mpv.commands.where((c) => c.first == 'loadfile').length;
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('audio_capture'),
+          child: _wrapWithApp(
+            ImmersiveAudioPage(
+              controller: h.controller,
+              paletteCache: ArtworkPaletteCache(),
+              alignmentCache: SmartCoverAlignmentCache(),
+              platform: scenario.platform,
+              lyricsViewportBuilder: (_, viewport) => const SizedBox.expand(),
+              onMinimizeToMiniBar: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      final title = find.byKey(const ValueKey('audio_track_heading_title'));
+      final format = find.byKey(const ValueKey('audio_portrait_format_badge'));
+      final track = find.byKey(const ValueKey('audio_leaf_scrubber_track'));
+      final play = find.byKey(
+        const ValueKey('audio_portrait_play_pause_button'),
+      );
+      final queue = find.byKey(const ValueKey('audio_portrait_queue_button'));
+      final titleRect = tester.getRect(title);
+      final formatRect = tester.getRect(format);
+      final trackRect = tester.getRect(track);
+      debugPrint(
+        '${scenario.label} 曲名=$titleRect 格式=$formatRect 进度=$trackRect 播放=${tester.getRect(play)}',
+      );
+      await _captureAudioStage(tester, scenario.label);
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey('salt_smoke_playback_capsule')),
+        findsNothing,
+      );
+      final renderedTitle = tester.widget<Text>(title);
+      expect(renderedTitle.maxLines, 1);
+      expect(renderedTitle.overflow, TextOverflow.ellipsis);
+      expect(renderedTitle.data, current.title);
+      expect(titleRect.left, closeTo(trackRect.left, 2));
+      expect(formatRect.right, closeTo(trackRect.right, 2));
+      expect(titleRect.right, lessThanOrEqualTo(formatRect.left));
+      expect((titleRect.center.dy - formatRect.center.dy).abs(), lessThan(1));
+      expect(titleRect.bottom, lessThanOrEqualTo(trackRect.top));
+      expect(formatRect.bottom, lessThanOrEqualTo(trackRect.top));
+      expect(find.text('专辑目录'), findsNothing);
+      expect(play.hitTestable(), findsOneWidget);
+      expect(queue.hitTestable(), findsOneWidget);
+      if (scenario.platform == KonataPlatform.androidTablet) {
+        expect(tester.getSize(play).width, greaterThan(60));
+        expect(tester.getSize(queue).width, greaterThanOrEqualTo(56));
+      }
+      if (scenario.platform == KonataPlatform.windows) {
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(titleRect.center);
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text(current.title), findsNWidgets(2));
+        final tip = find.text(current.title).last;
+        final tipRect = tester.getRect(tip);
+        expect(tipRect.bottom, lessThanOrEqualTo(titleRect.top));
+        expect(tipRect.left, greaterThanOrEqualTo(12));
+        expect(tipRect.right, lessThanOrEqualTo(scenario.size.width - 12));
+        await _captureAudioStage(tester, '${scenario.label}-full-title');
+        await mouse.removePointer();
+      } else {
+        await tester.longPress(title);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text(current.title), findsNWidgets(2));
+        final tip = find.text(current.title).last;
+        final tipRect = tester.getRect(tip);
+        expect(tipRect.bottom, lessThanOrEqualTo(titleRect.top));
+        expect(tipRect.left, greaterThanOrEqualTo(12));
+        expect(tipRect.right, lessThanOrEqualTo(scenario.size.width - 12));
+        await _captureAudioStage(tester, '${scenario.label}-full-title');
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(h.controller.snapshot.currentItem?.itemId, current.itemId);
+      expect(h.clients.single, same(mpv));
+      expect(h.controller.currentTrackPositionSeconds, closeTo(65, .1));
+      expect(
+        mpv.commands.where((c) => c.first == 'loadfile').length,
+        loadCount,
+      );
+    });
+  }
+
   testWidgets('Salt 级舞台在浅色系统主题下保持恒定深邃暗底、纯白发光排版、无白边倒影与烟熏顶边胶囊', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1846,9 +2029,7 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
       tester.getRect(find.byKey(const ValueKey('audio_track_heading'))).bottom,
       lessThanOrEqualTo(
         tester
-            .getRect(
-              find.byKey(const ValueKey('salt_portrait_bottom_controls')),
-            )
+            .getRect(find.byKey(const ValueKey('audio_leaf_scrubber_track')))
             .top,
       ),
     );

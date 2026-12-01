@@ -368,24 +368,6 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                                           widget.lyricsViewportBuilder,
                                     ),
                             ),
-                            if (isVertical)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  24,
-                                  4,
-                                  24,
-                                  6,
-                                ),
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 720,
-                                  ),
-                                  child: AudioTrackHeading(
-                                    snapshot: snap,
-                                    compact: true,
-                                  ),
-                                ),
-                              ),
                             // 底部区：宽屏为超轻烟熏玻璃隐形胶囊，手机竖屏为纯白通透播控区。
                             isVertical
                                 ? _buildPortraitBottomControls(
@@ -757,10 +739,12 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
         18,
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
+        constraints: BoxConstraints(maxWidth: isTabletPortrait ? 640 : 520),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            AudioTrackHeading(snapshot: snap),
+            const SizedBox(height: 6),
             AudioLeafDurationScrubber(
               positionListenable: widget.controller.positionListenable,
               durationListenable: widget.controller.durationListenable,
@@ -779,16 +763,16 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                   ),
                   onTap: widget.controller.cycleLoopMode,
                   showHoverBackground: false,
-                  size: 21,
-                  fixedSize: 44.0,
+                  size: isTabletPortrait ? 25 : 21,
+                  fixedSize: isTabletPortrait ? 56 : 44,
                 ),
                 KonataCapsuleIconButton(
                   icon: Icons.skip_previous_rounded,
                   tooltip: '上一曲',
                   color: Colors.white.withValues(alpha: 0.94),
                   onTap: () => unawaited(widget.controller.previous()),
-                  size: 30,
-                  fixedSize: 48.0,
+                  size: isTabletPortrait ? 36 : 30,
+                  fixedSize: isTabletPortrait ? 60 : 48,
                 ),
                 ValueListenableBuilder<bool>(
                   valueListenable: widget.controller.playingListenable,
@@ -800,8 +784,8 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                           : Icons.play_arrow_rounded,
                       tooltip: isPlaying ? '暂停' : '继续播放',
                       color: Colors.white,
-                      fixedSize: 60,
-                      size: 34,
+                      fixedSize: isTabletPortrait ? 72 : 60,
+                      size: isTabletPortrait ? 42 : 34,
                       showHoverBackground: false,
                       onTap: () =>
                           unawaited(widget.controller.togglePlayPause()),
@@ -813,8 +797,8 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                   tooltip: '下一曲',
                   color: Colors.white.withValues(alpha: 0.94),
                   onTap: () => unawaited(widget.controller.next(manual: true)),
-                  size: 30,
-                  fixedSize: 48.0,
+                  size: isTabletPortrait ? 36 : 30,
+                  fixedSize: isTabletPortrait ? 60 : 48,
                 ),
                 KonataCapsuleIconButton(
                   key: const ValueKey('audio_portrait_queue_button'),
@@ -827,8 +811,8 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                   color: Colors.white.withValues(alpha: 0.84),
                   onTap: _handleToggleQueue,
                   showHoverBackground: false,
-                  size: 21,
-                  fixedSize: 44.0,
+                  size: isTabletPortrait ? 25 : 21,
+                  fixedSize: isTabletPortrait ? 56 : 44,
                 ),
               ],
             ),

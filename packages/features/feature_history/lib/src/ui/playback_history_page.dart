@@ -105,7 +105,6 @@ class _PlaybackHistoryPageState extends ConsumerState<PlaybackHistoryPage> {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        final p = context.palette;
         final dayGroups = controller.dayGroups;
         final hasAny = dayGroups.isNotEmpty;
 
@@ -204,9 +203,6 @@ class _PlaybackHistoryPageState extends ConsumerState<PlaybackHistoryPage> {
               child: dayGroups.isEmpty
                   ? _EmptyHistoryView(
                       hasAnyRecords: controller.hasAnyRecords,
-                      palette: p,
-                      horizontalPad: horizontalPad,
-                      bottomPad: listBottomPad,
                       onResetFilters: () {
                         controller.setFilter(
                           controller.filter == HistoryMediaFilter.audio
@@ -351,73 +347,30 @@ class _HistorySelectionToolbar extends StatelessWidget {
 class _EmptyHistoryView extends StatelessWidget {
   const _EmptyHistoryView({
     required this.hasAnyRecords,
-    required this.palette,
-    required this.horizontalPad,
-    required this.bottomPad,
     required this.onResetFilters,
   });
 
   final bool hasAnyRecords;
-  final KonataPalette palette;
-  final double horizontalPad;
-  final double bottomPad;
   final VoidCallback onResetFilters;
 
   @override
   Widget build(BuildContext context) {
-    final p = palette;
-    return Center(
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          horizontalPad,
-          24,
-          horizontalPad,
-          bottomPad,
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(
-                hasAnyRecords
-                    ? Icons.search_off_rounded
-                    : Icons.history_toggle_off_rounded,
-                size: 52,
-                color: p.textMuted,
-              ),
-              const SizedBox(height: 14),
-              Text(
-                hasAnyRecords ? '未找到匹配的播放记录' : '暂无播放记录',
-                textAlign: TextAlign.center,
-                style: KonataTheme.cardTitleStyle(
-                  p,
-                  fontSize: KonataTheme.fontSizeTitleLg,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                hasAnyRecords
-                    ? '当前分类暂无记录，可切换视频或音频'
-                    : '开始观看番剧或播放原声 CD 后，系统会自动按天记录你的足迹',
-                textAlign: TextAlign.center,
-                style: KonataTheme.captionStyle(
-                  p,
-                  fontSize: KonataTheme.fontSizeBodySm,
-                ),
-              ),
-              if (hasAnyRecords) ...<Widget>[
-                const SizedBox(height: 16),
-                KonataPillButton.secondary(
-                  label: '切换媒体类型',
-                  icon: Icons.refresh_rounded,
-                  onPressed: onResetFilters,
-                ),
-              ],
-            ],
+    return KonataPageEmptyState(
+      icon: hasAnyRecords
+          ? Icons.search_off_rounded
+          : Icons.history_toggle_off_rounded,
+      title: hasAnyRecords ? '未找到匹配的播放记录' : '暂无播放记录',
+      description: hasAnyRecords
+          ? '当前分类暂无记录，可切换视频或音频'
+          : '开始观看番剧或播放原声 CD 后，系统会自动按天记录你的足迹',
+      actions: [
+        if (hasAnyRecords)
+          KonataPillButton.secondary(
+            label: '切换媒体类型',
+            icon: Icons.refresh_rounded,
+            onPressed: onResetFilters,
           ),
-        ),
-      ),
+      ],
     );
   }
 }

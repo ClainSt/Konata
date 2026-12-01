@@ -12,6 +12,8 @@ import 'package:feature_player_audio/feature_player_audio.dart';
 import 'package:feature_scan_viewer/feature_scan_viewer.dart';
 import 'package:feature_settings/feature_settings.dart';
 import 'package:feature_sources/feature_sources.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart' show MethodCall, StandardMethodCodec;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,6 +26,92 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 void main() {
+  for (final (platform, viewport) in const [
+    (KonataPlatform.windows, Size(1440, 900)),
+    (KonataPlatform.windows, Size(580, 700)),
+    (KonataPlatform.androidPhone, Size(390, 780)),
+    (KonataPlatform.androidPhone, Size(780, 390)),
+    (KonataPlatform.androidTablet, Size(800, 1280)),
+    (KonataPlatform.androidTablet, Size(1280, 800)),
+  ]) {
+    testWidgets('四个一级页面同视口标题与空态锚点一致 $platform $viewport', (tester) async {
+      final android = platform != KonataPlatform.windows;
+      debugDefaultTargetPlatformOverride = android
+          ? TargetPlatform.android
+          : TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final directory = Directory.systemTemp.createTempSync(
+        'konata_page_geometry_',
+      );
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final bootstrap = (await tester.runAsync(
+        () => KonataBootstrapContext.initialize(
+          platform: platform,
+          storageRoot: PortableStorageRootService(
+            overrideRootPath: directory.path,
+          ),
+          secureStorage: InMemorySecureStorage(),
+          useInMemoryDatabases: true,
+          autoStartDetailWarmupAndBackfill: false,
+          autoStartOngoingWorksSync: false,
+        ),
+      ))!;
+      addTearDown(() => tester.runAsync(bootstrap.dispose));
+      await tester.pumpWidget(
+        KonataBootstrapApp(
+          bootstrap: bootstrap,
+          platformLabel: android ? 'Android' : 'Windows',
+        ),
+      );
+      await _pumpFrames(tester, count: 8);
+      final titleRects = <Rect>[];
+      final emptyAnchors = <double>[];
+      for (final entry in <(String, Type, String, String?)>[
+        ('library', LibraryPage, '全部作品', '媒体库暂无作品'),
+        ('sources', SourcesPage, '媒体源管理', '尚未配置任何媒体源'),
+        ('history', PlaybackHistoryPage, '播放记录', '暂无播放记录'),
+        ('settings', SettingsPage, '设置', null),
+      ]) {
+        await tester.tap(
+          find.byKey(
+            ValueKey('${android ? 'capsule' : 'desktop'}_nav_${entry.$1}'),
+          ),
+        );
+        await _pumpFrames(tester, count: 8);
+        final page = find.byType(entry.$2);
+        final title = find.descendant(of: page, matching: find.text(entry.$3));
+        expect(title, findsOneWidget);
+        titleRects.add(tester.getRect(title));
+        if (entry.$4 != null) {
+          final empty = find.descendant(
+            of: page,
+            matching: find.text(entry.$4!),
+          );
+          expect(empty, findsOneWidget);
+          emptyAnchors.add(tester.getTopLeft(empty).dy);
+        }
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _pumpFrames(tester);
+      for (final rect in titleRects.skip(1)) {
+        expect(rect.left, closeTo(titleRects.first.left, 0.5), reason: '标题左边缘');
+        expect(rect.top, closeTo(titleRects.first.top, 0.5), reason: '标题垂直位置');
+        expect(
+          rect.height,
+          closeTo(titleRects.first.height, 0.5),
+          reason: '标题字号与行高',
+        );
+      }
+      for (final y in emptyAnchors.skip(1)) {
+        expect(y, closeTo(emptyAnchors.first, 0.5), reason: '空态提示锚点');
+      }
+    });
+  }
+
   testWidgets('停用媒体库后隐藏其导航和搜索，历史和音频仍可加载海报', (tester) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1;

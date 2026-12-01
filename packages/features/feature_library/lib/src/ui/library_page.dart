@@ -326,7 +326,6 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final horizontalPad = compact
         ? KonataAdaptiveTokens.horizontalInset
         : KonataTheme.pageHorizontalPadding;
-    const topPad = 8.0;
     const bottomHeaderPad = 10.0;
     final bottomClearance = KonataBottomClearanceScope.of(context);
     // 与黄金源一致：页面留白独立于导航胶囊或小窗避让高度。
@@ -344,33 +343,24 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                horizontalPad,
-                topPad,
-                horizontalPad,
-                showFilterStrip ? 8 : bottomHeaderPad,
-              ),
-              child: LibraryHeaderBar(
-                compact: compact,
-                displayedCount: items.length,
-                totalCount: totalCount,
-                reviewCount: controller.reviewWorks.length,
-                hasQuery: controller.searchQuery.trim().isNotEmpty,
-                hasActiveFilters: controller.prefs.hasActiveFilters,
-                showSearchButton: !_hasExternalDesktopSearchBar,
-                searchExpanded:
-                    _searchExpanded && !_hasExternalDesktopSearchBar,
-                filtersExpanded: showFilterStrip,
-                searchController: _searchController,
-                searchFocusNode: _searchFocusNode,
-                onOpenSearch: _openSearch,
-                onCloseSearch: () => _closeSearch(clearQuery: true),
-                onToggleFilters: () {
-                  setState(() => _filtersExpanded = !_filtersExpanded);
-                },
-                onOpenReview: () => showReviewDialog(context),
-              ),
+            LibraryHeaderBar(
+              compact: compact,
+              displayedCount: items.length,
+              totalCount: totalCount,
+              reviewCount: controller.reviewWorks.length,
+              hasQuery: controller.searchQuery.trim().isNotEmpty,
+              hasActiveFilters: controller.prefs.hasActiveFilters,
+              showSearchButton: !_hasExternalDesktopSearchBar,
+              searchExpanded: _searchExpanded && !_hasExternalDesktopSearchBar,
+              filtersExpanded: showFilterStrip,
+              searchController: _searchController,
+              searchFocusNode: _searchFocusNode,
+              onOpenSearch: _openSearch,
+              onCloseSearch: () => _closeSearch(clearQuery: true),
+              onToggleFilters: () {
+                setState(() => _filtersExpanded = !_filtersExpanded);
+              },
+              onOpenReview: () => showReviewDialog(context),
             ),
             AnimatedSize(
               duration: KonataTheme.motionFast,
@@ -485,83 +475,40 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     if (items.isEmpty) {
       final hasAnyVisible = controller.allVisibleItems.isNotEmpty;
       final reviewCount = controller.reviewWorks.length;
-      return Center(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            horizontalPad,
-            24,
-            horizontalPad,
-            gridBottomPad,
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Icon(
-                  hasAnyVisible
-                      ? Icons.search_off_rounded
-                      : Icons.movie_filter_outlined,
-                  size: 52,
-                  color: p.textMuted,
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  hasAnyVisible ? '未找到匹配的作品' : '媒体库暂无作品',
-                  textAlign: TextAlign.center,
-                  style: KonataTheme.cardTitleStyle(
-                    p,
-                    fontSize: KonataTheme.fontSizeTitleLg,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  hasAnyVisible
-                      ? '请尝试调整搜索关键词、年份或压制组筛选条件'
-                      : reviewCount > 0
-                      ? '当前共有 $reviewCount 部新扫描作品等待人工复核绑定，确认后即可展示在海报墙'
-                      : '请先前往媒体源添加本机目录或远程存储并发起扫描导入',
-                  textAlign: TextAlign.center,
-                  style: KonataTheme.captionStyle(
-                    p,
-                    fontSize: KonataTheme.fontSizeBodySm,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  alignment: WrapAlignment.center,
-                  children: <Widget>[
-                    if (hasAnyVisible)
-                      KonataPillButton.secondary(
-                        label: '重置搜索与筛选',
-                        icon: Icons.refresh_rounded,
-                        onPressed: () {
-                          _replaceSearchText('');
-                          controller.resetFilters(clearSearch: true);
-                        },
-                      )
-                    else ...<Widget>[
-                      if (reviewCount > 0)
-                        KonataPillButton.primary(
-                          label: '处理待复核 ($reviewCount)',
-                          icon: Icons.rule_folder_outlined,
-                          onPressed: () => showReviewDialog(context),
-                        ),
-                      KonataPillButton.primary(
-                        label: '前往添加媒体源',
-                        icon: Icons.folder_open_outlined,
-                        onPressed: () =>
-                            deps.navigator.switchNavSection('sources'),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
+      return KonataPageEmptyState(
+        icon: hasAnyVisible
+            ? Icons.search_off_rounded
+            : Icons.movie_filter_outlined,
+        title: hasAnyVisible ? '未找到匹配的作品' : '媒体库暂无作品',
+        description: hasAnyVisible
+            ? '请尝试调整搜索关键词、年份或压制组筛选条件'
+            : reviewCount > 0
+            ? '当前共有 $reviewCount 部新扫描作品等待人工复核绑定，确认后即可展示在海报墙'
+            : '请先前往媒体源添加本机目录或远程存储并发起扫描导入',
+        actions: <Widget>[
+          if (hasAnyVisible)
+            KonataPillButton.secondary(
+              label: '重置搜索与筛选',
+              icon: Icons.refresh_rounded,
+              onPressed: () {
+                _replaceSearchText('');
+                controller.resetFilters(clearSearch: true);
+              },
+            )
+          else ...<Widget>[
+            if (reviewCount > 0)
+              KonataPillButton.primary(
+                label: '处理待复核 ($reviewCount)',
+                icon: Icons.rule_folder_outlined,
+                onPressed: () => showReviewDialog(context),
+              ),
+            KonataPillButton.primary(
+              label: '前往添加媒体源',
+              icon: Icons.folder_open_outlined,
+              onPressed: () => deps.navigator.switchNavSection('sources'),
             ),
-          ),
-        ),
+          ],
+        ],
       );
     }
 

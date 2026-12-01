@@ -280,8 +280,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
               ),
             ),
           if (sources.isEmpty)
-            SliverFillRemaining(
-              hasScrollBody: false,
+            SliverToBoxAdapter(
               child: _EmptySourcesState(onAddSource: _openAddSource),
             )
           else
@@ -330,44 +329,18 @@ class _EmptySourcesState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.folder_open_rounded, size: 48, color: p.textMuted),
-              const SizedBox(height: 12),
-              Text(
-                '尚未配置任何媒体源',
-                style: KonataTheme.cardTitleStyle(
-                  p,
-                  fontSize: KonataTheme.fontSizeTitle,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                '支持添加本地磁盘目录、WebDAV 网盘或局域网 SMB 共享。所有媒体源均严格只读，绝不修改或删除你的原始媒体文件。',
-                textAlign: TextAlign.center,
-                style: KonataTheme.captionStyle(
-                  p,
-                  fontSize: KonataTheme.fontSizeBodyXs,
-                  height: 1.55,
-                ),
-              ),
-              const SizedBox(height: 18),
-              KonataPillButton.primary(
-                label: '立即添加媒体源',
-                icon: Icons.add_rounded,
-                onPressed: onAddSource,
-              ),
-            ],
-          ),
+    return KonataPageEmptyState(
+      icon: Icons.folder_open_rounded,
+      title: '尚未配置任何媒体源',
+      description:
+          '支持添加本地磁盘目录、WebDAV 网盘或局域网 SMB 共享。所有媒体源均严格只读，绝不修改或删除你的原始媒体文件。',
+      actions: [
+        KonataPillButton.primary(
+          label: '立即添加媒体源',
+          icon: Icons.add_rounded,
+          onPressed: onAddSource,
         ),
-      ),
+      ],
     );
   }
 }

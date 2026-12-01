@@ -4,11 +4,7 @@ import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
 
-/// 全站唯一四大主页面一级页头组件（`媒体库` / `媒体源` / `播放记录` / `设置` 共同调用）。
-///
-/// 桌面与宽视口锁定与顶部导航栏首项 `媒体库` 文字左边缘对齐（[KonataTheme.pageHorizontalPadding] = `30px`），
-/// 锁定顶距（`16px`）与固定行高（`44px`），确保切换任意主页面及右侧操作槽有无按钮时主标题零像素跳动；
-/// 窄视口自动切换紧凑边距与弹性折行，杜绝触屏大热区横向溢出。
+/// 四个一级页面共享标题语义、边距和最小行高，附加控件不足宽度时自然换行。
 class KonataPageHeader extends StatelessWidget {
   /// 创建统一一级页头。
   const KonataPageHeader({
@@ -16,103 +12,92 @@ class KonataPageHeader extends StatelessWidget {
     required this.title,
     this.badge,
     this.actions = const [],
+    this.searchContent,
   });
 
-  /// 左侧主标题文案（26px / w600）。
+  /// 一级标题。
   final String title;
 
-  /// 可选紧邻主标题右侧的统计徽章（如作品总数胶囊）。
+  /// 紧邻标题的统计或分类控件。
   final Widget? badge;
 
-  /// 可选右侧操作区按钮集合。
+  /// 右侧操作区。
   final List<Widget> actions;
+
+  /// 展开搜索时替代普通标题行的交互内容。
+  final Widget? searchContent;
+
+  /// 统一依据父级净宽切换边距。
+  static const double wideBreakpoint = 620;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact =
-            KonataAdaptiveTokens.isAndroid &&
-            constraints.maxWidth < KonataAdaptiveTokens.tabletBreakpoint;
-        final horizontalPad = compact
-            ? KonataAdaptiveTokens.horizontalInset
-            : KonataTheme.pageHorizontalPadding;
+        final wide = constraints.maxWidth >= wideBreakpoint;
+        final horizontal = wide
+            ? KonataTheme.pageHorizontalPadding
+            : KonataAdaptiveTokens.horizontalInset;
+        final top = wide
+            ? KonataTheme.pageHeaderTopSpacing
+            : KonataAdaptiveTokens.safeGap;
+        final bottom = wide
+            ? KonataTheme.pageHeaderBottomSpacing
+            : KonataAdaptiveTokens.safeGap;
+        final minHeight = KonataAdaptiveTokens.isAndroid
+            ? KonataAdaptiveTokens.touchTarget
+            : KonataTheme.pageHeaderHeight;
 
-        if (!compact && constraints.maxWidth >= 680) {
-          return Padding(
-            padding: EdgeInsets.fromLTRB(
-              horizontalPad,
-              KonataTheme.pageHeaderTopSpacing,
-              horizontalPad,
-              KonataTheme.pageHeaderBottomSpacing,
-            ),
-            child: SizedBox(
-              height: KonataTheme.pageHeaderHeight,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: KonataTheme.h1Style(p),
-                  ),
-                  if (badge != null) ...[
-                    const SizedBox(width: 12),
-                    badge!,
-                  ],
-                  const Spacer(),
-                  for (var i = 0; i < actions.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 10),
-                    actions[i],
-                  ],
-                ],
-              ),
-            ),
-          );
-        }
+        Widget alignInRow(Widget child) => ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minHeight),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            widthFactor: 1,
+            heightFactor: 1,
+            child: child,
+          ),
+        );
 
         return Padding(
-          padding: EdgeInsets.fromLTRB(
-            horizontalPad,
-            KonataAdaptiveTokens.safeGap,
-            horizontalPad,
-            KonataAdaptiveTokens.safeGap,
-          ),
-          child: Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: KonataTheme.h1Style(p),
-                    ),
+          padding: EdgeInsets.fromLTRB(horizontal, top, horizontal, bottom),
+          child: searchContent != null
+              ? alignInRow(searchContent!)
+              : SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.start,
+                        children: [
+                          alignInRow(
+                            Semantics(
+                              header: true,
+                              child: Text(title, style: KonataTheme.h1Style(p)),
+                            ),
+                          ),
+                          if (badge != null) alignInRow(badge!),
+                        ],
+                      ),
+                      if (actions.isNotEmpty)
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.end,
+                          crossAxisAlignment: WrapCrossAlignment.start,
+                          children: [
+                            for (final action in actions) alignInRow(action),
+                          ],
+                        ),
+                    ],
                   ),
-                  if (badge != null) ...[
-                    const SizedBox(width: 10),
-                    Flexible(child: badge!),
-                  ],
-                ],
-              ),
-              if (actions.isNotEmpty)
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: actions,
                 ),
-            ],
-          ),
         );
       },
     );

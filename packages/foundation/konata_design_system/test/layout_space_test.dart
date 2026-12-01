@@ -3,6 +3,79 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 void main() {
+  testWidgets('一级页头大字体自然换行且空态操作在短视口可达', (tester) async {
+    tester.view.physicalSize = const Size(360, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var invoked = 0;
+    for (final theme in [KonataTheme.lightTheme(), KonataTheme.darkTheme()]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: KonataBottomClearanceScope(
+              bottomClearance: 48,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  KonataPageHeader(
+                    title: '媒体源管理',
+                    actions: [
+                      KonataPillButton.primary(
+                        label: '添加媒体源',
+                        icon: Icons.add_rounded,
+                        onPressed: () {},
+                      ),
+                    ],
+                  ),
+                  Expanded(
+                    child: KonataPageEmptyState(
+                      icon: Icons.folder_open_rounded,
+                      title: '尚未配置任何媒体源',
+                      description: '支持添加本地目录或远程存储。所有媒体源均严格只读，绝不修改或删除原始媒体文件。',
+                      actions: [
+                        KonataPillButton.primary(
+                          label: '立即添加媒体源',
+                          onPressed: () => invoked++,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final title = tester.getRect(find.text('媒体源管理'));
+      final action = tester.getRect(find.text('添加媒体源'));
+      expect(title.overlaps(action), isFalse);
+      expect(title.left, greaterThanOrEqualTo(0));
+      expect(title.right, lessThanOrEqualTo(360));
+      final scroll = find.descendant(
+        of: find.byType(KonataPageEmptyState),
+        matching: find.byType(Scrollable),
+      );
+      expect(scroll, findsOneWidget);
+      final state = tester.state<ScrollableState>(scroll);
+      expect(state.position.maxScrollExtent, greaterThan(0));
+      state.position.jumpTo(state.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('立即添加媒体源'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+    expect(invoked, 2);
+  });
+
   test('父约束优先，安全区与已知保留空间只扣一次', () {
     final space = KonataLayoutSpace.fromConstraints(
       const BoxConstraints(maxWidth: 810, maxHeight: 620),

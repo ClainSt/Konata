@@ -91,9 +91,9 @@ class LibraryHeaderBar extends StatelessWidget {
             }
             return KeyEventResult.ignored;
           },
-          child: SizedBox(
-            height: KonataTheme.pageHeaderHeight,
-            child: Row(
+          child: KonataPageHeader(
+            title: '全部作品',
+            searchContent: Row(
               children: <Widget>[
                 KonataCapsuleIconButton(
                   icon: Icons.arrow_back_rounded,
@@ -124,22 +124,8 @@ class LibraryHeaderBar extends StatelessWidget {
         ? '$displayedCount / $totalCount 部'
         : '$totalCount 部';
 
-    final titleRow = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Flexible(
-          child: Text(
-            '全部作品',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: compact
-                ? KonataTheme.h2Style(p).copyWith(fontSize: 22)
-                : KonataTheme.h1Style(p),
-          ),
-        ),
-        if (totalCount > 0) SizedBox(width: compact ? 8 : 12),
-        if (totalCount > 0)
-          Container(
+    final badge = totalCount > 0
+        ? Container(
             key: const Key('library_works_count_pill'),
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
             decoration: BoxDecoration(
@@ -156,11 +142,9 @@ class LibraryHeaderBar extends StatelessWidget {
                 tabularFigures: true,
               ),
             ),
-          ),
-      ],
-    );
+          )
+        : null;
 
-    final actionGap = compact ? 6.0 : 8.0;
     final actions = <Widget>[
       if (showSearchButton)
         _HeaderIconPill(
@@ -186,53 +170,7 @@ class LibraryHeaderBar extends StatelessWidget {
         ),
     ];
 
-    final actionsRow = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        for (var i = 0; i < actions.length; i++) ...<Widget>[
-          if (i > 0) SizedBox(width: actionGap),
-          actions[i],
-        ],
-      ],
-    );
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final veryNarrow = constraints.maxWidth < 430 && reviewCount > 0;
-        if (veryNarrow) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              SizedBox(
-                height: 38,
-                child: Align(alignment: Alignment.centerLeft, child: titleRow),
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Wrap(
-                  spacing: actionGap,
-                  runSpacing: 6,
-                  alignment: WrapAlignment.end,
-                  children: actions,
-                ),
-              ),
-            ],
-          );
-        }
-
-        return SizedBox(
-          height: KonataTheme.pageHeaderHeight,
-          child: Row(
-            children: <Widget>[
-              Expanded(child: titleRow),
-              const SizedBox(width: 12),
-              actionsRow,
-            ],
-          ),
-        );
-      },
-    );
+    return KonataPageHeader(title: '全部作品', badge: badge, actions: actions);
   }
 }
 

@@ -5,6 +5,7 @@ import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
 import 'konata_capsule_icon_button.dart';
 import 'konata_glass_dialog.dart';
+import 'konata_page_header.dart';
 import 'konata_soft_text_field.dart';
 
 /// 自适应顶栏高频图标或溢出动作描述符。
@@ -272,95 +273,47 @@ class _AdaptiveActionHeaderState extends State<AdaptiveActionHeader> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= widget.narrowBreakpoint;
-        final horizontalPad = wide
-            ? KonataTheme.pageHorizontalPadding
-            : KonataAdaptiveTokens.horizontalInset;
-
         if (wide) {
           final allActions = [
             ...widget.primaryActions,
             ...widget.overflowActions,
           ];
-          return Padding(
-            padding: EdgeInsets.fromLTRB(
-              horizontalPad,
-              KonataTheme.pageHeaderTopSpacing,
-              horizontalPad,
-              KonataTheme.pageHeaderBottomSpacing,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: constraints.maxWidth * 0.48,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          widget.title,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                          style: KonataTheme.h1Style(p),
-                        ),
-                      ),
-                      if (widget.badge != null) ...[
-                        const SizedBox(width: 12),
-                        widget.badge!,
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: Wrap(
-                      spacing: 10,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      alignment: WrapAlignment.end,
-                      children: [
-                        ...widget.wideLeadingExtra,
-                        if (hasSearch)
-                          SizedBox(
-                            width: 220,
-                            child: KonataSoftTextField(
-                              controller: _searchCtrl,
-                              focusNode: _effectiveFocusNode,
-                              hintText: widget.searchHint,
-                              height: 36,
-                              prefixIcon: Icons.search_rounded,
-                              suffix: _searchCtrl.text.isNotEmpty
-                                  ? IconButton(
-                                      tooltip: '清除搜索',
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(),
-                                      icon: Icon(
-                                        Icons.close_rounded,
-                                        size: 16,
-                                        color: p.textSecondary,
-                                      ),
-                                      onPressed: () {
-                                        _searchCtrl.clear();
-                                        widget.onSearchChanged?.call('');
-                                      },
-                                    )
-                                  : null,
-                              onChanged: widget.onSearchChanged,
+          return KonataPageHeader(
+            title: widget.title,
+            badge: widget.badge,
+            actions: [
+              ...widget.wideLeadingExtra,
+              if (hasSearch)
+                SizedBox(
+                  width: 220,
+                  child: KonataSoftTextField(
+                    controller: _searchCtrl,
+                    focusNode: _effectiveFocusNode,
+                    hintText: widget.searchHint,
+                    height: 36,
+                    prefixIcon: Icons.search_rounded,
+                    suffix: _searchCtrl.text.isNotEmpty
+                        ? IconButton(
+                            tooltip: '清除搜索',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 16,
+                              color: p.textSecondary,
                             ),
-                          ),
-                        for (final action in allActions)
-                          action.wideWidget ?? _buildIconButton(action),
-                      ],
-                    ),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              widget.onSearchChanged?.call('');
+                            },
+                          )
+                        : null,
+                    onChanged: widget.onSearchChanged,
                   ),
                 ),
-              ],
-            ),
+              for (final action in allActions)
+                action.wideWidget ?? _buildIconButton(action),
+            ],
           );
         }
 
@@ -373,14 +326,9 @@ class _AdaptiveActionHeaderState extends State<AdaptiveActionHeader> {
                 _closeNarrowSearch();
               }
             },
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                horizontalPad,
-                KonataAdaptiveTokens.safeGap,
-                horizontalPad,
-                KonataAdaptiveTokens.safeGap,
-              ),
-              child: Row(
+            child: KonataPageHeader(
+              title: widget.title,
+              searchContent: Row(
                 children: [
                   KonataCapsuleIconButton(
                     key: const ValueKey('adaptive_header_search_back'),
@@ -434,81 +382,33 @@ class _AdaptiveActionHeaderState extends State<AdaptiveActionHeader> {
         final showOverflowButton =
             drawerActions.isNotEmpty || widget.overflowContentBuilder != null;
 
-        final showBadgeInline =
-            widget.badge != null && constraints.maxWidth >= 380;
-        final showBadgeBelow =
-            widget.badge != null && constraints.maxWidth < 380;
-
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            horizontalPad,
-            KonataAdaptiveTokens.safeGap,
-            horizontalPad,
-            KonataAdaptiveTokens.safeGap,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            widget.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: KonataTheme.h1Style(p),
-                          ),
-                        ),
-                        if (showBadgeInline) ...[
-                          const SizedBox(width: 8),
-                          MediaQuery.withClampedTextScaling(
-                            maxScaleFactor: 1.15,
-                            child: widget.badge!,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  if (hasSearch)
-                    _buildIconButton(
-                      AdaptiveHeaderAction(
-                        buttonKey: const ValueKey('adaptive_header_search_icon'),
-                        icon: Icons.search_rounded,
-                        label: '搜索',
-                        onPressed: _openNarrowSearch,
-                      ),
-                    ),
-                  for (final action in visiblePrimary)
-                    (action.preserveWideWidgetOnNarrow &&
-                            action.wideWidget != null)
-                        ? action.wideWidget!
-                        : _buildIconButton(action),
-                  if (showOverflowButton)
-                    _buildIconButton(
-                      AdaptiveHeaderAction(
-                        buttonKey: const ValueKey('adaptive_header_more_icon'),
-                        icon: Icons.tune_rounded,
-                        label: widget.overflowSheetTitle,
-                        onPressed: () => _openOverflowSheet(drawerActions),
-                      ),
-                    ),
-                ],
-              ),
-              if (showBadgeBelow) ...[
-                const SizedBox(height: 6),
-                MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: 1.15,
-                  child: widget.badge!,
+        return KonataPageHeader(
+          title: widget.title,
+          badge: widget.badge,
+          actions: [
+            if (hasSearch)
+              _buildIconButton(
+                AdaptiveHeaderAction(
+                  buttonKey: const ValueKey('adaptive_header_search_icon'),
+                  icon: Icons.search_rounded,
+                  label: '搜索',
+                  onPressed: _openNarrowSearch,
                 ),
-              ],
-            ],
-          ),
+              ),
+            for (final action in visiblePrimary)
+              (action.preserveWideWidgetOnNarrow && action.wideWidget != null)
+                  ? action.wideWidget!
+                  : _buildIconButton(action),
+            if (showOverflowButton)
+              _buildIconButton(
+                AdaptiveHeaderAction(
+                  buttonKey: const ValueKey('adaptive_header_more_icon'),
+                  icon: Icons.tune_rounded,
+                  label: widget.overflowSheetTitle,
+                  onPressed: () => _openOverflowSheet(drawerActions),
+                ),
+              ),
+          ],
         );
       },
     );

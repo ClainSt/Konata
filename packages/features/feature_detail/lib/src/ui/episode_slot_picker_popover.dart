@@ -82,17 +82,17 @@ class EpisodeSlotPickerButton extends StatefulWidget {
 
 class _EpisodeSlotPickerButtonState extends State<EpisodeSlotPickerButton> {
   final LayerLink _link = LayerLink();
-  OverlayEntry? _entry;
-
-  @override
-  void dispose() {
-    _dismiss();
-    super.dispose();
-  }
+  final OverlayPortalController _overlayController = OverlayPortalController();
+  late ({
+    bool openUpward,
+    double width,
+    double maxHeight,
+    double horizontalShift,
+  })
+  _geometry;
 
   void _dismiss() {
-    _entry?.remove();
-    _entry = null;
+    if (_overlayController.isShowing) _overlayController.hide();
   }
 
   List<_SlotOption> _buildOptions() {
@@ -220,7 +220,7 @@ class _EpisodeSlotPickerButtonState extends State<EpisodeSlotPickerButton> {
 
   void _toggle() {
     if (!widget.enabled) return;
-    if (_entry != null) {
+    if (_overlayController.isShowing) {
       _dismiss();
       return;
     }
@@ -236,32 +236,37 @@ class _EpisodeSlotPickerButtonState extends State<EpisodeSlotPickerButton> {
     final maxHeight = math.min(320.0, openUpward ? above : below);
     final shift =
         pos.dx.clamp(12.0, math.max(12.0, screen.width - 12 - width)) - pos.dx;
-    final options = _buildOptions();
-    final overlay = Overlay.of(context, rootOverlay: true);
-    _entry = OverlayEntry(
-      builder: (_) => _SlotPopoverOverlay(
-        link: _link,
-        openUpward: openUpward,
-        width: width,
-        maxHeight: maxHeight,
-        horizontalShift: shift,
-        options: options,
-        currentRow: widget.row,
-        onDismiss: _dismiss,
-        onPick: (opt) {
-          _dismiss();
-          widget.onPicked(
-            opt.category,
-            opt.seasonNumber,
-            opt.episodeNumber,
-            opt.extraType,
-            opt.isTmdbSpecial,
-          );
-        },
-      ),
+    _geometry = (
+      openUpward: openUpward,
+      width: width,
+      maxHeight: maxHeight,
+      horizontalShift: shift,
     );
-    overlay.insert(_entry!);
+    _overlayController.show();
   }
+
+  // 浮层仍在根覆盖层绘制，但由触发控件持有，继承弹窗文字、主题与输入上下文。
+  // 触发控件卸载时由浮层门户同步回收，避免残留搜索焦点或孤立浮层。
+  Widget _buildPopover(BuildContext context) => _SlotPopoverOverlay(
+    link: _link,
+    openUpward: _geometry.openUpward,
+    width: _geometry.width,
+    maxHeight: _geometry.maxHeight,
+    horizontalShift: _geometry.horizontalShift,
+    options: _buildOptions(),
+    currentRow: widget.row,
+    onDismiss: _dismiss,
+    onPick: (opt) {
+      _dismiss();
+      widget.onPicked(
+        opt.category,
+        opt.seasonNumber,
+        opt.episodeNumber,
+        opt.extraType,
+        opt.isTmdbSpecial,
+      );
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -269,53 +274,59 @@ class _EpisodeSlotPickerButtonState extends State<EpisodeSlotPickerButton> {
     final label = _formatClosedLabel(widget.row);
     final isMain = widget.row.category == EpisodeCategory.main;
 
-    return CompositedTransformTarget(
-      link: _link,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.enabled ? _toggle : null,
-        child: Container(
-          height: 30,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: p.softFill,
-            borderRadius: KonataTheme.borderRadiusSm,
-            border: Border.all(
-              color: widget.row.isModified ? p.accent : p.hairline,
-              width: 1,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isMain ? p.accent : p.warning,
-                ),
-              ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: p.textPrimary,
-                    fontSize: KonataTheme.fontSizeCaption,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              Icon(
-                Icons.keyboard_arrow_down_rounded,
-                size: 16,
-                color: p.textSecondary,
-              ),
-            ],
+    final trigger = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.enabled ? _toggle : null,
+      child: Container(
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: p.softFill,
+          borderRadius: KonataTheme.borderRadiusSm,
+          border: Border.all(
+            color: widget.row.isModified ? p.accent : p.hairline,
+            width: 1,
           ),
         ),
+        child: Row(
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isMain ? p.accent : p.warning,
+              ),
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: p.textPrimary,
+                  fontSize: KonataTheme.fontSizeCaption,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 16,
+              color: p.textSecondary,
+            ),
+          ],
+        ),
+      ),
+    );
+    return CompositedTransformTarget(
+      link: _link,
+      child: OverlayPortal(
+        controller: _overlayController,
+        overlayLocation: OverlayChildLocation.rootOverlay,
+        overlayChildBuilder: _buildPopover,
+        child: trigger,
       ),
     );
   }

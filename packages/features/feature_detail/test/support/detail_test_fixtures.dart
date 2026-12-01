@@ -950,12 +950,13 @@ final class DetailTestHarness {
   }
 }
 
-/// 在仅引入 `konata_design_system` 与 `WidgetsApp` 的纯无框壳下挂载组件测试页。
+/// 默认使用纯无框测试壳；可选择真实 MaterialApp 宿主验证路由与根浮层文字继承。
 Widget wrapDetailTestApp({
   required Widget child,
   FeatureDetailDependencies? dependencies,
   bool dark = true,
   double bottomClearance = 16.0,
+  bool materialHost = false,
 }) {
   final theme = dark ? KonataTheme.darkTheme() : KonataTheme.lightTheme();
   final palette = dark ? KonataPalette.dark : KonataPalette.light;
@@ -964,32 +965,42 @@ Widget wrapDetailTestApp({
     controller: toastCtrl,
     child: KonataBottomClearanceScope(
       bottomClearance: bottomClearance,
-      child: Theme(
-        data: theme,
-        child: DefaultTextStyle(
-          style: TextStyle(
-            fontFamily: KonataTheme.uiFontFamily,
-            color: palette.textPrimary,
-            fontSize: KonataTheme.fontSizeBody,
-            decoration: TextDecoration.none,
-          ),
-          child: WidgetsApp(
-            color: KonataTheme.cinemaObsidian,
-            localizationsDelegates: GlobalMaterialLocalizations.delegates,
-            supportedLocales: const <Locale>[
-              Locale('zh', 'CN'),
-              Locale('en', 'US'),
-            ],
-            pageRouteBuilder:
-                <T>(RouteSettings settings, WidgetBuilder builder) =>
-                    PageRouteBuilder<T>(
-                      settings: settings,
-                      pageBuilder: (ctx, _, _) => builder(ctx),
-                    ),
-            home: child,
-          ),
-        ),
-      ),
+      child: materialHost
+          ? MaterialApp(
+              theme: theme,
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              supportedLocales: const <Locale>[
+                Locale('zh', 'CN'),
+                Locale('en', 'US'),
+              ],
+              home: child,
+            )
+          : Theme(
+              data: theme,
+              child: DefaultTextStyle(
+                style: TextStyle(
+                  fontFamily: KonataTheme.uiFontFamily,
+                  color: palette.textPrimary,
+                  fontSize: KonataTheme.fontSizeBody,
+                  decoration: TextDecoration.none,
+                ),
+                child: WidgetsApp(
+                  color: KonataTheme.cinemaObsidian,
+                  localizationsDelegates: GlobalMaterialLocalizations.delegates,
+                  supportedLocales: const <Locale>[
+                    Locale('zh', 'CN'),
+                    Locale('en', 'US'),
+                  ],
+                  pageRouteBuilder:
+                      <T>(RouteSettings settings, WidgetBuilder builder) =>
+                          PageRouteBuilder<T>(
+                            settings: settings,
+                            pageBuilder: (ctx, _, _) => builder(ctx),
+                          ),
+                  home: child,
+                ),
+              ),
+            ),
     ),
   );
   if (dependencies != null) {

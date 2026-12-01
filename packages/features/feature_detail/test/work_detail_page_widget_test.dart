@@ -581,6 +581,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(
         wrapDetailTestApp(
+          materialHost: true,
           dependencies: harness.buildDependencies(),
           child: WorkDetailPage(
             workId: const WorkId.trusted('w_ui_1'),
@@ -607,6 +608,29 @@ void main() {
         find.byType(FileMappingPanel),
       );
       expect(panel.selectedVariantIds, {'var_ui_1'});
+      final slot = find.byType(EpisodeSlotPickerButton).first;
+      await tester.ensureVisible(slot);
+      await tester.tap(slot);
+      await tester.pumpAndSettle();
+      final group = find.text('TMDB 正片分集');
+      expect(group, findsOneWidget);
+      final groupStyle = tester
+          .widget<RichText>(
+            find.descendant(of: group, matching: find.byType(RichText)),
+          )
+          .text
+          .style!;
+      debugPrint('真实分集映射浮层有效文字样式：$groupStyle');
+      expect(
+        groupStyle.decoration?.contains(TextDecoration.underline) ?? false,
+        isFalse,
+        reason: '真实分集菜单进入映射弹窗后，浮层必须继承触发处的正常文本样式',
+      );
+      expect(groupStyle.fontFamily, KonataTheme.uiFontFamily);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(group, findsNothing);
+      expect(find.byType(FileMappingPanel), findsOneWidget);
       Finder field(String hint) => find.descendant(
         of: find.byWidgetPredicate(
           (w) => w is KonataSoftTextField && w.hintText == hint,

@@ -293,6 +293,14 @@ class DetailWideBackdropStage extends StatelessWidget {
 abstract final class DetailPortraitHeroGeometry {
   static const double widePortraitWidth = 560;
 
+  /// 统一解析竖版原画与海报回退候选。
+  static (String, String) artworkPaths(Work work) => (
+    (work.portraitBackdropPath ?? '').trim(),
+    (work.posterPath?.trim().isNotEmpty ?? false)
+        ? work.posterPath!.trim()
+        : (work.bangumiPosterPath?.trim() ?? ''),
+  );
+
   static double heightFor(double width, double height) =>
       width >= widePortraitWidth
       ? (height * 0.46).clamp(300.0, 520.0)
@@ -314,6 +322,8 @@ class DetailPortraitHeroHeader extends StatelessWidget {
     this.backdropOwnerWorkId,
     this.dissolveColor,
     this.showHeroBackdrop = true,
+    this.heightOverride,
+    this.onArtworkAvailabilityChanged,
   });
 
   /// 作品领域实体。
@@ -340,19 +350,27 @@ class DetailPortraitHeroHeader extends StatelessWidget {
   /// 是否允许展示头图原画。
   final bool showHeroBackdrop;
 
+  /// 由信息区共同决定的头图占高。
+  final double? heightOverride;
+
+  /// 首帧可用或所有图片候选均加载失败时通知布局。
+  final ValueChanged<bool>? onArtworkAvailabilityChanged;
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final portraitBackdrop = (work.portraitBackdropPath ?? '').trim();
-    final posterPath = (work.posterPath?.trim().isNotEmpty ?? false)
-        ? work.posterPath!.trim()
-        : (work.bangumiPosterPath?.trim() ?? '');
+    final (portraitBackdrop, posterPath) =
+        DetailPortraitHeroGeometry.artworkPaths(work);
     final baseCanvas = dissolveColor ?? p.canvas;
 
-    final heroHeight = DetailPortraitHeroGeometry.heightFor(
-      viewportWidth,
-      viewportHeight,
-    );
+    final heroHeight =
+        heightOverride ??
+        DetailPortraitHeroGeometry.heightFor(viewportWidth, viewportHeight);
+    final availability = onArtworkAvailabilityChanged;
+    Widget terminalFallback() {
+      availability?.call(false);
+      return ColoredBox(color: baseCanvas);
+    }
 
     final bool hasPortraitBackdrop =
         showHeroBackdrop && portraitBackdrop.isNotEmpty;
@@ -401,6 +419,9 @@ class DetailPortraitHeroHeader extends StatelessWidget {
                     imageSize: TmdbImageSize.original,
                     fit: BoxFit.cover,
                     alignment: const Alignment(0, -0.25),
+                    onImageResolved: availability == null
+                        ? null
+                        : (_, _) => availability(true),
                     errorBuilder: (_, _, _) => posterPath.isNotEmpty
                         ? DetailManagedImage(
                             posterPath,
@@ -414,10 +435,12 @@ class DetailPortraitHeroHeader extends StatelessWidget {
                             fit: BoxFit.cover,
                             alignment:
                                 KonataSmartCoverFraming.defaultPosterAlignment,
-                            errorBuilder: (_, _, _) =>
-                                ColoredBox(color: baseCanvas),
+                            onImageResolved: availability == null
+                                ? null
+                                : (_, _) => availability(true),
+                            errorBuilder: (_, _, _) => terminalFallback(),
                           )
-                        : ColoredBox(color: baseCanvas),
+                        : terminalFallback(),
                   )
                 else if (isPosterFallback)
                   DetailManagedImage(
@@ -431,7 +454,10 @@ class DetailPortraitHeroHeader extends StatelessWidget {
                     imageSize: TmdbImageSize.original,
                     fit: BoxFit.cover,
                     alignment: KonataSmartCoverFraming.defaultPosterAlignment,
-                    errorBuilder: (_, _, _) => ColoredBox(color: baseCanvas),
+                    onImageResolved: availability == null
+                        ? null
+                        : (_, _) => availability(true),
+                    errorBuilder: (_, _, _) => terminalFallback(),
                   )
                 else
                   DecoratedBox(

@@ -1,8 +1,12 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_detail/feature_detail.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,7 +96,12 @@ final class _FakeVideoRelay implements DesktopRelayGateway {
       throw StateError('不应直接停止外部音频');
 }
 
-Future<void> _seedRichWork(DetailTestHarness harness) async {
+Future<void> _seedRichWork(
+  DetailTestHarness harness, {
+  String? portraitPath,
+  String? posterPath,
+  String title = '少女终末旅行',
+}) async {
   await harness.repository.upsertSeriesGroup(
     SeriesGroup(
       id: 'ser_ui',
@@ -110,12 +119,14 @@ Future<void> _seedRichWork(DetailTestHarness harness) async {
     ),
   );
   await harness.repository.upsertWork(
-    const Work(
+    Work(
       id: 'w_ui_1',
+      portraitBackdropPath: portraitPath,
+      posterPath: posterPath,
       seriesId: 'ser_ui',
       seriesOrder: 1,
       seriesLabel: '第 1 季',
-      title: '少女终末旅行',
+      title: title,
       originalTitle: '少女終末旅行',
       year: 2017,
       overview: '繁华的人类文明毁灭之后，两位少女驾驶履带摩托在废墟都市之间缓缓穿行，寻找着微光与希望。',
@@ -202,7 +213,364 @@ Future<void> _seedRichWork(DetailTestHarness harness) async {
   );
 }
 
+Future<Uint8List> _portraitFixtureBytes(Color color) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  canvas.drawRect(const Rect.fromLTWH(0, 0, 600, 900), Paint()..color = color);
+  canvas.drawCircle(
+    const Offset(300, 220),
+    110,
+    Paint()..color = const Color(0xFFF0D8B0),
+  );
+  canvas.drawRect(
+    const Rect.fromLTWH(0, 580, 600, 320),
+    Paint()..color = const Color(0xFF243F58),
+  );
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(600, 900);
+  try {
+    final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+    return bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes);
+  } finally {
+    image.dispose();
+    picture.dispose();
+  }
+}
+
+Future<void> _capturePortraitDetail(WidgetTester tester, String name) async {
+  final root = Platform.environment['KONATA_DETAIL_CAPTURE'];
+  if (root == null) return;
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(const ValueKey('portrait_detail_capture')),
+  );
+  await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    try {
+      final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+      Directory(root).createSync(recursive: true);
+      File('$root/$name.png').writeAsBytesSync(
+        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+      );
+    } finally {
+      image.dispose();
+    }
+  });
+}
+
 void main() {
+  testWidgets('平板竖屏无可用头图时不保留无意义原画占位', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(813, 1219);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 32);
+    addTearDown(tester.view.reset);
+    if (Platform.environment['KONATA_DETAIL_CAPTURE'] != null) {
+      await tester.runAsync(() async {
+        final font = FontLoader('KonataNotoCJK')
+          ..addFont(
+            File(
+              '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
+            ).readAsBytes().then(ByteData.sublistView),
+          );
+        await font.load();
+        final iconPath = Platform.environment['KONATA_DETAIL_CAPTURE_ICONS'];
+        if (iconPath != null) {
+          final icons = FontLoader('MaterialIcons')
+            ..addFont(File(iconPath).readAsBytes().then(ByteData.sublistView));
+          await icons.load();
+        }
+      });
+    }
+    final (portraitBytes, posterBytes) = (await tester.runAsync(
+      () async => (
+        await _portraitFixtureBytes(const Color(0xFF6786B7)),
+        await _portraitFixtureBytes(const Color(0xFFAB7286)),
+      ),
+    ))!;
+    const portraitPath = '/ui02-2-portrait.png';
+    const posterPath = '/ui02-2-poster.png';
+    const missingPortrait = '/ui02-2-missing-portrait.png';
+    const missingPoster = '/ui02-2-missing-poster.png';
+    Future<Uint8List> loader(
+      String url, {
+      int? targetWidth,
+      TmdbImageSize? imageSize,
+    }) async {
+      if (url.contains('ui02-2-missing')) throw StateError('模拟图像不可用');
+      if (url.contains('ui02-2-portrait')) return portraitBytes;
+      return posterBytes;
+    }
+
+    final measurements =
+        <
+          String,
+          ({Rect info, Rect hero, Rect back, Rect play, Rect drawer, Rect card})
+        >{};
+    for (final (name, portrait, poster, enabled, imageKey) in const [
+      (
+        'portrait',
+        portraitPath,
+        posterPath,
+        true,
+        'detail_portrait_hero_artwork',
+      ),
+      (
+        'poster',
+        null,
+        posterPath,
+        true,
+        'detail_portrait_hero_poster_fallback',
+      ),
+      ('disabled', portraitPath, posterPath, false, null),
+      ('empty', null, null, true, null),
+      (
+        'fallback',
+        missingPortrait,
+        posterPath,
+        true,
+        'detail_portrait_hero_poster_fallback',
+      ),
+      ('failed', missingPortrait, missingPoster, true, null),
+    ]) {
+      final (harness, ctrl) = (await tester.runAsync(() async {
+        final harness = await DetailTestHarness.create();
+        await _seedRichWork(
+          harness,
+          portraitPath: portrait,
+          posterPath: poster,
+        );
+        DetailDisplayPreferencesStore(
+          harness.scopedPrefs,
+        ).setShowMainHeroBackdrop(enabled);
+        final ctrl = harness.createController(
+          const WorkId.trusted('w_ui_1'),
+          platform: KonataPlatform.androidTablet,
+        );
+        await ctrl.load();
+        return (harness, ctrl);
+      }))!;
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('portrait_detail_capture'),
+          child: wrapDetailTestApp(
+            materialHost: true,
+            dependencies: harness.buildDependencies(
+              platform: KonataPlatform.androidTablet,
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: WorkDetailPage(
+                workId: const WorkId.trusted('w_ui_1'),
+                controllerOverride: ctrl,
+                imageLoaderOverride: loader,
+              ),
+            ),
+          ),
+        ),
+      );
+      for (var i = 0; i < 8; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+      final header = find.byKey(const ValueKey('detail_portrait_hero_header'));
+      final info = find.byType(DetailHeroInfo);
+      final back = find.byKey(const ValueKey('detail_back_button'));
+      final play = find.byKey(const Key('detail_primary_play_button'));
+      final drawer = find.byType(DetailBottomDrawer);
+      final episodes = find.byKey(const ValueKey('detail_tab_episodes'));
+      expect(header, findsOneWidget);
+      expect(play, findsOneWidget);
+      expect(find.byKey(const Key('series_switcher_capsule')), findsOneWidget);
+      expect(find.byKey(const ValueKey('detail_tab_extras')), findsOneWidget);
+      expect(find.byKey(const ValueKey('detail_tab_cd')), findsOneWidget);
+      await tester.tap(episodes);
+      await tester.pumpAndSettle();
+      final card = find.byKey(const ValueKey('episode_card_ep_ui_1'));
+      expect(card, findsOneWidget);
+      final bounds = (
+        info: tester.getRect(info),
+        hero: tester.getRect(header),
+        back: tester.getRect(back),
+        play: tester.getRect(play),
+        drawer: tester.getRect(drawer),
+        card: tester.getRect(card),
+      );
+      measurements[name] = bounds;
+      String artworkGeometry = '无已解码头图';
+      if (imageKey != null) {
+        final art = find.byKey(ValueKey(imageKey));
+        expect(art, findsOneWidget);
+        final raw = find.descendant(of: art, matching: find.byType(RawImage));
+        expect(raw, findsOneWidget);
+        final decoded = tester.widget<RawImage>(raw);
+        expect(decoded.image, isNotNull);
+        final natural = Size(
+          decoded.image!.width.toDouble(),
+          decoded.image!.height.toDouble(),
+        );
+        expect(natural.aspectRatio, closeTo(2 / 3, .001));
+        final fitted = applyBoxFit(
+          decoded.fit ?? BoxFit.contain,
+          natural,
+          tester.getSize(raw),
+        );
+        artworkGeometry =
+            '原图=${natural.width}×${natural.height} 容器=${tester.getSize(raw)} 适配源=${fitted.source} 适配目标=${fitted.destination}';
+      }
+      debugPrint(
+        '详情几何 样本=$name 视口=813×1219 安全区=0/24/0/32 字号=1× 头图=${bounds.hero} 信息顶=${bounds.info.top} 返回底=${bounds.back.bottom} 播放顶=${bounds.play.top} 抽屉顶=${bounds.drawer.top} 首卡顶=${bounds.card.top} $artworkGeometry',
+      );
+      await _capturePortraitDetail(tester, name);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    }
+    final art = measurements['portrait']!;
+    for (final name in ['disabled', 'empty', 'failed']) {
+      final neutral = measurements[name]!;
+      expect(
+        neutral.info.top - neutral.back.bottom,
+        lessThanOrEqualTo(38),
+        reason: '无可用头图时仅保留顶部操作区避让：$name',
+      );
+      expect(
+        neutral.hero.bottom,
+        lessThanOrEqualTo(neutral.info.bottom),
+        reason: '无图头部不能撑开信息区下方：$name',
+      );
+      expect(
+        art.drawer.top - neutral.drawer.top,
+        closeTo(
+          (art.hero.bottom > art.info.bottom
+                  ? art.hero.bottom
+                  : art.info.bottom) -
+              neutral.info.bottom,
+          1,
+        ),
+        reason: '抽屉应随信息区同步上移：$name',
+      );
+      expect(
+        art.card.top - neutral.card.top,
+        closeTo(
+          (art.hero.bottom > art.info.bottom
+                  ? art.hero.bottom
+                  : art.info.bottom) -
+              neutral.info.bottom,
+          1,
+        ),
+      );
+    }
+    expect(measurements['fallback']!.hero, measurements['poster']!.hero);
+  });
+  testWidgets('平板长标题大字与头图开关保留抽屉分类并可滚动', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(813, 1219);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 32);
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final scan = DetailTabContribution(
+      id: 'mock_scan_viewer',
+      label: '模拟扫图',
+      iconKey: 'scan_viewer',
+      order: 40,
+      isVisibleForWork: (_) async => true,
+      viewBuilder: (_) => const SizedBox(height: 100, child: Text('模拟扫图内容')),
+    );
+    const longTitle = '少女终末旅行：在漫长冬夜寻找废墟都市中的微光与希望特别纪念篇';
+    final (harness, ctrl) = (await tester.runAsync(() async {
+      final harness = await DetailTestHarness.create();
+      await _seedRichWork(
+        harness,
+        title: longTitle,
+        portraitPath: '/large-text-portrait.png',
+      );
+      final ctrl = harness.createController(
+        const WorkId.trusted('w_ui_1'),
+        platform: KonataPlatform.androidTablet,
+        detailTabs: [scan],
+      );
+      await ctrl.load();
+      return (harness, ctrl);
+    }))!;
+    final loader = createStubImageLoader();
+    await tester.pumpWidget(
+      wrapDetailTestApp(
+        materialHost: true,
+        dependencies: harness.buildDependencies(
+          platform: KonataPlatform.androidTablet,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: WorkDetailPage(
+            workId: const WorkId.trusted('w_ui_1'),
+            controllerOverride: ctrl,
+            imageLoaderOverride: loader,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final drawer = find.byType(DetailBottomDrawer);
+    final drawerState = tester.state(drawer);
+    final play = find.byKey(const Key('detail_primary_play_button'));
+    final series = find.byKey(const Key('series_switcher_capsule'));
+    final hero = find.byKey(const ValueKey('detail_portrait_hero_header'));
+    final prefs = DetailDisplayPreferencesStore(harness.scopedPrefs);
+    Future<void> toggle(bool value) async {
+      await tester.runAsync(() async {
+        prefs.setShowMainHeroBackdrop(value);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pumpAndSettle();
+    }
+
+    final artHeight = tester.getSize(hero).height;
+    await toggle(false);
+    expect(tester.getSize(hero).height, 112);
+    expect(find.text(longTitle), findsOneWidget);
+    await tester.ensureVisible(play);
+    await tester.pumpAndSettle();
+    expect(play.hitTestable(), findsOneWidget);
+    expect(series.hitTestable(), findsOneWidget);
+    final cd = find.byKey(const ValueKey('detail_tab_cd'));
+    await tester.ensureVisible(cd);
+    await tester.pumpAndSettle();
+    await tester.tap(cd);
+    await tester.pumpAndSettle();
+    final cdCard = find.byKey(const ValueKey('cd_card_var_ui_cd1'));
+    expect(cdCard, findsOneWidget);
+    await toggle(true);
+    expect(tester.getSize(hero).height, artHeight);
+    expect(tester.state(drawer), same(drawerState));
+    expect(cdCard, findsOneWidget);
+    await toggle(false);
+    for (final key in [
+      'detail_tab_episodes',
+      'detail_tab_extras',
+      'detail_tab_mock_scan_viewer',
+    ]) {
+      final tab = find.byKey(ValueKey(key));
+      await tester.ensureVisible(tab);
+      await tester.pumpAndSettle();
+      expect(tab.hitTestable(), findsOneWidget);
+      await tester.tap(tab);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+    expect(find.text('模拟扫图内容'), findsOneWidget);
+    final synopsis = find.byKey(const Key('detail_portrait_synopsis_section'));
+    await tester.ensureVisible(synopsis);
+    await tester.pumpAndSettle();
+    expect(synopsis.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('详情舞台按净视口临界点切换并避开不对称安全区', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

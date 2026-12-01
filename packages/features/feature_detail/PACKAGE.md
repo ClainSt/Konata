@@ -25,7 +25,7 @@ Konata v3 番剧详情页、正片 / 特典 / CD 编排、正片单并发流式�
   - `WorkDetailController`（监听三库变更总线、`DomainEventBus` 与偏好切片；驱动静默预热、正片补图、人工锁定、系列编组与拆合操作）；
   - `WorkRescrapeState` 密封状态机（`WorkRescrapeIdle` / `WorkRescrapeRunning` / `WorkRescrapeSucceeded` / `WorkRescrapeFailed`）。
 - **三端同源 UI 与弹窗（`lib/src/ui/`）**：
-  - `WorkDetailPage`、`DetailWideOverlayStageLayout`、`DetailPortraitStageLayout`（按父约束扣除尚未消费的安全区与底部避让，再结合文字倍率选择宽窄舞台；宽屏共用 16:9 原画舞台，窄屏优先 `portraitBackdropRef` 吸色溶底；信息区与抽屉分别避让左右不对称安全区，底部取系统安全区和外壳避让的较大值；跨舞台保留抽屉状态，完整保留桌面窗口控制栏；统一所有外部扩展动作进入唯一 `⚙`）；
+  - `WorkDetailPage`、`DetailWideOverlayStageLayout`、`DetailPortraitStageLayout`（按父约束扣除尚未消费的安全区与底部避让，再结合文字倍率选择宽窄舞台；宽屏共用 16:9 原画舞台，窄屏优先 `portraitBackdropRef` 吸色溶底；竖屏原画与海报回退共用头图尺寸，有效图保持构图，关闭、缺失或全部候选失败时仅保留顶部操作区安全避让，头图与信息区同步收缩；作品、候选图及展示偏好切换隔离过期图片通知；信息区与抽屉分别避让左右不对称安全区，底部取系统安全区和外壳避让的较大值；跨舞台保留抽屉状态，完整保留桌面窗口控制栏；统一所有外部扩展动作进入唯一 `⚙`）；
   - `DetailHeroInfo`（统一保留 `[开始/继续播放]` + `[系列胶囊]` 双胶囊主操作行）、`DetailStylizedTitleBlock`、`SeriesSwitcherDropdown` + `showSeriesSelectorModal`（手机底部全宽抽屉 / 桌面平板居中宽弹窗，支持 `全部 / TV / 剧场版 / OVA` 筛选与实时搜索）；
   - 系列入口、集数选择、重新抓取进度与返回按钮复用 `KonataGlassPanel`，保留业务状态色、背景对比度和原有几何布局；分集映射选择器通过根层 `OverlayPortal` 保留触发位置的文字、主题、输入上下文，并随锚点卸载自动回收；
   - `DetailSecondaryFilterBar`、`DetailBottomDrawer`（三端统一单条毛玻璃分类胶囊、展开态右端弹性伸出 `⊞`、彻底移除 `⌄`、三端保留横向大剧照选集卡轨道）、`EpisodeDrawerCard`、`CdDrawerCard`、`DetailGearMenu`（九项内置管理动作按固定顺序展示，移除作品需二次确认）、`DetailFullListDialog`；

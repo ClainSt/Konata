@@ -400,11 +400,6 @@ class DetailPortraitStageLayout extends StatelessWidget {
         viewport.width < DetailPortraitHeroGeometry.widePortraitWidth;
     final useBottomSheetSeries =
         isPhone || viewport.width < KonataAdaptiveTokens.compactContentWidth;
-    final heroHeight = DetailPortraitHeroGeometry.heightFor(
-      viewport.width,
-      viewport.height,
-    );
-    final artworkClearance = math.max(safePad.top + 88.0, heroHeight * 0.62);
     final hasOverview =
         displayPreferences.showOverview &&
         work.overview != null &&
@@ -422,40 +417,30 @@ class DetailPortraitStageLayout extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Stack(
-                children: [
-                  DetailPortraitHeroHeader(
-                    work: work,
+              _PortraitHeroSection(
+                work: work,
+                imageLoader: imageLoader,
+                viewport: viewport,
+                safeTop: safePad.top,
+                dissolveColor: dissolveColor,
+                showArtwork: displayPreferences.showMainHeroBackdrop,
+                info: Padding(
+                  padding: horizontalPadding,
+                  child: DetailHeroInfo(
+                    bundle: bundle,
                     imageLoader: imageLoader,
-                    viewportWidth: viewport.width,
-                    viewportHeight: viewport.height,
-                    dissolveColor: dissolveColor,
-                    showHeroBackdrop: displayPreferences.showMainHeroBackdrop,
+                    rescrapeState: rescrapeState,
+                    displayPreferences: displayPreferences,
+                    compact: isCompactLayout,
+                    showOverview: false,
+                    onDarkBackdrop: p.isDark,
+                    useSeriesBottomSheet: useBottomSheetSeries,
+                    onPlayPrimary: onPlayPrimary,
+                    onSelectSeriesWork: onSelectSeriesWork,
+                    onDismissRescrape: onDismissRescrape,
+                    onBuiltInAction: onBuiltInAction,
                   ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(height: artworkClearance),
-                      Padding(
-                        padding: horizontalPadding,
-                        child: DetailHeroInfo(
-                          bundle: bundle,
-                          imageLoader: imageLoader,
-                          rescrapeState: rescrapeState,
-                          displayPreferences: displayPreferences,
-                          compact: isCompactLayout,
-                          showOverview: false,
-                          onDarkBackdrop: p.isDark,
-                          useSeriesBottomSheet: useBottomSheetSeries,
-                          onPlayPrimary: onPlayPrimary,
-                          onSelectSeriesWork: onSelectSeriesWork,
-                          onDismissRescrape: onDismissRescrape,
-                          onBuiltInAction: onBuiltInAction,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                ),
               ),
               if (reviewBanner != null) ...[
                 const SizedBox(height: 12),
@@ -539,6 +524,102 @@ class DetailPortraitStageLayout extends StatelessWidget {
       statusTreatment: KonataStatusBarTreatment.artworkScrim,
       navigationSurface: dissolveColor,
       child: stage,
+    );
+  }
+}
+
+/// 头图与信息区共享可用性状态，不改变有图时的沉浸构图。
+class _PortraitHeroSection extends StatefulWidget {
+  const _PortraitHeroSection({
+    required this.work,
+    required this.imageLoader,
+    required this.viewport,
+    required this.safeTop,
+    required this.dissolveColor,
+    required this.showArtwork,
+    required this.info,
+  });
+
+  final Work work;
+  final ManagedImageLoader imageLoader;
+  final Size viewport;
+  final double safeTop;
+  final Color dissolveColor;
+  final bool showArtwork;
+  final Widget info;
+
+  @override
+  State<_PortraitHeroSection> createState() => _PortraitHeroSectionState();
+}
+
+class _PortraitHeroSectionState extends State<_PortraitHeroSection> {
+  bool _unavailable = false;
+  int _generation = 0;
+
+  @override
+  void didUpdateWidget(covariant _PortraitHeroSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.work.id != widget.work.id ||
+        DetailPortraitHeroGeometry.artworkPaths(oldWidget.work) !=
+            DetailPortraitHeroGeometry.artworkPaths(widget.work) ||
+        oldWidget.showArtwork != widget.showArtwork ||
+        oldWidget.imageLoader != widget.imageLoader) {
+      _generation++;
+      _unavailable = false;
+    }
+  }
+
+  void _onAvailability(bool available, int generation) {
+    // 图片错误兜底可能在构建期间触发，帧末更新并丢弃已切换作品的旧通知。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _generation || _unavailable == !available) {
+        return;
+      }
+      setState(() => _unavailable = !available);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (portrait, poster) = DetailPortraitHeroGeometry.artworkPaths(
+      widget.work,
+    );
+    final hasArtwork =
+        widget.showArtwork &&
+        (portrait.isNotEmpty || poster.isNotEmpty) &&
+        !_unavailable;
+    final minimumClearance = widget.safeTop + 88.0;
+    final heroHeight = hasArtwork
+        ? DetailPortraitHeroGeometry.heightFor(
+            widget.viewport.width,
+            widget.viewport.height,
+          )
+        : minimumClearance;
+    final clearance = hasArtwork
+        ? math.max(minimumClearance, heroHeight * 0.62)
+        : minimumClearance;
+    final generation = _generation;
+    return Stack(
+      children: [
+        DetailPortraitHeroHeader(
+          work: widget.work,
+          imageLoader: widget.imageLoader,
+          viewportWidth: widget.viewport.width,
+          viewportHeight: widget.viewport.height,
+          dissolveColor: widget.dissolveColor,
+          showHeroBackdrop: widget.showArtwork,
+          heightOverride: heroHeight,
+          onArtworkAvailabilityChanged: (available) =>
+              _onAvailability(available, generation),
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(height: clearance),
+            widget.info,
+          ],
+        ),
+      ],
     );
   }
 }

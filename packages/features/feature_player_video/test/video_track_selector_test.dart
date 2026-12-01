@@ -1,5 +1,6 @@
 import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_video/src/ui/video_track_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
@@ -43,6 +44,90 @@ Widget _host(Widget child, {bool dark = true}) => MaterialApp(
 );
 
 void main() {
+  test('粤语可用原名、中文及语言代码识别，香港繁体标签保持独立', () {
+    VideoTrackRowData row(String language) => VideoTrackRowData.subtitle(
+      SubtitleChoice(
+        mpvTrackId: language == 'yue' ? 66 : 65,
+        title: 'Full',
+        language: language,
+        codec: 'subrip',
+      ),
+      0,
+      () {},
+    );
+    final cantonese = row('yue');
+    final traditional = row('zh-HK');
+    for (final query in ['粤语', '粵語', 'yue', 'cantonese']) {
+      expect(cantonese.searchText, contains(query));
+      expect(traditional.searchText, isNot(contains(query)));
+    }
+    expect(traditional.searchText, contains('繁体中文'));
+  });
+
+  testWidgets('过滤后一步定位末尾当前项并保留前一轨道的原顺序', (tester) async {
+    tester.view.physicalSize = const Size(400, 460);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final actions = <int>[];
+    await tester.pumpWidget(
+      _host(
+        VideoTrackSelector(
+          label: '音轨',
+          tracks: [
+            for (var i = 0; i < 24; i++)
+              VideoTrackRowData.audio(
+                AudioTrackChoice(
+                  mpvTrackId: 21 + i * 3,
+                  language: i == 23 ? 'yue' : 'eng',
+                  title: i.isOdd ? 'Commentary' : 'Main',
+                  codec: i.isOdd ? 'aac' : 'flac',
+                  channelCount: i.isOdd ? 2 : 6,
+                  selected: i == 23,
+                ),
+                i,
+                () => actions.add(21 + i * 3),
+              ),
+          ],
+          settings: const [],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final edit = find.descendant(
+      of: find.byKey(const ValueKey('video_track_search')),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(edit, 'english flac');
+    await tester.pumpAndSettle();
+    final current = find.byKey(const ValueKey('video_track_id:90'));
+    expect(current, findsNothing);
+    final locate = find.byKey(const ValueKey('video_track_locate'));
+    final control = find.descendant(
+      of: locate,
+      matching: find.byType(KonataCapsuleIconButton),
+    );
+    Focus.of(tester.element(control)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(edit).controller.text, isEmpty);
+    expect(current.hitTestable(), findsOneWidget);
+    expect(actions, isEmpty);
+
+    final scroll = find.byKey(const ValueKey('video_track_scroll'));
+    final previous = find.byKey(const ValueKey('video_track_id:87'));
+    await tester.drag(scroll, const Offset(0, 90));
+    await tester.pumpAndSettle();
+    expect(previous.hitTestable(), findsOneWidget);
+    expect(
+      tester.getTopLeft(previous).dy,
+      lessThan(tester.getTopLeft(current).dy),
+    );
+    await tester.tap(previous);
+    expect(actions, [87]);
+    expect(tester.takeException(), isNull);
+  });
+
   test('真实轨道语言、来源、格式和未知编码均可查询，重复语言保留 ID', () {
     final a = VideoTrackRowData.subtitle(
       const SubtitleChoice(
@@ -240,21 +325,29 @@ void main() {
               height: value,
               child: VideoTrackSelector(
                 label: '字幕轨',
+                preferredLanguages: const ['yue', 'zh-HK', 'fra', 'qzz'],
                 tracks: [
-                  for (var i = 0; i < 60; i++)
+                  for (var i = 0; i < 66; i++)
                     VideoTrackRowData.subtitle(
                       SubtitleChoice(
                         mpvTrackId: i + 1,
                         title: 'Unique ${i + 1}',
-                        language: _languages[i % 30],
-                        codec: 'subrip',
-                        selected: i == 0,
+                        language: switch (i) {
+                          60 => 'zh-HK',
+                          61 || 62 || 63 || 64 => 'qaa',
+                          65 => 'yue',
+                          _ => _languages[i % 30],
+                        },
+                        codec: i == 65 ? 'ass' : 'subrip',
+                        isExternal: i == 65,
+                        selected: i == 65,
                       ),
                       i,
                       () => selected.add(i + 1),
                     ),
                 ],
                 onDisable: () => selected.add(-1),
+                onAddExternal: () => selected.add(-2),
                 settings: const [Text('字幕同步与样式')],
               ),
             ),
@@ -267,6 +360,15 @@ void main() {
       of: find.byKey(const ValueKey('video_track_search')),
       matching: find.byType(EditableText),
     );
+    expect(find.text('法语'), findsOneWidget);
+    expect(find.text('语言 qzz'), findsNothing);
+    await tester.tap(find.text('粤语'));
+    await tester.pumpAndSettle();
+    expect(find.text('找到 1 条轨道'), findsOneWidget);
+    expect(find.byKey(const ValueKey('video_track_id:66')), findsOneWidget);
+    expect(find.textContaining('外挂 ASS'), findsWidgets);
+    await tester.tap(find.text('粤语'));
+    await tester.pumpAndSettle();
     await tester.enterText(edit, '法语');
     await tester.pumpAndSettle();
     tester.view.viewInsets = const FakeViewPadding(bottom: 210);
@@ -283,9 +385,15 @@ void main() {
       lessThanOrEqualTo(tester.getRect(list).bottom),
     );
     expect(find.text('找到 2 条轨道').hitTestable(), findsOneWidget);
+    final disable = find.byKey(const ValueKey('video_track_disable'));
+    final external = find.byKey(const ValueKey('video_track_add_external'));
+    expect(disable.hitTestable(), findsOneWidget);
+    expect(external.hitTestable(), findsOneWidget);
+    await tester.tap(external);
+    await tester.tap(disable);
     await tester.tap(first);
     await tester.pumpAndSettle();
-    expect(selected, [6]);
+    expect(selected, [-2, -1, 6]);
     tester.view.viewInsets = FakeViewPadding.zero;
     height.value = 340;
     await tester.pumpAndSettle();

@@ -10,6 +10,7 @@ import 'package:konata/bootstrap/app_bootstrap.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
+import 'package:window_manager/window_manager.dart' as wm;
 
 /// 使用同一份独立合成 MKV 和生产播放器验证真实多语言轨道。
 Future<Map<String, Object?>> auditLargeTrackRuntime({
@@ -91,6 +92,18 @@ Future<Map<String, Object?>> auditLargeTrackRuntime({
     await tester.pumpWidget(app);
     final shell = find.byType(KonataAdaptiveShell);
     await until(() => shell.evaluate().isNotEmpty, '生产宿主未挂载');
+    if (Platform.isWindows) {
+      final window = wm.WindowManager.instance.getCurrent()!;
+      window.setSize(wm.SizeToNative(const Size(968, 635)).toNative(), false);
+      await until(
+        () =>
+            tester.view.physicalSize.width / tester.view.devicePixelRatio <
+            1040,
+        'Windows 测试窗口未收窄',
+      );
+      evidence['windows_width_dp'] =
+          tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    }
     final container = ProviderScope.containerOf(tester.element(shell));
     final sessions = container.read(activeVideoSessionManagerProvider);
     manager = sessions;
@@ -217,6 +230,14 @@ Future<Map<String, Object?>> auditLargeTrackRuntime({
     );
     expect(client.getPropertyString('sid'), originalSub);
     expect(client.getPropertyString('aid'), originalAudio);
+    final disableSubtitles = within(
+      find.byKey(const ValueKey('video_track_disable')),
+    );
+    final addExternal = within(
+      find.byKey(const ValueKey('video_track_add_external')),
+    );
+    expect(disableSubtitles.hitTestable(), findsOneWidget);
+    expect(addExternal.hitTestable(), findsOneWidget);
     if (realIme) {
       final first = within(
         find.byKey(ValueKey('video_track_id:${french.first.mpvTrackId}')),
@@ -263,6 +284,8 @@ Future<Map<String, Object?>> auditLargeTrackRuntime({
 
       await capture('multitrack-subtitles-filtered');
       assertVisibleResult();
+      expect(disableSubtitles.hitTestable(), findsOneWidget);
+      expect(addExternal.hitTestable(), findsOneWidget);
       evidence['real_ime_inset_dp'] =
           tester.view.viewInsets.bottom / tester.view.devicePixelRatio;
       evidence['real_ime_result_height_dp'] = tester.getRect(first).height;
@@ -296,6 +319,17 @@ Future<Map<String, Object?>> auditLargeTrackRuntime({
       '实际 MPV 字幕 ID 未切换至独立重复语言轨道',
     );
     evidence['selected_sid'] = client.getPropertyString('sid');
+    await search('no-such-language-08');
+    await tap(within(find.byKey(const ValueKey('video_track_locate'))));
+    final locatedSubtitle = within(
+      find.byKey(ValueKey('video_track_id:${sub.mpvTrackId}')),
+    );
+    await until(
+      () => locatedSubtitle.hitTestable().evaluate().isNotEmpty,
+      '当前字幕被排除后未恢复并定位',
+    );
+    expect(client.getPropertyString('sid'), sub.mpvTrackId.toString());
+    await capture('multitrack-subtitles-located');
     await close();
 
     await open('video_audio_sheet_button');
@@ -319,6 +353,18 @@ Future<Map<String, Object?>> auditLargeTrackRuntime({
     );
     evidence['selected_aid'] = client.getPropertyString('aid');
     await capture('multitrack-audio-filtered');
+    await search('no-such-audio-08');
+    await tap(within(find.byKey(const ValueKey('video_track_locate'))));
+    final locatedAudio = within(
+      find.byKey(ValueKey('video_track_id:${targetAudio.mpvTrackId}')),
+    );
+    await until(
+      () => locatedAudio.hitTestable().evaluate().isNotEmpty,
+      '末尾当前音轨被排除后未恢复并定位',
+    );
+    expect(client.getPropertyString('aid'), targetAudio.mpvTrackId.toString());
+    evidence['current_tracks_located'] = true;
+    await capture('multitrack-audio-located');
     await close();
 
     expect(bootstrap.playbackEngine.activeNativeClient, same(client));

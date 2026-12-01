@@ -7,7 +7,8 @@ const _languageGroups = <(String, String, String)>[
   ('zh chi zho cmn', '中文', '中文'),
   ('zh-cn zh-hans zh-sg chs sc zhs', '简体中文', '简体中文'),
   ('zh-tw zh-hant zh-hk cht tc zht', '繁体中文', '繁體中文'),
-  ('ja jpn jp jap', '日语', '日本語'),
+  ('yue yue-hk zh-yue cantonese', '粤语', '粵語'),
+  ('ja jpn jp jap japanese', '日语', '日本語'),
   ('en eng', '英语', 'English'),
   ('ko kor', '韩语', '한국어'),
   ('fr fra fre', '法语', 'Français'),
@@ -60,6 +61,14 @@ final _languageByCode = {
     for (final code in codes.split(' ')) code: (label, native, codes),
 };
 
+String _normalizeLanguage(String language) =>
+    language.trim().toLowerCase().replaceAll('_', '-');
+
+(String, String, String)? _languageMapping(String code) =>
+    _languageByCode[code] ?? _languageByCode[code.split('-').first];
+
+String _languageKey(String code) => _languageMapping(code)?.$3 ?? code;
+
 /// 保留原始候选对象，展示身份与播放身份不因语言重复或筛选而合并。
 class VideoTrackRowData {
   VideoTrackRowData._({
@@ -67,6 +76,8 @@ class VideoTrackRowData {
     required this.title,
     required this.detail,
     required this.format,
+    required this.languageKey,
+    required this.languageLabel,
     required this.searchText,
     required this.selected,
     required this.onSelect,
@@ -121,9 +132,8 @@ class VideoTrackRowData {
     required bool selected,
     required VoidCallback onSelect,
   }) {
-    final code = language.trim().toLowerCase().replaceAll('_', '-');
-    final mapping =
-        _languageByCode[code] ?? _languageByCode[code.split('-').first];
+    final code = _normalizeLanguage(language);
+    final mapping = _languageMapping(code);
     final inferred = semantic.languageLabel;
     final label = inferred.endsWith('双语')
         ? inferred
@@ -156,6 +166,8 @@ class VideoTrackRowData {
       title: title,
       detail: detail,
       format: format,
+      languageKey: _languageKey(code),
+      languageLabel: mapping?.$1 ?? label,
       searchText: [
         title,
         detail,
@@ -179,6 +191,8 @@ class VideoTrackRowData {
   final String title;
   final String detail;
   final String format;
+  final String languageKey;
+  final String languageLabel;
   final String searchText;
   final bool selected;
   final VoidCallback onSelect;
@@ -191,24 +205,31 @@ class VideoTrackSelector extends StatefulWidget {
     required this.label,
     required this.tracks,
     required this.settings,
+    this.preferredLanguages = const [],
     this.disableSelected = false,
     this.onDisable,
+    this.onAddExternal,
   });
 
   final String label;
   final List<VideoTrackRowData> tracks;
   final List<Widget> settings;
+  final List<String> preferredLanguages;
   final bool disableSelected;
   final VoidCallback? onDisable;
+  final VoidCallback? onAddExternal;
 
   @override
   State<VideoTrackSelector> createState() => _VideoTrackSelectorState();
 }
 
 class _VideoTrackSelectorState extends State<VideoTrackSelector> {
+  static const _trackCenter = ValueKey('video_track_center');
   final _search = TextEditingController();
   final _scroll = ScrollController();
   bool _expanded = true;
+  String? _languageFilter;
+  String? _anchorIdentity;
 
   @override
   void dispose() {
@@ -217,10 +238,28 @@ class _VideoTrackSelectorState extends State<VideoTrackSelector> {
     super.dispose();
   }
 
-  void _filter(String query) {
-    if (_search.text != query) _search.text = query;
+  void _resetPosition() {
     if (_scroll.hasClients) _scroll.jumpTo(0);
-    setState(() => _expanded = true);
+  }
+
+  void _filter() {
+    _resetPosition();
+    setState(() {
+      _anchorIdentity = null;
+      _expanded = true;
+    });
+  }
+
+  void _locate(VideoTrackRowData selected, List<VideoTrackRowData> rows) {
+    _resetPosition();
+    setState(() {
+      if (!rows.contains(selected)) {
+        _search.clear();
+        _languageFilter = null;
+      }
+      _anchorIdentity = selected.identity;
+      _expanded = true;
+    });
   }
 
   @override
@@ -230,178 +269,275 @@ class _VideoTrackSelectorState extends State<VideoTrackSelector> {
     final palette = context.palette;
     final many = widget.tracks.length > 6;
     final query = many ? _search.text.trim().toLowerCase() : '';
+    final language = many ? _languageFilter : null;
     final tokens = query.split(RegExp(r'\s+')).where((s) => s.isNotEmpty);
     final rows = widget.tracks
-        .where((row) => tokens.every(row.searchText.contains))
+        .where(
+          (row) =>
+              (language == null || row.languageKey == language) &&
+              tokens.every(row.searchText.contains),
+        )
         .toList(growable: false);
     final selected = widget.tracks.where((row) => row.selected).firstOrNull;
     final visibleRows = _expanded || !many
         ? rows
         : <VideoTrackRowData>[?selected];
-    // 键盘挤压列表时，优先保留输入与结果；辅助操作仍可滚动访问。
+    final anchorIndex = _anchorIdentity == null
+        ? -1
+        : visibleRows.indexWhere((row) => row.identity == _anchorIdentity);
+    // 键盘挤压时把操作放到搜索同一行，结果仍有独立的可滚动触控区。
     final compactSearch =
         many &&
         _expanded &&
         constraints.maxHeight <
             150 * (MediaQuery.textScalerOf(context).scale(12) / 12);
-    final countText = query.isNotEmpty
-        ? '找到 ${rows.length} 条轨道'
-        : '${widget.label} · ${widget.tracks.length} 条';
+    final filtered = query.isNotEmpty || language != null;
 
-    Widget summary() => Row(
-      children: [
-        Expanded(
-          child: Text(
-            '${widget.label} · ${widget.tracks.length} 条',
-            style: KonataTheme.bodyLabelStyle(palette),
-          ),
-        ),
-        if (many)
-          KonataPillButton.secondary(
-            compact: true,
-            label: _expanded ? '收起列表' : '全部轨道',
-            borderColor: _expanded ? null : palette.accent,
-            onPressed: () {
-              if (_scroll.hasClients) _scroll.jumpTo(0);
-              setState(() => _expanded = !_expanded);
-            },
-          ),
-      ],
+    Widget action({
+      required String key,
+      required IconData icon,
+      required String label,
+      required VoidCallback onTap,
+      bool selected = false,
+    }) => _TrackToolbarButton(
+      key: ValueKey(key),
+      icon: icon,
+      label: label,
+      selected: selected,
+      onTap: onTap,
     );
 
-    List<Widget> auxiliary() => [
-      const SizedBox(height: 6),
-      Wrap(
-        spacing: 5,
-        runSpacing: 4,
-        children: [
-          for (final language in ['中文', '日语', '英语'])
-            if (widget.tracks.any((row) => row.searchText.contains(language)))
-              KonataPillButton.secondary(
-                compact: true,
-                label: language,
-                borderColor: query == language ? palette.accent : null,
-                onPressed: () => _filter(query == language ? '' : language),
-              ),
-        ],
-      ),
-      if (selected != null)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Text(
-            '当前：${selected.title} · ${selected.format}',
-            key: const ValueKey('video_track_current'),
-            style: TextStyle(fontSize: 12, color: palette.textSecondary),
-          ),
+    List<Widget> actions() => [
+      if (many && selected != null)
+        action(
+          key: 'video_track_locate',
+          icon: Icons.my_location_rounded,
+          label: '定位当前轨道',
+          onTap: () => _locate(selected, rows),
+        ),
+      if (widget.onDisable != null)
+        action(
+          key: 'video_track_disable',
+          icon: Icons.subtitles_off_outlined,
+          label: '关闭字幕',
+          selected: widget.disableSelected,
+          onTap: widget.onDisable!,
+        ),
+      if (widget.onAddExternal != null)
+        action(
+          key: 'video_track_add_external',
+          icon: Icons.add_rounded,
+          label: '添加外挂字幕',
+          onTap: widget.onAddExternal!,
         ),
     ];
 
-    Widget disable() => _CompactTrackRow(
-      key: const ValueKey('video_track_disable'),
-      title: '关闭字幕',
-      selected: widget.disableSelected,
-      onTap: widget.onDisable!,
-    );
-
     Widget count({bool inline = false}) => Text(
-      countText,
+      filtered
+          ? '找到 ${rows.length} 条轨道'
+          : '${widget.label} · ${widget.tracks.length} 条',
       maxLines: inline ? 1 : null,
       overflow: inline ? TextOverflow.ellipsis : null,
       style: TextStyle(fontSize: 12, color: palette.textSecondary),
     );
 
-    return KonataDraggableScrollbar(
-      controller: _scroll,
-      builder: (_, controller) => CustomScrollView(
-        key: const ValueKey('video_track_scroll'),
-        controller: controller,
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        slivers: [
-          SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (!compactSearch) summary(),
-                if (many && _expanded) ...[
-                  if (!compactSearch) const SizedBox(height: 6),
-                  // 保持输入组件的身份，键盘显隐不丢失焦点与输入内容。
-                  Row(
-                    key: const ValueKey('video_track_search_header'),
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: Semantics(
-                          label: '搜索${widget.label}语言、轨道名称或格式',
-                          child: KonataSearchField(
-                            key: const ValueKey('video_track_search'),
-                            controller: _search,
-                            onChanged: _filter,
-                            onSubmitted: (_) =>
-                                FocusScope.of(context).unfocus(),
-                          ),
-                        ),
-                      ),
-                      if (compactSearch) ...[
-                        const SizedBox(width: 6),
-                        Flexible(child: count(inline: true)),
-                      ],
-                    ],
+    final available = {
+      for (final row in widget.tracks) row.languageKey: row.languageLabel,
+    };
+    final quickKeys = {
+      for (final preference in widget.preferredLanguages)
+        if (_languageKey(_normalizeLanguage(preference)) case final key
+            when key.isNotEmpty && available.containsKey(key))
+          key,
+    };
+
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!compactSearch)
+          Row(
+            children: [
+              Expanded(child: count(inline: true)),
+              if (many)
+                KonataPillButton.secondary(
+                  compact: true,
+                  label: _expanded ? '收起列表' : '全部轨道',
+                  onPressed: () {
+                    _resetPosition();
+                    setState(() {
+                      _anchorIdentity = null;
+                      _expanded = !_expanded;
+                    });
+                  },
+                ),
+              ...actions(),
+            ],
+          ),
+        if (many && _expanded)
+          Row(
+            key: const ValueKey('video_track_search_header'),
+            children: [
+              Expanded(
+                flex: 2,
+                child: Semantics(
+                  label: '搜索${widget.label}语言、轨道名称或格式',
+                  child: KonataSearchField(
+                    key: const ValueKey('video_track_search'),
+                    controller: _search,
+                    onChanged: (_) => _filter(),
+                    onSubmitted: (_) => FocusScope.of(context).unfocus(),
                   ),
-                  if (compactSearch)
-                    const SizedBox(height: 4)
-                  else ...[
-                    ...auxiliary(),
-                    if (query.isNotEmpty) count(),
-                  ],
-                ],
-                if (!compactSearch && widget.onDisable != null) disable(),
+                ),
+              ),
+              if (compactSearch) ...[
+                if (filtered)
+                  Flexible(
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: count(inline: true),
+                    ),
+                  ),
+                ...actions(),
+              ],
+            ],
+          ),
+        if (many && _expanded && !compactSearch && quickKeys.isNotEmpty)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final key in quickKeys)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 5),
+                    child: KonataPillButton.secondary(
+                      compact: true,
+                      label: available[key]!,
+                      borderColor: language == key ? palette.accent : null,
+                      onPressed: () {
+                        _languageFilter = language == key ? null : key;
+                        _filter();
+                      },
+                    ),
+                  ),
               ],
             ),
           ),
-          SliverList.builder(
-            itemCount: visibleRows.length,
-            itemBuilder: (_, index) {
-              final row = visibleRows[index];
-              return _CompactTrackRow(
-                key: ValueKey('video_track_${row.identity}'),
-                title: row.title,
-                detail: row.detail,
-                format: row.format,
-                selected: row.selected,
-                onTap: row.onSelect,
-              );
-            },
-          ),
-          if (visibleRows.isEmpty && _expanded)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(
-                  query.isEmpty ? '暂无可用轨道' : '没有匹配的轨道',
-                  style: TextStyle(color: palette.textMuted),
+      ],
+    );
+
+    Widget trackRow(VideoTrackRowData row) => _CompactTrackRow(
+      key: ValueKey('video_track_${row.identity}'),
+      title: row.title,
+      detail: row.detail,
+      format: row.format,
+      selected: row.selected,
+      onTap: row.onSelect,
+    );
+    return Column(
+      children: [
+        header,
+        Expanded(
+          child: KonataDraggableScrollbar(
+            controller: _scroll,
+            builder: (_, controller) => CustomScrollView(
+              key: const ValueKey('video_track_scroll'),
+              controller: controller,
+              center: anchorIndex < 0 ? null : _trackCenter,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              slivers: [
+                // 定位时以真实轨道为滚动原点，前方条目由近及远惰性构建。
+                if (anchorIndex > 0)
+                  SliverList.builder(
+                    itemCount: anchorIndex,
+                    itemBuilder: (_, index) =>
+                        trackRow(visibleRows[anchorIndex - index - 1]),
+                  ),
+                SliverList.builder(
+                  key: _trackCenter,
+                  itemCount:
+                      visibleRows.length - (anchorIndex < 0 ? 0 : anchorIndex),
+                  itemBuilder: (_, index) => trackRow(
+                    visibleRows[index + (anchorIndex < 0 ? 0 : anchorIndex)],
+                  ),
                 ),
-              ),
-            ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (compactSearch) ...[
-                    summary(),
-                    ...auxiliary(),
-                    if (widget.onDisable != null) disable(),
-                  ],
-                  ...widget.settings,
-                ],
-              ),
+                if (visibleRows.isEmpty && _expanded)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        filtered ? '没有匹配的轨道' : '暂无可用轨道',
+                        style: TextStyle(color: palette.textMuted),
+                      ),
+                    ),
+                  ),
+                if (widget.settings.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: widget.settings,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
+}
+
+class _TrackToolbarButton extends StatefulWidget {
+  const _TrackToolbarButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_TrackToolbarButton> createState() => _TrackToolbarButtonState();
+}
+
+class _TrackToolbarButtonState extends State<_TrackToolbarButton> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) => FocusableActionDetector(
+    onShowFocusHighlight: (focused) => setState(() => _focused = focused),
+    actions: {
+      ActivateIntent: CallbackAction<ActivateIntent>(
+        onInvoke: (_) {
+          widget.onTap();
+          return null;
+        },
+      ),
+    },
+    child: Semantics(
+      button: true,
+      label: widget.label,
+      selected: widget.selected,
+      excludeSemantics: true,
+      onTap: widget.onTap,
+      child: KonataCapsuleIconButton(
+        icon: widget.icon,
+        tooltip: widget.label,
+        color: context.palette.textPrimary,
+        fixedSize: KonataAdaptiveTokens.isAndroid ? 48 : 32,
+        size: 17,
+        highlighted: widget.selected || _focused,
+        onTap: widget.onTap,
+      ),
+    ),
+  );
 }
 
 /// 仅选中及键盘聚焦的条目有底色，避免大量独立卡片产生视觉噪声。

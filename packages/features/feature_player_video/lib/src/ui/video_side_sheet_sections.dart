@@ -167,6 +167,7 @@ class _SubtitlesSection extends StatelessWidget {
     return VideoTrackSelector(
       key: ValueKey(('subtitle_track_selector', state.currentVariant.id)),
       label: '字幕轨',
+      preferredLanguages: prefs.preferredSubtitleLangs,
       tracks: [
         for (var i = 0; i < state.subtitles.length; i++)
           VideoTrackRowData.subtitle(
@@ -178,14 +179,8 @@ class _SubtitlesSection extends StatelessWidget {
       ],
       disableSelected: state.subtitles.every((s) => !s.selected),
       onDisable: () => unawaited(controller.selectSubtitleChoice(null)),
+      onAddExternal: () => unawaited(controller.pickAndAddExternalSubtitle()),
       settings: [
-        KonataPillButton.secondary(
-          compact: true,
-          icon: Icons.add_rounded,
-          label: '添加外挂字幕',
-          onPressed: () => unawaited(controller.pickAndAddExternalSubtitle()),
-        ),
-        const SizedBox(height: 16),
         Text('内存字幕增强（OpenCC）', style: KonataTheme.bodyLabelStyle(p)),
         const SizedBox(height: 8),
         KonataSegmentedCapsule<SubtitleOpenCcMode>(
@@ -325,6 +320,7 @@ class _AudioSection extends StatelessWidget {
     return VideoTrackSelector(
       key: ValueKey(('audio_track_selector', state.currentVariant.id)),
       label: '音轨',
+      preferredLanguages: prefs.preferredAudioLangs,
       tracks: [
         for (var i = 0; i < state.audioTracks.length; i++)
           VideoTrackRowData.audio(

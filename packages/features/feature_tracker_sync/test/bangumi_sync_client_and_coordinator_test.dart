@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:feature_tracker_sync/feature_tracker_sync.dart';
+import 'package:feature_tracker_sync/src/data/bangumi_local_credential_unavailable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -241,6 +242,32 @@ final class _FaultingTrackerVault implements SecureStoragePort {
   Future<void> delete(String key) => write(key, null);
   @override
   Future<Map<String, String>> readAllWithPrefix(String prefix) async => {};
+}
+
+final class _FaultingOAuthVault implements SecureStoragePort {
+  _FaultingOAuthVault(this.delegate);
+  final InMemorySecureStorage delegate;
+  int? readsBeforeFailure;
+
+  @override
+  Future<String?> read(String key) async {
+    final remaining = readsBeforeFailure;
+    if (key == BangumiOAuthSessionStore.storageKey && remaining != null) {
+      if (remaining == 0) throw StateError('synthetic-sensitive-oauth-error');
+      readsBeforeFailure = remaining - 1;
+    }
+    return delegate.read(key);
+  }
+
+  @override
+  Future<void> write(String key, String? value) => delegate.write(key, value);
+
+  @override
+  Future<void> delete(String key) => delegate.delete(key);
+
+  @override
+  Future<Map<String, String>> readAllWithPrefix(String prefix) =>
+      delegate.readAllWithPrefix(prefix);
 }
 
 void main() {
@@ -679,6 +706,219 @@ void main() {
       pushCallsWithFresh.where((call) => call.startsWith('PUT')).length,
       equals(2),
     );
+  });
+
+  test('网页授权迁移保留旧队列，续期后由同账号完成推送', () async {
+    final now = DateTime.utc(2026, 11, 30);
+    var account = 11;
+    var profileStatus = 200;
+    var refreshStatus = 200;
+    var refreshCalls = 0;
+    final writes = <String>[];
+    final api = BangumiSyncClient(
+      httpClient: MockClient((request) async {
+        final auth = request.headers['authorization'];
+        if (request.url.path == '/v0/me') {
+          return _jsonResponse({
+            'id': auth == 'Bearer old-pat' ? 11 : account,
+            'username': 'tester',
+            'nickname': 'Tester',
+          }, statusCode: profileStatus);
+        }
+        expect(auth, 'Bearer access-renewed');
+        if (request.url.path == '/v0/users/-/collections/400602') {
+          return _jsonResponse({'type': 3});
+        }
+        if (request.url.path == '/v0/users/-/collections/400602/episodes') {
+          return _jsonResponse({
+            'total': 2,
+            'data': [
+              {
+                'type': 0,
+                'episode': {'id': 2001, 'type': 0, 'sort': 1, 'ep': 1},
+              },
+              {
+                'type': 0,
+                'episode': {'id': 2002, 'type': 0, 'sort': 2, 'ep': 2},
+              },
+            ],
+          });
+        }
+        if (request.method == 'PUT') {
+          writes.add(request.url.path);
+          return http.Response('', 204);
+        }
+        return _jsonResponse({}, statusCode: 404);
+      }),
+      diagnosticLog: log,
+    );
+    final oauth = BangumiOAuthClient(
+      clientId: 'test-client',
+      redirectUri: Uri.parse('http://127.0.0.1:18765/bangumi/callback'),
+      clock: () => now,
+      delay: (_) async {},
+      httpClient: MockClient((_) async {
+        refreshCalls++;
+        return _jsonResponse({
+          'access_token': 'access-renewed',
+          'refresh_token': 'refresh-renewed',
+          'expires_in': 3600,
+          'token_type': 'Bearer',
+        }, statusCode: refreshStatus);
+      }),
+    );
+    final vault = _FaultingOAuthVault(secureStorage);
+    final session = BangumiOAuthSessionStore(
+      secureStorage: vault,
+      oauthClient: oauth,
+      apiClient: api,
+      clock: () => now,
+    );
+    final config = BangumiSyncConfigStore(
+      scopedPrefs: scopedPrefs,
+      secureStorage: vault,
+      syncMetaDao: db.userState.syncMeta,
+      oauthSession: session,
+      loadClientSecret: () async => 'test-secret',
+    );
+    final coordinator = TrackerSyncCoordinator(
+      databases: db,
+      domainEventBus: eventBus,
+      diagnosticLog: log,
+      configStore: config,
+      client: api,
+      autoFlushOnEvent: false,
+      clock: () => now,
+    );
+    addTearDown(coordinator.dispose);
+    await coordinator.bindAndVerifyToken('old-pat');
+    eventBus.publish(
+      EpisodeCompletionChangedEvent(
+        workId: const WorkId.trusted('work_1'),
+        episodeId: const EpisodeId.trusted('ep_1'),
+        completed: true,
+        occurredAtMs: now.millisecondsSinceEpoch,
+      ),
+    );
+    await coordinator.waitForIdle();
+    expect(coordinator.pendingCount, 1);
+    final pending = BangumiOAuthTokens(
+      accessToken: 'access-pending',
+      refreshToken: 'refresh-pending',
+      expiresAt: now.add(const Duration(seconds: 30)),
+    );
+    await session.stageAuthorization(pending);
+    account = 12;
+    await expectLater(
+      coordinator.confirmOAuthAuthorization(),
+      throwsA(isA<BangumiOAuthException>()),
+    );
+    expect(coordinator.config.verifiedProfile?.id, 11);
+    expect(await config.readToken(), 'old-pat');
+    expect(coordinator.pendingCount, 1);
+    account = 11;
+    await session.stageAuthorization(pending);
+    profileStatus = 502;
+    await expectLater(
+      coordinator.confirmOAuthAuthorization(),
+      throwsA(isA<BangumiApiException>()),
+    );
+    expect(await session.hasPendingAuthorization(), isTrue);
+    expect(coordinator.pendingCount, 1);
+    profileStatus = 200;
+    expect((await coordinator.confirmOAuthAuthorization()).id, 11);
+    final originalSession = await secureStorage.read(
+      BangumiOAuthSessionStore.storageKey,
+    );
+    final originalQueue = coordinator.pendingBangumiItems.single;
+    expect(originalQueue.retryCount, 0);
+    // 两个读取时机分别覆盖配置探测和探测成功后的实际推送。
+    for (final reads in [0, 1]) {
+      vault.readsBeforeFailure = reads;
+      expect(await coordinator.flushDueQueue(), 0);
+      expect(coordinator.localCredentialUnavailable, isTrue);
+      expect(config.readAuthState().authInvalid, isFalse);
+      final remaining = coordinator.pendingBangumiItems.single;
+      expect(remaining.queueKey, originalQueue.queueKey);
+      expect(remaining.retryCount, originalQueue.retryCount);
+      expect(remaining.nextRetryAtMs, originalQueue.nextRetryAtMs);
+      expect(refreshCalls, 0);
+      expect(writes, isEmpty);
+      await expectLater(
+        config.readToken(),
+        throwsA(isA<BangumiLocalCredentialUnavailable>()),
+      );
+      expect(await config.readLegacyToken(), 'old-pat');
+      expect(
+        await secureStorage.read(BangumiOAuthSessionStore.storageKey),
+        originalSession,
+      );
+      expect(
+        log.capturedMessages.join(' '),
+        isNot(contains('synthetic-sensitive-oauth-error')),
+      );
+      vault.readsBeforeFailure = null;
+      await coordinator.reload();
+      expect(coordinator.localCredentialUnavailable, isFalse);
+      expect(coordinator.hasToken, isTrue);
+    }
+    await coordinator.unbindToken();
+    expect(await config.hasToken(), isFalse);
+    expect(coordinator.pendingCount, 1);
+    expect(config.readQueueAccountId(), 11);
+    // 模拟旧队列缺失归属元数据，不能由新网页账号接管。
+    config.writeQueueAccountId(null, updatedAtMs: now.millisecondsSinceEpoch);
+    await session.stageAuthorization(pending);
+    await expectLater(
+      coordinator.confirmOAuthAuthorization(),
+      throwsA(isA<BangumiOAuthException>()),
+    );
+    expect(await config.hasToken(), isFalse);
+    expect(coordinator.pendingCount, 1);
+    // 明确记录旧绑定退出时无法确定归属，与从未绑定的首次 PAT 流程区分。
+    config.writeQueueAccountId(-1, updatedAtMs: now.millisecondsSinceEpoch);
+    await expectLater(
+      coordinator.bindAndVerifyToken('other-pat'),
+      throwsA(isA<BangumiOAuthException>()),
+    );
+    expect(await config.hasToken(), isFalse);
+    expect(coordinator.pendingCount, 1);
+    config.writeQueueAccountId(11, updatedAtMs: now.millisecondsSinceEpoch);
+    account = 12;
+    await session.stageAuthorization(pending);
+    await expectLater(
+      coordinator.confirmOAuthAuthorization(),
+      throwsA(isA<BangumiOAuthException>()),
+    );
+    expect(await config.hasToken(), isFalse);
+    await expectLater(
+      coordinator.bindAndVerifyToken('other-pat'),
+      throwsA(isA<BangumiOAuthException>()),
+    );
+    expect(await config.hasToken(), isFalse);
+    expect(await coordinator.flushDueQueue(), 0);
+    expect(writes, isEmpty);
+    expect(coordinator.pendingCount, 1);
+    account = 11;
+    await session.stageAuthorization(pending);
+    expect((await coordinator.confirmOAuthAuthorization()).id, 11);
+    refreshStatus = 502;
+    expect(await coordinator.flushDueQueue(), 0);
+    expect(coordinator.pendingCount, 1);
+    expect(coordinator.authInvalid, isFalse);
+    expect(writes, isEmpty);
+    refreshStatus = 200;
+    expect(await coordinator.flushDueQueue(includeBackoffScheduled: true), 1);
+    expect(coordinator.pendingCount, 0);
+    expect(writes.length, 1);
+    expect(refreshCalls, 2);
+    await coordinator.unbindToken();
+    expect(await config.hasToken(), isFalse);
+    expect(config.readQueueAccountId(), isNull);
+    account = 12;
+    await session.stageAuthorization(pending);
+    expect((await coordinator.confirmOAuthAuthorization()).id, 12);
+    expect(coordinator.pendingCount, 0);
   });
 
   test('支持多追番提供者扩展挂载与清单绑定', () async {

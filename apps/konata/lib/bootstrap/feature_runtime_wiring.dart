@@ -63,6 +63,18 @@ Future<Uint8List?> readHistoryCdArtwork({
   return currentKey() == key ? bytes : null;
 }
 
+/// 仅专用验收车道允许注入公开 Bangumi 应用编号，正式构建不启用本机密钥配置。
+String? resolveBangumiOAuthDevelopmentClientId({
+  String lane = const String.fromEnvironment('KONATA_LANE'),
+  String clientId = const String.fromEnvironment(
+    'KONATA_BANGUMI_OAUTH_DEV_CLIENT_ID',
+  ),
+}) {
+  if (lane != 'bangumi_oauth_host') return null;
+  final id = clientId.trim();
+  return id.isEmpty ? null : id;
+}
+
 /// 注册媒体库词表入口，保留首次排序时的延迟读取。
 void configureFeatureDataAssets(AssetDataLoaderPort loader) {
   ChinesePinyinCollator.configure(loader);
@@ -732,6 +744,7 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
     if (registry.containsFeature('feature_tracker_sync'))
       featureTrackerSyncDependenciesProvider.overrideWithValue(
         FeatureTrackerSyncDependencies(
+          localBangumiOAuthClientId: resolveBangumiOAuthDevelopmentClientId(),
           databases: wiring.databases,
           secureStorage: wiring.secureStorage,
           scopedPrefs: wiring.scopedPrefs,

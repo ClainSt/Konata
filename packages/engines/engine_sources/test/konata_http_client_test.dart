@@ -8,6 +8,45 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:test/test.dart';
 
 void main() {
+  for (final hasBackup in [false, true]) {
+    test('已明确取消的请求不重试或标记域名阻断，备用链路=$hasBackup', () async {
+      final primary = Uri.parse(
+        'https://primary.example/image.jpg?api_key=cancel_test_secret',
+      );
+      final backup = Uri.parse('https://backup.example/image.jpg');
+      final requests = <Uri>[];
+      final client = KonataHttpClient(
+        config: const KonataNetworkConfig(),
+        maxTransientTransportRetries: 2,
+        transientRetryDelay: Duration.zero,
+        httpClient: MockClient((request) async {
+          requests.add(request.url);
+          throw http.RequestAbortedException(request.url);
+        }),
+      );
+      addTearDown(client.close);
+      await expectLater(
+        client.getWithFallback(
+          primary,
+          backupUri: hasBackup ? backup : null,
+          priority: RequestPriority.interactive,
+        ),
+        throwsA(
+          isA<http.RequestAbortedException>().having(
+            (error) => error.toString(),
+            '凭据脱敏',
+            isNot(contains('cancel_test_secret')),
+          ),
+        ),
+      );
+      expect(requests, [primary]);
+      expect(
+        client.cooldownRegistry.isCoolingDown(primary.host, DateTime.now()),
+        isFalse,
+      );
+    });
+  }
+
   group('PriorityHttpScheduler 优先级隔离、分域分桶与限流退避', () {
     test('前台请求不等待后台分桶并发上限', () async {
       final scheduler = PriorityHttpScheduler(
@@ -51,23 +90,15 @@ void main() {
       var sharedCount = 0;
       final gate = Completer<void>();
 
-      final f1 = scheduler.schedule<int>(
-        RequestPriority.background,
-        () async {
-          sharedCount += 1;
-          await gate.future;
-          return sharedCount;
-        },
-        dedupeKey: 'k1',
-      );
-      final f2 = scheduler.schedule<int>(
-        RequestPriority.background,
-        () async {
-          sharedCount += 1;
-          return sharedCount;
-        },
-        dedupeKey: 'k1',
-      );
+      final f1 = scheduler.schedule<int>(RequestPriority.background, () async {
+        sharedCount += 1;
+        await gate.future;
+        return sharedCount;
+      }, dedupeKey: 'k1');
+      final f2 = scheduler.schedule<int>(RequestPriority.background, () async {
+        sharedCount += 1;
+        return sharedCount;
+      }, dedupeKey: 'k1');
       gate.complete();
       expect(await Future.wait(<Future<int>>[f1, f2]), <int>[1, 1]);
       expect(sharedCount, 1);
@@ -92,20 +123,16 @@ void main() {
 
       var quotaAttempts = 0;
       await expectLater(
-        scheduler.schedule<String>(
-          RequestPriority.background,
-          () async {
-            quotaAttempts += 1;
-            throw const RateLimitedHttpException(
-              Duration(seconds: 1),
-              'HTTP 429',
-              <String, String>{},
-              '1027',
-              true,
-            );
-          },
-          bucketKey: 'fanart',
-        ),
+        scheduler.schedule<String>(RequestPriority.background, () async {
+          quotaAttempts += 1;
+          throw const RateLimitedHttpException(
+            Duration(seconds: 1),
+            'HTTP 429',
+            <String, String>{},
+            '1027',
+            true,
+          );
+        }, bucketKey: 'fanart'),
         throwsA(
           isA<RateLimitedHttpException>().having(
             (e) => e.isQuotaExhausted,
@@ -151,7 +178,10 @@ void main() {
       expect(r1.statusCode, 200);
       expect(r1.body, contains('backup'));
       expect(requestedHosts, <String>['api.themoviedb.org', 'api.tmdb.org']);
-      expect(client.cooldownRegistry.isCoolingDown('api.themoviedb.org', now), isTrue);
+      expect(
+        client.cooldownRegistry.isCoolingDown('api.themoviedb.org', now),
+        isTrue,
+      );
 
       // 2. 冷却窗口内直接走备用，不浪费时间探测主站。
       requestedHosts.clear();
@@ -162,7 +192,11 @@ void main() {
       // 3. 备用连续返回 3 次 502 后自动解除主站冷却，第四次重新探活主站。
       backupStatus = 502;
       failPrimary = false;
-      for (var i = 0; i < DomainCooldownRegistry.backupErrorStreakToUnblock; i++) {
+      for (
+        var i = 0;
+        i < DomainCooldownRegistry.backupErrorStreakToUnblock;
+        i++
+      ) {
         await client.getWithFallback(
           primaryUri,
           backupUri: backupUri,

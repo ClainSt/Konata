@@ -327,7 +327,9 @@ class KonataHttpClient implements KonataHttpClientPort {
   }
 
   bool _isTransientTransportReset(Object error) {
-    if (error is RateLimitedHttpException || error is TimeoutException) {
+    if (error is RateLimitedHttpException ||
+        error is TimeoutException ||
+        error is http.RequestAbortedException) {
       return false;
     }
     return error is HandshakeException ||
@@ -449,6 +451,10 @@ class KonataHttpClient implements KonataHttpClientPort {
       final safeUri = rawUri == null
           ? null
           : Uri.tryParse(NetworkErrorSanitizer.redactSecrets(rawUri));
+      // 请求取消是显式生命周期信号，脱敏时保留类型而非转成普通传输异常。
+      if (error is http.RequestAbortedException) {
+        return http.RequestAbortedException(safeUri);
+      }
       return http.ClientException(safeMsg, safeUri);
     }
     return error;
@@ -468,7 +474,10 @@ class KonataHttpClient implements KonataHttpClientPort {
   }
 
   bool _isFallbackTriggerError(Object error) {
-    if (error is RateLimitedHttpException) return false;
+    if (error is RateLimitedHttpException ||
+        error is http.RequestAbortedException) {
+      return false;
+    }
     return error is TimeoutException ||
         error is SocketException ||
         error is HandshakeException ||
@@ -724,7 +733,12 @@ class KonataHttpClient implements KonataHttpClientPort {
       }
     } catch (error, stackTrace) {
       // 官方网络错误或超时，继续探测备用地址。
-      _logRecoverable('probe_primary_failed', '官方主链路探测失败，尝试备用链路', error, stackTrace);
+      _logRecoverable(
+        'probe_primary_failed',
+        '官方主链路探测失败，尝试备用链路',
+        error,
+        stackTrace,
+      );
     } finally {
       sw.stop();
     }
@@ -811,7 +825,12 @@ class KonataHttpClient implements KonataHttpClientPort {
       }
     } catch (error, stackTrace) {
       // 单元测试或后台无宿主绑定环境回退至环境变量探测。
-      _logRecoverable('android_proxy_warn', '系统代理查询失败，回退环境变量', error, stackTrace);
+      _logRecoverable(
+        'android_proxy_warn',
+        '系统代理查询失败，回退环境变量',
+        error,
+        stackTrace,
+      );
     }
   }
 
@@ -896,7 +915,12 @@ class KonataHttpClient implements KonataHttpClientPort {
           }
         } catch (error, stackTrace) {
           // 单个公共 DoH 节点不可达时继续尝试备选节点。
-          _logRecoverable('doh_node_failed', '公共 DoH 节点解析失败', error, stackTrace);
+          _logRecoverable(
+            'doh_node_failed',
+            '公共 DoH 节点解析失败',
+            error,
+            stackTrace,
+          );
         }
       }
     } finally {
@@ -923,19 +947,20 @@ class KonataHttpClient implements KonataHttpClientPort {
       final port = url.hasPort ? url.port : defaultPort;
       final dohAddress = _lookupCachedDohAddress(url.host);
       if (dohAddress != null) {
-        final socketFuture = Socket.connect(
-          dohAddress,
-          port,
-          timeout: primaryTimeout,
-        ).then<Socket>((rawSocket) async {
-          if (!isHttps) return rawSocket;
-          try {
-            return await SecureSocket.secure(rawSocket, host: url.host);
-          } catch (_) {
-            rawSocket.destroy();
-            rethrow;
-          }
-        });
+        final socketFuture =
+            Socket.connect(
+              dohAddress,
+              port,
+              timeout: primaryTimeout,
+            ).then<Socket>((rawSocket) async {
+              if (!isHttps) return rawSocket;
+              try {
+                return await SecureSocket.secure(rawSocket, host: url.host);
+              } catch (_) {
+                rawSocket.destroy();
+                rethrow;
+              }
+            });
         return Future<ConnectionTask<Socket>>.value(
           ConnectionTask.fromSocket(socketFuture, () {}),
         );

@@ -112,7 +112,8 @@ abstract final class SeriesMemberLabelResolver {
     return distinctTmdbIds.length >= 2;
   }
 
-  /// 生成系列成员的规范标签，杜绝对 OVA/剧场版或异构大系列强加无意义的 `第 1 季` 前缀。
+  /// 生成系列卡片的补充标签，不重复主标题、年份或发行形态。
+  /// 避免对 OVA/剧场版或异构大系列强加无意义的 `第 1 季` 前缀。
   static String resolveMemberLabel(
     Work work, {
     required List<Work> members,
@@ -138,23 +139,30 @@ abstract final class SeriesMemberLabelResolver {
       if (rawCustom.isNotEmpty && !_genericSeasonPattern.hasMatch(rawCustom)) {
         return rawCustom;
       }
-      final year = work.year;
-      return year != null && year > 0 ? '$year · TV' : 'TV';
+      return 'TV';
     }
 
-    if (rawCustom.isNotEmpty) return rawCustom;
-    final formatted = SeriesSeasonFormatter.formatMemberLabel(
+    if (rawCustom.isNotEmpty) {
+      return rawCustom == work.title.trim() ? mediaKindBadge(work) : rawCustom;
+    }
+    // 卡片主行已经展示完整作品名，副行仅使用领域格式化器的角色元信息。
+    final parts = SeriesSeasonFormatter.formatMemberMenuParts(
       work,
       members,
       seriesGroup: seriesGroup,
       fallbackOrder: fallbackOrder,
-    ).trim();
-    if (formatted.isEmpty ||
-        (_genericSeasonPattern.hasMatch(formatted) &&
-            isHeterogeneousSeries(members))) {
-      return mediaKindBadge(work);
+    );
+    var role = parts.meta ?? '';
+    // 年份由卡片独立呈现，只移除格式化器追加的末尾年份。
+    if (work.year != null) {
+      final year = '${work.year}';
+      if (role == year) {
+        role = '';
+      } else if (role.endsWith(' · $year')) {
+        role = role.substring(0, role.length - year.length - 3);
+      }
     }
-    return formatted;
+    return role.isEmpty ? mediaKindBadge(work) : role;
   }
 
   /// 生成详情页主操作行「系列胶囊」入口简洁摘要（如 `高达系列 · 26 部` / `系列 26部`）。

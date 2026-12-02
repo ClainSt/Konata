@@ -533,7 +533,7 @@ try {
         $fontScaleAfter = [double]::Parse((Invoke-Device @('shell','settings','get','system','font_scale') | Out-String).Trim(), [Globalization.CultureInfo]::InvariantCulture)
         if ($fontScaleAfter -ne $systemFontScale) { throw '验收期间系统字体设置变化' }
         Set-Content -LiteralPath "$output/font-scale-after.txt" -Value $fontScaleAfter -Encoding utf8NoBOM
-        foreach ($key in 'portrait','library_entry','zero_scroll','full_title','controls_reachable','artwork_decoded','disabled_artwork_absent','source_files_unchanged','selector_title_complete','selector_switched_work') {
+        foreach ($key in 'portrait','library_entry','zero_scroll','full_title','controls_reachable','artwork_decoded','disabled_artwork_absent','source_files_unchanged','selector_title_complete','selector_switched_work','selector_labels_unique') {
             if ($result.$key -isnot [bool] -or !$result.$key) { throw "验收项目缺失：$key" }
         }
         $result | Add-Member -NotePropertyName captures -NotePropertyValue @($captures.ToArray())

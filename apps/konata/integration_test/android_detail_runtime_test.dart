@@ -294,7 +294,7 @@ void main() {
             seriesId: entryOnly ? entrySeries : null,
             seriesOrder: entryOnly ? (work == redWork ? 1 : 2) : null,
             year: entryOnly ? 2017 : null,
-            matchedSeason: entryOnly ? 1 : null,
+            matchedSeason: entryOnly ? (work == redWork ? 1 : 2) : null,
             metadataLocked: entryOnly,
             overview: '独立合成媒体验收，不涉及正式媒体库。',
             tmdbMediaType: TmdbMediaType.tv,
@@ -524,6 +524,20 @@ void main() {
         final otherCard = find.byKey(
           ValueKey('series_member_item_${blueWork.value}'),
         );
+        for (final (card, title, season) in [
+          (longCard, entryTitle, '第 1 季'),
+          (otherCard, '独立详情系列第二季', '第 2 季'),
+        ]) {
+          final labels = tester
+              .widgetList<Text>(
+                find.descendant(of: card, matching: find.byType(Text)),
+              )
+              .map((text) => text.data ?? text.textSpan?.toPlainText() ?? '')
+              .toList();
+          expect(labels.where((label) => label.contains(title)), [title]);
+          expect(labels.where((label) => label == season), [season]);
+          expect(labels.where((label) => label == '2017'), ['2017']);
+        }
         final name = find.descendant(
           of: longCard,
           matching: find.text(entryTitle),
@@ -587,6 +601,7 @@ void main() {
           'disabled_artwork_absent': true,
           'source_files_unchanged': true,
           'selector_title_complete': true,
+          'selector_labels_unique': true,
           'selector_switched_work': true,
           'enabled_hero_height': enabledHeroHeight,
           'enabled_play_top': enabledPlayTop,

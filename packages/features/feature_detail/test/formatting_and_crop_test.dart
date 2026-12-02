@@ -333,6 +333,42 @@ void main() {
       );
     });
 
+    test('系列卡片只补充分季与有效标签，不重复完整作品名和年份', () {
+      const first = Work(
+        id: 'long-tv-first',
+        title: '少女终末旅行：在漫长冬夜寻找废墟都市中的微光与希望纪念篇',
+        tmdbMediaType: TmdbMediaType.tv,
+        matchedSeason: 1,
+        year: 2017,
+      );
+      const second = Work(
+        id: 'long-tv-second',
+        title: '少女终末旅行 第二季',
+        tmdbMediaType: TmdbMediaType.tv,
+        matchedSeason: 2,
+      );
+      const unnumbered = Work(id: 'tv-other', title: '其他完整作品名', year: 2025);
+      const custom = Work(id: 'tv-custom', title: '作品名', seriesLabel: '纪念收藏版');
+      const duplicate = Work(
+        id: 'tv-duplicate',
+        title: '作品名',
+        seriesLabel: '作品名',
+      );
+      const members = [first, second, unnumbered, custom, duplicate];
+      for (final (work, label) in [
+        (first, '第 1 季'),
+        (second, '第 2 季'),
+        (unnumbered, 'TV'),
+        (custom, '纪念收藏版'),
+        (duplicate, 'TV'),
+      ]) {
+        expect(
+          SeriesMemberLabelResolver.resolveMemberLabel(work, members: members),
+          label,
+          reason: work.title,
+        );
+      }
+    });
     test('同质多季 TV 保留规范季号标签，并正确执行全部/TV/剧场版/OVA 筛选与搜索', () {
       const season1 = Work(
         id: 'tv_s1',

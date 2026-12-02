@@ -62,6 +62,106 @@ function Ensure-FlutterToolchainInPath([string]$RepoRoot) {
     throw '未在环境变量或 `local.properties` 中找到 `flutter` 工具链'
 }
 
+# 共享缓存以当前车道双端清单的哈希为身份；只复制通过清单校验的输入。
+function Set-SharedNativeRoot([string]$TargetWorktreeRoot) {
+    $target = Join-Path $TargetWorktreeRoot 'native/konata-native'
+    $seed = Join-Path $mainRepoRoot 'native/konata-native'
+    $names = @('windows-manifest.json', 'android-manifest.json')
+    $manifests = @($names | ForEach-Object { Join-Path $target $_ })
+    $keys = @($manifests | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant() })
+    $algorithm = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $key = [Convert]::ToHexString($algorithm.ComputeHash($utf8NoBom.GetBytes(($keys -join ':')))).ToLowerInvariant()
+    } finally {
+        $algorithm.Dispose()
+    }
+    $cache = Join-Path $projectsRoot 'Konata-native-cache'
+    $null = [IO.Directory]::CreateDirectory($cache)
+    $cacheItem = Get-Item -LiteralPath $cache -Force
+    while ($null -ne $cacheItem) {
+        if ($cacheItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw '共享缓存路径不得包含链接' }
+        $cacheItem = $cacheItem.Parent
+    }
+    $shared = Join-Path $cache $key
+    $pointer = Join-Path $target '.shared-root'
+    $entries = [ordered]@{}
+    for ($index = 0; $index -lt $names.Count; $index++) {
+        $platform = if ($index -eq 0) { 'windows' } else { 'android' }
+        $manifest = [IO.File]::ReadAllText($manifests[$index], $utf8NoBom) | ConvertFrom-Json
+        $expectedPlatform = if ($index -eq 0) { 'windows-x64' } else { 'android-arm64' }
+        if ($manifest.platform -ne $expectedPlatform -or !$manifest.mpv -or !$manifest.ffmpeg -or !$manifest.files) {
+            throw "原生清单不完整：$($names[$index])"
+        }
+        foreach ($entry in $manifest.files.PSObject.Properties) {
+            $rel = $entry.Name
+            if ($rel -notmatch "^$platform/[A-Za-z0-9._+/-]+$" -or $rel.Split('/') -contains '..' -or
+                $rel.Split('/') -contains '.' -or $rel.Split('/') -contains '' -or
+                $entry.Value.sha256 -notmatch '^[a-fA-F0-9]{64}$' -or $entry.Value.bytes -le 0) {
+                throw "原生清单条目无效：$rel"
+            }
+            $entries.Add($rel, $entry.Value)
+        }
+    }
+
+    function Assert-NativeInputs([string]$Root) {
+        foreach ($entry in $entries.GetEnumerator()) {
+            $file = Join-Path $Root $entry.Key
+            $item = Get-Item -LiteralPath $file -Force
+            if ($item.PSIsContainer -or $item.Length -ne $entry.Value.bytes -or
+                (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $entry.Value.sha256) {
+                throw "原生输入缺失或校验失败：$file"
+            }
+            while ($null -ne $item) {
+                if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                    throw "原生输入路径不得包含链接：$($item.FullName)"
+                }
+                $item = if ($item -is [IO.DirectoryInfo]) { $item.Parent } else { $item.Directory }
+            }
+        }
+        $android = Join-Path $Root 'android'
+        $actual = @(Get-ChildItem -LiteralPath $android -Recurse -File -Filter '*.so' |
+            ForEach-Object { $_.FullName.Substring($Root.Length + 1).Replace('\', '/') })
+        $expected = @($entries.Keys | Where-Object { $_.StartsWith('android/') })
+        if (@(Compare-Object $expected $actual).Count -ne 0) { throw 'Android 原生库集合与清单不一致' }
+    }
+
+    if (!(Test-Path -LiteralPath $shared)) {
+        Assert-NativeInputs $seed
+        $staging = Join-Path $cache ('.prepare-' + [Guid]::NewGuid().ToString('N'))
+        $null = [IO.Directory]::CreateDirectory($staging)
+        foreach ($entry in $entries.GetEnumerator()) {
+            $file = Join-Path $staging $entry.Key
+            $null = [IO.Directory]::CreateDirectory((Split-Path $file -Parent))
+            Copy-Item -LiteralPath (Join-Path $seed $entry.Key) -Destination $file
+        }
+        Assert-NativeInputs $staging
+        [IO.File]::WriteAllText((Join-Path $staging '.konata-shared'), $key, $utf8NoBom)
+        try {
+            [IO.Directory]::Move($staging, $shared)
+        } catch {
+            # 并发准备时已有目录必须通过下方完整校验；保留独立暂存供审查。
+            if (!(Test-Path -LiteralPath $shared -PathType Container)) { throw }
+            Write-Warning "其他进程已建立缓存，保留独立暂存供审查：$staging"
+        }
+    }
+    $marker = Join-Path $shared '.konata-shared'
+    if (!(Test-Path -LiteralPath $marker -PathType Leaf) -or
+        [IO.File]::ReadAllText($marker, $utf8NoBom) -ne $key) {
+        throw "共享缓存身份不匹配：$shared"
+    }
+    Assert-NativeInputs $shared
+    if (Test-Path -LiteralPath $pointer) {
+        $pointerItem = Get-Item -LiteralPath $pointer -Force
+        if ($pointerItem.PSIsContainer -or ($pointerItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw '原生共享指针类型异常' }
+        if ([IO.File]::ReadAllText($pointer, $utf8NoBom).Trim() -ne $shared.Replace('\', '/')) {
+            throw '现有原生共享指针与当前清单不一致，禁止覆盖'
+        }
+    } else {
+        [IO.File]::WriteAllText($pointer, $shared.Replace('\', '/'), $utf8NoBom)
+    }
+    Write-Output "已校验共享原生输入：$shared"
+}
+
 # 将主仓未受版本控制的本地构建前置文件同步到目标车道工作树。
 function Copy-UntrackedPrerequisites([string]$TargetWorktreeRoot) {
     $singleFiles = @(
@@ -84,17 +184,7 @@ function Copy-UntrackedPrerequisites([string]$TargetWorktreeRoot) {
         }
     }
 
-    foreach ($platformSubdir in @('native/konata-native/windows', 'native/konata-native/android')) {
-        $srcDir = Join-Path $mainRepoRoot $platformSubdir
-        $dstDir = Join-Path $TargetWorktreeRoot $platformSubdir
-        if ((Test-Path -LiteralPath $srcDir) -and -not (Test-Path -LiteralPath $dstDir)) {
-            [System.IO.Directory]::CreateDirectory($dstDir) | Out-Null
-            & robocopy $srcDir $dstDir /E /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
-            if ($LASTEXITCODE -ge 8) {
-                throw "复制原生缓存目录失败：$srcDir -> $dstDir"
-            }
-        }
-    }
+    Set-SharedNativeRoot -TargetWorktreeRoot $TargetWorktreeRoot
 }
 
 # 写入车道私有的写权限白名单文件（位于工作树独立 gitdir 内，永不入 Git）。

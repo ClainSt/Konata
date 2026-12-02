@@ -26,6 +26,12 @@ Future<void> main(List<String> args) async {
     return;
   }
 
+  if (File(p.join(root.path, '.konata-shared')).existsSync()) {
+    stderr.writeln('共享原生输入禁止换核或写入；请使用独立准备目录。');
+    exitCode = 1;
+    return;
+  }
+
   final targets = switch (options.platform) {
     'windows' => const ['windows'],
     'android' => const ['android'],
@@ -76,9 +82,7 @@ class _CliOptions {
 
   static _CliOptions parse(List<String> args) {
     var platform = 'all';
-    var nativeRoot =
-        Platform.environment['KONATA_NATIVE_ROOT'] ??
-        p.join(Directory.current.path, 'native', 'konata-native');
+    var nativeRoot = p.join(Directory.current.path, 'native', 'konata-native');
     var checkOnly = false;
     var showHelp = false;
     String? mpvVersion;
@@ -117,7 +121,7 @@ Konata libmpv 原生运行时换核与校验工具
 
 选项:
   --platform <windows|android|all>  指定目标平台（默认 all）
-  --root <dir>                      原生库根目录（默认 native/konata-native 或 KONATA_NATIVE_ROOT）
+  --root <dir>                      原生库根目录（默认仓内准备目录 native/konata-native，不接受共享缓存）
   --check                           仅严格校验导出符号、对齐及 Manifest SHA-256，不改写文件
   --mpv-version <ver>               覆盖写入 manifest 的 mpv 版本号
   --ffmpeg-version <ver>            覆盖写入 manifest 的 ffmpeg 版本号
@@ -157,7 +161,10 @@ const List<String> _requiredMpvSymbols = [
   'mpv_render_context_free',
 ];
 
-Future<void> _ensureWindowsHeadersUnpacked(Directory root, Directory winDir) async {
+Future<void> _ensureWindowsHeadersUnpacked(
+  Directory root,
+  Directory winDir,
+) async {
   final headerArchive = File(p.join(root.path, 'windows-headers.zip'));
   if (!headerArchive.existsSync()) return;
   final includeDir = Directory(p.join(winDir.path, 'include'));
@@ -176,10 +183,12 @@ Future<void> _ensureWindowsHeadersUnpacked(Directory root, Directory winDir) asy
 
   await includeDir.create(recursive: true);
   // 使用系统内置 tar 解包同级头文件归档，避免引入额外第三方依赖。
-  final result = await Process.run(
-    'tar',
-    ['-xf', headerArchive.path, '-C', includeDir.path],
-  );
+  final result = await Process.run('tar', [
+    '-xf',
+    headerArchive.path,
+    '-C',
+    includeDir.path,
+  ]);
   if (result.exitCode != 0) {
     throw StateError(
       '解包 windows-headers.zip 失败 (exit=${result.exitCode}): ${result.stderr}',
@@ -189,7 +198,7 @@ Future<void> _ensureWindowsHeadersUnpacked(Directory root, Directory winDir) asy
 
 Future<void> _processWindows(Directory root, _CliOptions options) async {
   final winDir = Directory(p.join(root.path, 'windows'));
-  await _ensureWindowsHeadersUnpacked(root, winDir);
+  if (!options.checkOnly) await _ensureWindowsHeadersUnpacked(root, winDir);
   final dllFile = File(p.join(winDir.path, 'libmpv-2.dll'));
   if (!dllFile.existsSync()) {
     throw StateError('缺少 Windows 原生库: ${dllFile.path}');
@@ -267,12 +276,13 @@ Future<void> _processAndroid(Directory root, _CliOptions options) async {
     throw StateError('缺少 Android ARM64 目录: ${abiDir.path}');
   }
 
-  final soFiles = abiDir
-      .listSync(followLinks: false)
-      .whereType<File>()
-      .where((f) => f.path.toLowerCase().endsWith('.so'))
-      .toList()
-    ..sort((a, b) => a.path.compareTo(b.path));
+  final soFiles =
+      abiDir
+          .listSync(followLinks: false)
+          .whereType<File>()
+          .where((f) => f.path.toLowerCase().endsWith('.so'))
+          .toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
   if (soFiles.isEmpty) {
     throw StateError('目录中未找到 .so 动态库: ${abiDir.path}');
   }
@@ -365,7 +375,10 @@ Future<Map<String, Map<String, dynamic>>> _collectFileHashes({
   required bool Function(File file) includePredicate,
 }) async {
   final files = <File>[];
-  await for (final entity in baseDir.list(recursive: true, followLinks: false)) {
+  await for (final entity in baseDir.list(
+    recursive: true,
+    followLinks: false,
+  )) {
     if (entity is! File) continue;
     final relToBase = p.relative(entity.path, from: baseDir.path);
     final firstSegment = p.split(relToBase).first;
@@ -443,9 +456,9 @@ void _verifyManifestMatches({
         .lookup<NativeFunction<Int32 Function(Pointer<Void>)>>('mpv_initialize')
         .asFunction<int Function(Pointer<Void>)>();
     final getProp = lib
-        .lookup<NativeFunction<Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>)>>(
-          'mpv_get_property_string',
-        )
+        .lookup<
+          NativeFunction<Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>)>
+        >('mpv_get_property_string')
         .asFunction<Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>)>();
     final freeFn = lib
         .lookup<NativeFunction<Void Function(Pointer<Void>)>>('mpv_free')
@@ -482,10 +495,7 @@ void _verifyManifestMatches({
 
     final mpvMatch = RegExp(r'(\d+\.\d+\.\d+)').firstMatch(rawMpv ?? '');
     final ffMatch = RegExp(r'(\d+\.\d+(?:\.\d+)?)').firstMatch(rawFfmpeg ?? '');
-    return (
-      mpvVersion: mpvMatch?.group(1),
-      ffmpegVersion: ffMatch?.group(1),
-    );
+    return (mpvVersion: mpvMatch?.group(1), ffmpegVersion: ffMatch?.group(1));
   } catch (_) {
     return (mpvVersion: null, ffmpegVersion: null);
   }
@@ -522,7 +532,9 @@ class _PeExportParser {
     final optOffset = coffOffset + 20;
     final magic = data.getUint16(optOffset, Endian.little);
     if (magic != 0x20B) {
-      throw FormatException('仅支持 PE32+ (x64) DLL, magic=0x${magic.toRadixString(16)}');
+      throw FormatException(
+        '仅支持 PE32+ (x64) DLL, magic=0x${magic.toRadixString(16)}',
+      );
     }
     // PE32+ 可选头结构中 DataDirectory 起始于 optOffset + 112。
     final exportRva = data.getUint32(optOffset + 112, Endian.little);
@@ -576,7 +588,9 @@ class _PeExportParser {
       if (symOff == null) continue;
       final end = bytes.indexOf(0, symOff);
       if (end > symOff) {
-        symbols.add(ascii.decode(bytes.sublist(symOff, end), allowInvalid: true));
+        symbols.add(
+          ascii.decode(bytes.sublist(symOff, end), allowInvalid: true),
+        );
       }
     }
     return symbols;
@@ -660,7 +674,10 @@ class _Elf64Inspector {
           final nameEnd = bytes.indexOf(0, nameStart);
           if (nameEnd > nameStart && nameEnd <= strOffset + strSize) {
             symbols.add(
-              utf8.decode(bytes.sublist(nameStart, nameEnd), allowMalformed: true),
+              utf8.decode(
+                bytes.sublist(nameStart, nameEnd),
+                allowMalformed: true,
+              ),
             );
           }
         }

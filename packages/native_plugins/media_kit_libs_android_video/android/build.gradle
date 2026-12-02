@@ -11,8 +11,15 @@ buildscript {
 }
 apply plugin: 'com.android.library'
 
-def nativeRoot = file(System.getenv('KONATA_NATIVE_ROOT') ?: "${rootProject.projectDir}/../../../native/konata-native")
-def manifestFile = new File(nativeRoot, 'android-manifest.json')
+// 当前源码的清单是校验依据，外部原生根不能自行替换预期哈希。
+def sourceNativeRoot = file("${rootProject.projectDir}/../../../native/konata-native")
+def pointer = new File(sourceNativeRoot, '.shared-root')
+def sharedPath = System.getenv('KONATA_NATIVE_ROOT') ?: (pointer.isFile() ? pointer.getText('UTF-8').trim() : null)
+if (sharedPath != null && (!new File(sharedPath).isAbsolute() || !new File(sharedPath).isDirectory())) {
+    throw new GradleException("无效的原生输入目录：${sharedPath}")
+}
+def nativeRoot = sharedPath == null ? sourceNativeRoot : file(sharedPath)
+def manifestFile = new File(sourceNativeRoot, 'android-manifest.json')
 android {
     namespace 'com.alexmercerind.media_kit_libs_android_video'
     compileSdkVersion 36

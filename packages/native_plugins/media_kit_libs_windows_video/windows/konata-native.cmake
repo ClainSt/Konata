@@ -1,30 +1,28 @@
 # Native artifacts are prepared by the pinned build recipe, never downloaded
 # from a floating release during the application build.
+# 清单由当前源码固定，外部原生根仅提供只读构建输入。
+get_filename_component(KONATA_SOURCE_NATIVE_ROOT
+  "${CMAKE_SOURCE_DIR}/../../../native/konata-native" ABSOLUTE)
+set(KONATA_NATIVE_ROOT "${KONATA_SOURCE_NATIVE_ROOT}")
 if(DEFINED ENV{KONATA_NATIVE_ROOT})
   set(KONATA_NATIVE_ROOT "$ENV{KONATA_NATIVE_ROOT}")
-else()
-  get_filename_component(KONATA_NATIVE_ROOT
-    "${CMAKE_SOURCE_DIR}/../../../native/konata-native" ABSOLUTE)
+elseif(EXISTS "${KONATA_SOURCE_NATIVE_ROOT}/.shared-root")
+  file(READ "${KONATA_SOURCE_NATIVE_ROOT}/.shared-root" KONATA_NATIVE_ROOT)
+  string(STRIP "${KONATA_NATIVE_ROOT}" KONATA_NATIVE_ROOT)
 endif()
-# 首次检出仓库时自动从头文件归档解包 mpv C 头文件，随后由清单统一校验字节大小与 SHA-256。
-if(EXISTS "${KONATA_NATIVE_ROOT}/windows-headers.zip")
-  set(KONATA_HEADERS_READY TRUE)
-  foreach(KONATA_HDR client.h render.h render_d3d11.h render_gl.h stream_cb.h)
-    if(NOT EXISTS "${KONATA_NATIVE_ROOT}/windows/include/mpv/${KONATA_HDR}")
-      set(KONATA_HEADERS_READY FALSE)
-    endif()
-  endforeach()
-  if(NOT KONATA_HEADERS_READY)
-    file(MAKE_DIRECTORY "${KONATA_NATIVE_ROOT}/windows/include")
-    file(ARCHIVE_EXTRACT
-      INPUT "${KONATA_NATIVE_ROOT}/windows-headers.zip"
-      DESTINATION "${KONATA_NATIVE_ROOT}/windows/include"
-    )
-  endif()
+if(NOT IS_ABSOLUTE "${KONATA_NATIVE_ROOT}" OR NOT IS_DIRECTORY "${KONATA_NATIVE_ROOT}")
+  message(FATAL_ERROR "无效的原生输入目录：${KONATA_NATIVE_ROOT}")
 endif()
-set(KONATA_MANIFEST "${KONATA_NATIVE_ROOT}/windows-manifest.json")
+set(KONATA_MANIFEST "${KONATA_SOURCE_NATIVE_ROOT}/windows-manifest.json")
 if(NOT EXISTS "${KONATA_MANIFEST}")
   message(FATAL_ERROR "Missing pinned Konata Windows native build: ${KONATA_MANIFEST}")
+endif()
+# 清单、指针或原生输入变化时重新配置，避免增量构建沿用过期副本。
+if(NOT CMAKE_SCRIPT_MODE_FILE)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${KONATA_MANIFEST}")
+  if(EXISTS "${KONATA_SOURCE_NATIVE_ROOT}/.shared-root")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${KONATA_SOURCE_NATIVE_ROOT}/.shared-root")
+  endif()
 endif()
 file(READ "${KONATA_MANIFEST}" KONATA_NATIVE_JSON)
 string(JSON KONATA_MPV GET "${KONATA_NATIVE_JSON}" mpv)
@@ -49,6 +47,9 @@ foreach(KONATA_INDEX RANGE ${KONATA_LAST_FILE})
   if(NOT EXISTS "${KONATA_FILE_ABS}")
     message(FATAL_ERROR "Missing native library artifact: ${KONATA_FILE_ABS}")
   endif()
+  if(NOT CMAKE_SCRIPT_MODE_FILE)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${KONATA_FILE_ABS}")
+  endif()
   file(SIZE "${KONATA_FILE_ABS}" KONATA_ACTUAL_BYTES)
   if(NOT KONATA_ACTUAL_BYTES EQUAL KONATA_EXPECTED_BYTES)
     message(FATAL_ERROR "Native library size mismatch: ${KONATA_PATH} (expected ${KONATA_EXPECTED_BYTES}, got ${KONATA_ACTUAL_BYTES})")
@@ -62,5 +63,5 @@ file(MAKE_DIRECTORY "${LIBMPV_SRC}/include")
 file(COPY "${KONATA_NATIVE_ROOT}/windows/libmpv-2.dll"
           "${KONATA_NATIVE_ROOT}/windows/libmpv.dll.a"
      DESTINATION "${LIBMPV_SRC}")
-file(COPY "${KONATA_NATIVE_ROOT}/windows/include/mpv/"
+file(COPY "${KONATA_NATIVE_ROOT}/windows/include/mpv"
      DESTINATION "${LIBMPV_SRC}/include")

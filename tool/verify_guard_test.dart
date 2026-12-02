@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
 import 'verify.dart';
@@ -559,6 +560,194 @@ try {
     });
   }
 
+  if (Platform.isWindows) {
+    group('原生输入共享', () {
+      final source = Directory.current;
+      Future<ProcessResult> run(String exe, List<String> args, String cwd) =>
+          Process.run(exe, args, workingDirectory: cwd);
+      Future<void> checked(String exe, List<String> args, String cwd) async {
+        final result = await run(exe, args, cwd);
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+      }
+
+      Future<void> prepare(String prefix) async {
+        final native = '$prefix/native/konata-native';
+        for (final platform in ['windows', 'android']) {
+          final relative = platform == 'windows'
+              ? 'windows/libmpv-2.dll'
+              : 'android/arm64-v8a/libc++_shared.so';
+          final payload = utf8.encode('fixture $platform');
+          final files = {
+            relative: {
+              'bytes': payload.length,
+              'sha256': sha256.convert(payload).toString(),
+            },
+          };
+          write(
+            '$native/$platform-manifest.json',
+            jsonEncode({
+              'platform': platform == 'windows'
+                  ? 'windows-x64'
+                  : 'android-arm64',
+              'mpv': 'fixture',
+              'ffmpeg': 'fixture',
+              'files': files,
+            }),
+          );
+          write('$native/$relative', utf8.decode(payload));
+        }
+        write(
+          '$prefix/tool/fetch_native.dart',
+          File('${source.path}/tool/fetch_native.dart').readAsStringSync(),
+        );
+        write(
+          '$prefix/scripts/lane_manager.ps1',
+          File('${source.path}/scripts/lane_manager.ps1').readAsStringSync(),
+        );
+        write(
+          '$prefix/.gitignore',
+          '/native/konata-native/windows/\n/native/konata-native/android/\n/native/konata-native/.shared-root\n',
+        );
+      }
+
+      Future<ProcessResult> fetch(String prefix, List<String> args) =>
+          run(Platform.resolvedExecutable, [
+            '--packages=${source.path}/.dart_tool/package_config.json',
+            '${root.path}/$prefix/tool/fetch_native.dart',
+            ...args,
+          ], root.path);
+
+      test('从其他工作目录按源码清单校验本地和外部输入', () async {
+        await prepare('repo');
+        final local = await fetch('repo', ['--check', '--local']);
+        expect(local.exitCode, 0, reason: local.stderr.toString());
+        await prepare('foreign');
+        final path = '${root.path}/foreign/native/konata-native';
+        final valid = await fetch('repo', ['--root', path]);
+        expect(valid.exitCode, 0, reason: valid.stderr.toString());
+        write(
+          'foreign/native/konata-native/windows/libmpv-2.dll',
+          'wrong payload',
+        );
+        final foreignManifest = File('$path/windows-manifest.json');
+        final manifest = jsonDecode(foreignManifest.readAsStringSync()) as Map;
+        final files = manifest['files'] as Map<String, dynamic>;
+        files['windows/libmpv-2.dll'] = {
+          'bytes': utf8.encode('wrong payload').length,
+          'sha256': sha256.convert(utf8.encode('wrong payload')).toString(),
+        };
+        foreignManifest.writeAsStringSync(jsonEncode(manifest));
+        final before = foreignManifest.readAsStringSync();
+        final invalid = await fetch('repo', ['--root', path, 'windows']);
+        expect(invalid.exitCode, 1);
+        expect(foreignManifest.readAsStringSync(), before);
+        expect(
+          File('$path/windows/libmpv-2.dll').readAsStringSync(),
+          'wrong payload',
+        );
+        expect(
+          Directory(path).listSync().whereType<File>().any(
+            (file) => file.path.endsWith('.download'),
+          ),
+          isFalse,
+        );
+      });
+
+      test('两个独立车道复用同一缓存，损坏拒绝且回收不删除缓存', () async {
+        await prepare('repo');
+        final repo = '${root.path}/repo';
+        await checked('git', ['init', '--quiet', '-b', 'main'], repo);
+        await checked('git', ['add', '.'], repo);
+        await checked('git', [
+          '-c',
+          'user.name=Fixture',
+          '-c',
+          'user.email=fixture@example.invalid',
+          'commit',
+          '--quiet',
+          '-m',
+          'fixture',
+        ], repo);
+        final lanes = '${root.path}/Konata-lanes';
+        for (final name in ['one', 'two']) {
+          await checked('git', [
+            'worktree',
+            'add',
+            '--quiet',
+            '-b',
+            'lane/$name',
+            '$lanes/$name',
+            'main',
+          ], repo);
+        }
+        Future<ProcessResult> sync(String name) => run('pwsh', [
+          '-NoProfile',
+          '-NonInteractive',
+          '-File',
+          'scripts/lane_manager.ps1',
+          '-Action',
+          'sync-env',
+          '-Name',
+          name,
+        ], repo);
+        for (final name in ['one', 'two']) {
+          final result = await sync(name);
+          expect(
+            result.exitCode,
+            0,
+            reason: '${result.stdout}\n${result.stderr}',
+          );
+          expect(
+            Directory('$lanes/$name/native/konata-native/windows').existsSync(),
+            isFalse,
+          );
+        }
+        File pointer(String name) =>
+            File('$lanes/$name/native/konata-native/.shared-root');
+        final shared = pointer('one').readAsStringSync().trim();
+        expect(pointer('two').readAsStringSync().trim(), shared);
+        final sharedFile = File('$shared/windows/libmpv-2.dll');
+        final original = sharedFile.readAsStringSync();
+        sharedFile.writeAsStringSync('damaged');
+        final failed = await sync('two');
+        expect(failed.exitCode, isNot(0));
+        expect(sharedFile.readAsStringSync(), 'damaged');
+        expect(pointer('two').readAsStringSync().trim(), shared);
+        sharedFile.writeAsStringSync(original);
+        final archive = '${root.path}/archive';
+        write(
+          'archive/native/konata-native/.shared-root',
+          pointer('one').readAsStringSync(),
+        );
+        final cleanup = await run('pwsh', [
+          '-NoProfile',
+          '-NonInteractive',
+          '-File',
+          'scripts/lane_manager.ps1',
+          '-Action',
+          'cleanup',
+          '-Name',
+          'one',
+          '-EvidenceArchive',
+          archive,
+        ], repo);
+        expect(
+          cleanup.exitCode,
+          0,
+          reason: '${cleanup.stdout}\n${cleanup.stderr}',
+        );
+        expect(Directory('$lanes/one').existsSync(), isFalse);
+        expect(sharedFile.readAsStringSync(), original);
+        final second = await fetch('Konata-lanes/two', ['--check']);
+        expect(second.exitCode, 0, reason: second.stderr.toString());
+      });
+    });
+  }
+
   group('增量选测计划', () {
     const app = 'apps/konata';
     const secondEngine = 'packages/engines/engine_b';
@@ -786,29 +975,59 @@ void main() {
 import 'dart:io';
 Future<void> main(List<String> args) async {
   if (args.isNotEmpty) {
-    File('started').writeAsStringSync('1');
+    File('started').writeAsStringSync('$pid');
     await Future<void>.delayed(const Duration(seconds: 6));
     File('done').writeAsStringSync('1');
     return;
   }
-  await Process.start(
+  final child = await Process.start(
     Platform.resolvedExecutable,
     [Platform.script.toFilePath(), 'child'],
     mode: ProcessStartMode.inheritStdio,
   );
+  File('launcher').writeAsStringSync('${child.pid}');
   exit(0);
 }
 ''', timeout: const Duration(seconds: 3)),
           124,
         );
         expect(File('${root.path}/started').existsSync(), isTrue);
+        expect(File('${root.path}/launcher').existsSync(), isTrue);
         expect(done.existsSync(), isFalse);
       } finally {
-        // 后代自行结束后再回收独立测试目录。
+        // 文件标记早于进程退出；Windows 必须确认真实后代已释放工作目录。
+        final started = File('${root.path}/started');
         final wait = Stopwatch()..start();
         while (!done.existsSync() &&
             wait.elapsed < const Duration(seconds: 10)) {
           await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        if (Platform.isWindows) {
+          final launcher = File('${root.path}/launcher');
+          final pending = {
+            for (final marker in [started, launcher])
+              if (marker.existsSync()) int.parse(marker.readAsStringSync()),
+          };
+          while (pending.isNotEmpty &&
+              wait.elapsed < const Duration(seconds: 10)) {
+            for (final childPid in pending.toList()) {
+              final status = await Process.run('tasklist', [
+                '/FI',
+                'PID eq $childPid',
+                '/FO',
+                'CSV',
+                '/NH',
+              ]);
+              expect(status.exitCode, 0);
+              if (!status.stdout.toString().contains(',"$childPid",')) {
+                pending.remove(childPid);
+              }
+            }
+            if (pending.isNotEmpty) {
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+            }
+          }
+          expect(pending, isEmpty, reason: '受控启动器与执行进程必须退出后才清理');
         }
       }
       expect(done.existsSync(), isTrue);

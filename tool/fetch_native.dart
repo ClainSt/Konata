@@ -11,30 +11,57 @@ import 'package:crypto/crypto.dart';
 /// 用法：
 /// - `dart run tool/fetch_native.dart`（默认校验并补全双端）
 /// - `dart run tool/fetch_native.dart windows` / `android` / `all`
-/// - `dart run tool/fetch_native.dart --root <目录> [windows|android|all]`
+/// - `dart run tool/fetch_native.dart --check`（只校验当前输入）
+/// - `dart run tool/fetch_native.dart --local`（显式准备仓内本地种子）
+/// - `dart run tool/fetch_native.dart --root <绝对目录> [windows|android|all]`（只读校验）
 Future<void> main(List<String> args) async {
   var target = 'all';
   var customRoot = Platform.environment['KONATA_NATIVE_ROOT'];
+  var checkOnly = false;
+  var localOnly = false;
 
   for (var i = 0; i < args.length; i++) {
     final arg = args[i];
     if (arg == '--root' && i + 1 < args.length) {
       customRoot = args[++i];
+    } else if (arg == '--check') {
+      checkOnly = true;
+    } else if (arg == '--local') {
+      localOnly = true;
     } else if (arg == '-h' || arg == '--help') {
       stdout.writeln(
-        '用法: dart run tool/fetch_native.dart [--root <原生库目录>] [windows|android|all]',
+        '用法: dart run tool/fetch_native.dart [--check | --local | --root <只读原生库目录>] [windows|android|all]',
       );
       return;
     } else if (!arg.startsWith('-')) {
       target = arg.toLowerCase();
+    } else {
+      stderr.writeln('错误：未知参数 $arg');
+      exitCode = 64;
+      return;
     }
   }
 
-  final nativeRoot = Directory(
-    (customRoot != null && customRoot.isNotEmpty)
-        ? customRoot
-        : '${Directory.current.path}${Platform.pathSeparator}native${Platform.pathSeparator}konata-native',
-  ).absolute;
+  final sourceRoot = Directory.fromUri(Platform.script.resolve('../')).absolute;
+  final manifestRoot = Directory('${sourceRoot.path}/native/konata-native');
+  final pointer = File('${manifestRoot.path}/.shared-root');
+  if (localOnly) {
+    customRoot = null;
+  } else if (customRoot == null && pointer.existsSync()) {
+    customRoot = pointer.readAsStringSync().trim();
+  }
+  if (customRoot != null &&
+      (!File(customRoot).isAbsolute || customRoot.isEmpty)) {
+    stderr.writeln('错误：原生输入目录必须是绝对路径。');
+    exitCode = 64;
+    return;
+  }
+  final nativeRoot = customRoot == null ? manifestRoot : Directory(customRoot);
+  // 外部目录仅供读取；缺失或不符时拒绝构建准备，不在共享根下载覆盖。
+  final readOnly =
+      checkOnly ||
+      customRoot != null ||
+      File('${nativeRoot.path}/.konata-shared').existsSync();
 
   if (!nativeRoot.existsSync()) {
     stderr.writeln('错误：找不到原生运行时目录：${nativeRoot.path}');
@@ -57,6 +84,8 @@ Future<void> main(List<String> args) async {
   if (runWindows) {
     final ok = await _ensurePlatform(
       nativeRoot: nativeRoot,
+      manifestRoot: manifestRoot,
+      readOnly: readOnly,
       manifestName: 'windows-manifest.json',
       platformLabel: 'Windows x64',
     );
@@ -66,6 +95,8 @@ Future<void> main(List<String> args) async {
   if (runAndroid) {
     final ok = await _ensurePlatform(
       nativeRoot: nativeRoot,
+      manifestRoot: manifestRoot,
+      readOnly: readOnly,
       manifestName: 'android-manifest.json',
       platformLabel: 'Android ARM64',
     );
@@ -118,11 +149,13 @@ Future<bool> _verifyManifestFiles({
 /// 检查并保证指定平台的原生文件完备且哈希一致。
 Future<bool> _ensurePlatform({
   required Directory nativeRoot,
+  required Directory manifestRoot,
+  required bool readOnly,
   required String manifestName,
   required String platformLabel,
 }) async {
   final manifestFile = File(
-    '${nativeRoot.path}${Platform.pathSeparator}$manifestName',
+    '${manifestRoot.path}${Platform.pathSeparator}$manifestName',
   );
   if (!manifestFile.existsSync()) {
     stderr.writeln('错误：找不到清单文件：${manifestFile.path}');
@@ -142,6 +175,11 @@ Future<bool> _ensurePlatform({
   if (await _verifyManifestFiles(nativeRoot: nativeRoot, filesMap: filesMap)) {
     stdout.writeln('[$platformLabel] 本地原生文件已就绪，SHA-256 校验通过。');
     return true;
+  }
+
+  if (readOnly) {
+    stderr.writeln('[$platformLabel] 只读输入与当前源码清单不匹配，禁止覆盖。');
+    return false;
   }
 
   if (releaseMap == null) {
@@ -253,17 +291,25 @@ Future<bool> _downloadAndExtract({
 /// 跨平台解包 ZIP 归档（优先系统内置命令，零外部 Dart 依赖）。
 Future<bool> _extractZip(File zipFile, Directory targetDir) async {
   if (Platform.isWindows) {
-    final res = await Process.run('tar', ['-xf', zipFile.path, '-C', targetDir.path]);
+    final res = await Process.run('tar', [
+      '-xf',
+      zipFile.path,
+      '-C',
+      targetDir.path,
+    ]);
     if (res.exitCode == 0) return true;
     stderr.writeln(res.stderr);
     return false;
   }
 
   // Linux / macOS 优先使用 unzip，缺失时回退 bsdtar 或 python3 zipfile。
-  final unzipRes = await Process.run(
-    'unzip',
-    ['-o', '-q', zipFile.path, '-d', targetDir.path],
-  ).catchError((_) => ProcessResult(0, 127, '', ''));
+  final unzipRes = await Process.run('unzip', [
+    '-o',
+    '-q',
+    zipFile.path,
+    '-d',
+    targetDir.path,
+  ]).catchError((_) => ProcessResult(0, 127, '', ''));
   if (unzipRes.exitCode == 0) return true;
 
   final pyRes = await Process.run('python3', [

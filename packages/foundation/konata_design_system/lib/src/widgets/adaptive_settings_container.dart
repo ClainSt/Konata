@@ -6,6 +6,7 @@ import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_layout_space.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+import '../tokens/konata_typography.dart';
 import 'konata_ambient_backdrop.dart';
 import 'konata_draggable_scrollbar.dart';
 import 'konata_page_header.dart';
@@ -403,7 +404,7 @@ class _SettingsCategoriesState<T> extends State<_SettingsCategories<T>> {
                 child: KonataListTile(
                   key: ValueKey('settings_category_${c.value}'),
                   title: c.title,
-                  titleFontSize: KonataTheme.fontSizeTitleLg,
+                  titleFontSize: KonataTypography.of(context).categoryTitle,
                   keyboardActivation: true,
                   estimatedTrailingWidth: 24,
                   leading: Icon(c.icon, color: context.palette.textSecondary),

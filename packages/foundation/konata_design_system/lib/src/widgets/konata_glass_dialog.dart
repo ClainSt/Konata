@@ -8,6 +8,7 @@ import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_overlay_style.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+import '../tokens/konata_typography.dart';
 import 'konata_draggable_dialog.dart';
 import 'konata_glass_panel.dart';
 import 'konata_tooltip.dart';
@@ -86,7 +87,7 @@ Future<T?> showKonataGlassBottomSheet<T>({
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: p.textPrimary,
-                    fontSize: KonataTheme.fontSizeTitle,
+                    fontSize: KonataTypography.of(sheetCtx).dialogTitle,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -538,7 +539,10 @@ class KonataGlassDialog extends StatelessWidget {
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           color: p.textPrimary,
-                                          fontSize: compact ? 16.5 : 18,
+                                          fontSize: KonataTypography.of(
+                                            context,
+                                            availableWidth: effectiveWidth,
+                                          ).dialogTitle,
                                           fontWeight: FontWeight.w700,
                                           letterSpacing: -0.2,
                                         ),

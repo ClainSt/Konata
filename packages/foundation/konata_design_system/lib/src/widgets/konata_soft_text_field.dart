@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+import '../tokens/konata_typography.dart';
 import 'konata_glass_dialog.dart';
 
 /// 无外框圆角 `10px` 柔光填充输入框（彻底消除生硬矩形 `OutlineInputBorder`）。
@@ -154,13 +155,13 @@ class _KonataSoftTextFieldState extends State<KonataSoftTextField> {
                 onSubmitted: widget.onSubmitted,
                 style: TextStyle(
                   color: p.textPrimary,
-                  fontSize: KonataTheme.fontSizeBody,
+                  fontSize: KonataTypography.of(context).body,
                 ),
                 decoration: InputDecoration(
                   hintText: effectiveHint,
                   hintStyle: TextStyle(
                     color: p.textMuted,
-                    fontSize: KonataTheme.fontSizeBodySm,
+                    fontSize: KonataTypography.of(context).bodySmall,
                   ),
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
@@ -194,7 +195,7 @@ class _KonataSoftTextFieldState extends State<KonataSoftTextField> {
                 widget.label!,
                 style: TextStyle(
                   color: p.textSecondary,
-                  fontSize: KonataTheme.fontSizeBodyXs,
+                  fontSize: KonataTypography.of(context).caption,
                   fontWeight: FontWeight.w500,
                 ),
               ),

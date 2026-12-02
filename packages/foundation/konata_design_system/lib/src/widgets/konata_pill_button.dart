@@ -3,6 +3,7 @@ import '../tokens/konata_adaptive_tokens.dart';
 
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+import '../tokens/konata_typography.dart';
 
 /// 胶囊按钮视觉变体。
 enum KonataPillVariant {
@@ -197,7 +198,9 @@ class _KonataPillButtonState extends State<KonataPillButton> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: fgColor,
-                    fontSize: widget.compact ? 12.5 : 13.5,
+                    fontSize: KonataTypography.of(
+                      context,
+                    ).control(compact: widget.compact),
                     fontWeight:
                         (widget.variant == KonataPillVariant.primary ||
                             widget.variant == KonataPillVariant.danger)

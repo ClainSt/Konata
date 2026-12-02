@@ -316,6 +316,30 @@ void main() {
 
   for (final (platform, size, scale, brightness, name, columns) in const [
     (
+      KonataPlatform.androidPhone,
+      Size(375.4, 834.5),
+      1.0,
+      Brightness.light,
+      'phone-actual-portrait-light',
+      false,
+    ),
+    (
+      KonataPlatform.androidTablet,
+      Size(812.8, 1219.2),
+      1.0,
+      Brightness.light,
+      'tablet-actual-portrait-light',
+      true,
+    ),
+    (
+      KonataPlatform.androidTablet,
+      Size(1219.2, 812.8),
+      1.0,
+      Brightness.dark,
+      'tablet-actual-landscape-dark',
+      true,
+    ),
+    (
       KonataPlatform.windows,
       Size(1440, 900),
       1.0,
@@ -462,7 +486,10 @@ void main() {
       );
       expect(row.height, greaterThanOrEqualTo(48));
       expect(clipped, isFalse);
-      expect(titleWidget.style?.fontSize, KonataTheme.fontSizeTitleLg);
+      expect(
+        titleWidget.style?.fontSize,
+        closeTo(KonataTypography.forSpace(size).categoryTitle, 0.001),
+      );
       expect(tester.takeException(), isNull);
       if (!columns) {
         await tester.tap(back);

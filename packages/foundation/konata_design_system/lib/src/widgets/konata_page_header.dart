@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+import '../tokens/konata_typography.dart';
 
 /// 四个一级页面共享标题语义、边距和最小行高，附加控件不足宽度时自然换行。
 class KonataPageHeader extends StatelessWidget {
@@ -79,7 +80,15 @@ class KonataPageHeader extends StatelessWidget {
                           alignInRow(
                             Semantics(
                               header: true,
-                              child: Text(title, style: KonataTheme.h1Style(p)),
+                              child: Text(
+                                title,
+                                style: KonataTheme.h1Style(p).copyWith(
+                                  fontSize: KonataTypography.of(
+                                    context,
+                                    availableWidth: constraints.maxWidth,
+                                  ).pageTitle,
+                                ),
+                              ),
                             ),
                           ),
                           if (badge != null) alignInRow(badge!),

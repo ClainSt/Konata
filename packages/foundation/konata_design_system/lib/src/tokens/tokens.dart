@@ -8,6 +8,7 @@ export 'konata_overlay_style.dart';
 export 'konata_palette.dart';
 export 'konata_playback_tokens.dart';
 export 'konata_theme.dart';
+export 'konata_typography.dart';
 export 'konata_ui_platform.dart';
 export 'konata_ui_primitives.dart';
 export 'konata_window_material.dart';

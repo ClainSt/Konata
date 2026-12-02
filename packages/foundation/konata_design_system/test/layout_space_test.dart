@@ -262,7 +262,7 @@ void main() {
     expect(tester.getSize(category).width, greaterThan(initialWidth));
     expect(
       tester.widget<Text>(find.text('外观')).style?.fontSize,
-      KonataTheme.fontSizeTitleLg,
+      KonataTypography.of(tester.element(category)).categoryTitle,
     );
     expect(tester.getSize(category).height, greaterThanOrEqualTo(48));
     widths.value = 390;

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../shell/konata_bottom_clearance_scope.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+import '../tokens/konata_typography.dart';
 
 /// 一级页面空态共享图标、标题、说明与操作区；短视口可滚动。
 class KonataPageEmptyState extends StatelessWidget {
@@ -54,7 +55,7 @@ class KonataPageEmptyState extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: KonataTheme.cardTitleStyle(
                       p,
-                      fontSize: KonataTheme.fontSizeTitleLg,
+                      fontSize: KonataTypography.of(context).categoryTitle,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -63,7 +64,7 @@ class KonataPageEmptyState extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: KonataTheme.captionStyle(
                       p,
-                      fontSize: KonataTheme.fontSizeBodySm,
+                      fontSize: KonataTypography.of(context).bodySmall,
                     ),
                   ),
                   if (actions.isNotEmpty) ...[

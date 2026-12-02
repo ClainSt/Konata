@@ -4,30 +4,7 @@ import 'package:engine_cloud_drives/engine_cloud_drives.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:test/test.dart';
 
-import 'credential_store_test.dart' show fixture;
-
-final class _Storage implements SecureStoragePort {
-  final values = <String, String>{};
-  @override
-  Future<String?> read(String key) async => values[key];
-  @override
-  Future<void> write(String key, String? value) async {
-    if (value == null) {
-      values.remove(key);
-    } else {
-      values[key] = value;
-    }
-  }
-
-  @override
-  Future<void> delete(String key) async {
-    values.remove(key);
-  }
-
-  @override
-  Future<Map<String, String>> readAllWithPrefix(String prefix) async =>
-      Map.fromEntries(values.entries.where((e) => e.key.startsWith(prefix)));
-}
+import 'support/credential_test_fixtures.dart';
 
 MediaSourceView source(String account, [String root = '123']) =>
     MediaSourceView(
@@ -42,7 +19,7 @@ KonataHttpResponse reply(Map<String, Object?> value, {int status = 200}) =>
 
 void main() {
   test('同一账号多个媒体源共享刷新，关闭单个网关不影响其他网关', () async {
-    final store = GuangYaCredentialStore(_Storage());
+    final store = GuangYaCredentialStore(CredentialTestStorage());
     var refreshes = 0, reads = 0;
     final registry = GuangYaSessionRegistry(
       credentials: store,
@@ -94,7 +71,7 @@ void main() {
   });
 
   test('注销和重新授权失效旧网关，账号之间不共享凭据', () async {
-    final store = GuangYaCredentialStore(_Storage());
+    final store = GuangYaCredentialStore(CredentialTestStorage());
     final registry = GuangYaSessionRegistry(
       credentials: store,
       spacing: Duration.zero,
@@ -142,7 +119,7 @@ void main() {
     expect(await store.read('account_b'), isNotNull);
   });
   test('同账号同目录跨网关合并请求且重新授权后不复用旧缓存', () async {
-    final store = GuangYaCredentialStore(_Storage());
+    final store = GuangYaCredentialStore(CredentialTestStorage());
     var reads = 0;
     final registry = GuangYaSessionRegistry(
       credentials: store,
@@ -182,7 +159,7 @@ void main() {
 
   test('非法媒体源地址不读取授权或发送网络请求', () async {
     final registry = GuangYaSessionRegistry(
-      credentials: GuangYaCredentialStore(_Storage()),
+      credentials: GuangYaCredentialStore(CredentialTestStorage()),
       request: (method, uri, headers, body) async => throw StateError('不应请求'),
     );
     addTearDown(registry.close);

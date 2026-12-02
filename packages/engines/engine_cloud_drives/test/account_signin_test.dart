@@ -6,35 +6,14 @@ import 'package:engine_cloud_drives/engine_cloud_drives.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:test/test.dart';
 
-final class _Storage implements SecureStoragePort {
-  final values = <String, String>{};
-  @override
-  Future<String?> read(String key) async => values[key];
-  @override
-  Future<void> write(String key, String? value) async {
-    if (value == null) {
-      values.remove(key);
-    } else {
-      values[key] = value;
-    }
-  }
-
-  @override
-  Future<void> delete(String key) async {
-    values.remove(key);
-  }
-
-  @override
-  Future<Map<String, String>> readAllWithPrefix(String prefix) async =>
-      Map.fromEntries(values.entries.where((e) => e.key.startsWith(prefix)));
-}
+import 'support/credential_test_fixtures.dart';
 
 KonataHttpResponse reply(Map<String, Object?> obj) =>
     KonataHttpResponse.text(jsonEncode(obj), statusCode: 200);
 
 void main() {
   test('用户主动短信授权返回稳定地址且不返回凭据，重新授权保留绑定', () async {
-    final storage = _Storage();
+    final storage = CredentialTestStorage();
     final store = GuangYaCredentialStore(storage);
     var subject = 'fixture-subject';
     final paths = <String>[];
@@ -153,7 +132,7 @@ void main() {
   });
 
   test('取消授权后不保存迟到的验证结果', () async {
-    final store = GuangYaCredentialStore(_Storage());
+    final store = GuangYaCredentialStore(CredentialTestStorage());
     final pending = Completer<KonataHttpResponse>();
     var requests = 0;
     final registry = GuangYaSessionRegistry(

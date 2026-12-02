@@ -2,51 +2,11 @@ import 'package:engine_cloud_drives/engine_cloud_drives.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:test/test.dart';
 
-final class _Storage implements SecureStoragePort {
-  final values = <String, String>{};
-  final unreadable = <String>{};
-  @override
-  Future<String?> read(String key) async {
-    if (unreadable.contains(key)) {
-      throw StateError('synthetic-secret-in-storage-error');
-    }
-    return values[key];
-  }
-
-  @override
-  Future<void> write(String key, String? value) async {
-    unreadable.remove(key);
-    if (value == null) {
-      values.remove(key);
-    } else {
-      values[key] = value;
-    }
-  }
-
-  @override
-  Future<void> delete(String key) async {
-    values.remove(key);
-  }
-
-  @override
-  Future<Map<String, String>> readAllWithPrefix(String prefix) async =>
-      Map.fromEntries(values.entries.where((e) => e.key.startsWith(prefix)));
-}
-
-GuangYaCredentials fixture(
-  String subject,
-  String token, {
-  String client = 'fixture-app',
-}) => GuangYaCredentials(
-  clientId: client,
-  deviceId: '0123456789abcdef0123456789abcdef',
-  refreshToken: token,
-  subject: subject,
-);
+import 'support/credential_test_fixtures.dart';
 
 void main() {
   test('损坏凭据仅允许与稳定主体绑定一致的主动授权恢复', () async {
-    final storage = _Storage();
+    final storage = CredentialTestStorage();
     final store = GuangYaCredentialStore(storage);
     final binding = GuangYaAccountSignIn.accountBinding('user-a');
     final key = 'cloud.guangyapan.v1.$binding';
@@ -88,7 +48,7 @@ void main() {
   });
 
   test('账号凭据隔离与重新授权主体保护', () async {
-    final storage = _Storage();
+    final storage = CredentialTestStorage();
     final store = GuangYaCredentialStore(storage);
     await store.save('account_a', fixture('user-a', 'token-a'));
     await store.save('account_b', fixture('user-b', 'token-b'));
@@ -104,7 +64,7 @@ void main() {
     expect((await store.read('account_b'))!.refreshToken, 'token-b');
   });
   test('只枚举有效本机授权绑定，不返回凭据', () async {
-    final storage = _Storage();
+    final storage = CredentialTestStorage();
     final store = GuangYaCredentialStore(storage);
     await store.save('account_b', fixture('user-b', 'token-b'));
     await store.save('account_a', fixture('user-a', 'token-a'));
@@ -115,7 +75,7 @@ void main() {
     expect(await store.listAccounts(), ['account_b']);
   });
   test('并发轮换仅允许一次成功且旧令牌无法覆盖新授权', () async {
-    final store = GuangYaCredentialStore(_Storage());
+    final store = GuangYaCredentialStore(CredentialTestStorage());
     final original = fixture('user-a', 'token-old');
     await store.save('account_a', original);
     final results = await Future.wait([
@@ -138,7 +98,7 @@ void main() {
     expect((await store.read('account_a'))!.clientId, 'new-app');
   });
   test('注销后迟到的刷新不得复活凭据', () async {
-    final store = GuangYaCredentialStore(_Storage());
+    final store = GuangYaCredentialStore(CredentialTestStorage());
     final old = fixture('user-a', 'token-old');
     await store.save('account_a', old);
     await store.remove('account_a');
@@ -149,7 +109,7 @@ void main() {
     expect(await store.read('account_a'), isNull);
   });
   test('非法绑定标识和损坏凭据安全失败', () async {
-    final storage = _Storage();
+    final storage = CredentialTestStorage();
     final store = GuangYaCredentialStore(storage);
     await expectLater(store.read('../other'), throwsArgumentError);
     storage.values['cloud.guangyapan.v1.account_a'] = 'broken';

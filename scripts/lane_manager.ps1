@@ -35,11 +35,9 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 # 定位可用于子进程的 PowerShell 7 执行器。
 function Resolve-PowerShellHost {
-    $pwshCmd = Get-Command 'pwsh' -ErrorAction SilentlyContinue
+    $pwshCmd = Get-Command 'pwsh' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($pwshCmd) { return $pwshCmd.Source }
-    $psCmd = Get-Command 'powershell' -ErrorAction SilentlyContinue
-    if ($psCmd) { return $psCmd.Source }
-    throw '未找到可用的 PowerShell 执行器'
+    throw '需要 PowerShell 7 执行验证门禁'
 }
 
 # 确保当前进程 PATH 包含同源 Flutter 工具链。
@@ -343,7 +341,7 @@ function Invoke-LaneCleanup {
 function Invoke-LockedVerify {
     Ensure-FlutterToolchainInPath -RepoRoot $mainRepoRoot
     $psHost = Resolve-PowerShellHost
-    $verifyScript = Join-Path $currentWorktreeRoot 'scripts/verify.ps1'
+    $verifyScript = Join-Path $currentWorktreeRoot 'scripts/verify_gate.ps1'
     if (-not (Test-Path -LiteralPath $verifyScript)) {
         throw "当前工作树缺少门禁入口：$verifyScript"
     }

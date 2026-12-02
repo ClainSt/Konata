@@ -29,6 +29,13 @@ function Assert-AndroidAuditPackageInventory([string[]]$Packages, [string]$TestP
 }
 
 try {
+    # 普通模块迭代只运行实际改动的自动检查；独立专项及完整验收另行执行。
+    if ($Mode -eq 'Module' -and !$RunWorkload) {
+        Invoke-Checked 'dart' @('run', 'tool/verify.dart', 'changed')
+        Invoke-Checked 'pwsh' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/check_comments.ps1')
+        Write-Output '模块增量自动检查结束；不能替代计划列出的必需专项或完整验收。'
+        exit 0
+    }
     Invoke-Checked 'dart' @('run', 'tool/verify.dart', 'guard')
     Invoke-Checked 'dart' @('run', 'tool/verify.dart', 'analyze')
     Invoke-Checked 'pwsh' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/check_comments.ps1')

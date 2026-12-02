@@ -374,6 +374,192 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
     ]);
   });
 
+  if (Platform.isWindows) {
+    group('PowerShell 门禁分发', () {
+      final sourceRoot = Directory.current;
+
+      Map<String, String> fixtureEnvironment({String fail = ''}) => {
+        'PATH': '${root.path}/bin;${Platform.environment['PATH']}',
+        'KONATA_PROBE_LOG': '${root.path}/calls.txt',
+        'KONATA_PROBE_FAIL': fail,
+      };
+
+      Future<void> prepareDispatch() async {
+        write(
+          'scripts/verify_gate.ps1',
+          File('${sourceRoot.path}/scripts/verify_gate.ps1').readAsStringSync(),
+        );
+        write('bin/dart.cmd', r'''
+@echo off
+if not "%1"=="run" exit /b 91
+if not "%2"=="tool/verify.dart" exit /b 92
+echo %3>>"%KONATA_PROBE_LOG%"
+if "%3"=="%KONATA_PROBE_FAIL%" exit /b 23
+exit /b 0
+''');
+        write(
+          'scripts/check_comments.ps1',
+          r'''
+[IO.File]::AppendAllText($env:KONATA_PROBE_LOG, "comments§n")
+exit 0
+'''
+              .replaceAll('§n', '\x60n'),
+        );
+        write(
+          'scripts/workload_hook.ps1',
+          r'''
+param([string]$StageTag)
+[IO.File]::AppendAllText($env:KONATA_PROBE_LOG, "workload§n")
+$evidence = Join-Path (Split-Path $PSScriptRoot -Parent) '.agent-work/benchmarks'
+[IO.File]::WriteAllText((Join-Path $evidence 'latest.log'), $StageTag)
+exit 0
+'''
+              .replaceAll('§n', '\x60n'),
+        );
+        // 先确认命令替身确实被解析，避免夹具误运行真实构建。
+        final probe = await Process.run(
+          'pwsh',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            '(Get-Command dart -CommandType Application | Select-Object -First 1).Source',
+          ],
+          environment: fixtureEnvironment(),
+          workingDirectory: root.path,
+        );
+        expect(probe.exitCode, 0, reason: probe.stderr.toString());
+        expect(
+          (probe.stdout as String).trim().replaceAll(r'\', '/').toLowerCase(),
+          '${root.path}/bin/dart.cmd'.replaceAll(r'\', '/').toLowerCase(),
+        );
+      }
+
+      Future<ProcessResult> dispatch(
+        String mode, {
+        bool workload = false,
+        String fail = '',
+      }) => Process.run(
+        'pwsh',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-File',
+          'scripts/verify_gate.ps1',
+          '-Mode',
+          mode,
+          '-StageTag',
+          'fixture',
+          if (workload) '-RunWorkload',
+        ],
+        environment: fixtureEnvironment(fail: fail),
+        workingDirectory: root.path,
+      );
+
+      List<String> calls() => File('${root.path}/calls.txt').readAsLinesSync();
+
+      test('普通模块只执行增量检查和注释检查', () async {
+        await prepareDispatch();
+        final result = await dispatch('Module');
+        expect(result.exitCode, 0, reason: result.stderr.toString());
+        expect(calls(), ['changed', 'comments']);
+      });
+
+      test('增量失败阻断后续检查并记录真实子命令退出码', () async {
+        await prepareDispatch();
+        final result = await dispatch('Module', fail: 'changed');
+        expect(result.exitCode, 1);
+        expect(calls(), ['changed']);
+        expect(result.stderr.toString(), contains('23'));
+      });
+
+      for (final mode in ['Full', 'Baseline', 'Module']) {
+        test('$mode 显式完整或负载模式保持原有调用顺序', () async {
+          await prepareDispatch();
+          final result = await dispatch(mode, workload: mode == 'Module');
+          expect(result.exitCode, 0, reason: result.stderr.toString());
+          expect(calls(), [
+            'guard',
+            'analyze',
+            'comments',
+            'test',
+            'build',
+            'workload',
+          ]);
+          if (mode == 'Baseline') {
+            expect(
+              File(
+                '${root.path}/.agent-work/benchmarks/baseline.md',
+              ).readAsStringSync(),
+              'fixture',
+            );
+          }
+        });
+      }
+
+      test('硬件锁直接分发实际门禁且失败后释放锁', () async {
+        final repo = Directory('${root.path}/isolated_repo')..createSync();
+        final init = await Process.run('git', [
+          'init',
+          '--quiet',
+        ], workingDirectory: repo.path);
+        expect(init.exitCode, 0);
+        write(
+          'isolated_repo/scripts/lane_manager.ps1',
+          File(
+            '${sourceRoot.path}/scripts/lane_manager.ps1',
+          ).readAsStringSync(),
+        );
+        write('bin/flutter.cmd', '@exit /b 93\n');
+        write('isolated_repo/scripts/verify.ps1', 'exit 91\n');
+        write('isolated_repo/scripts/verify_gate.ps1', r'''
+param([string]$Mode, [string]$StageTag)
+$root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$path = Join-Path $root '.konata-hardware-gate.lock'
+try {
+    $stream = [IO.File]::Open($path, 'Open', 'ReadWrite', 'None')
+    $stream.Dispose()
+    exit 94
+} catch [IO.IOException] {
+    [IO.File]::WriteAllText((Join-Path $root 'lock-observed.txt'), "$Mode/$StageTag")
+    exit 23
+}
+''');
+        final result = await Process.run(
+          'pwsh',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-File',
+            'scripts/lane_manager.ps1',
+            '-Action',
+            'lock-verify',
+            '-Mode',
+            'Module',
+            '-StageTag',
+            'fixture',
+            '-LockTimeoutSeconds',
+            '3',
+          ],
+          environment: fixtureEnvironment(),
+          workingDirectory: repo.path,
+        );
+        expect(result.exitCode, 23, reason: result.stderr.toString());
+        expect(
+          File('${root.path}/lock-observed.txt').readAsStringSync(),
+          'Module/fixture',
+        );
+        final release = await Process.run('pwsh', [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          r"$stream = [IO.File]::Open('.konata-hardware-gate.lock', 'Open', 'ReadWrite', 'None'); $stream.Dispose(); exit 0",
+        ], workingDirectory: root.path);
+        expect(release.exitCode, 0, reason: release.stderr.toString());
+      });
+    });
+  }
+
   group('增量选测计划', () {
     const app = 'apps/konata';
     const secondEngine = 'packages/engines/engine_b';

@@ -27,7 +27,7 @@ if ($Library -and $env:KONATA_LIBRARY_ORIENTATION) {
 if ($visualOrientation -cnotin @('portrait','landscape')) { throw '视觉验收方向必须是portrait或landscape' }
 $visualPrefix = if ($SettingsIme) { 'SETTINGS_IME' } elseif ($Library) { 'LIBRARY' } elseif ($History) { 'HISTORY' } elseif ($ScanBanner) { 'SCAN_BANNER' } else { 'DETAIL_ENTRY' }
 $visualAck = if ($SettingsIme) { 'konata-settings' } elseif ($Library) { 'konata-library' } elseif ($History) { 'konata-history' } elseif ($ScanBanner) { 'konata-scan' } else { 'konata-detail' }
-$expectedStages = if ($SettingsIme) { @('dark-credential','dark-fanart','light-credential','light-fanart') } elseif ($Library) { @('dark','light','filter','returned') } elseif ($History) { @('dark','light','selection','completed') } elseif ($ScanBanner) { @('dark','light','detail-directory','detail-scope','source-card') } else { @('artwork','disabled','selector') }
+$expectedStages = if ($SettingsIme) { @('dark-credential','dark-fanart','light-credential','light-fanart') } elseif ($Library) { @('dark','light','filter','returned') } elseif ($History) { @('dark','light','selection','completed') } elseif ($ScanBanner) { @('dark','light','detail-directory','detail-scope','source-card') } else { @('artwork','disabled','selector','picker-poster','picker-backdrop') }
 $prepared = if ($Library) { $env:KONATA_LIBRARY_PREPARED } elseif ($History) { $env:KONATA_HISTORY_PREPARED } elseif ($ScanBanner) { $env:KONATA_SCAN_BANNER_PREPARED } elseif ($DetailEntry) { $env:KONATA_DETAIL_ENTRY_PREPARED } elseif ($SettingsIme) { $env:KONATA_SETTINGS_IME_PREPARED } else { $env:KONATA_SAF_PREPARED }
 if ($prepared -and $PrepareOnly) { throw '重新准备与复用不能同时启用' }
 $prefix = if ($Library) { 'KonataLibrary-' } elseif ($History) { 'KonataHistory-' } elseif ($ScanBanner) { 'KonataScanBanner-' } elseif ($DetailEntry) { 'KonataDetailEntry-' } elseif ($SettingsIme) { 'KonataSettingsIme-' } else { 'KonataSAFAudit-' }
@@ -533,7 +533,7 @@ try {
         $fontScaleAfter = [double]::Parse((Invoke-Device @('shell','settings','get','system','font_scale') | Out-String).Trim(), [Globalization.CultureInfo]::InvariantCulture)
         if ($fontScaleAfter -ne $systemFontScale) { throw '验收期间系统字体设置变化' }
         Set-Content -LiteralPath "$output/font-scale-after.txt" -Value $fontScaleAfter -Encoding utf8NoBOM
-        foreach ($key in 'portrait','library_entry','zero_scroll','full_title','controls_reachable','artwork_decoded','disabled_artwork_absent','source_files_unchanged','selector_title_complete','selector_switched_work','selector_labels_unique') {
+        foreach ($key in 'portrait','library_entry','zero_scroll','full_title','controls_reachable','artwork_decoded','disabled_artwork_absent','source_files_unchanged','selector_title_complete','selector_switched_work','selector_labels_unique','local_artwork_roundtrip') {
             if ($result.$key -isnot [bool] -or !$result.$key) { throw "验收项目缺失：$key" }
         }
         $result | Add-Member -NotePropertyName captures -NotePropertyValue @($captures.ToArray())

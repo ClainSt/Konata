@@ -581,6 +581,65 @@ void main() {
           '实际系列作品未切换',
         );
         expect(tester.takeException(), isNull);
+        // 复用真实详情齿轮入口，核对本地图片应用及重新打开时的数据库回读。
+        final gear = find.byKey(const Key('detail_gear_menu_button'));
+        final picker = find.byType(WorkArtworkPickerDialog);
+        for (final (menu, file, stage) in [
+          ('编辑封面海报', red, 'picker-poster'),
+          ('编辑横版背景', scans.first, 'picker-backdrop'),
+        ]) {
+          Future<void> openPicker() async {
+            await tap(gear);
+            await tap(find.text(menu));
+            await until(() => picker.evaluate().length == 1, '图片选择器未打开');
+          }
+
+          await openPicker();
+          final editor = find.descendant(
+            of: picker,
+            matching: find.byType(EditableText),
+          );
+          final apply = find.descendant(
+            of: picker,
+            matching: find.text('应用选中图片'),
+          );
+          await tester.ensureVisible(editor);
+          await tester.enterText(editor, file.path);
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pump(const Duration(milliseconds: 350));
+          expect(
+            tester.widget<EditableText>(editor).controller.text,
+            file.path,
+          );
+          expect(
+            tester.renderObject<RenderParagraph>(apply).didExceedMaxLines,
+            isFalse,
+          );
+          await tap(apply);
+          await until(() => picker.evaluate().isEmpty, '本地图片未应用');
+          final saved = db.works.findById(blueWork)!;
+          final ref = stage == 'picker-poster'
+              ? saved.posterRef
+              : saved.backdropRef;
+          expect(ref, isA<LocalCustomArtworkRef>());
+          expect((ref as LocalCustomArtworkRef).localPath, file.path);
+          expect(ref.locked, isTrue);
+          await openPicker();
+          expect(
+            tester.widget<EditableText>(editor).controller.text,
+            file.path,
+          );
+          expect(tester.takeException(), isNull);
+          final ack = File('$privateFiles/konata-detail-$entryRun-$stage.ack');
+          expect(ack.existsSync(), isFalse);
+          debugPrint(
+            'DETAIL_ENTRY_CAPTURE=$entryRun/$stage/${view.physicalSize.width.toInt()}x${view.physicalSize.height.toInt()}',
+          );
+          await until(ack.existsSync, '未取得真实图片选择器截图');
+          await ack.delete();
+          await tap(find.descendant(of: picker, matching: find.text('取消')));
+          await until(() => picker.evaluate().isEmpty, '重新打开的图片选择器未退出');
+        }
         for (final file in files) {
           expect((
             file.lengthSync(),
@@ -602,6 +661,7 @@ void main() {
           'source_files_unchanged': true,
           'selector_title_complete': true,
           'selector_labels_unique': true,
+          'local_artwork_roundtrip': true,
           'selector_switched_work': true,
           'enabled_hero_height': enabledHeroHeight,
           'enabled_play_top': enabledPlayTop,

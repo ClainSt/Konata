@@ -82,10 +82,7 @@ class HistoryDaySectionView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final compact =
-        KonataAdaptiveTokens.isAndroid ||
-        MediaQuery.sizeOf(context).width <
-            KonataAdaptiveTokens.tabletBreakpoint;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -117,7 +114,7 @@ class HistoryDaySectionView extends StatelessWidget {
               dayGroup.dateKey.replaceAll('-', '.'),
               style: KonataTheme.textStyle(
                 color: p.textSecondary,
-                fontSize: 14,
+                fontSize: KonataTypography.of(context).body,
                 weight: KonataTheme.weightActive,
                 tabularFigures: true,
               ),
@@ -141,8 +138,15 @@ class HistoryDaySectionView extends StatelessWidget {
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
+                  final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
                   final useTwoColumns =
-                      constraints.maxWidth >= _twoColumnWorkBreakpoint;
+                      constraints.maxWidth >=
+                      _twoColumnWorkBreakpoint * scale.clamp(1.0, 2.0);
+                  final cardWidth = useTwoColumns
+                      ? (constraints.maxWidth - _workColumnGap) / 2
+                      : constraints.maxWidth;
+                  // 以单张卡片净宽决定紧凑形态，而不是设备类别。
+                  final compact = cardWidth < 520;
                   final works = dayGroup.works;
                   if (!useTwoColumns) {
                     return Column(
@@ -364,10 +368,7 @@ class _HistoryWorkTimelineCardState extends State<HistoryWorkTimelineCard> {
     final group = widget.group;
     final latest = group.latestItem;
     final isGrouped = group.entryCount > 1;
-    final compact =
-        widget.compact ||
-        MediaQuery.sizeOf(context).width <
-            KonataAdaptiveTokens.tabletBreakpoint;
+    final compact = widget.compact;
 
     final allSelected =
         group.items.isNotEmpty &&
@@ -446,11 +447,12 @@ class _HistoryWorkTimelineCardState extends State<HistoryWorkTimelineCard> {
                           children: <Widget>[
                             Text(
                               group.workTitle,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+                              softWrap: true,
                               style: KonataTheme.textStyle(
                                 color: p.textPrimary,
-                                fontSize: compact ? 14.8 : 16.0,
+                                fontSize: KonataTypography.of(
+                                  context,
+                                ).categoryTitle,
                                 weight: 700,
                                 height: 1.24,
                               ),
@@ -458,11 +460,10 @@ class _HistoryWorkTimelineCardState extends State<HistoryWorkTimelineCard> {
                             const SizedBox(height: 5),
                             Text(
                               group.collapsedSummary,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              softWrap: true,
                               style: KonataTheme.textStyle(
                                 color: p.textSecondary,
-                                fontSize: KonataTheme.fontSizeBodyXs,
+                                fontSize: KonataTypography.of(context).caption,
                                 tabularFigures: true,
                               ),
                             ),
@@ -543,7 +544,7 @@ class _ExpandedHistoryWorkEntries extends StatelessWidget {
     final trayBg = p.isDark
         ? KonataTheme.scrimBlackHairline
         : p.secondaryButtonBg;
-    final drawerHeight = isAudioGroup
+    final minimumHeight = isAudioGroup
         ? (compact ? 84.0 : 92.0)
         : (compact ? 88.0 : 96.0);
 
@@ -559,7 +560,7 @@ class _ExpandedHistoryWorkEntries extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final available = constraints.maxWidth;
-          final subCardWidth = items.length <= 1
+          final preferredWidth = items.length <= 1
               ? available
               : available >= 500 && items.length == 2
               ? (available - 10) / 2
@@ -567,6 +568,87 @@ class _ExpandedHistoryWorkEntries extends StatelessWidget {
               ? ((available - 20) / 2.22).clamp(248.0, 310.0)
               : math.min(available, (available * 0.82).clamp(180.0, 296.0));
 
+          final scaler = MediaQuery.textScalerOf(context);
+          final thumbWidth = isAudioGroup
+              ? (compact ? 56.0 : 64.0)
+              : (compact ? 104.0 : 116.0);
+          final thumbHeight = isAudioGroup
+              ? (compact ? 56.0 : 64.0)
+              : (compact ? 58.0 : 65.0);
+          final selectionWidth = isSelectionMode ? 26.0 : 0.0;
+          final preferredType = KonataTypography.of(
+            context,
+            availableWidth: preferredWidth,
+          );
+          // 文字净宽不足时先扩展单卡，仍不足则将封面与文字纵向排列。
+          final requiredWidth =
+              18 +
+              10 +
+              thumbWidth +
+              selectionWidth +
+              scaler.scale(preferredType.caption) * 7;
+          final subCardWidth = math.min(
+            available,
+            math.max(preferredWidth, requiredWidth),
+          );
+          final stacked = subCardWidth < requiredWidth - .01;
+          final textWidth = math.max(
+            1.0,
+            subCardWidth -
+                18 -
+                (stacked ? 0 : thumbWidth + 10 + selectionWidth),
+          );
+          final type = KonataTypography.of(
+            context,
+            availableWidth: subCardWidth,
+          );
+          final metaType = KonataTypography.of(
+            context,
+            availableWidth: textWidth,
+          );
+          final style = DefaultTextStyle.of(context).style.merge(
+            KonataTheme.textStyle(fontSize: metaType.caption, height: 1.3),
+          );
+          // 只排版最长进度及时间格式，避免遍历每张子卡进行文本布局。
+          final longestProgress = items
+              .map(
+                (item) =>
+                    item.progressLabel.replaceFirst(RegExp(r'^(看到|听到) '), ''),
+              )
+              .fold('', (a, b) => a.length >= b.length ? a : b);
+          Size measure(String text) {
+            final painter = TextPainter(
+              text: TextSpan(text: text, style: style),
+              textDirection: Directionality.of(context),
+              textScaler: scaler,
+              locale: Localizations.maybeLocaleOf(context),
+            )..layout(maxWidth: textWidth);
+            final size = painter.size;
+            painter.dispose();
+            return size;
+          }
+
+          final progress = measure(longestProgress);
+          final completed = measure('开始收听');
+          final clock = measure('00:00');
+          final progressHeight = math.max(progress.height, completed.height);
+          final progressWidth = math.max(progress.width, completed.width);
+          final metaHeight = progressWidth + clock.width + 6 <= textWidth
+              ? math.max(progressHeight, clock.height)
+              : progressHeight + clock.height + 2;
+          final titleLine = scaler.scale(type.bodySmall) * 1.25;
+          final subdirLine = scaler.scale(type.caption) * 1.25;
+          final titleHeight = isAudioGroup
+              ? math.max(titleLine * 2, titleLine + subdirLine + 2)
+              : titleLine * 2;
+          final textHeight = titleHeight + metaHeight + 5 + 3.2 + 5 + 4;
+          final drawerHeight = math.max(
+            minimumHeight,
+            18 +
+                (stacked
+                    ? thumbHeight + 8 + textHeight
+                    : math.max(thumbHeight, textHeight)),
+          );
           return Listener(
             onPointerSignal: (signal) {
               if (signal is PointerScrollEvent && scrollController.hasClients) {
@@ -586,7 +668,7 @@ class _ExpandedHistoryWorkEntries extends StatelessWidget {
             child: ScrollConfiguration(
               behavior: const _HistoryHorizontalDragScrollBehavior(),
               child: SizedBox(
-                height: drawerHeight,
+                height: drawerHeight.toDouble(),
                 child: ListView.separated(
                   controller: scrollController,
                   scrollDirection: Axis.horizontal,
@@ -598,6 +680,7 @@ class _ExpandedHistoryWorkEntries extends StatelessWidget {
                       item: entry,
                       compact: compact,
                       cardWidth: subCardWidth,
+                      stacked: stacked,
                       isSelectionMode: isSelectionMode,
                       isSelected: selectedIds.contains(entry.record.id),
                       onToggleSelect: () => onToggleSelect(entry.record.id),

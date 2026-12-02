@@ -254,33 +254,41 @@ class HistoryProgressMetaRow extends StatelessWidget {
           ),
           const SizedBox(height: 5),
         ],
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                item.progressLabel.replaceFirst(RegExp(r'^(看到|听到) '), ''),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: KonataTheme.textStyle(
-                  color: item.isCompleted ? p.success : p.textPrimary,
-                  fontSize: KonataTheme.fontSizeCaptionXs,
-                  weight: item.isCompleted
-                      ? KonataTheme.weightActive
-                      : KonataTheme.weightRegularLabel,
-                  tabularFigures: true,
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final type = KonataTypography.of(
+              context,
+              availableWidth: constraints.maxWidth,
+            );
+            return Wrap(
+              spacing: 6,
+              runSpacing: 2,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Text(
+                  item.progressLabel.replaceFirst(RegExp(r'^(看到|听到) '), ''),
+                  style: KonataTheme.textStyle(
+                    color: item.isCompleted ? p.success : p.textPrimary,
+                    fontSize: type.caption,
+                    weight: item.isCompleted
+                        ? KonataTheme.weightActive
+                        : KonataTheme.weightRegularLabel,
+                    height: 1.3,
+                    tabularFigures: true,
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              item.playedTimeLabel,
-              style: KonataTheme.textStyle(
-                color: p.textMuted,
-                fontSize: KonataTheme.fontSizeCaptionXs,
-                tabularFigures: true,
-              ),
-            ),
-          ],
+                Text(
+                  item.playedTimeLabel,
+                  style: KonataTheme.textStyle(
+                    color: p.textMuted,
+                    fontSize: type.caption,
+                    height: 1.3,
+                    tabularFigures: true,
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ],
     );
@@ -303,7 +311,8 @@ class HistoryExpandedEpisodeRow extends StatefulWidget {
     this.pathArtworkLoader,
     this.entryArtworkLoader,
     this.compact = false,
-    this.cardWidth,
+    required this.cardWidth,
+    required this.stacked,
   });
 
   /// 单条播放记录视图模型。
@@ -339,8 +348,11 @@ class HistoryExpandedEpisodeRow extends StatefulWidget {
   /// 是否使用紧凑移动端尺寸。
   final bool compact;
 
-  /// 可选固定卡片宽度（置于水平滑动托盘中时防止无界膨胀）。
-  final double? cardWidth;
+  /// 水平滑动托盘内分配的真实卡片宽度。
+  final double cardWidth;
+
+  /// 文字净宽不足时，将缩略图置于文字上方。
+  final bool stacked;
 
   @override
   State<HistoryExpandedEpisodeRow> createState() =>
@@ -397,6 +409,59 @@ class _HistoryExpandedEpisodeRowState extends State<HistoryExpandedEpisodeRow> {
         ? (widget.compact ? 56.0 : 64.0)
         : (widget.compact ? 58.0 : 65.0);
 
+    final selection = SizedBox(
+      width: 20,
+      height: 20,
+      child: Checkbox(
+        value: widget.isSelected,
+        activeColor: p.accent,
+        onChanged: (_) => widget.onToggleSelect(),
+      ),
+    );
+    final thumbnail = HistoryThumbnail(
+      workId: item.record.workId,
+      artworkPath: audio ? null : item.stillPath,
+      entry: item,
+      entryArtworkLoader: widget.entryArtworkLoader,
+      isAudio: audio,
+      imageLoader: widget.imageLoader,
+      pathArtworkLoader: widget.pathArtworkLoader,
+      width: thumbW,
+      height: thumbH,
+      hovered: _hovered,
+    );
+    final type = KonataTypography.of(context, availableWidth: widget.cardWidth);
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        EllipsisTextWithTooltip(
+          text: item.episodeSubtitle,
+          maxLines: subdir != null ? 1 : 2,
+          style: KonataTheme.textStyle(
+            color: p.textPrimary,
+            fontSize: type.bodySmall,
+            weight: KonataTheme.weightActive,
+            height: 1.25,
+          ),
+        ),
+        if (subdir != null) ...[
+          const SizedBox(height: 2),
+          EllipsisTextWithTooltip(
+            text: subdir,
+            maxLines: 1,
+            style: KonataTheme.captionStyle(
+              p,
+              fontSize: type.caption,
+            ).copyWith(height: 1.25),
+          ),
+        ],
+        const SizedBox(height: 5),
+        HistoryProgressMetaRow(item: item, showProgressBar: true),
+      ],
+    );
+
     return SizedBox(
       width: widget.cardWidth,
       child: MouseRegion(
@@ -424,76 +489,36 @@ class _HistoryExpandedEpisodeRowState extends State<HistoryExpandedEpisodeRow> {
                     : (_hovered ? p.hoverBorder : p.hairline),
               ),
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: <Widget>[
-                if (widget.isSelectionMode) ...<Widget>[
-                  SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: Checkbox(
-                      value: widget.isSelected,
-                      activeColor: p.accent,
-                      onChanged: (_) => widget.onToggleSelect(),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-                HistoryThumbnail(
-                  workId: item.record.workId,
-                  artworkPath: audio ? null : item.stillPath,
-                  entry: item,
-                  entryArtworkLoader: widget.entryArtworkLoader,
-                  isAudio: audio,
-                  imageLoader: widget.imageLoader,
-                  pathArtworkLoader: widget.pathArtworkLoader,
-                  width: thumbW,
-                  height: thumbH,
-                  hovered: _hovered,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
+            child: widget.stacked
+                ? Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
+                    children: [
                       Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Text(
-                              item.episodeSubtitle,
-                              maxLines: subdir != null ? 1 : 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: KonataTheme.textStyle(
-                                color: p.textPrimary,
-                                fontSize: KonataTheme.fontSizeCaption,
-                                weight: KonataTheme.weightActive,
-                                height: 1.25,
-                              ),
-                            ),
-                          ),
+                        children: [
+                          if (widget.isSelectionMode) ...[
+                            selection,
+                            const SizedBox(width: 6),
+                          ],
+                          thumbnail,
                         ],
                       ),
-                      if (subdir != null) ...<Widget>[
-                        const SizedBox(height: 2),
-                        Text(
-                          subdir,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: KonataTheme.captionStyle(
-                            p,
-                            fontSize: KonataTheme.fontSizeMicro,
-                          ),
-                        ),
+                      const SizedBox(height: 8),
+                      content,
+                    ],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      if (widget.isSelectionMode) ...[
+                        selection,
+                        const SizedBox(width: 6),
                       ],
-                      const SizedBox(height: 5),
-                      HistoryProgressMetaRow(item: item, showProgressBar: true),
+                      thumbnail,
+                      const SizedBox(width: 10),
+                      Expanded(child: content),
                     ],
                   ),
-                ),
-              ],
-            ),
           ),
         ),
       ),

@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime', 'AndroidScanBannerInstrumented', 'WindowsScanBannerRuntime')][string]$Mode = 'Module',
+    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime', 'AndroidScanBannerInstrumented', 'WindowsScanBannerRuntime', 'AndroidHistoryInstrumented', 'WindowsHistoryRuntime')][string]$Mode = 'Module',
     [string]$StageTag = 'work',
     [switch]$RunWorkload
 )
@@ -73,15 +73,20 @@ try {
         if (!(Test-Path -LiteralPath "$capture/detail-management-evidence.json")) { throw '缺少原生详情管理验收证据' }
         exit 0
     }
-    if ($Mode -eq 'WindowsScanBannerRuntime') {
+    $visualWindows = @{
+        WindowsScanBannerRuntime = @('scan_banner_runtime_test.dart','KONATA_SCAN_BANNER_CAPTURE','scan-banner')
+        WindowsHistoryRuntime = @('history_runtime_test.dart','KONATA_HISTORY_CAPTURE','history')
+    }
+    if ($visualWindows.ContainsKey($Mode)) {
+        $target,$define,$prefix = $visualWindows[$Mode]
         $capture = Join-Path $evidence $StageTag
-        if (Test-Path -LiteralPath $capture) { throw '扫描卡片验收证据目录已存在' }
+        if (Test-Path -LiteralPath $capture) { throw '真实窗口验收证据目录已存在' }
         $null = New-Item -ItemType Directory -Path $capture
         Push-Location (Join-Path $root 'apps/konata')
         try {
-            Invoke-Checked $toolchain.Flutter @('test', 'integration_test/scan_banner_runtime_test.dart', '-d', 'windows', "--dart-define=KONATA_SCAN_BANNER_CAPTURE=$capture")
+            Invoke-Checked $toolchain.Flutter @('test', "integration_test/$target", '-d', 'windows', "--dart-define=$define=$capture")
         } finally { Pop-Location }
-        if (!(Test-Path -LiteralPath "$capture/scan-banner-evidence.json")) { throw '缺少真实扫描卡片证据' }
+        if (!(Test-Path -LiteralPath "$capture/$prefix-evidence.json")) { throw '缺少真实窗口验收证据' }
         exit 0
     }
     if ($Mode -eq 'WorkloadWindows') {
@@ -96,6 +101,7 @@ try {
         AndroidDetailEntryInstrumented = @('-DetailEntry')
         AndroidSettingsImeInstrumented = @('-SettingsIme')
         AndroidScanBannerInstrumented = @('-ScanBanner')
+        AndroidHistoryInstrumented = @('-History')
         AndroidSafInstrumented = @()
     }
     if ($instrumentedModes.ContainsKey($Mode)) {

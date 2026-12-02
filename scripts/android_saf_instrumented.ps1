@@ -3,25 +3,29 @@ param(
     [switch]$PrepareOnly,
     [switch]$DetailEntry,
     [switch]$SettingsIme,
-    [switch]$ScanBanner
+    [switch]$ScanBanner,
+    [switch]$History
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $root = Split-Path $PSScriptRoot -Parent
 $app = Join-Path $root 'apps/konata'
-if (@($DetailEntry,$SettingsIme,$ScanBanner).Where({ $_.IsPresent }).Count -gt 1) { throw '原生验收模式不能同时启用' }
-$nativeVisual = $DetailEntry -or $ScanBanner
+if (@($DetailEntry,$SettingsIme,$ScanBanner,$History).Where({ $_.IsPresent }).Count -gt 1) { throw '原生验收模式不能同时启用' }
+$nativeVisual = $DetailEntry -or $ScanBanner -or $History
 $visualOrientation = 'portrait'
 if ($ScanBanner -and $env:KONATA_SCAN_BANNER_ORIENTATION) {
     $visualOrientation = $env:KONATA_SCAN_BANNER_ORIENTATION
-    if ($visualOrientation -cnotin @('portrait','landscape')) { throw '扫描验收方向必须是portrait或landscape' }
 }
-$visualPrefix = if ($ScanBanner) { 'SCAN_BANNER' } else { 'DETAIL_ENTRY' }
-$visualAck = if ($ScanBanner) { 'konata-scan' } else { 'konata-detail' }
-$expectedStages = if ($ScanBanner) { @('dark','light','detail-directory','detail-scope','source-card') } else { @('artwork','disabled') }
-$prepared = if ($ScanBanner) { $env:KONATA_SCAN_BANNER_PREPARED } elseif ($DetailEntry) { $env:KONATA_DETAIL_ENTRY_PREPARED } elseif ($SettingsIme) { $env:KONATA_SETTINGS_IME_PREPARED } else { $env:KONATA_SAF_PREPARED }
+if ($History -and $env:KONATA_HISTORY_ORIENTATION) {
+    $visualOrientation = $env:KONATA_HISTORY_ORIENTATION
+}
+if ($visualOrientation -cnotin @('portrait','landscape')) { throw '视觉验收方向必须是portrait或landscape' }
+$visualPrefix = if ($History) { 'HISTORY' } elseif ($ScanBanner) { 'SCAN_BANNER' } else { 'DETAIL_ENTRY' }
+$visualAck = if ($History) { 'konata-history' } elseif ($ScanBanner) { 'konata-scan' } else { 'konata-detail' }
+$expectedStages = if ($History) { @('dark','light','selection','completed') } elseif ($ScanBanner) { @('dark','light','detail-directory','detail-scope','source-card') } else { @('artwork','disabled') }
+$prepared = if ($History) { $env:KONATA_HISTORY_PREPARED } elseif ($ScanBanner) { $env:KONATA_SCAN_BANNER_PREPARED } elseif ($DetailEntry) { $env:KONATA_DETAIL_ENTRY_PREPARED } elseif ($SettingsIme) { $env:KONATA_SETTINGS_IME_PREPARED } else { $env:KONATA_SAF_PREPARED }
 if ($prepared -and $PrepareOnly) { throw '重新准备与复用不能同时启用' }
-$prefix = if ($ScanBanner) { 'KonataScanBanner-' } elseif ($DetailEntry) { 'KonataDetailEntry-' } elseif ($SettingsIme) { 'KonataSettingsIme-' } else { 'KonataSAFAudit-' }
+$prefix = if ($History) { 'KonataHistory-' } elseif ($ScanBanner) { 'KonataScanBanner-' } elseif ($DetailEntry) { 'KonataDetailEntry-' } elseif ($SettingsIme) { 'KonataSettingsIme-' } else { 'KonataSAFAudit-' }
 $folder = $prefix + [guid]::NewGuid().ToString('N')
 if ($prepared) {
     $folder = Split-Path $prepared -Leaf
@@ -30,7 +34,7 @@ if ($prepared) {
 $attempt = if ($prepared) { [guid]::NewGuid().ToString('N') } else { $folder }
 $output = Join-Path $root ".agent-work/benchmarks/$StageTag/$attempt"
 $null = New-Item -ItemType Directory -Path $output
-$lane = if ($ScanBanner) { 'android_scan_audit' } elseif ($DetailEntry) { 'android_detail_audit' } elseif ($SettingsIme) { 'android_settings_audit' } else { 'android_saf_audit' }
+$lane = if ($History) { 'android_history_audit' } elseif ($ScanBanner) { 'android_scan_audit' } elseif ($DetailEntry) { 'android_detail_audit' } elseif ($SettingsIme) { 'android_settings_audit' } else { 'android_saf_audit' }
 $package = "com.anime.konata.$lane.validation"
 $run = $folder.Substring($prefix.Length)
 $runnerPackage = "$package.test"
@@ -141,8 +145,8 @@ function Assert-DeviceReady {
 
 $env:KONATA_ISOLATED_VALIDATION = '1'
 $env:KONATA_SAF_INSTRUMENTATION = '1'
-$target = if ($ScanBanner) { 'integration_test/scan_banner_runtime_test.dart' } elseif ($DetailEntry) { 'integration_test/android_detail_runtime_test.dart' } elseif ($SettingsIme) { 'integration_test/android_settings_ime_runtime_test.dart' } else { 'integration_test/android_document_tree_runtime_test.dart' }
-$defines = @("KONATA_LANE=$lane", $(if ($ScanBanner) { "KONATA_SCAN_BANNER_RUN=$run" } elseif ($DetailEntry) { "KONATA_DETAIL_ENTRY_RUN=$run" } elseif ($SettingsIme) { "KONATA_SETTINGS_IME_RUN=$run" } else { "KONATA_SAF_FIXTURE=$folder" }))
+$target = if ($History) { 'integration_test/history_runtime_test.dart' } elseif ($ScanBanner) { 'integration_test/scan_banner_runtime_test.dart' } elseif ($DetailEntry) { 'integration_test/android_detail_runtime_test.dart' } elseif ($SettingsIme) { 'integration_test/android_settings_ime_runtime_test.dart' } else { 'integration_test/android_document_tree_runtime_test.dart' }
+$defines = @("KONATA_LANE=$lane", $(if ($History) { "KONATA_HISTORY_RUN=$run" } elseif ($ScanBanner) { "KONATA_SCAN_BANNER_RUN=$run" } elseif ($DetailEntry) { "KONATA_DETAIL_ENTRY_RUN=$run" } elseif ($SettingsIme) { "KONATA_SETTINGS_IME_RUN=$run" } else { "KONATA_SAF_FIXTURE=$folder" }))
 # 先校验源码、构建目标、工具链和原包证明；不让陈旧准备包进入设备预检。
 $inputReceipt = $null
 $expected = $null
@@ -351,7 +355,7 @@ try {
                     $null = Invoke-Device @('shell','run-as',$package,'touch',"files/$visualAck-$run-$stage.ack")
                     $null = $seen.Add($record)
                     Add-Content $gateLog $record -Encoding utf8NoBOM
-                } elseif ($ScanBanner -and $line -match ('SCAN_BANNER_REPORT_READY=' + [regex]::Escape($run) + '$')) {
+                } elseif (($ScanBanner -or $History) -and $line -match ($visualPrefix + '_REPORT_READY=' + [regex]::Escape($run) + '$')) {
                     $record = $Matches[0]
                     if ($seen.Contains($record)) { continue }
                     if ($instrument.HasExited -or $captures.Count -ne $expectedStages.Count) { throw '扫描报告到达顺序不符' }
@@ -362,13 +366,13 @@ try {
                     $json = [Text.UTF8Encoding]::new($false,$true).GetString([Convert]::FromBase64String($encoded[0]))
                     $parsed = $json | ConvertFrom-Json -ErrorAction Stop
                     if ($parsed.run -ne $run -or $instrument.HasExited) { throw '扫描报告不属于当前运行器' }
-                    $raw = Join-Path $output 'scan-banner-report.json'
+                    $raw = Join-Path $output ($(if ($History) { 'history-report.json' } else { 'scan-banner-report.json' }))
                     if (Test-Path -LiteralPath $raw) { throw '拒绝覆盖原始报告' }
                     [IO.File]::WriteAllText($raw,$json,[Text.UTF8Encoding]::new($false))
-                    Add-Content $gateLog "SCAN_BANNER_EVIDENCE=$json" -Encoding utf8NoBOM
+                    Add-Content $gateLog "${visualPrefix}_EVIDENCE=$json" -Encoding utf8NoBOM
                     $null = Invoke-Device @('shell','run-as',$package,'touch',"files/$visualAck-$run-report.ack")
                     $null = $seen.Add($record)
-                } elseif (!$ScanBanner -and $line -match ($visualPrefix + '_EVIDENCE=\{.*\}$')) {
+                } elseif (!$ScanBanner -and !$History -and $line -match ($visualPrefix + '_EVIDENCE=\{.*\}$')) {
                     $record=$Matches[0]
                     if ($seen.Add($record)) { Add-Content $gateLog $record -Encoding utf8NoBOM }
                 }
@@ -454,6 +458,33 @@ try {
     } while ($true)
     $instrument.WaitForExit()
     $report = Get-Content "$output/instrument.log" -Raw
+    if ($History) {
+        $evidence = @(Get-Content $gateLog | Where-Object { $_.StartsWith('HISTORY_EVIDENCE=') })
+        if ($instrument.ExitCode -ne 0 -or $report -notmatch 'OK \(1 test\)' -or $evidence.Count -ne 1 -or $captures.Count -ne $expectedStages.Count) { throw '播放记录未取得完整真实宿主证据' }
+        $result = $evidence[0].Substring('HISTORY_EVIDENCE='.Length) | ConvertFrom-Json
+        if ($result.run -ne $run -or $result.platform -notin @('androidPhone','androidTablet') -or $result.cases.Count -ne 2 -or $result.persisted_count -ne 4) { throw '播放记录报告不一致' }
+        if ($result.font_scale_is_local_override -isnot [bool] -or $result.font_scale_is_local_override -or [Math]::Abs($result.system_font_scale - $systemFontScale) -gt 0.001) { throw '常规验收不得覆盖系统字体倍率' }
+        foreach ($key in 'full_titles','expanded_state_preserved','selection_completed') {
+            if ($result.$key -isnot [bool] -or !$result.$key) { throw "播放记录验收项目缺失：$key" }
+        }
+        for ($i=0; $i -lt $result.cases.Count; $i++) {
+            $case = $result.cases[$i]
+            $capture = $captures[$i]
+            if ($case.stage -ne $expectedStages[$i] -or $case.expanded_count -ne 1 -or [Math]::Abs($case.font_scale - $systemFontScale) -gt .001 -or $case.page_title_font_size -le $case.work_title_font_size -or $case.work_title_font_size -le 0 -or $case.physical_width -ne $capture.width -or $case.physical_height -ne $capture.height -or $case.device_pixel_ratio -le 0 -or [Math]::Abs($case.physical_width / $case.device_pixel_ratio - $case.logical_width) -gt .01 -or [Math]::Abs($case.physical_height / $case.device_pixel_ratio - $case.logical_height) -gt .01) { throw '播放记录截图与视口证据不一致' }
+            $expectedPlatform = if ([Math]::Min([double]$case.logical_width,[double]$case.logical_height) -ge 600) { 'androidTablet' } else { 'androidPhone' }
+            if ($result.platform -ne $expectedPlatform) { throw '真实设备分类不符' }
+        }
+        foreach ($capture in $captures) {
+            if ($capture.width -ne $captures[0].width -or $capture.height -ne $captures[0].height) { throw '验收期间屏幕尺寸变化' }
+        }
+        $fontScaleAfter = [double]::Parse((Invoke-Device @('shell','settings','get','system','font_scale') | Out-String).Trim(), [Globalization.CultureInfo]::InvariantCulture)
+        if ($fontScaleAfter -ne $systemFontScale) { throw '验收期间系统字体设置变化' }
+        Set-Content -LiteralPath "$output/font-scale-after.txt" -Value $fontScaleAfter -Encoding utf8NoBOM
+        $result | Add-Member -NotePropertyName orientation -NotePropertyValue $visualOrientation
+        $result | Add-Member -NotePropertyName captures -NotePropertyValue @($captures.ToArray())
+        $result | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath "$output/history-evidence.json" -Encoding utf8NoBOM
+        return
+    }
     if ($ScanBanner) {
         $evidence = @(Get-Content $gateLog | Where-Object { $_.StartsWith('SCAN_BANNER_EVIDENCE=') })
         if ($instrument.ExitCode -ne 0 -or $report -notmatch 'OK \(1 test\)' -or $evidence.Count -ne 1 -or $captures.Count -ne $expectedStages.Count) { throw '扫描卡片未取得完整真实宿主证据' }

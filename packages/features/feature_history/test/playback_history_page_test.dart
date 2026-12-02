@@ -1,4 +1,7 @@
 import 'package:feature_history/feature_history.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -113,6 +116,133 @@ final class _FakeLog implements DiagnosticLogPort {
 }
 
 void main() {
+  for (final (label, size, scale, platform, target, compact) in [
+    (
+      '手机竖屏',
+      const Size(375.4, 834.5),
+      1.0,
+      KonataPlatform.androidPhone,
+      TargetPlatform.android,
+      true,
+    ),
+    (
+      '手机大字体压力',
+      const Size(375.4, 834.5),
+      2.0,
+      KonataPlatform.androidPhone,
+      TargetPlatform.android,
+      true,
+    ),
+    (
+      '平板竖屏',
+      const Size(812.8, 1219.2),
+      1.0,
+      KonataPlatform.androidTablet,
+      TargetPlatform.android,
+      false,
+    ),
+    (
+      '平板横屏',
+      const Size(1219.2, 812.8),
+      1.0,
+      KonataPlatform.androidTablet,
+      TargetPlatform.android,
+      false,
+    ),
+    (
+      '桌面最小窗口',
+      const Size(947, 613.5),
+      1.0,
+      KonataPlatform.windows,
+      TargetPlatform.windows,
+      false,
+    ),
+  ]) {
+    testWidgets('时间轴长标题与展开内容适配 $label', (tester) async {
+      debugDefaultTargetPlatformOverride = target;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      final navigator = _FakeNavigator();
+      final toast = KonataToastController();
+      addTearDown(toast.dispose);
+      const title = '测试作品超长名称完整阅读与播放记录响应式文字层级验证第一季特别篇剧场版收藏纪念合集';
+      const workId = WorkId.trusted('history-responsive-work');
+      db.library.works.upsert(const WorkRecord(id: workId, title: title));
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (var i = 1; i <= 2; i++) {
+        db.userState.playbackRecords.upsert(
+          PlaybackRecordEntity(
+            id: 'history-responsive-$i',
+            workId: workId,
+            episodeId: EpisodeId.trusted('episode-$i'),
+            variantId: VariantId.trusted('variant-$i'),
+            episodeNumber: i,
+            episodeTitle: '第$i话完整的长标题测试',
+            playedAtMs: now - i * 60000,
+            positionSeconds: 180,
+            durationSeconds: 1440,
+          ),
+        );
+      }
+      final deps = FeatureHistoryDependencies(
+        databases: db,
+        navigator: navigator,
+        diagnosticLog: _FakeLog(),
+        platform: platform,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            featureHistoryDependenciesProvider.overrideWithValue(deps),
+          ],
+          child: MaterialApp(
+            theme: KonataTheme.darkTheme(),
+            home: KonataToastScope(
+              controller: toast,
+              child: const Scaffold(body: PlaybackHistoryPage()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final titleFinder = find.text(title);
+      expect(titleFinder, findsOneWidget);
+      await tester.ensureVisible(titleFinder);
+      await tester.pumpAndSettle();
+      final paragraph = tester.renderObject<RenderParagraph>(titleFinder);
+      expect(paragraph.didExceedMaxLines, isFalse, reason: '时间轴作品全名不可省略');
+      for (var i = 0; i < title.length; i++) {
+        expect(
+          paragraph.getBoxesForSelection(
+            TextSelection(baseOffset: i, extentOffset: i + 1),
+          ),
+          isNotEmpty,
+        );
+      }
+      final card = find.byType(HistoryWorkTimelineCard);
+      expect(
+        tester.widget<HistoryWorkTimelineCard>(card).compact,
+        compact,
+        reason: '紧凑布局应由净空间决定',
+      );
+      await tester.tap(titleFinder.hitTestable());
+      await tester.pumpAndSettle();
+      final episode = find.byType(HistoryExpandedEpisodeRow).first;
+      await tester.ensureVisible(episode);
+      await tester.pumpAndSettle();
+      expect(episode.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(episode.hitTestable());
+      await tester.pumpAndSettle();
+      expect(navigator.videoResumedWorks.single, workId);
+    });
+  }
   testWidgets('播放记录时间轴页面适配四组视口并支持展开续播与清空墓碑', (tester) async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);

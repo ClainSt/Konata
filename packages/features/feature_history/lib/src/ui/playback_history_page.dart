@@ -88,168 +88,173 @@ class _PlaybackHistoryPageState extends ConsumerState<PlaybackHistoryPage> {
     final imageLoader = widget.imageLoaderOverride ?? deps.imageLoader;
     final pathLoader =
         widget.pathArtworkLoaderOverride ?? deps.pathArtworkLoader;
-    final compact =
-        KonataAdaptiveTokens.isAndroid ||
-        deps.platform == KonataPlatform.androidPhone ||
-        MediaQuery.sizeOf(context).width <
-            KonataAdaptiveTokens.tabletBreakpoint;
-    final horizontalPad = compact
-        ? KonataAdaptiveTokens.horizontalInset
-        : KonataTheme.pageHorizontalPadding;
-    final bottomClearance = KonataBottomClearanceScope.of(context);
-    final listBottomPad = math.max(
-      compact ? 18.0 : 28.0,
-      bottomClearance + 16.0,
-    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact =
+            constraints.maxWidth < KonataAdaptiveTokens.tabletBreakpoint;
+        final horizontalPad = compact
+            ? KonataAdaptiveTokens.horizontalInset
+            : KonataTheme.pageHorizontalPadding;
+        final bottomClearance = KonataBottomClearanceScope.of(context);
+        final listBottomPad = math.max(
+          compact ? 18.0 : 28.0,
+          bottomClearance + 16.0,
+        );
 
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        final dayGroups = controller.dayGroups;
-        final hasAny = dayGroups.isNotEmpty;
+        return ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            final dayGroups = controller.dayGroups;
+            final hasAny = dayGroups.isNotEmpty;
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            AdaptiveActionHeader(
-              title: '播放记录',
-              badge: KonataSegmentedCapsule<HistoryMediaFilter>(
-                compact: true,
-                selected: controller.filter,
-                onChanged: controller.setFilter,
-                options: <KonataSegmentOption<HistoryMediaFilter>>[
-                  for (final f in [
-                    HistoryMediaFilter.video,
-                    HistoryMediaFilter.audio,
-                  ])
-                    KonataSegmentOption<HistoryMediaFilter>(
-                      value: f,
-                      label: f.label,
-                    ),
-                ],
-              ),
-              primaryActions: <AdaptiveHeaderAction>[
-                if (hasAny &&
-                    !controller.isSelectionMode) ...<AdaptiveHeaderAction>[
-                  AdaptiveHeaderAction(
-                    icon: Icons.done_all_rounded,
-                    label: controller.filter == HistoryMediaFilter.audio
-                        ? '标记为已听'
-                        : '标记为已看',
-                    wideWidget: KonataPillButton.secondary(
-                      label: controller.filter == HistoryMediaFilter.audio
-                          ? '标记为已听'
-                          : '标记为已看',
-                      icon: Icons.done_all_rounded,
-                      compact: true,
-                      onPressed: () => controller.enterSelectionMode(
-                        action: HistorySelectionAction.markCompleted,
-                      ),
-                    ),
-                    tooltip: '批量标记完播',
-                    onPressed: () => controller.enterSelectionMode(
-                      action: HistorySelectionAction.markCompleted,
-                    ),
-                  ),
-                  AdaptiveHeaderAction(
-                    icon: Icons.delete_sweep_outlined,
-                    label: '清理记录',
-                    wideWidget: KonataPillButton.secondary(
-                      label: '清理记录',
-                      icon: Icons.delete_sweep_outlined,
-                      compact: true,
-                      onPressed: () => controller.enterSelectionMode(
-                        action: HistorySelectionAction.deleteRecords,
-                      ),
-                    ),
-                    tooltip: '批量删除',
-                    onPressed: () => controller.enterSelectionMode(
-                      action: HistorySelectionAction.deleteRecords,
-                    ),
-                  ),
-                ],
-              ],
-              overflowActions: <AdaptiveHeaderAction>[
-                if (hasAny && controller.isSelectionMode)
-                  AdaptiveHeaderAction(
-                    icon: Icons.close_rounded,
-                    label: '退出多选',
-                    onPressed: controller.exitSelectionMode,
-                  ),
-              ],
-            ),
-            if (controller.isSelectionMode)
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  horizontalPad,
-                  0,
-                  horizontalPad,
-                  12,
-                ),
-                child: _HistorySelectionToolbar(
-                  controller: controller,
-                  onDeleteSelected: () =>
-                      _confirmDeleteSelected(context, controller),
-                  onMarkCompleted: () {
-                    final count = controller.selectedRecordIds.length;
-                    controller.markSelectedCompleted();
-                    if (count > 0 && context.mounted) {
-                      showKonataToast(context, '已将 $count 条记录标记为已完成');
-                    }
-                  },
-                ),
-              ),
-            Expanded(
-              child: dayGroups.isEmpty
-                  ? _EmptyHistoryView(
-                      hasAnyRecords: controller.hasAnyRecords,
-                      onResetFilters: () {
-                        controller.setFilter(
-                          controller.filter == HistoryMediaFilter.audio
-                              ? HistoryMediaFilter.video
-                              : HistoryMediaFilter.audio,
-                        );
-                        controller.setSearchQuery('');
-                      },
-                    )
-                  : KonataDraggableScrollbar(
-                      controller: _scrollController,
-                      builder: (context, scrollController) => ListView.builder(
-                        controller: scrollController,
-                        padding: EdgeInsets.fromLTRB(
-                          horizontalPad,
-                          4,
-                          horizontalPad,
-                          listBottomPad,
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                AdaptiveActionHeader(
+                  title: '播放记录',
+                  badge: KonataSegmentedCapsule<HistoryMediaFilter>(
+                    compact: true,
+                    selected: controller.filter,
+                    onChanged: controller.setFilter,
+                    options: <KonataSegmentOption<HistoryMediaFilter>>[
+                      for (final f in [
+                        HistoryMediaFilter.video,
+                        HistoryMediaFilter.audio,
+                      ])
+                        KonataSegmentOption<HistoryMediaFilter>(
+                          value: f,
+                          label: f.label,
                         ),
-                        itemCount: dayGroups.length,
-                        itemBuilder: (context, index) {
-                          final dayGroup = dayGroups[index];
-                          return HistoryDaySectionView(
-                            key: ValueKey<String>(dayGroup.dateKey),
-                            dayGroup: dayGroup,
-                            isGroupExpanded: controller.isGroupExpanded,
-                            onToggleExpanded: controller.toggleGroupExpanded,
-                            isSelectionMode: controller.isSelectionMode,
-                            selectedIds: controller.selectedRecordIds,
-                            onToggleSelect: controller.toggleRecordSelected,
-                            onResumeItem: controller.resumePlayback,
-                            onOpenWorkDetail: controller.openWorkDetail,
-                            onDeleteItem: (item) =>
-                                controller.softDeleteRecord(item.record.id),
-                            onDeleteGroup: controller.softDeleteGroup,
-                            onMarkItemCompleted: (item) =>
-                                controller.markRecordCompleted(item.record.id),
-                            onMarkGroupCompleted: controller.markGroupCompleted,
-                            imageLoader: imageLoader,
-                            pathArtworkLoader: pathLoader,
-                            entryArtworkLoader: deps.entryArtworkLoader,
-                          );
-                        },
+                    ],
+                  ),
+                  primaryActions: <AdaptiveHeaderAction>[
+                    if (hasAny &&
+                        !controller.isSelectionMode) ...<AdaptiveHeaderAction>[
+                      AdaptiveHeaderAction(
+                        icon: Icons.done_all_rounded,
+                        label: controller.filter == HistoryMediaFilter.audio
+                            ? '标记为已听'
+                            : '标记为已看',
+                        wideWidget: KonataPillButton.secondary(
+                          label: controller.filter == HistoryMediaFilter.audio
+                              ? '标记为已听'
+                              : '标记为已看',
+                          icon: Icons.done_all_rounded,
+                          compact: true,
+                          onPressed: () => controller.enterSelectionMode(
+                            action: HistorySelectionAction.markCompleted,
+                          ),
+                        ),
+                        tooltip: '批量标记完播',
+                        onPressed: () => controller.enterSelectionMode(
+                          action: HistorySelectionAction.markCompleted,
+                        ),
                       ),
+                      AdaptiveHeaderAction(
+                        icon: Icons.delete_sweep_outlined,
+                        label: '清理记录',
+                        wideWidget: KonataPillButton.secondary(
+                          label: '清理记录',
+                          icon: Icons.delete_sweep_outlined,
+                          compact: true,
+                          onPressed: () => controller.enterSelectionMode(
+                            action: HistorySelectionAction.deleteRecords,
+                          ),
+                        ),
+                        tooltip: '批量删除',
+                        onPressed: () => controller.enterSelectionMode(
+                          action: HistorySelectionAction.deleteRecords,
+                        ),
+                      ),
+                    ],
+                  ],
+                  overflowActions: <AdaptiveHeaderAction>[
+                    if (hasAny && controller.isSelectionMode)
+                      AdaptiveHeaderAction(
+                        icon: Icons.close_rounded,
+                        label: '退出多选',
+                        onPressed: controller.exitSelectionMode,
+                      ),
+                  ],
+                ),
+                if (controller.isSelectionMode)
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPad,
+                      0,
+                      horizontalPad,
+                      12,
                     ),
-            ),
-          ],
+                    child: _HistorySelectionToolbar(
+                      controller: controller,
+                      onDeleteSelected: () =>
+                          _confirmDeleteSelected(context, controller),
+                      onMarkCompleted: () {
+                        final count = controller.selectedRecordIds.length;
+                        controller.markSelectedCompleted();
+                        if (count > 0 && context.mounted) {
+                          showKonataToast(context, '已将 $count 条记录标记为已完成');
+                        }
+                      },
+                    ),
+                  ),
+                Expanded(
+                  child: dayGroups.isEmpty
+                      ? _EmptyHistoryView(
+                          hasAnyRecords: controller.hasAnyRecords,
+                          onResetFilters: () {
+                            controller.setFilter(
+                              controller.filter == HistoryMediaFilter.audio
+                                  ? HistoryMediaFilter.video
+                                  : HistoryMediaFilter.audio,
+                            );
+                            controller.setSearchQuery('');
+                          },
+                        )
+                      : KonataDraggableScrollbar(
+                          controller: _scrollController,
+                          builder: (context, scrollController) =>
+                              ListView.builder(
+                                controller: scrollController,
+                                padding: EdgeInsets.fromLTRB(
+                                  horizontalPad,
+                                  4,
+                                  horizontalPad,
+                                  listBottomPad,
+                                ),
+                                itemCount: dayGroups.length,
+                                itemBuilder: (context, index) {
+                                  final dayGroup = dayGroups[index];
+                                  return HistoryDaySectionView(
+                                    key: ValueKey<String>(dayGroup.dateKey),
+                                    dayGroup: dayGroup,
+                                    isGroupExpanded: controller.isGroupExpanded,
+                                    onToggleExpanded:
+                                        controller.toggleGroupExpanded,
+                                    isSelectionMode: controller.isSelectionMode,
+                                    selectedIds: controller.selectedRecordIds,
+                                    onToggleSelect:
+                                        controller.toggleRecordSelected,
+                                    onResumeItem: controller.resumePlayback,
+                                    onOpenWorkDetail: controller.openWorkDetail,
+                                    onDeleteItem: (item) => controller
+                                        .softDeleteRecord(item.record.id),
+                                    onDeleteGroup: controller.softDeleteGroup,
+                                    onMarkItemCompleted: (item) => controller
+                                        .markRecordCompleted(item.record.id),
+                                    onMarkGroupCompleted:
+                                        controller.markGroupCompleted,
+                                    imageLoader: imageLoader,
+                                    pathArtworkLoader: pathLoader,
+                                    entryArtworkLoader: deps.entryArtworkLoader,
+                                  );
+                                },
+                              ),
+                        ),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -291,7 +296,7 @@ class _HistorySelectionToolbar extends StatelessWidget {
             count > 0 ? '已选中 $count 条记录' : '请点选下方记录条目以批量处理',
             style: KonataTheme.textStyle(
               color: p.textPrimary,
-              fontSize: KonataTheme.fontSizeBodySm,
+              fontSize: KonataTypography.of(context).bodySmall,
               weight: KonataTheme.weightActive,
               tabularFigures: true,
             ),

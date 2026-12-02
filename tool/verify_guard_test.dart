@@ -693,7 +693,8 @@ exit 0
         write(
           'scripts/workload_hook.ps1',
           r'''
-param([string]$StageTag)
+param([string]$StageTag,[switch]$WindowsOnly)
+if (!$WindowsOnly) { exit 94 }
 [IO.File]::AppendAllText($env:KONATA_PROBE_LOG, "workload§n")
 $evidence = Join-Path (Split-Path $PSScriptRoot -Parent) '.agent-work/benchmarks'
 [IO.File]::WriteAllText((Join-Path $evidence 'latest.log'), $StageTag)
@@ -758,10 +759,25 @@ exit 0
         expect(result.stderr.toString(), contains('23'));
       });
 
+      test('完整自动化门禁不触发任何实机负载', () async {
+        await prepareDispatch();
+        final result = await dispatch('Full');
+        expect(result.exitCode, 0, reason: result.stderr.toString());
+        expect(calls(), ['all', 'comments']);
+      });
+
+      test('完整自动化失败不得继续注释或实机负载', () async {
+        await prepareDispatch();
+        final result = await dispatch('Full', fail: 'all');
+        expect(result.exitCode, 1);
+        expect(calls(), ['all']);
+        expect(result.stderr.toString(), contains('23'));
+      });
+
       for (final mode in ['Full', 'Baseline', 'Module']) {
-        test('$mode 显式完整或负载模式保持原有调用顺序', () async {
+        test('$mode 显式负载只调用桌面专项并保持完整检查', () async {
           await prepareDispatch();
-          final result = await dispatch(mode, workload: mode == 'Module');
+          final result = await dispatch(mode, workload: mode != 'Baseline');
           expect(result.exitCode, 0, reason: result.stderr.toString());
           expect(calls(), [
             'guard',
@@ -886,6 +902,30 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
           'KONATA_PROBE_FAIL': fail ? '1' : '',
         },
         workingDirectory: root.path,
+      );
+      final implicit = await Process.run(
+        'pwsh',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-File',
+          'scripts/workload_hook.ps1',
+          '-StageTag',
+          'implicit',
+        ],
+        environment: {
+          'FLUTTER_ROOT': '${root.path}/missing-flutter',
+          'JAVA_HOME': '${root.path}/missing-java',
+        },
+        workingDirectory: root.path,
+      );
+      expect(implicit.exitCode, isNot(0));
+      expect(implicit.stderr.toString(), contains('WindowsOnly'));
+      expect(
+        File(
+          '${root.path}/.agent-work/benchmarks/implicit-windows.json',
+        ).existsSync(),
+        isFalse,
       );
       final success = await run('fixture');
       expect(

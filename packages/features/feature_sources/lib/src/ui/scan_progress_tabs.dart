@@ -29,7 +29,7 @@ class ScanProgressStatChip extends StatelessWidget {
         label,
         style: TextStyle(
           color: badge?.fg ?? p.textSecondary,
-          fontSize: KonataTheme.fontSizeCaptionSm,
+          fontSize: KonataTypography.of(context).caption,
           fontWeight: FontWeight.w600,
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
@@ -62,119 +62,122 @@ class ScanVisitedFoldersPane extends StatelessWidget {
           phase.isActive ? '正在连接媒体源并读取目录...' : '暂无目录遍历记录',
           style: TextStyle(
             color: p.textSecondary,
-            fontSize: KonataTheme.fontSizeBodySm,
+            fontSize: KonataTypography.of(context).bodySmall,
           ),
         ),
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (phase.selectedRoots.isNotEmpty) ...[
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: p.softFill,
-              borderRadius: KonataTheme.borderRadiusControl,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '已勾选扫描作用域 (${phase.selectedRoots.length})',
-                  style: TextStyle(
-                    color: p.textPrimary,
-                    fontSize: KonataTheme.fontSizeCaption,
-                    fontWeight: FontWeight.w600,
+    // 作用域与目录共用一个滚动视口，避免短窗口或大字体挤压目录列表。
+    return KonataDraggableScrollbar(
+      builder: (_, ctrl) => CustomScrollView(
+        controller: ctrl,
+        slivers: [
+          if (phase.selectedRoots.isNotEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
                   ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final root in phase.selectedRoots)
-                      ScanProgressStatChip(
-                        label: '$root · ${phase.videosUnderRoot(root)} 视频',
+                  decoration: BoxDecoration(
+                    color: p.softFill,
+                    borderRadius: KonataTheme.borderRadiusControl,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '已勾选扫描作用域 (${phase.selectedRoots.length})',
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: KonataTypography.of(context).caption,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                  ],
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final root in phase.selectedRoots)
+                            ScanProgressStatChip(
+                              label:
+                                  '$root · ${phase.videosUnderRoot(root)} 视频',
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ],
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
-        ],
-        Expanded(
-          child: visitedFolders.isEmpty
-              ? Center(
-                  child: Text(
-                    '目录枚举等待中...',
-                    style: TextStyle(
-                      color: p.textSecondary,
-                      fontSize: KonataTheme.fontSizeBodySm,
-                    ),
-                  ),
-                )
-              : KonataDraggableScrollbar(
-                  builder: (_, ctrl) => ListView.separated(
-                    controller: ctrl,
-                    padding: EdgeInsets.zero,
-                    itemCount: visitedFolders.length,
-                    separatorBuilder: (_, _) =>
-                        Divider(height: 1, color: p.hairline),
-                    itemBuilder: (_, index) {
-                      final folder = visitedFolders[index];
-                      final done = phase.completedFolders.contains(folder);
-                      final count = phase.folderVideoCounts[folder] ?? 0;
-                      final display = folder.isEmpty ? '根目录' : folder;
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 8,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              done
-                                  ? Icons.check_circle_outline_rounded
-                                  : Icons.sync_rounded,
-                              size: 16,
-                              color: done ? p.accent : p.textSecondary,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: EllipsisTextWithTooltip(
-                                text: display,
-                                maxLines: 1,
-                                style: TextStyle(
-                                  color: p.textPrimary,
-                                  fontSize: KonataTheme.fontSizeBodyXs,
-                                  fontFamily: 'Consolas',
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '$count 视频',
-                              style: TextStyle(
-                                color: count > 0
-                                    ? p.textSecondary
-                                    : p.textMuted,
-                                fontSize: KonataTheme.fontSizeCaptionSm,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
+          if (visitedFolders.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Text(
+                  '目录枚举等待中...',
+                  style: TextStyle(
+                    color: p.textSecondary,
+                    fontSize: KonataTypography.of(context).bodySmall,
                   ),
                 ),
-        ),
-      ],
+              ),
+            )
+          else
+            SliverList.separated(
+              itemCount: visitedFolders.length,
+              separatorBuilder: (_, _) => Divider(height: 1, color: p.hairline),
+              itemBuilder: (_, index) {
+                final folder = visitedFolders[index];
+                final done = phase.completedFolders.contains(folder);
+                final count = phase.folderVideoCounts[folder] ?? 0;
+                final display = folder.isEmpty ? '根目录' : folder;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        done
+                            ? Icons.check_circle_outline_rounded
+                            : Icons.sync_rounded,
+                        size: 16,
+                        color: done ? p.accent : p.textSecondary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: EllipsisTextWithTooltip(
+                          text: display,
+                          maxLines: 1,
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: KonataTypography.of(context).caption,
+                            fontFamily: 'Consolas',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '$count 视频',
+                        style: TextStyle(
+                          color: count > 0 ? p.textSecondary : p.textMuted,
+                          fontSize: KonataTypography.of(context).caption,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
     );
   }
 }
@@ -238,7 +241,7 @@ class ScanPendingReviewTab extends StatelessWidget {
               Text(
                 '当前媒体源下暂无需要人工复核的作品',
                 style: TextStyle(
-                  fontSize: KonataTheme.fontSizeBodySm,
+                  fontSize: KonataTypography.of(context).bodySmall,
                   fontWeight: FontWeight.w600,
                   color: p.textPrimary,
                 ),
@@ -248,7 +251,7 @@ class ScanPendingReviewTab extends StatelessWidget {
                 '所有已扫描目录均已完成自动匹配或处于其他队列。',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: KonataTheme.fontSizeCaption,
+                  fontSize: KonataTypography.of(context).caption,
                   color: p.textSecondary,
                 ),
               ),
@@ -267,7 +270,7 @@ class ScanPendingReviewTab extends StatelessWidget {
           leading: Text(
             '共 ${items.length} 部待确认条目，可打开详情核对或前往媒体库批量处置',
             style: TextStyle(
-              fontSize: KonataTheme.fontSizeCaption,
+              fontSize: KonataTypography.of(context).caption,
               color: p.textSecondary,
             ),
           ),
@@ -312,7 +315,7 @@ class ScanPendingReviewTab extends StatelessWidget {
                                 maxLines: 1,
                                 style: KonataTheme.cardTitleStyle(
                                   p,
-                                  fontSize: KonataTheme.fontSizeBody,
+                                  fontSize: KonataTypography.of(context).body,
                                 ),
                               ),
                             ),
@@ -336,7 +339,7 @@ class ScanPendingReviewTab extends StatelessWidget {
                             text: item.sampleRelativePath!,
                             maxLines: 1,
                             style: TextStyle(
-                              fontSize: KonataTheme.fontSizeCaptionSm,
+                              fontSize: KonataTypography.of(context).caption,
                               color: p.textMuted,
                               fontFamily: 'Consolas',
                             ),

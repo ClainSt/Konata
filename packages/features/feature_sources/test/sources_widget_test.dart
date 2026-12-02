@@ -416,7 +416,82 @@ Future<void> _captureScanResult(WidgetTester tester, String name) async {
 }
 
 void main() {
+  for (final (size, rootCount) in [
+    (const Size(710, 103.5), 1),
+    (const Size(310, 130), 12),
+  ]) {
+    testWidgets('已扫目录短视口作用域与列表可达 $size', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final roots = List.generate(rootCount, (i) => '扫描作用域-$i');
+      final folders = List.generate(40, (i) => '已扫目录-$i');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KonataTheme.lightTheme(),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: size.width,
+                height: size.height,
+                child: ScanVisitedFoldersPane(
+                  phase: ScrapeCompletedPhase(selectedRoots: roots),
+                  visitedFolders: folders,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('已勾选扫描作用域 ($rootCount)'), findsOneWidget);
+      final scrollable = find.byType(Scrollable);
+      expect(scrollable, findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text(folders.last),
+        100,
+        scrollable: scrollable,
+        maxScrolls: 100,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(folders.last).hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(
+        find.text('已勾选扫描作用域 ($rootCount)'),
+        -100,
+        scrollable: scrollable,
+        maxScrolls: 100,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('已勾选扫描作用域 ($rootCount)').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
   for (final (name, size, scale, platform, target, inline) in [
+    (
+      'phone-actual-portrait',
+      const Size(375.4, 834.5),
+      1.0,
+      KonataPlatform.androidPhone,
+      TargetPlatform.android,
+      true,
+    ),
+    (
+      'tablet-actual-portrait',
+      const Size(812.8, 1219.2),
+      1.0,
+      KonataPlatform.androidTablet,
+      TargetPlatform.android,
+      true,
+    ),
+    (
+      'tablet-actual-landscape',
+      const Size(1219.2, 812.8),
+      1.0,
+      KonataPlatform.androidTablet,
+      TargetPlatform.android,
+      true,
+    ),
     (
       '390-1x',
       const Size(390, 844),
@@ -641,6 +716,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ScrapeProgressBanner), findsNothing);
       expect(controller.phase, isA<ScrapeIdlePhase>());
+      final cardName = find.text(source.label);
+      expect(cardName, findsOneWidget);
+      await tester.ensureVisible(cardName);
+      await tester.pumpAndSettle();
+      final cardParagraph = tester.renderObject<RenderParagraph>(cardName);
+      expect(cardParagraph.didExceedMaxLines, isFalse, reason: '媒体源卡片名称不可截断');
+      for (var i = 0; i < source.label.length; i++) {
+        expect(
+          cardParagraph.getBoxesForSelection(
+            TextSelection(baseOffset: i, extentOffset: i + 1),
+          ),
+          isNotEmpty,
+          reason: '媒体源名称第 $i 个字形必须可见',
+        );
+      }
+      expect(cardName.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

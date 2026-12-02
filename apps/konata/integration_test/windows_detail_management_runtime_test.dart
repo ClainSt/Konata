@@ -44,7 +44,7 @@ void main() {
     final evidence = <String, Object?>{
       'fixture': 'isolated-synthetic-library-metadata',
       'capture_kind': 'native-window-flutter-client',
-      'font_scale_is_local_override': true,
+      'font_scale_is_local_override': false,
     };
 
     const first = WorkId.trusted('native-series-first');
@@ -294,8 +294,10 @@ void main() {
         boot.scopedPrefs,
         const HostAppearanceState(themeMode: ThemeMode.light),
       );
-      // 真实窗口尺寸与进程内字体倍率分开测量，不修改系统 DPI 或字体设置。
-      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      // 常规视觉验收保留系统原始字体设置。
+      final nativeFontScale = tester.platformDispatcher.textScaleFactor;
+      final nativeScaler = MediaQueryData.fromView(tester.view).textScaler;
+      evidence['system_font_scale'] = nativeFontScale;
       await tester.pumpWidget(
         RepaintBoundary(
           key: _boundary,
@@ -324,6 +326,11 @@ void main() {
         '详情及操作控件未就绪',
       );
       await frames();
+      final scaler = MediaQuery.textScalerOf(tester.element(page));
+      for (final size in [10.0, 14.0, 26.0]) {
+        expect(scaler.scale(size), closeTo(nativeScaler.scale(size), .01));
+      }
+      expect(tester.platformDispatcher.textScaleFactor, nativeFontScale);
       final playVisual = find.descendant(
         of: play,
         matching: find.byType(AnimatedContainer),
@@ -482,6 +489,7 @@ void main() {
         'all_locked': true,
       };
       evidence['dialog_state_retained'] = true;
+      expect(tester.platformDispatcher.textScaleFactor, nativeFontScale);
       evidence['native_window_resize'] = true;
       await File(
         '${output.path}/detail-management-evidence.json',
@@ -489,7 +497,6 @@ void main() {
       binding.reportData = evidence;
       debugPrint('WINDOWS_DETAIL_MANAGEMENT_EVIDENCE=${jsonEncode(evidence)}');
     } finally {
-      tester.platformDispatcher.clearTextScaleFactorTestValue();
       await tester.pumpWidget(const SizedBox.shrink());
       await frames();
       await bootstrap?.dispose();

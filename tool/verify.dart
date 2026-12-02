@@ -600,6 +600,8 @@ ChangedVerificationPlan planChangedVerification(
       'windows_settings_runtime_test.dart' => 'WindowsSettingsRuntime',
       'windows_detail_management_runtime_test.dart' =>
         'WindowsDetailManagementRuntime',
+      'scan_banner_runtime_test.dart' =>
+        'AndroidScanBannerInstrumented / WindowsScanBannerRuntime',
       'android_settings_ime_runtime_test.dart' =>
         'AndroidSettingsImeInstrumented',
       'android_document_tree_runtime_test.dart' => 'AndroidSafInstrumented',

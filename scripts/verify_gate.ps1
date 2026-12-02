@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime')][string]$Mode = 'Module',
+    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime', 'AndroidScanBannerInstrumented', 'WindowsScanBannerRuntime')][string]$Mode = 'Module',
     [string]$StageTag = 'work',
     [switch]$RunWorkload
 )
@@ -38,6 +38,12 @@ try {
         Write-Output '模块增量自动检查结束；不能替代计划列出的必需专项或完整验收。'
         exit 0
     }
+    # 完整自动化门禁只检查源码与构建，真实负载必须通过显式模式启动。
+    if ($Mode -eq 'Full' -and !$RunWorkload) {
+        Invoke-Checked $toolchain.Dart @('run', 'tool/verify.dart', 'all')
+        Invoke-Checked 'pwsh' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/check_comments.ps1')
+        exit 0
+    }
     Invoke-Checked $toolchain.Dart @('run', 'tool/verify.dart', 'guard')
     Invoke-Checked $toolchain.Dart @('run', 'tool/verify.dart', 'analyze')
     Invoke-Checked 'pwsh' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/check_comments.ps1')
@@ -67,6 +73,17 @@ try {
         if (!(Test-Path -LiteralPath "$capture/detail-management-evidence.json")) { throw '缺少原生详情管理验收证据' }
         exit 0
     }
+    if ($Mode -eq 'WindowsScanBannerRuntime') {
+        $capture = Join-Path $evidence $StageTag
+        if (Test-Path -LiteralPath $capture) { throw '扫描卡片验收证据目录已存在' }
+        $null = New-Item -ItemType Directory -Path $capture
+        Push-Location (Join-Path $root 'apps/konata')
+        try {
+            Invoke-Checked $toolchain.Flutter @('test', 'integration_test/scan_banner_runtime_test.dart', '-d', 'windows', "--dart-define=KONATA_SCAN_BANNER_CAPTURE=$capture")
+        } finally { Pop-Location }
+        if (!(Test-Path -LiteralPath "$capture/scan-banner-evidence.json")) { throw '缺少真实扫描卡片证据' }
+        exit 0
+    }
     if ($Mode -eq 'WorkloadWindows') {
         Invoke-Checked 'pwsh' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/workload_hook.ps1', '-StageTag', $StageTag, '-WindowsOnly')
         exit 0
@@ -78,6 +95,7 @@ try {
     $instrumentedModes = @{
         AndroidDetailEntryInstrumented = @('-DetailEntry')
         AndroidSettingsImeInstrumented = @('-SettingsIme')
+        AndroidScanBannerInstrumented = @('-ScanBanner')
         AndroidSafInstrumented = @()
     }
     if ($instrumentedModes.ContainsKey($Mode)) {
@@ -405,8 +423,8 @@ try {
     Invoke-Checked $toolchain.Dart @('run', 'tool/verify.dart', 'test')
     Invoke-Checked $toolchain.Dart @('run', 'tool/verify.dart', 'build')
 
-    if ($RunWorkload -or $Mode -eq 'Baseline' -or $Mode -eq 'Full') {
-        Invoke-Checked 'pwsh' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/workload_hook.ps1', '-StageTag', $StageTag)
+    if ($RunWorkload -or $Mode -eq 'Baseline') {
+        Invoke-Checked 'pwsh' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/workload_hook.ps1', '-StageTag', $StageTag, '-WindowsOnly')
         $latest = Join-Path $evidence 'latest.log'
         if (!(Test-Path -LiteralPath $latest)) { throw '缺少实机采样结果' }
         if ($Mode -eq 'Baseline') {

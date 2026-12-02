@@ -149,14 +149,16 @@ void main() {
       final initial = viewSize();
       expect(initial.width, greaterThanOrEqualTo(1200));
 
-      for (final (name, requested, scale, theme) in [
-        ('wide-dark', const Size(1280, 800), 1.0, ThemeMode.dark),
-        ('wide-large-light', const Size(1280, 800), 2.0, ThemeMode.light),
-        ('minimum-large-light', minimum, 2.0, ThemeMode.light),
-        ('restored-wide-dark', const Size(1280, 800), 1.0, ThemeMode.dark),
+      final nativeFontScale = tester.platformDispatcher.textScaleFactor;
+      final nativeScaler = MediaQueryData.fromView(tester.view).textScaler;
+      final scale = nativeScaler.scale(14) / 14;
+      for (final (name, requested, theme) in [
+        ('wide-dark', const Size(1280, 800), ThemeMode.dark),
+        ('wide-light', const Size(1280, 800), ThemeMode.light),
+        ('minimum-light', minimum, ThemeMode.light),
+        ('restored-wide-dark', const Size(1280, 800), ThemeMode.dark),
       ]) {
-        // 只缩放真实宿主窗口；字体倍率是本测试进程的独立覆盖，不更改系统设置。
-        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        // 只调整真实宿主窗口，系统字体不作进程覆盖。
         settings.setThemeMode(theme);
         win.setSize(wm.SizeToNative(requested).toNative(), false);
         await until(() {
@@ -166,6 +168,11 @@ void main() {
         }, '原生窗口未达到预期尺寸：$name');
         await frames();
         final viewport = viewSize();
+        final scaler = MediaQuery.textScalerOf(tester.element(page));
+        for (final size in [10.0, 14.0, 26.0]) {
+          expect(scaler.scale(size), closeTo(nativeScaler.scale(size), .01));
+        }
+        expect(tester.platformDispatcher.textScaleFactor, nativeFontScale);
         // 原生最小尺寸约束作用于窗口外框，客户区需单独测量。
         final outer = wm.NativeSizeToSize(win.size).toSize();
         final configuredMinimum = wm.NativeSizeToSize(win.minimumSize).toSize();
@@ -197,7 +204,10 @@ void main() {
         );
         expect(tester.getSize(row).height, greaterThanOrEqualTo(48));
         final columns = tester.widget<KonataListTile>(row).trailing == null;
-        if (name != 'minimum-large-light') expect(columns, isTrue);
+        if (scale <= 1 && net >= 580 && viewport.height >= 500) {
+          expect(columns, isTrue);
+        }
+        if (requested != minimum && scale <= 2) expect(columns, isTrue);
         if (columns) {
           expect(panel, findsOneWidget);
           expect(
@@ -212,7 +222,7 @@ void main() {
               .first;
           expect(
             tester.getSize(scrollbar).width,
-            greaterThanOrEqualTo(360 * scale),
+            greaterThanOrEqualTo(360 * scale.clamp(1.0, 2.0)),
           );
         } else {
           expect(panel, findsNothing);
@@ -237,7 +247,9 @@ void main() {
           'logical_width': viewport.width,
           'logical_height': viewport.height,
           'net_width': net,
-          'local_text_scale': scale,
+          'system_font_scale': nativeFontScale,
+          'effective_body_14': scaler.scale(14),
+          'category_font_size': tester.widget<Text>(title).style?.fontSize,
           'columns': columns,
           'longest_category': longest.title,
           'selected': container().selected,
@@ -249,14 +261,14 @@ void main() {
       expect(container().selected, 'network');
       evidence['native_window_resize'] = true;
       evidence['minimum_unchanged'] = true;
-      evidence['font_scale_is_local_override'] = true;
+      evidence['font_scale_is_local_override'] = false;
+      evidence['system_font_scale'] = nativeFontScale;
       await File(
         '${output.path}/settings-evidence.json',
       ).writeAsString(jsonEncode(evidence), flush: true);
       binding.reportData = evidence;
       debugPrint('WINDOWS_SETTINGS_NATIVE_EVIDENCE=${jsonEncode(evidence)}');
     } finally {
-      tester.platformDispatcher.clearTextScaleFactorTestValue();
       await tester.pumpWidget(const SizedBox.shrink());
       await frames();
       await bootstrap?.dispose();

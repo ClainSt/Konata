@@ -77,7 +77,7 @@ class ScrapeProgressBanner extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (!phase.isActive)
-            _buildTerminalHeader(p, actions, isFailed: isFailed)
+            _buildTerminalHeader(context, p, actions, isFailed: isFailed)
           else
             AdaptiveResponsiveRow(
               minLeadingWidth: 200,
@@ -97,7 +97,7 @@ class ScrapeProgressBanner extends StatelessWidget {
                             key: const ValueKey('scan_result_source'),
                             style: TextStyle(
                               color: p.textSecondary,
-                              fontSize: KonataTheme.fontSizeCaption,
+                              fontSize: KonataTypography.of(context).caption,
                             ),
                           ),
                         Text(
@@ -105,7 +105,7 @@ class ScrapeProgressBanner extends StatelessWidget {
                           key: const ValueKey('scan_result_status'),
                           style: TextStyle(
                             color: isFailed ? p.danger : p.textPrimary,
-                            fontSize: KonataTheme.fontSizeBody,
+                            fontSize: KonataTypography.of(context).body,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -116,7 +116,7 @@ class ScrapeProgressBanner extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: p.textSecondary,
-                              fontSize: KonataTheme.fontSizeCaption,
+                              fontSize: KonataTypography.of(context).caption,
                             ),
                           ),
                       ],
@@ -162,7 +162,7 @@ class ScrapeProgressBanner extends StatelessWidget {
               NetworkErrorSanitizer.toUserMessage(phase.errorMessage!),
               style: TextStyle(
                 color: isFailed ? p.danger : p.textSecondary,
-                fontSize: KonataTheme.fontSizeCaption,
+                fontSize: KonataTypography.of(context).caption,
               ),
             ),
           ],
@@ -172,6 +172,7 @@ class ScrapeProgressBanner extends StatelessWidget {
   }
 
   Widget _buildTerminalHeader(
+    BuildContext context,
     KonataPalette p,
     List<Widget> actions, {
     required bool isFailed,
@@ -185,7 +186,7 @@ class ScrapeProgressBanner extends StatelessWidget {
             key: const ValueKey('scan_result_source'),
             style: TextStyle(
               color: p.textSecondary,
-              fontSize: KonataTheme.fontSizeCaption,
+              fontSize: KonataTypography.of(context).caption,
             ),
           ),
           const SizedBox(height: 6),
@@ -209,7 +210,7 @@ class ScrapeProgressBanner extends StatelessWidget {
                     key: const ValueKey('scan_result_status'),
                     style: TextStyle(
                       color: isFailed ? p.danger : p.textPrimary,
-                      fontSize: KonataTheme.fontSizeBody,
+                      fontSize: KonataTypography.of(context).body,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

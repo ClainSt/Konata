@@ -81,91 +81,112 @@ class MediaSourceCard extends ConsumerWidget {
             enableHover: true,
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final infoRow = Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
+                final infoContent = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _ProtocolIconBadge(kind: source.kind),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          EllipsisTextWithTooltip(
-                            text: source.label,
-                            maxLines: 1,
-                            style: TextStyle(
-                              color: p.textPrimary,
-                              fontSize: KonataTheme.fontSizeTitleSm,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          EllipsisTextWithTooltip(
-                            text: source.location,
-                            maxLines: 1,
-                            style: TextStyle(
-                              color: p.textSecondary,
-                              fontSize: KonataTheme.fontSizeBodyXs,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              KonataSpecBadge(
-                                icon: Icons.video_library_outlined,
-                                label: stats.hasAnyIndexed
-                                    ? '${stats.workCount} 部 · ${stats.videoCount} 视频'
-                                    : '尚未入库',
-                              ),
-                              if (stats.reviewCount > 0)
-                                MouseRegion(
-                                  cursor: SystemMouseCursors.click,
-                                  child: GestureDetector(
-                                    onTap: onInspectPendingReview,
-                                    child: ScanProgressStatChip(
-                                      label: '待复核 ${stats.reviewCount} ↗',
-                                      badge: p.warningBadge,
-                                    ),
-                                  ),
-                                ),
-                              if (lastScannedAt != null)
-                                KonataSpecBadge(
-                                  icon: Icons.schedule_rounded,
-                                  label: '上次扫描：${_formatTime(lastScannedAt)}',
-                                ),
-                            ],
-                          ),
-                          if (ignoredFolders.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  '已忽略 (${ignoredFolders.length})：',
-                                  style: TextStyle(
-                                    fontSize: KonataTheme.fontSizeCaptionSm,
-                                    color: p.textMuted,
-                                  ),
-                                ),
-                                for (final folder in ignoredFolders)
-                                  _IgnoredFolderChip(
-                                    folder: folder,
-                                    onRestore: () => ref
-                                        .read(sourcesControllerProvider)
-                                        .removeIgnoredFolder(source.id, folder),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ],
+                    Text(
+                      source.label,
+                      softWrap: true,
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: KonataTypography.of(
+                          context,
+                          availableWidth: constraints.maxWidth,
+                        ).categoryTitle,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
+                    const SizedBox(height: 3),
+                    EllipsisTextWithTooltip(
+                      text: source.location,
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: p.textSecondary,
+                        fontSize: KonataTypography.of(context).caption,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        KonataSpecBadge(
+                          icon: Icons.video_library_outlined,
+                          label: stats.hasAnyIndexed
+                              ? '${stats.workCount} 部 · ${stats.videoCount} 视频'
+                              : '尚未入库',
+                        ),
+                        if (stats.reviewCount > 0)
+                          MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: GestureDetector(
+                              onTap: onInspectPendingReview,
+                              child: ScanProgressStatChip(
+                                label: '待复核 ${stats.reviewCount} ↗',
+                                badge: p.warningBadge,
+                              ),
+                            ),
+                          ),
+                        if (lastScannedAt != null)
+                          KonataSpecBadge(
+                            icon: Icons.schedule_rounded,
+                            label: '上次扫描：${_formatTime(lastScannedAt)}',
+                          ),
+                      ],
+                    ),
+                    if (ignoredFolders.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            '已忽略 (${ignoredFolders.length})：',
+                            style: TextStyle(
+                              fontSize: KonataTypography.of(context).caption,
+                              color: p.textMuted,
+                            ),
+                          ),
+                          for (final folder in ignoredFolders)
+                            _IgnoredFolderChip(
+                              folder: folder,
+                              onRestore: () => ref
+                                  .read(sourcesControllerProvider)
+                                  .removeIgnoredFolder(source.id, folder),
+                            ),
+                        ],
+                      ),
+                    ],
                   ],
+                );
+                final infoRow = LayoutBuilder(
+                  builder: (_, infoConstraints) {
+                    final scale =
+                        MediaQuery.textScalerOf(context).scale(14) / 14;
+                    final protocol = _ProtocolIconBadge(kind: source.kind);
+                    // 协议徽标与名称并列时为文字保留最小合理宽度；不足则独占一行。
+                    if (infoConstraints.maxWidth <
+                        360 * scale.clamp(1.0, 2.0)) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          protocol,
+                          const SizedBox(height: 8),
+                          infoContent,
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        protocol,
+                        const SizedBox(width: 14),
+                        Expanded(child: infoContent),
+                      ],
+                    );
+                  },
                 );
 
                 final actionWidgets = <Widget>[
@@ -277,7 +298,7 @@ class _ProtocolIconBadge extends StatelessWidget {
             label,
             style: TextStyle(
               color: p.textSecondary,
-              fontSize: KonataTheme.fontSizeCaption,
+              fontSize: KonataTypography.of(context).caption,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -330,7 +351,7 @@ class _IgnoredFolderChipState extends State<_IgnoredFolderChip> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: KonataTheme.fontSizeCaptionSm,
+                      fontSize: KonataTypography.of(context).caption,
                       color: p.textSecondary,
                     ),
                   ),

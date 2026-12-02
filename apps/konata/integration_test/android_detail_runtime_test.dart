@@ -344,7 +344,6 @@ void main() {
             assetKind: AssetKind.video,
           ),
         );
-        tester.platformDispatcher.textScaleFactorTestValue = 2.0;
       }
       await tester.pumpWidget(
         KonataBootstrapApp(
@@ -361,6 +360,8 @@ void main() {
       );
       final navigator = container.read(appNavigatorProvider);
       if (entryOnly) {
+        final nativeFontScale = tester.platformDispatcher.textScaleFactor;
+        final nativeScaler = MediaQueryData.fromView(view).textScaler;
         final prefs = DetailDisplayPreferencesStore(boot.scopedPrefs);
         final card = find.byWidgetPredicate(
           (widget) =>
@@ -440,6 +441,11 @@ void main() {
             size.width - view.padding.right / view.devicePixelRatio,
             size.height - view.padding.bottom / view.devicePixelRatio,
           );
+          final scaler = MediaQuery.textScalerOf(tester.element(page));
+          for (final size in [10.0, 14.0, 26.0]) {
+            expect(scaler.scale(size), closeTo(nativeScaler.scale(size), .01));
+          }
+          expect(tester.platformDispatcher.textScaleFactor, nativeFontScale);
           final paragraph = tester.renderObject<RenderParagraph>(title);
           expect(paragraph.didExceedMaxLines, isFalse);
           final bounds = <String, Object?>{};
@@ -514,7 +520,8 @@ void main() {
           'run': entryRun,
           'platform': platform.name,
           'portrait': true,
-          'process_font_scale': 2.0,
+          'system_font_scale': nativeFontScale,
+          'font_scale_is_local_override': false,
           'library_entry': true,
           'zero_scroll': true,
           'full_title': true,
@@ -793,7 +800,7 @@ void main() {
         audioRoute.dispose();
         await surface.dispose();
       }
-      if (entryOnly) tester.platformDispatcher.clearTextScaleFactorTestValue();
+
       http.close(force: true);
       await SystemChrome.setPreferredOrientations(const []);
       await root.delete(recursive: true);

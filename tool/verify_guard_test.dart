@@ -285,7 +285,7 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
 
     for (final committed in [false, true]) {
       final stage = committed ? '已提交' : '暂存区';
-      test('拒绝${stage}重命名删除未授权旧路径', () async {
+      test('拒绝$stage重命名删除未授权旧路径', () async {
         git(['mv', '--', 'protected.txt', 'tool/allowed.txt']);
         if (committed) commit('fixture rename');
         expect(await runArchitectureGuard(root), 1);

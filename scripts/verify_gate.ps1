@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented')][string]$Mode = 'Module',
+    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime')][string]$Mode = 'Module',
     [string]$StageTag = 'work',
     [switch]$RunWorkload
 )
@@ -43,6 +43,19 @@ try {
             Pop-Location
         }
         if (!(Test-Path -LiteralPath "$capture/settings-evidence.json")) { throw '缺少原生设置窗口验收证据' }
+        exit 0
+    }
+    if ($Mode -eq 'WindowsDetailManagementRuntime') {
+        $capture = Join-Path $evidence $StageTag
+        if (Test-Path -LiteralPath $capture) { throw '原生详情管理验收证据目录已存在' }
+        $null = New-Item -ItemType Directory -Path $capture
+        Push-Location (Join-Path $root 'apps/konata')
+        try {
+            Invoke-Checked 'flutter' @('test', 'integration_test/windows_detail_management_runtime_test.dart', '-d', 'windows', "--dart-define=KONATA_DETAIL_MANAGEMENT_CAPTURE=$capture")
+        } finally {
+            Pop-Location
+        }
+        if (!(Test-Path -LiteralPath "$capture/detail-management-evidence.json")) { throw '缺少原生详情管理验收证据' }
         exit 0
     }
     if ($Mode -eq 'WorkloadWindows') {

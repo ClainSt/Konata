@@ -588,9 +588,12 @@ Future<int> _runChanged(Directory repoRoot) async {
 /// 执行静态分析（统一使用同 SDK 下 `dart analyze`，90 秒超时）。
 Future<int> _runAnalyze(Directory repoRoot, List<String> targets) async {
   final dartBin = Platform.resolvedExecutable;
-  final analyzeArgs = targets.isEmpty
-      ? const ['analyze']
-      : ['analyze', ...targets];
+  final analyzeArgs = [
+    'analyze',
+    '--fatal-infos',
+    '--fatal-warnings',
+    ...targets,
+  ];
   return _runProcessStep(
     executable: dartBin,
     arguments: analyzeArgs,

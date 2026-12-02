@@ -342,4 +342,223 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
     );
     expect(await runArchitectureGuard(root), 1);
   });
+
+  test('普通测试合并进程并去重父目录已覆盖的文件', () {
+    expect(
+      groupTestArguments({
+        'test/a',
+        'test/a/one_test.dart',
+        'test/two_test.dart',
+      }, wholePackage: false),
+      [
+        ['test/a', 'test/two_test.dart'],
+      ],
+    );
+  });
+
+  test('全包测试不吞掉真实集成入口，也不混用运行模式', () {
+    final paths = {
+      'test/a_test.dart',
+      'integration_test/one_test.dart',
+      'integration_test/two_test.dart',
+    };
+    expect(groupTestArguments(paths, wholePackage: true), [
+      <String>[],
+      ['integration_test/one_test.dart'],
+      ['integration_test/two_test.dart'],
+    ]);
+    expect(groupTestArguments(paths, wholePackage: false), [
+      ['test/a_test.dart'],
+      ['integration_test/one_test.dart'],
+      ['integration_test/two_test.dart'],
+    ]);
+  });
+
+  group('增量选测计划', () {
+    const app = 'apps/konata';
+    const secondEngine = 'packages/engines/engine_b';
+    const firstTest = '$feature/test/one_test.dart';
+    const secondTest = '$feature/test/two_test.dart';
+
+    setUp(() {
+      write(
+        'pubspec.yaml',
+        'name: guard_fixture\nworkspace:\n'
+            '  - $app\n  - $feature\n  - $peer\n  - $engine\n  - $secondEngine\n',
+      );
+      write(
+        '$app/pubspec.yaml',
+        'name: konata\ndependencies: {feature_a: any}\n',
+      );
+      write(
+        '$feature/pubspec.yaml',
+        'name: feature_a\ndependencies: {engine_b: any}\n',
+      );
+      write(
+        '$secondEngine/pubspec.yaml',
+        'name: engine_b\ndependencies: {engine_a: any}\n',
+      );
+      write(firstTest, 'void main() {}');
+      write(secondTest, 'void main() {}');
+    });
+
+    test('生产变更覆盖传递消费者，不选择无关业务', () {
+      final plan = planChangedVerification(root, {'$engine/lib/engine_a.dart'});
+      expect(plan.tests, unorderedEquals([engine, secondEngine, feature, app]));
+      expect(plan.analyze, unorderedEquals(plan.tests));
+      expect(plan.tests, isNot(contains(peer)));
+    });
+
+    test('仅独立单测时精确选择现存文件', () {
+      final plan = planChangedVerification(root, {firstTest, secondTest});
+      expect(plan.tests, unorderedEquals([firstTest, secondTest]));
+      expect(plan.analyze, unorderedEquals(plan.tests));
+      expect(plan.specialties, isEmpty);
+    });
+
+    for (final source in [
+      "import 'one_test.dart';",
+      r"import '\u006fne_test.dart';",
+    ]) {
+      test('其他测试引用入口时扩大回归：$source', () {
+        write(secondTest, source);
+        final plan = planChangedVerification(root, {firstTest});
+        expect(plan.tests, unorderedEquals([feature, app]));
+      });
+    }
+
+    test('生产源码直接引用测试入口时不按独立单测缩减', () {
+      write('$feature/lib/probe.dart', "import '../test/one_test.dart';");
+      final plan = planChangedVerification(root, {firstTest});
+      expect(plan.tests, unorderedEquals([feature, app]));
+    });
+
+    test('非PowerShell脚本仍提示专项且分析现存Dart入口', () {
+      const script = 'scripts/fixture_server.dart';
+      write(script, 'void main() {}');
+      final plan = planChangedVerification(root, {script});
+      expect(plan.analyze, unorderedEquals([script, 'tool']));
+      expect(plan.tests, ['tool/verify_guard_test.dart']);
+      expect(plan.specialties.single, contains(script));
+    });
+
+    test('未注册Android集成入口不冒充现有门禁覆盖', () {
+      const path = '$app/integration_test/android_unknown_test.dart';
+      write(path, 'void main() {}');
+      final plan = planChangedVerification(root, {path});
+      expect(plan.specialties.single, contains('Android 独立集成'));
+      expect(plan.specialties.single, isNot(contains('AndroidRuntime')));
+    });
+
+    test('共享夹具变化不按单个测试缩减', () {
+      const fixture = '$feature/test/support/shared.dart';
+      write(fixture, 'class Shared {}');
+      final plan = planChangedVerification(root, {fixture});
+      expect(plan.tests, unorderedEquals([feature, app]));
+      expect(plan.specialties, isNotEmpty);
+    });
+
+    test('删除与跨包改名保留原业务回归范围', () {
+      File('${root.path}/$firstTest').deleteSync();
+      const renamed = '$peer/test/renamed_test.dart';
+      write(renamed, 'void main() {}');
+      final plan = planChangedVerification(root, {firstTest, renamed});
+      expect(plan.tests, unorderedEquals([feature, app, renamed]));
+    });
+
+    test('生产变更覆盖同包精确测试而不重复选择', () {
+      final plan = planChangedVerification(root, {
+        firstTest,
+        '$feature/lib/a.dart',
+      });
+      expect(plan.tests, unorderedEquals([feature, app]));
+      expect(plan.analyze, unorderedEquals(plan.tests));
+    });
+
+    test('根配置和成员清单保守扩大到全工作区', () {
+      for (final path in ['pubspec.lock', '$feature/pubspec.yaml']) {
+        final plan = planChangedVerification(root, {path});
+        expect(
+          plan.tests,
+          unorderedEquals([
+            app,
+            feature,
+            peer,
+            engine,
+            secondEngine,
+            'tool/verify_guard_test.dart',
+          ]),
+        );
+      }
+    });
+
+    test('纯脚本必须选择语法检查且提示独立行为验收', () {
+      const script = 'scripts/verify_gate.ps1';
+      write(script, 'exit 0');
+      final plan = planChangedVerification(root, {script});
+      expect(plan.scripts, [script]);
+      expect(plan.tests, ['tool/verify_guard_test.dart']);
+      expect(plan.specialties.single, contains(script));
+    });
+
+    test('删除脚本保留行为验收要求', () {
+      final plan = planChangedVerification(root, {'scripts/removed.ps1'});
+      expect(plan.scripts, isEmpty);
+      expect(plan.tests, ['tool/verify_guard_test.dart']);
+      expect(plan.specialties, isNotEmpty);
+    });
+
+    test('真实集成测试不以宿主单元测试冒充', () {
+      const path =
+          '$app/integration_test/windows_detail_management_runtime_test.dart';
+      write(path, 'void main() {}');
+      final plan = planChangedVerification(root, {path});
+      expect(plan.analyze, [path]);
+      expect(plan.tests, isEmpty);
+      expect(
+        plan.specialties.single,
+        contains('WindowsDetailManagementRuntime'),
+      );
+    });
+
+    test('非工作区插件选择声明消费者且保留原生专项', () {
+      write(
+        '$app/pubspec.yaml',
+        'name: konata\ndependencies: {fixture_plugin: any}\n',
+      );
+      final plan = planChangedVerification(root, {
+        'packages/native_plugins/fixture_plugin/windows/a.cpp',
+      });
+      expect(plan.tests, [app]);
+      expect(plan.specialties.single, contains('原生插件'));
+    });
+
+    test('未知路径不能只运行守卫', () {
+      final plan = planChangedVerification(root, {'unknown/config.bin'});
+      expect(
+        plan.tests,
+        unorderedEquals([
+          app,
+          feature,
+          peer,
+          engine,
+          secondEngine,
+          'tool/verify_guard_test.dart',
+        ]),
+      );
+      expect(plan.specialties, isNotEmpty);
+    });
+
+    test('空改动及已知说明文档不启动无关测试', () {
+      for (final paths in [
+        <String>{},
+        {'README.md'},
+      ]) {
+        final plan = planChangedVerification(root, paths);
+        expect(plan.analyze, isEmpty);
+        expect(plan.tests, isEmpty);
+        expect(plan.specialties, isEmpty);
+      }
+    });
+  });
 }

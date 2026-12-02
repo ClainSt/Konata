@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$StageTag = 'probe',
     [switch]$WindowsOnly
 )
@@ -8,6 +8,8 @@ Set-StrictMode -Version Latest
 $root = Split-Path $PSScriptRoot -Parent
 $appRoot = Join-Path $root 'apps/konata'
 if ($StageTag -notmatch '^[a-zA-Z0-9_-]+$') { throw '阶段标记包含非法字符' }
+. (Join-Path $PSScriptRoot 'toolchain.ps1')
+$toolchain = Initialize-KonataToolchain -RepoRoot $root -Flutter -Android:(!$WindowsOnly) -Java:(!$WindowsOnly)
 
 $directory = Join-Path $root '.agent-work/benchmarks'
 [System.IO.Directory]::CreateDirectory($directory) | Out-Null
@@ -16,15 +18,7 @@ $devicesToRun = New-Object System.Collections.Generic.List[string]
 $devicesToRun.Add('windows')
 
 if (-not $WindowsOnly) {
-    $localPropsPath = Join-Path $appRoot 'android/local.properties'
-    if (-not (Test-Path -LiteralPath $localPropsPath)) {
-        throw "缺少 Android 工具链配置：$localPropsPath"
-    }
-    $properties = [System.IO.File]::ReadAllLines($localPropsPath)
-    $sdkLine = @($properties | Where-Object { $_.StartsWith('sdk.dir=') })
-    if ($sdkLine.Count -ne 1) { throw '无法确定 Android SDK 路径' }
-    $sdk = $sdkLine[0].Substring(8).Replace('\\', '\')
-    $adb = Join-Path $sdk 'platform-tools/adb.exe'
+    $adb = $toolchain.Adb
     $devices = @(& $adb devices)
     if ($LASTEXITCODE -ne 0) { throw 'ADB 设备探测失败' }
     $serials = @($devices | Where-Object { $_ -match '^\S+\s+device$' } | ForEach-Object { ($_ -split '\s+')[0] })
@@ -45,8 +39,8 @@ try {
         $output = Join-Path $directory "$StageTag-$device.json"
         if (Test-Path -LiteralPath $output) { throw "实测证据已存在，禁止覆盖：$output" }
         $env:KONATA_BENCHMARK_OUTPUT = $output
-        & flutter drive --profile --keep-app-running --driver=test_driver/runtime_workload.dart --target=integration_test/runtime_workload_test.dart -d $device
-        if ($LASTEXITCODE -ne 0) { throw "设备负载压测失败：$device" }
+        & $toolchain.Flutter drive --profile --keep-app-running --driver=test_driver/runtime_workload.dart --target=integration_test/runtime_workload_test.dart -d $device
+        if ($LASTEXITCODE -ne 0) { throw "设备负载压测失败：$device，退出码 $LASTEXITCODE" }
         if (!(Test-Path -LiteralPath $output)) { throw "设备未回传压测证据：$device" }
         $result = Get-Content -Raw -Encoding UTF8 -LiteralPath $output | ConvertFrom-Json
         if ($result.samples.Count -ne 5) { throw '设备采样轮数不足 5 轮' }

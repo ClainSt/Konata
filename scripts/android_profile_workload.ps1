@@ -6,8 +6,10 @@ Set-StrictMode -Version Latest
 $root = Split-Path $PSScriptRoot -Parent
 $serial = $env:KONATA_ANDROID_AUDIT_DEVICE
 if ($serial -notmatch '^[a-zA-Z0-9_-]+$') { throw '需要明确的 USB 真机序列号' }
-$adb = 'D:\AndroidSDK\platform-tools\adb.exe'
-$aapt = 'D:\AndroidSDK\build-tools\36.0.0\aapt.exe'
+. (Join-Path $PSScriptRoot 'toolchain.ps1')
+$toolchain = Initialize-KonataToolchain -RepoRoot $root -Flutter -Android -Java -BuildTools
+$adb = $toolchain.Adb
+$aapt = $toolchain.Aapt
 $package = 'com.anime.konata.android_audit.profile'
 $output = Join-Path $root ".agent-work/benchmarks/$StageTag-$serial.json"
 if (Test-Path $output) { throw '性能证据已经存在，禁止覆盖' }
@@ -27,14 +29,14 @@ $env:KONATA_BENCHMARK_OUTPUT = $output
 Push-Location (Join-Path $root 'apps/konata')
 try {
     # 先独立构建并核对真实 APK 包名，之后仅安装已确认的二进制。
-    & flutter build apk --profile --target-platform=android-arm64 --target=integration_test/runtime_workload_android_test.dart --dart-define=KONATA_LANE=android_audit
+    & $toolchain.Flutter build apk --profile --target-platform=android-arm64 --target=integration_test/runtime_workload_android_test.dart --dart-define=KONATA_LANE=android_audit
     if ($LASTEXITCODE -ne 0) { throw '独立 profile APK 构建失败' }
     $apk = (Resolve-Path 'build/app/outputs/flutter-apk/app-profile.apk').Path
     $badging = @(& $aapt dump badging $apk)
     if ($LASTEXITCODE -ne 0 -or @($badging | Where-Object { $_ -match "^package: name='$([regex]::Escape($package))'" }).Count -ne 1) {
         throw 'APK 包名不符合隔离规则，拒绝安装'
     }
-    & flutter drive --profile --no-pub --keep-app-running --use-application-binary=$apk --driver=test_driver/runtime_workload.dart --target=integration_test/runtime_workload_android_test.dart --dart-define=KONATA_LANE=android_audit -d $serial
+    & $toolchain.Flutter drive --profile --no-pub --keep-app-running --use-application-binary=$apk --driver=test_driver/runtime_workload.dart --target=integration_test/runtime_workload_android_test.dart --dart-define=KONATA_LANE=android_audit -d $serial
     if ($LASTEXITCODE -ne 0) { throw '设备 profile 负载测试失败' }
     if (!(Test-Path $output)) { throw '设备未回传实测证据' }
     $result = Get-Content -Raw -Encoding UTF8 $output | ConvertFrom-Json

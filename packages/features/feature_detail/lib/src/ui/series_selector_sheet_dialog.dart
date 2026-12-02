@@ -52,11 +52,9 @@ Future<void> showSeriesSelectorModal(
                 Expanded(
                   child: Text(
                     title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: p.textPrimary,
-                      fontSize: KonataTheme.fontSizeSubtitle,
+                      fontSize: KonataTypography.of(ctx).dialogTitle,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -78,7 +76,6 @@ Future<void> showSeriesSelectorModal(
                 members: members,
                 activeWork: activeWork,
                 imageLoader: imageLoader,
-                compactGrid: false,
                 onSelectWork: (id) {
                   Navigator.of(dialogCtx).pop();
                   onSelectWork(id);
@@ -103,7 +100,9 @@ Future<void> showSeriesSelectorModal(
         height: dialogHeight,
         maxHeight: dialogHeight,
         title: title,
-        inlineHeaderTrailing: true,
+        inlineHeaderTrailing:
+            size.width >= 600 &&
+            size.height >= KonataAdaptiveTokens.shortViewportHeight,
         headerTrailing: Padding(
           padding: const EdgeInsets.only(left: 10),
           child: _SeriesCountBadge(count: members.length),
@@ -114,7 +113,6 @@ Future<void> showSeriesSelectorModal(
           members: members,
           activeWork: activeWork,
           imageLoader: imageLoader,
-          compactGrid: true,
           onSelectWork: (id) {
             Navigator.of(dialogCtx).pop();
             onSelectWork(id);
@@ -154,7 +152,7 @@ class _SeriesCountBadge extends StatelessWidget {
         '$count 部',
         style: TextStyle(
           color: p.accent,
-          fontSize: KonataTheme.fontSizeBadge,
+          fontSize: KonataTypography.of(context).caption,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -168,7 +166,6 @@ class _SeriesSelectorBody extends StatefulWidget {
     required this.members,
     required this.activeWork,
     required this.imageLoader,
-    required this.compactGrid,
     required this.onSelectWork,
   });
 
@@ -176,7 +173,6 @@ class _SeriesSelectorBody extends StatefulWidget {
   final List<Work> members;
   final Work activeWork;
   final ManagedImageLoader imageLoader;
-  final bool compactGrid;
   final ValueChanged<String> onSelectWork;
 
   @override
@@ -223,31 +219,41 @@ class _SeriesSelectorBodyState extends State<_SeriesSelectorBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (var i = 0; i < SeriesWorkMediaFilter.values.length; i++) ...[
-                if (i > 0) const SizedBox(width: 8),
-                _MediaFilterPill(
-                  filter: SeriesWorkMediaFilter.values[i],
-                  count: counts[SeriesWorkMediaFilter.values[i]] ?? 0,
-                  selected: _mediaFilter == SeriesWorkMediaFilter.values[i],
-                  onTap: () =>
-                      _updateFilters(filter: SeriesWorkMediaFilter.values[i]),
-                ),
+        Offstage(
+          offstage: KonataGlassDialog.isLandscapeCompactInputActive(context),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (
+                  var i = 0;
+                  i < SeriesWorkMediaFilter.values.length;
+                  i++
+                ) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  _MediaFilterPill(
+                    filter: SeriesWorkMediaFilter.values[i],
+                    count: counts[SeriesWorkMediaFilter.values[i]] ?? 0,
+                    selected: _mediaFilter == SeriesWorkMediaFilter.values[i],
+                    onTap: () =>
+                        _updateFilters(filter: SeriesWorkMediaFilter.values[i]),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
-        const SizedBox(height: 10),
+        SizedBox(
+          height: KonataGlassDialog.isLandscapeCompactInputActive(context)
+              ? 0
+              : 10,
+        ),
         KonataSoftTextField(
           key: const Key('series_selector_search_field'),
           controller: _searchCtrl,
           dense: true,
-          height: 38,
           prefixIcon: Icons.search_rounded,
-          hintText: '搜索系列作品标题、原名或年份...',
+          hintText: '搜索标题、原名或年份',
           onChanged: (value) => _updateFilters(query: value),
           suffix: _query.isNotEmpty
               ? GestureDetector(
@@ -267,9 +273,7 @@ class _SeriesSelectorBodyState extends State<_SeriesSelectorBody> {
         Expanded(
           child: filtered.isEmpty
               ? _buildEmptyState(p)
-              : widget.compactGrid
-              ? _buildWideGrid(filtered)
-              : _buildMobileList(filtered),
+              : _buildMemberList(filtered),
         ),
       ],
     );
@@ -277,51 +281,45 @@ class _SeriesSelectorBodyState extends State<_SeriesSelectorBody> {
 
   Widget _buildEmptyState(KonataPalette p) {
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.collections_bookmark_outlined,
-            size: 30,
-            color: p.textSecondary.withValues(alpha: 0.72),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            '没有匹配当前筛选条件的系列作品',
-            style: KonataTheme.bodyLabelStyle(
-              p,
-              color: p.textSecondary,
-              fontSize: KonataTheme.fontSizeBody,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.collections_bookmark_outlined,
+              size: 30,
+              color: p.textSecondary.withValues(alpha: 0.72),
             ),
-          ),
-          const SizedBox(height: 10),
-          KonataPillButton.ghost(
-            label: '重置筛选',
-            compact: true,
-            onPressed: () {
-              _searchCtrl.clear();
-              _updateFilters(filter: SeriesWorkMediaFilter.all, query: '');
-            },
-          ),
-        ],
+            const SizedBox(height: 10),
+            Text(
+              '没有匹配当前筛选条件的系列作品',
+              style: KonataTheme.bodyLabelStyle(
+                p,
+                color: p.textSecondary,
+                fontSize: KonataTypography.of(context).body,
+              ),
+            ),
+            const SizedBox(height: 10),
+            KonataPillButton.ghost(
+              label: '重置筛选',
+              compact: true,
+              onPressed: () {
+                _searchCtrl.clear();
+                _updateFilters(filter: SeriesWorkMediaFilter.all, query: '');
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildWideGrid(List<Work> items) {
-    return KonataDraggableScrollbar(
-      controller: _scrollCtrl,
-      builder: (_, ctrl) => GridView.builder(
-        controller: ctrl,
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        itemCount: items.length,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 12,
-          mainAxisExtent: 106,
-        ),
-        itemBuilder: (ctx, index) => _SeriesMemberCard(
+  /// 按净宽决定每行作品数；按行惰性构建，长名称可增加实际行高。
+  Widget _buildMemberList(List<Work> items) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 620 ? 2 : 1;
+        Widget card(int index) => _SeriesMemberCard(
           work: items[index],
           members: widget.members,
           seriesGroup: widget.seriesGroup,
@@ -329,26 +327,33 @@ class _SeriesSelectorBodyState extends State<_SeriesSelectorBody> {
           orderIndex: index + 1,
           imageLoader: widget.imageLoader,
           onTap: () => widget.onSelectWork(items[index].id),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMobileList(List<Work> items) {
-    return ListView.separated(
-      controller: _scrollCtrl,
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      itemCount: items.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (ctx, index) => _SeriesMemberCard(
-        work: items[index],
-        members: widget.members,
-        seriesGroup: widget.seriesGroup,
-        active: items[index].id == widget.activeWork.id,
-        orderIndex: index + 1,
-        imageLoader: widget.imageLoader,
-        onTap: () => widget.onSelectWork(items[index].id),
-      ),
+        );
+        return KonataDraggableScrollbar(
+          controller: _scrollCtrl,
+          builder: (_, ctrl) => ListView.separated(
+            controller: ctrl,
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            itemCount: (items.length + columns - 1) ~/ columns,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (_, row) {
+              final first = row * columns;
+              if (columns == 1) return card(first);
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: card(first)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: first + 1 < items.length
+                        ? card(first + 1)
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }
@@ -393,7 +398,7 @@ class _MediaFilterPill extends StatelessWidget {
                 filter.label,
                 style: TextStyle(
                   color: selected ? p.primaryButtonFg : p.textPrimary,
-                  fontSize: KonataTheme.fontSizeCaption,
+                  fontSize: KonataTypography.of(context).bodySmall,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                 ),
               ),
@@ -404,7 +409,7 @@ class _MediaFilterPill extends StatelessWidget {
                   color: selected
                       ? p.primaryButtonFg.withValues(alpha: 0.85)
                       : p.textSecondary,
-                  fontSize: KonataTheme.fontSizeBadge,
+                  fontSize: KonataTypography.of(context).caption,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -503,7 +508,10 @@ class _SeriesMemberCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -520,38 +528,30 @@ class _SeriesMemberCard extends StatelessWidget {
                             kindBadge,
                             style: TextStyle(
                               color: active ? p.accent : p.textSecondary,
-                              fontSize: KonataTheme.fontSizeBadge,
+                              fontSize: KonataTypography.of(context).caption,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
-                        if (showExtraLabel) ...[
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              memberLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: p.textSecondary,
-                                fontSize: KonataTheme.fontSizeBadge,
-                                fontWeight: FontWeight.w600,
-                              ),
+                        if (showExtraLabel)
+                          Text(
+                            memberLabel,
+                            style: TextStyle(
+                              color: p.textSecondary,
+                              fontSize: KonataTypography.of(context).caption,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                        ],
                         if (work.year != null && work.year! > 0) ...[
-                          const SizedBox(width: 6),
                           Text(
                             '${work.year}',
                             style: TextStyle(
                               color: p.textMuted,
-                              fontSize: KonataTheme.fontSizeBadge,
+                              fontSize: KonataTypography.of(context).caption,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                         ],
-                        const Spacer(),
                         if (active)
                           Icon(Icons.check_rounded, size: 16, color: p.accent),
                       ],
@@ -559,11 +559,9 @@ class _SeriesMemberCard extends StatelessWidget {
                     const SizedBox(height: 6),
                     Text(
                       work.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: p.textPrimary,
-                        fontSize: KonataTheme.fontSizeBody,
+                        fontSize: KonataTypography.of(context).body,
                         fontWeight: active ? FontWeight.w700 : FontWeight.w600,
                         height: 1.28,
                       ),

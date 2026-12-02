@@ -233,7 +233,7 @@ void main() {
           'physical_width': tester.view.physicalSize.width,
           'physical_height': tester.view.physicalSize.height,
           'device_pixel_ratio': tester.view.devicePixelRatio,
-          'local_text_scale': 2.0,
+          'system_font_scale': tester.platformDispatcher.textScaleFactor,
         };
       }
 
@@ -489,6 +489,63 @@ void main() {
         'all_locked': true,
       };
       evidence['dialog_state_retained'] = true;
+      // 复用真实详情管理夹具验证选择器，而非建立另一个宿主和数据库。
+      await resize('selector_minimum_window', minimum);
+      await tap(series);
+      final selector = find.byKey(const Key('series_selector_glass_dialog'));
+      await until(() => selector.evaluate().length == 1, '系列选择器未出现');
+      final longCard = find.byKey(
+        ValueKey('series_member_item_${first.value}'),
+      );
+      final otherCard = find.byKey(
+        ValueKey('series_member_item_${second.value}'),
+      );
+      final selectorTitle = find.descendant(
+        of: longCard,
+        matching: find.text(longTitle),
+      );
+      final editor = find.descendant(
+        of: find.byKey(const Key('series_selector_search_field')),
+        matching: find.byType(EditableText),
+      );
+      await reach(longCard);
+      fullText(selectorTitle, longTitle);
+      expect(
+        tester.widget<Text>(selectorTitle).style!.fontSize!,
+        closeTo(KonataTypography.of(tester.element(selectorTitle)).body, .01),
+      );
+      await capture('minimum-series-selector');
+      await tester.enterText(editor, '记忆之城');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await frames();
+      final searchController = tester.widget<EditableText>(editor).controller;
+      await resize('selector_wide_window', const Size(1280, 800));
+      expect(
+        tester.widget<EditableText>(editor).controller,
+        same(searchController),
+      );
+      expect(searchController.text, '记忆之城');
+      await reach(longCard);
+      fullText(selectorTitle, longTitle);
+      final firstBounds = tester.getRect(longCard);
+      final secondBounds = tester.getRect(otherCard);
+      expect(firstBounds.top, closeTo(secondBounds.top, 1));
+      expect(firstBounds.overlaps(secondBounds), isFalse);
+      await capture('wide-series-selector');
+      await tap(otherCard);
+      await until(
+        () =>
+            selector.evaluate().isEmpty &&
+            find
+                .descendant(of: page, matching: find.text(secondTitle))
+                .evaluate()
+                .isNotEmpty,
+        '真实系列作品未切换',
+      );
+      expect(tester.takeException(), isNull);
+      evidence['selector_title_complete'] = true;
+      evidence['selector_query_retained'] = true;
+      evidence['selector_switched_work'] = true;
       expect(tester.platformDispatcher.textScaleFactor, nativeFontScale);
       evidence['native_window_resize'] = true;
       await File(

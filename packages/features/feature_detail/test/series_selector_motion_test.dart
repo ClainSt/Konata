@@ -1,5 +1,6 @@
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_detail/feature_detail.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
@@ -10,6 +11,212 @@ const _first = Work(id: 'first', title: '第一季');
 const _second = Work(id: 'second', title: '第二季');
 
 void main() {
+  for (final (label, size, sheet) in [
+    ('手机竖屏', const Size(375.4, 834.5), true),
+    ('手机横屏', const Size(834.5, 375.4), false),
+    ('平板竖屏', const Size(812.8, 1219.2), false),
+    ('平板横屏', const Size(1219.2, 812.8), false),
+    ('平板分屏', const Size(420, 760), false),
+    ('Windows 最小窗口', const Size(947, 613.5), false),
+  ]) {
+    testWidgets('系列长标题完整且首卡可达 $label', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const longTitle = '动画作品完整长名称第一季纪念合集特别篇收藏版全新映像';
+      final members = [
+        const Work(id: 'responsive-first', title: longTitle, year: 2024),
+        const Work(id: 'responsive-second', title: '第二季', year: 2025),
+        for (var i = 0; i < 12; i++)
+          Work(id: 'responsive-$i', title: '其他作品 $i', year: 2026),
+      ];
+      final group = SeriesGroup(
+        id: 'responsive-series',
+        title: '动画系列完整长名称纪念合集收藏版',
+        createdAt: DateTime(2024),
+        updatedAt: DateTime(2024),
+      );
+      final selected = <String>[];
+      await tester.pumpWidget(
+        wrapDetailTestApp(
+          child: Center(
+            child: SeriesSwitcherDropdown(
+              seriesGroup: group,
+              members: members,
+              activeWork: members.first,
+              imageLoader: createStubImageLoader(),
+              onSelectWork: selected.add,
+              compact: sheet,
+              useBottomSheet: sheet,
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('series_switcher_capsule')));
+      await tester.pumpAndSettle();
+      final modal = find.byKey(
+        Key(
+          sheet
+              ? 'series_selector_bottom_sheet'
+              : 'series_selector_glass_dialog',
+        ),
+      );
+      expect(modal, findsOneWidget);
+      final search = find.byKey(const Key('series_selector_search_field'));
+      await tester.enterText(
+        find.descendant(of: search, matching: find.byType(EditableText)),
+        longTitle,
+      );
+      await tester.pumpAndSettle();
+      final card = find.byKey(
+        const ValueKey<String>('series_member_item_responsive-first'),
+      );
+      expect(card, findsOneWidget);
+      final title = find.descendant(of: card, matching: find.text(longTitle));
+      final paragraph = tester.renderObject<RenderParagraph>(title);
+      expect(paragraph.didExceedMaxLines, isFalse, reason: '$label 作品名必须完整');
+      final type = KonataTypography.of(tester.element(title));
+      expect(
+        tester.widget<Text>(title).style!.fontSize!,
+        closeTo(type.body, .01),
+      );
+      final heading = find.descendant(
+        of: modal,
+        matching: find.text(group.title),
+      );
+      expect(heading, findsOneWidget);
+      expect(
+        tester.renderObject<RenderParagraph>(heading).didExceedMaxLines,
+        isFalse,
+        reason: '$label 系列名必须完整',
+      );
+      final scroll = find.descendant(
+        of: modal,
+        matching: find.byWidgetPredicate((w) => w is ListView || w is GridView),
+      );
+      expect(scroll, findsOneWidget);
+      await tester.ensureVisible(card);
+      await tester.pumpAndSettle();
+      final viewport = tester.getRect(scroll);
+      expect(viewport.contains(tester.getRect(card).center), isTrue);
+      expect(tester.takeException(), isNull);
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+      expect(selected, ['responsive-first']);
+    });
+  }
+
+  testWidgets('系列选择器随窗口宽度重排，保持搜索与首卡', (tester) async {
+    tester.view.physicalSize = const Size(1219.2, 812.8);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final selected = <String>[];
+    const members = [
+      Work(id: 'first', title: '动画作品第一季纪念合集', year: 2024),
+      Work(id: 'second', title: '动画作品第二季收藏版', year: 2025),
+      Work(id: 'third', title: '另一部作品', year: 2026),
+    ];
+    await tester.pumpWidget(
+      wrapDetailTestApp(
+        child: Center(
+          child: SeriesSwitcherDropdown(
+            seriesGroup: null,
+            members: members,
+            activeWork: members.first,
+            imageLoader: createStubImageLoader(),
+            onSelectWork: selected.add,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('series_switcher_capsule')));
+    await tester.pumpAndSettle();
+    final search = find.descendant(
+      of: find.byKey(const Key('series_selector_search_field')),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(search, '动画作品');
+    await tester.pumpAndSettle();
+    final first = find.byKey(
+      const ValueKey<String>('series_member_item_first'),
+    );
+    final second = find.byKey(
+      const ValueKey<String>('series_member_item_second'),
+    );
+    expect(tester.getRect(first).top, closeTo(tester.getRect(second).top, 1));
+    expect(tester.getRect(first).right, lessThan(tester.getRect(second).left));
+    tester.view.physicalSize = const Size(420, 760);
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(search).controller.text, '动画作品');
+    expect(tester.getRect(first).bottom, lessThan(tester.getRect(second).top));
+    expect(tester.takeException(), isNull);
+    tester.view.physicalSize = const Size(1219.2, 812.8);
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(search).controller.text, '动画作品');
+    expect(tester.getRect(first).top, closeTo(tester.getRect(second).top, 1));
+    expect(tester.getRect(first).right, lessThan(tester.getRect(second).left));
+    expect(tester.takeException(), isNull);
+    await tester.tap(second);
+    await tester.pumpAndSettle();
+    expect(selected, ['second']);
+  });
+
+  testWidgets('矮横屏键盘出现时搜索保持焦点与查询，关闭后恢复筛选', (tester) async {
+    tester.view.physicalSize = const Size(834.5, 375.4);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final selected = <String>[];
+    await tester.pumpWidget(
+      wrapDetailTestApp(
+        child: Center(
+          child: SeriesSwitcherDropdown(
+            seriesGroup: null,
+            members: const [_first, _second],
+            activeWork: _first,
+            imageLoader: createStubImageLoader(),
+            onSelectWork: selected.add,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('series_switcher_capsule')));
+    await tester.pumpAndSettle();
+    final search = find.descendant(
+      of: find.byKey(const Key('series_selector_search_field')),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(search, '第二季');
+    await tester.pumpAndSettle();
+    final focus = tester.widget<EditableText>(search).focusNode;
+    expect(focus.hasFocus, isTrue);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 230);
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(search).focusNode, same(focus));
+    expect(focus.hasFocus, isTrue);
+    expect(tester.widget<EditableText>(search).controller.text, '第二季');
+    expect(
+      find.byKey(const ValueKey<String>('series_filter_all')),
+      findsNothing,
+    );
+    expect(tester.getRect(search).bottom, lessThanOrEqualTo(145.4));
+    expect(tester.takeException(), isNull);
+    tester.view.viewInsets = const FakeViewPadding();
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('series_filter_all')),
+      findsOneWidget,
+    );
+    expect(tester.widget<EditableText>(search).controller.text, '第二季');
+    final second = find.byKey(
+      const ValueKey<String>('series_member_item_second'),
+    );
+    await tester.ensureVisible(second);
+    await tester.pumpAndSettle();
+    await tester.tap(second);
+    await tester.pumpAndSettle();
+    expect(selected, ['second']);
+    expect(tester.takeException(), isNull);
+  });
   for (final reduced in [false, true]) {
     testWidgets('系列抽屉遵循统一动效并保留选择结果（减弱动效：$reduced）', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
@@ -132,7 +339,7 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('series_switcher_capsule')));
       await tester.pumpAndSettle();
-      final list = bottomSheet ? find.byType(ListView) : find.byType(GridView);
+      final list = find.byType(ListView);
       final scroll = find.descendant(
         of: list,
         matching: find.byType(Scrollable),

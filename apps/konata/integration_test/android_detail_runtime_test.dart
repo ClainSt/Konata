@@ -510,6 +510,63 @@ void main() {
             '详情返回媒体库失败',
           );
         }
+        await tap(card);
+        await until(
+          () => page.evaluate().length == 1 && series.evaluate().length == 1,
+          '真实系列入口未出现',
+        );
+        await tap(series);
+        final selector = find.byKey(const Key('series_selector_glass_dialog'));
+        await until(() => selector.evaluate().length == 1, '真实平板系列选择器未出现');
+        final longCard = find.byKey(
+          ValueKey('series_member_item_${redWork.value}'),
+        );
+        final otherCard = find.byKey(
+          ValueKey('series_member_item_${blueWork.value}'),
+        );
+        final name = find.descendant(
+          of: longCard,
+          matching: find.text(entryTitle),
+        );
+        expect(name, findsOneWidget);
+        final paragraph = tester.renderObject<RenderParagraph>(name);
+        expect(paragraph.didExceedMaxLines, isFalse);
+        for (var i = 0; i < entryTitle.length; i++) {
+          expect(
+            paragraph.getBoxesForSelection(
+              TextSelection(baseOffset: i, extentOffset: i + 1),
+            ),
+            isNotEmpty,
+          );
+        }
+        expect(
+          tester.widget<Text>(name).style!.fontSize!,
+          closeTo(KonataTypography.of(tester.element(name)).body, .01),
+        );
+        await tester.ensureVisible(longCard);
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(longCard.hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        final selectorAck = File(
+          '$privateFiles/konata-detail-$entryRun-selector.ack',
+        );
+        expect(selectorAck.existsSync(), isFalse);
+        debugPrint(
+          'DETAIL_ENTRY_CAPTURE=$entryRun/selector/${view.physicalSize.width.toInt()}x${view.physicalSize.height.toInt()}',
+        );
+        await until(selectorAck.existsSync, '未取得系列选择器真实截图');
+        await selectorAck.delete();
+        await tap(otherCard);
+        await until(
+          () =>
+              selector.evaluate().isEmpty &&
+              find
+                  .descendant(of: page, matching: find.text('独立详情系列第二季'))
+                  .evaluate()
+                  .isNotEmpty,
+          '实际系列作品未切换',
+        );
+        expect(tester.takeException(), isNull);
         for (final file in files) {
           expect((
             file.lengthSync(),
@@ -529,6 +586,8 @@ void main() {
           'artwork_decoded': true,
           'disabled_artwork_absent': true,
           'source_files_unchanged': true,
+          'selector_title_complete': true,
+          'selector_switched_work': true,
           'enabled_hero_height': enabledHeroHeight,
           'enabled_play_top': enabledPlayTop,
           'disabled_hero_height': (geometry['disabled'] as Map)['hero_height'],

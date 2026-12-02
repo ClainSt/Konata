@@ -53,16 +53,14 @@ try {
         Invoke-Checked 'pwsh' @('-NoProfile', '-File', 'scripts/android_profile_workload.ps1', '-StageTag', $StageTag)
         exit 0
     }
-    if ($Mode -eq 'AndroidDetailEntryInstrumented') {
-        Invoke-Checked 'pwsh' @('-NoProfile', '-File', 'scripts/android_saf_instrumented.ps1', '-DetailEntry', '-StageTag', $StageTag)
-        exit 0
+    $instrumentedModes = @{
+        AndroidDetailEntryInstrumented = @('-DetailEntry')
+        AndroidSettingsImeInstrumented = @('-SettingsIme')
+        AndroidSafInstrumented = @()
     }
-    if ($Mode -eq 'AndroidSettingsImeInstrumented') {
-        Invoke-Checked 'pwsh' @('-NoProfile', '-File', 'scripts/android_saf_instrumented.ps1', '-SettingsIme', '-StageTag', $StageTag)
-        exit 0
-    }
-    if ($Mode -eq 'AndroidSafInstrumented') {
-        Invoke-Checked 'pwsh' @('-NoProfile', '-File', 'scripts/android_saf_instrumented.ps1', '-StageTag', $StageTag)
+    if ($instrumentedModes.ContainsKey($Mode)) {
+        $arguments = @('-NoProfile', '-File', 'scripts/android_saf_instrumented.ps1') + $instrumentedModes[$Mode] + @('-StageTag', $StageTag)
+        Invoke-Checked 'pwsh' $arguments
         exit 0
     }
     if ($Mode -eq 'AndroidRuntime') {

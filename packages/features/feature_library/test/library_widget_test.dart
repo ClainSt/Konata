@@ -4,6 +4,8 @@ import 'dart:ui';
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_library/feature_library.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter/widgets.dart';
@@ -823,7 +825,72 @@ void main() {
     expect(http.requests.length - start, 2);
   });
 
-  testWidgets('媒体库海报墙在四视口矩阵下零溢出且点击海报卡准确触发 openWorkDetail', (tester) async {
+  testWidgets('海报卡片双行标题与来源版本角标不发生横向裁切', (tester) async {
+    const title = '动画作品完整名称第二季';
+    const source = '本地原盘';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KonataTheme.darkTheme(),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 112,
+              height: 240,
+              child: PosterCard(
+                cardWidth: 112,
+                compactText: true,
+                item: const WorkLibraryItem(
+                  work: Work(id: 'poster-responsive', title: title),
+                  variants: [],
+                  episodeCount: 24,
+                  releaseGroups: [],
+                  crossSourceBadgeLabel: source,
+                  maxEpisodeVariantCount: 12,
+                ),
+                onTap: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final card = find.byType(PosterCard);
+    final titleText = find
+        .descendant(of: card, matching: find.text(title))
+        .last;
+    final paragraph = tester.renderObject<RenderParagraph>(titleText);
+    expect(paragraph.didExceedMaxLines, isFalse, reason: '两行预算内的标题完整显示');
+    expect(
+      paragraph
+          .getBoxesForSelection(
+            const TextSelection(baseOffset: 0, extentOffset: title.length),
+          )
+          .map((box) => box.top)
+          .toSet()
+          .length,
+      2,
+    );
+    final sourceText = find.text(source);
+    final versions = find.text('12版本');
+    final cardRect = tester.getRect(card);
+    for (final item in [sourceText, versions]) {
+      final rect = tester.getRect(item);
+      expect(rect.left, greaterThanOrEqualTo(cardRect.left));
+      expect(rect.right, lessThanOrEqualTo(cardRect.right));
+      expect(
+        tester.renderObject<RenderParagraph>(item).didExceedMaxLines,
+        isFalse,
+      );
+    }
+    expect(
+      tester.getRect(sourceText).overlaps(tester.getRect(versions)),
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('媒体库海报墙在七视口矩阵下零溢出且点击海报卡准确触发 openWorkDetail', (tester) async {
     final tempRoot = Directory.systemTemp.createTempSync('konata_lib_ui_');
     addTearDown(() {
       if (tempRoot.existsSync()) {
@@ -880,29 +947,43 @@ void main() {
       ),
     );
 
-    final deps = FeatureLibraryDependencies(
-      databases: db,
-      storageRoot: storageRoot,
-      diagnosticLog: _FakeDiagnosticLog(),
-      scopedPrefs: prefs,
-      domainEventBus: eventBus,
-      navigator: navigator,
-      httpClient: _FakeHttpClient(),
-      photosStorage: photos,
-      artworkCache: artworkCache,
-      platform: KonataPlatform.windows,
-    );
+    FeatureLibraryDependencies dependencies(KonataPlatform platform) =>
+        FeatureLibraryDependencies(
+          databases: db,
+          storageRoot: storageRoot,
+          diagnosticLog: _FakeDiagnosticLog(),
+          scopedPrefs: prefs,
+          domainEventBus: eventBus,
+          navigator: navigator,
+          httpClient: _FakeHttpClient(),
+          photosStorage: photos,
+          artworkCache: artworkCache,
+          platform: platform,
+        );
 
     const viewports = <Size>[
       Size(390, 780),
       Size(780, 390),
       Size(1024, 700),
       Size(1440, 900),
+      Size(375.4, 834.5),
+      Size(812.8, 1219.2),
+      Size(1219.2, 812.8),
     ];
 
-    const clearances = <double>[96, 0, 120, 0];
+    const clearances = <double>[96, 0, 120, 0, 96, 0, 0];
     for (final (index, viewport) in viewports.indexed) {
       final clearance = clearances[index];
+      final platform = index < 4
+          ? KonataPlatform.windows
+          : index == 4
+          ? KonataPlatform.androidPhone
+          : KonataPlatform.androidTablet;
+      final deps = dependencies(platform);
+      debugDefaultTargetPlatformOverride = index >= 4
+          ? TargetPlatform.android
+          : TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       tester.view.physicalSize = viewport;
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -912,6 +993,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          key: ValueKey(platform),
           overrides: [
             featureLibraryDependenciesProvider.overrideWithValue(deps),
           ],
@@ -964,6 +1046,27 @@ void main() {
         reason: '黄金源底部留白应独立叠加胶囊避让',
       );
       final poster = tester.widget<ManagedImage>(find.byType(ManagedImage));
+      final card = tester.widget<PosterCard>(find.byType(PosterCard));
+      final type = KonataTypography.of(tester.element(find.byType(PosterCard)));
+      final expectedCompact = card.cardWidth! < 132;
+      expect(
+        card.compactText,
+        expectedCompact,
+        reason: '海报文字紧凑形态只由卡片净宽决定，视口：$viewport',
+      );
+      expect(
+        card.titleFontSize,
+        closeTo(expectedCompact ? type.bodySmall : type.body, .01),
+        reason: '统一语义字号，视口：$viewport',
+      );
+      final titleFinder = find.text('吹响！上低音号 第三季');
+      expect(
+        tester.renderObject<RenderParagraph>(titleFinder).didExceedMaxLines,
+        isFalse,
+      );
+      final titleRect = tester.getRect(titleFinder);
+      final posterRect = tester.getRect(find.byType(ManagedImage));
+      expect(titleRect.top, greaterThanOrEqualTo(posterRect.bottom));
       expect(poster.ownerWorkId, 'w_wall_1');
       expect(poster.subfolder, PhotoSubfolder.posters);
       expect(find.text('吹响！上低音号 第三季'), findsOneWidget);

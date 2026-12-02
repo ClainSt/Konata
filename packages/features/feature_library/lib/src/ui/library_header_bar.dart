@@ -137,7 +137,7 @@ class LibraryHeaderBar extends StatelessWidget {
               countText,
               style: KonataTheme.textStyle(
                 color: p.textSecondary,
-                fontSize: KonataTheme.fontSizeCaption,
+                fontSize: KonataTypography.of(context).caption,
                 weight: KonataTheme.weightActive,
                 tabularFigures: true,
               ),
@@ -467,8 +467,11 @@ class _ReviewHeaderPillState extends State<_ReviewHeaderPill> {
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: KonataTheme.motionMicro,
-          height: widget.compact ? 36 : 34,
-          padding: EdgeInsets.symmetric(horizontal: widget.compact ? 11 : 13),
+          constraints: BoxConstraints(minHeight: widget.compact ? 36 : 34),
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.compact ? 11 : 13,
+            vertical: 6,
+          ),
           decoration: BoxDecoration(
             gradient: KonataTheme.opticalSheenGradient(p, hovered: _hovered),
             borderRadius: KonataTheme.borderRadiusPill,
@@ -492,7 +495,7 @@ class _ReviewHeaderPillState extends State<_ReviewHeaderPill> {
                 widget.compact ? '复核 ${widget.count}' : '待复核 · ${widget.count}',
                 style: KonataTheme.textStyle(
                   color: p.textPrimary,
-                  fontSize: KonataTheme.fontSizeCaption,
+                  fontSize: KonataTypography.of(context).caption,
                   weight: KonataTheme.weightActive,
                   tabularFigures: true,
                 ),

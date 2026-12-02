@@ -318,99 +318,101 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   Widget build(BuildContext context) {
     final deps = ref.watch(featureLibraryDependenciesProvider);
     final controller = ref.watch(libraryControllerProvider);
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final compact =
-        KonataAdaptiveTokens.isAndroid ||
-        deps.platform == KonataPlatform.androidPhone ||
-        screenWidth < KonataAdaptiveTokens.tabletBreakpoint;
-    final horizontalPad = compact
-        ? KonataAdaptiveTokens.horizontalInset
-        : KonataTheme.pageHorizontalPadding;
-    const bottomHeaderPad = 10.0;
-    final bottomClearance = KonataBottomClearanceScope.of(context);
-    // 与黄金源一致：页面留白独立于导航胶囊或小窗避让高度。
-    final gridBottomPad = 28.0 + bottomClearance;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact =
+            constraints.maxWidth < KonataAdaptiveTokens.compactContentWidth;
+        final horizontalPad = compact
+            ? KonataAdaptiveTokens.horizontalInset
+            : KonataTheme.pageHorizontalPadding;
+        const bottomHeaderPad = 10.0;
+        final bottomClearance = KonataBottomClearanceScope.of(context);
+        // 与黄金源一致：页面留白独立于导航胶囊或小窗避让高度。
+        final gridBottomPad = 28.0 + bottomClearance;
 
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        final items = controller.displayedItems;
-        final totalCount = controller.allVisibleItems.length;
-        final showFilterStrip =
-            totalCount > 0 &&
-            (_filtersExpanded || controller.prefs.hasActiveFilters);
+        return ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            final items = controller.displayedItems;
+            final totalCount = controller.allVisibleItems.length;
+            final showFilterStrip =
+                totalCount > 0 &&
+                (_filtersExpanded || controller.prefs.hasActiveFilters);
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            LibraryHeaderBar(
-              compact: compact,
-              displayedCount: items.length,
-              totalCount: totalCount,
-              reviewCount: controller.reviewWorks.length,
-              hasQuery: controller.searchQuery.trim().isNotEmpty,
-              hasActiveFilters: controller.prefs.hasActiveFilters,
-              showSearchButton: !_hasExternalDesktopSearchBar,
-              searchExpanded: _searchExpanded && !_hasExternalDesktopSearchBar,
-              filtersExpanded: showFilterStrip,
-              searchController: _searchController,
-              searchFocusNode: _searchFocusNode,
-              onOpenSearch: _openSearch,
-              onCloseSearch: () => _closeSearch(clearQuery: true),
-              onToggleFilters: () {
-                setState(() => _filtersExpanded = !_filtersExpanded);
-              },
-              onOpenReview: () => showReviewDialog(context),
-            ),
-            AnimatedSize(
-              duration: KonataTheme.motionFast,
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
-              child: showFilterStrip
-                  ? Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        horizontalPad,
-                        0,
-                        horizontalPad,
-                        bottomHeaderPad,
-                      ),
-                      child: LibraryFilterSortStrip(
-                        controller: controller,
-                        compact: compact,
-                        onClearAll: () {
-                          _replaceSearchText('');
-                          controller.resetFilters(clearSearch: true);
-                          setState(() => _filtersExpanded = false);
-                        },
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-            if (controller.readFailure == LibraryReadFailure.refresh)
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  horizontalPad,
-                  0,
-                  horizontalPad,
-                  bottomHeaderPad,
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                LibraryHeaderBar(
+                  compact: compact,
+                  displayedCount: items.length,
+                  totalCount: totalCount,
+                  reviewCount: controller.reviewWorks.length,
+                  hasQuery: controller.searchQuery.trim().isNotEmpty,
+                  hasActiveFilters: controller.prefs.hasActiveFilters,
+                  showSearchButton: !_hasExternalDesktopSearchBar,
+                  searchExpanded:
+                      _searchExpanded && !_hasExternalDesktopSearchBar,
+                  filtersExpanded: showFilterStrip,
+                  searchController: _searchController,
+                  searchFocusNode: _searchFocusNode,
+                  onOpenSearch: _openSearch,
+                  onCloseSearch: () => _closeSearch(clearQuery: true),
+                  onToggleFilters: () {
+                    setState(() => _filtersExpanded = !_filtersExpanded);
+                  },
+                  onOpenReview: () => showReviewDialog(context),
                 ),
-                child: _LibraryReadNotice(
-                  title: '媒体库刷新失败',
-                  onRetry: controller.retryRead,
+                AnimatedSize(
+                  duration: KonataTheme.motionFast,
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: showFilterStrip
+                      ? Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalPad,
+                            0,
+                            horizontalPad,
+                            bottomHeaderPad,
+                          ),
+                          child: LibraryFilterSortStrip(
+                            controller: controller,
+                            compact: compact,
+                            onClearAll: () {
+                              _replaceSearchText('');
+                              controller.resetFilters(clearSearch: true);
+                              setState(() => _filtersExpanded = false);
+                            },
+                          ),
+                        )
+                      : const SizedBox.shrink(),
                 ),
-              ),
-            Expanded(
-              child: _buildWallBody(
-                context,
-                deps: deps,
-                controller: controller,
-                items: items,
-                compact: compact,
-                horizontalPad: horizontalPad,
-                gridBottomPad: gridBottomPad,
-              ),
-            ),
-          ],
+                if (controller.readFailure == LibraryReadFailure.refresh)
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPad,
+                      0,
+                      horizontalPad,
+                      bottomHeaderPad,
+                    ),
+                    child: _LibraryReadNotice(
+                      title: '媒体库刷新失败',
+                      onRetry: controller.retryRead,
+                    ),
+                  ),
+                Expanded(
+                  child: _buildWallBody(
+                    context,
+                    deps: deps,
+                    controller: controller,
+                    items: items,
+                    compact: compact,
+                    horizontalPad: horizontalPad,
+                    gridBottomPad: gridBottomPad,
+                  ),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -536,19 +538,17 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               key is ValueKey<String> ? indexes[key.value] : null,
           itemBuilder: (context, index, cardWidth) {
             final item = items[index];
-            final isCompactCard = compact || cardWidth < 132.0;
+            // 卡片形态取决于网格分配的净宽，不依赖宿主平台。
+            final isCompactCard = cardWidth < 132.0;
+            final type = KonataTypography.of(context);
             return PosterCard(
               key: ValueKey<String>(item.work.id),
               item: item,
               cardWidth: cardWidth,
               compactText: isCompactCard,
-              badgeFontSize: isCompactCard ? 9.5 : KonataTheme.fontSizeBadge,
-              titleFontSize: isCompactCard
-                  ? KonataTheme.fontSizeBodySm
-                  : KonataTheme.fontSizeBody,
-              subtitleFontSize: isCompactCard
-                  ? KonataTheme.fontSizeCaptionXs
-                  : KonataTheme.fontSizeCaptionSm,
+              badgeFontSize: type.caption,
+              titleFontSize: isCompactCard ? type.bodySmall : type.body,
+              subtitleFontSize: type.caption,
               scrollingListenable: _isFastScrolling,
               suppressHoverCheck: () => controller.videoPlaybackActive,
               imageLoaderOverride: widget.imageLoaderOverride,

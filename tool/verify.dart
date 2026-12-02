@@ -604,6 +604,8 @@ ChangedVerificationPlan planChangedVerification(
         'AndroidScanBannerInstrumented / WindowsScanBannerRuntime',
       'history_runtime_test.dart' =>
         'AndroidHistoryInstrumented / WindowsHistoryRuntime',
+      'library_runtime_test.dart' =>
+        'AndroidLibraryInstrumented / WindowsLibraryRuntime',
       'android_settings_ime_runtime_test.dart' =>
         'AndroidSettingsImeInstrumented',
       'android_document_tree_runtime_test.dart' => 'AndroidSafInstrumented',

@@ -37,7 +37,7 @@ val konataLane = resolveKonataLane()
 val laneIdSuffix = if (konataLane.isEmpty()) "" else ".$konataLane"
 val isolatedSafInstrumentation = System.getenv("KONATA_SAF_INSTRUMENTATION") == "1"
 if (isolatedSafInstrumentation) {
-    require(konataLane in setOf("android_saf_audit", "android_detail_audit", "android_settings_audit", "android_scan_audit", "android_history_audit") && System.getenv("KONATA_ISOLATED_VALIDATION") == "1") {
+    require(konataLane in setOf("android_saf_audit", "android_detail_audit", "android_settings_audit", "android_scan_audit", "android_history_audit", "android_library_audit") && System.getenv("KONATA_ISOLATED_VALIDATION") == "1") {
         "原生验收只能构建明确授权的独立调试包"
     }
 }

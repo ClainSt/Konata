@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime', 'AndroidScanBannerInstrumented', 'WindowsScanBannerRuntime', 'AndroidHistoryInstrumented', 'WindowsHistoryRuntime')][string]$Mode = 'Module',
+    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime', 'AndroidScanBannerInstrumented', 'WindowsScanBannerRuntime', 'AndroidHistoryInstrumented', 'WindowsHistoryRuntime', 'AndroidLibraryInstrumented', 'WindowsLibraryRuntime')][string]$Mode = 'Module',
     [string]$StageTag = 'work',
     [switch]$RunWorkload
 )
@@ -76,6 +76,7 @@ try {
     $visualWindows = @{
         WindowsScanBannerRuntime = @('scan_banner_runtime_test.dart','KONATA_SCAN_BANNER_CAPTURE','scan-banner')
         WindowsHistoryRuntime = @('history_runtime_test.dart','KONATA_HISTORY_CAPTURE','history')
+        WindowsLibraryRuntime = @('library_runtime_test.dart','KONATA_LIBRARY_CAPTURE','library')
     }
     if ($visualWindows.ContainsKey($Mode)) {
         $target,$define,$prefix = $visualWindows[$Mode]
@@ -102,6 +103,7 @@ try {
         AndroidSettingsImeInstrumented = @('-SettingsIme')
         AndroidScanBannerInstrumented = @('-ScanBanner')
         AndroidHistoryInstrumented = @('-History')
+        AndroidLibraryInstrumented = @('-Library')
         AndroidSafInstrumented = @()
     }
     if ($instrumentedModes.ContainsKey($Mode)) {

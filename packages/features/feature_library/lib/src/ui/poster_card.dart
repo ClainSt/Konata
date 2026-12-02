@@ -157,6 +157,7 @@ class _PosterCardState extends State<PosterCard> {
             if (hasSourceBadge || hasMultiVersion)
               Positioned(
                 top: 8,
+                left: 8,
                 right: 8,
                 child: IgnorePointer(
                   child: Wrap(
@@ -248,17 +249,26 @@ class _PosterCardState extends State<PosterCard> {
         ? EllipsisTextWithTooltip(
             text: work.title,
             style: titleStyle,
+            maxLines: 2,
             maxWidth: widget.cardWidth,
             deferTooltipToHover: true,
             suppressHoverCheck: () => !_resolvedHover,
           )
         : Text(
             work.title,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: titleStyle,
           );
 
+    // 短标题也预留双行预算，避免同一行海报底部基线错位。
+    final titleBlock = ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight:
+            MediaQuery.textScalerOf(context).scale(widget.titleFontSize) * 2.5,
+      ),
+      child: Align(alignment: Alignment.topLeft, child: titleWidget),
+    );
     final subtitleWidget = Text(
       subtitleText,
       maxLines: 1,
@@ -296,7 +306,7 @@ class _PosterCardState extends State<PosterCard> {
                 children: <Widget>[
                   Expanded(child: scaled),
                   SizedBox(height: widget.compactText ? 6 : 8),
-                  titleWidget,
+                  titleBlock,
                   const SizedBox(height: 2),
                   subtitleWidget,
                 ],
@@ -308,7 +318,7 @@ class _PosterCardState extends State<PosterCard> {
               children: <Widget>[
                 AspectRatio(aspectRatio: 2 / 3, child: scaled),
                 SizedBox(height: widget.compactText ? 6 : 8),
-                titleWidget,
+                titleBlock,
                 const SizedBox(height: 2),
                 subtitleWidget,
               ],
@@ -422,7 +432,7 @@ class _FallbackPosterPlaceholder extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: KonataTheme.textStyle(
                   color: p.textSecondary,
-                  fontSize: KonataTheme.fontSizeCaption,
+                  fontSize: KonataTypography.of(context).caption,
                   height: 1.3,
                 ),
               ),
@@ -461,8 +471,7 @@ class _PosterGlassBadge extends StatelessWidget {
       ),
       child: Text(
         label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+        softWrap: true,
         style: KonataTheme.textStyle(
           color: p.textPrimary,
           fontSize: fontSize,

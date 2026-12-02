@@ -1,14 +1,16 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$StageTag,
     [switch]$PrepareOnly,
-    [switch]$DetailEntry
+    [switch]$DetailEntry,
+    [switch]$SettingsIme
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $root = Split-Path $PSScriptRoot -Parent
 $app = Join-Path $root 'apps/konata'
-$prepared = if ($DetailEntry) { $env:KONATA_DETAIL_ENTRY_PREPARED } else { $env:KONATA_SAF_PREPARED }
-$prefix = if ($DetailEntry) { 'KonataDetailEntry-' } else { 'KonataSAFAudit-' }
+if ($DetailEntry -and $SettingsIme) { throw '原生验收模式不能同时启用' }
+$prepared = if ($DetailEntry) { $env:KONATA_DETAIL_ENTRY_PREPARED } elseif ($SettingsIme) { $env:KONATA_SETTINGS_IME_PREPARED } else { $env:KONATA_SAF_PREPARED }
+$prefix = if ($DetailEntry) { 'KonataDetailEntry-' } elseif ($SettingsIme) { 'KonataSettingsIme-' } else { 'KonataSAFAudit-' }
 $folder = $prefix + [guid]::NewGuid().ToString('N')
 if ($prepared -and !$PrepareOnly) {
     $folder = Split-Path $prepared -Leaf
@@ -17,7 +19,7 @@ if ($prepared -and !$PrepareOnly) {
 $attempt = if ($prepared -and !$PrepareOnly) { [guid]::NewGuid().ToString('N') } else { $folder }
 $output = Join-Path $root ".agent-work/benchmarks/$StageTag/$attempt"
 $null = New-Item -ItemType Directory -Path $output
-$lane = if ($DetailEntry) { 'android_detail_audit' } else { 'android_saf_audit' }
+$lane = if ($DetailEntry) { 'android_detail_audit' } elseif ($SettingsIme) { 'android_settings_audit' } else { 'android_saf_audit' }
 $package = "com.anime.konata.$lane.validation"
 $run = $folder.Substring($prefix.Length)
 $runnerPackage = "$package.test"
@@ -134,8 +136,8 @@ function Assert-DeviceReady {
 if (!$PrepareOnly) { Assert-DeviceReady }
 $env:KONATA_ISOLATED_VALIDATION = '1'
 $env:KONATA_SAF_INSTRUMENTATION = '1'
-$target = if ($DetailEntry) { 'integration_test/android_detail_runtime_test.dart' } else { 'integration_test/android_document_tree_runtime_test.dart' }
-$defines = @("KONATA_LANE=$lane", $(if ($DetailEntry) { "KONATA_DETAIL_ENTRY_RUN=$run" } else { "KONATA_SAF_FIXTURE=$folder" }))
+$target = if ($DetailEntry) { 'integration_test/android_detail_runtime_test.dart' } elseif ($SettingsIme) { 'integration_test/android_settings_ime_runtime_test.dart' } else { 'integration_test/android_document_tree_runtime_test.dart' }
+$defines = @("KONATA_LANE=$lane", $(if ($DetailEntry) { "KONATA_DETAIL_ENTRY_RUN=$run" } elseif ($SettingsIme) { "KONATA_SETTINGS_IME_RUN=$run" } else { "KONATA_SAF_FIXTURE=$folder" }))
 if (!$prepared -or $PrepareOnly) { Push-Location $app
 try {
     & flutter build apk --debug --target-platform android-arm64 -t $target "--dart-define=$($defines[0])" "--dart-define=$($defines[1])" *> "$output/app-build.log"
@@ -196,6 +198,48 @@ $marker = 'KonataSAFMarker.bin'
 $created = $false
 $instrument = $null
 $watcher = $null
+# 只根据当前真实窗口、输入目标和系统可见状态发送普通按键。
+# 输入法进程内部 mIsInputViewShown 可能在桌面仍为 true，不可独立用作可见证据。
+function Get-SettingsImeSnapshot {
+    $windows = @(Invoke-Device @('shell','dumpsys','window'))
+    $methods = @(Invoke-Device @('shell','dumpsys','input_method'))
+    $focused = @($windows | Select-String '^\s*mCurrentFocus=(Window\{[^}]+\})\s*$')
+    $owned = $focused.Count -eq 1 -and $focused[0].Matches[0].Groups[1].Value -match ("\s" + [regex]::Escape($package) + '/')
+    $focusWindow = if ($owned) { $focused[0].Matches[0].Groups[1].Value } else { '' }
+    $targets = @($windows | Select-String '^\s*imeInputTarget in display#\s*0\s+(Window\{[^}]+\})\s*$')
+    $targetMatches = $owned -and $targets.Count -eq 1 -and $targets[0].Matches[0].Groups[1].Value -eq $focusWindow
+    $windowShowing = @($windows | Select-String '^\s*mIsImeShowing=(true|false)\s*$')
+    $providerShowing = @($windows | Select-String '^\s*mImeShowing=(true|false)\b')
+    $inputShown = @($methods | Select-String '^\s*mInputShown=(true|false)\s*$')
+    $known = $windowShowing.Count -eq 1 -and $providerShowing.Count -eq 1 -and $inputShown.Count -eq 1
+    $visible = $known -and $windowShowing[0].Matches[0].Groups[1].Value -eq 'true' -and $providerShowing[0].Matches[0].Groups[1].Value -eq 'true' -and $inputShown[0].Matches[0].Groups[1].Value -eq 'true'
+    $hidden = $known -and $windowShowing[0].Matches[0].Groups[1].Value -eq 'false' -and $providerShowing[0].Matches[0].Groups[1].Value -eq 'false' -and $inputShown[0].Matches[0].Groups[1].Value -eq 'false'
+    [pscustomobject]@{ owned = $owned; window = $focusWindow; target = $targetMatches; known = $known; visible = $visible; hidden = $hidden }
+}
+function Wait-SettingsImeState([string]$Stage, [bool]$Visible, [string]$ExpectedWindow = '') {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $stable = 0
+    $last = ''
+    do {
+        if ($instrument.HasExited) { throw '输入法运行器提前退出' }
+        $state = Get-SettingsImeSnapshot
+        $record = [ordered]@{ stage = $Stage; elapsed_ms = $watch.ElapsedMilliseconds; owned = $state.owned; input_target = $state.target; known = $state.known; visible = $state.visible; hidden = $state.hidden }
+        ($record | ConvertTo-Json -Compress) | Add-Content "$output/ime-window-state.jsonl" -Encoding utf8NoBOM
+        if (!$state.owned -or ($ExpectedWindow -and $state.window -ne $ExpectedWindow)) { throw '系统输入或返回改变了独立应用窗口归属' }
+        $ready = if ($Visible) { $state.known -and $state.target -and $state.visible } else { $state.known -and $state.hidden }
+        if ($ready) {
+            $stable = if ($last -eq $state.window) { $stable + 1 } else { 1 }
+            $last = $state.window
+            if ($stable -ge 2) { return $state }
+        } else {
+            $stable = 0
+            $last = ''
+        }
+        Start-Sleep -Milliseconds 150
+    } while ($watch.Elapsed.TotalSeconds -lt 6)
+    throw "未确认输入法真实目标及稳定状态：$Stage"
+}
+
 $gateLog = Join-Path $output 'gate.log'
 "SAF_FIXTURE=$folder" | Set-Content $gateLog -Encoding utf8NoBOM
 try {
@@ -211,7 +255,7 @@ try {
         Install-AuditPackage $id $apk
         $installed.Add($id)
     }
-    if (!$DetailEntry) {
+    if (!$DetailEntry -and !$SettingsIme) {
     $null = Invoke-Device @('shell','mkdir',$remote)
     $created = $true
     $bytes = [byte[]]::new(1300000)
@@ -226,7 +270,7 @@ try {
     $deviceStart = (Invoke-Device @('shell','date','+%s') | Out-String).Trim()
     if ($deviceStart -notmatch '^\d+$') { throw '无法取得本轮设备日志起点' }
     $instrument = Start-Process $adb -ArgumentList @('-s',$serial,'shell','am','instrument','-w','-r',"$runnerPackage/androidx.test.runner.AndroidJUnitRunner") -RedirectStandardOutput "$output/instrument.log" -RedirectStandardError "$output/instrument-errors.log" -PassThru -WindowStyle Hidden
-    if (!$DetailEntry) {
+    if (!$DetailEntry -and !$SettingsIme) {
     $watcher = Start-Process pwsh -ArgumentList @('-NoProfile','-File',("`"$PSScriptRoot/android_saf_picker.ps1`""),'-Serial',$serial,'-Output',("`"$output`""),'-GatePid',$instrument.Id) -PassThru -WindowStyle Hidden
     }
     $seen = [Collections.Generic.HashSet[string]]::new()
@@ -235,6 +279,8 @@ try {
     $foregroundLaunchAttempted = $false
     $pickerReady = $false
     $captures = [Collections.Generic.List[object]]::new()
+    $imeStages = @('input','delete','back','second-input','second-back')
+    $imeStageIndex = 0
     do {
         $lines = Invoke-Device @('logcat','-d','-v','epoch',"--uid=$uid",'-s','flutter:I')
         foreach ($line in $lines) {
@@ -268,6 +314,58 @@ try {
                     Add-Content $gateLog $record -Encoding utf8NoBOM
                 } elseif ($line -match 'DETAIL_ENTRY_EVIDENCE=\{.*\}$') {
                     $record=$Matches[0]
+                    if ($seen.Add($record)) { Add-Content $gateLog $record -Encoding utf8NoBOM }
+                }
+                continue
+            }
+            if ($SettingsIme) {
+                if ($line -match ('SETTINGS_IME_READY=' + [regex]::Escape($run) + '/(input|delete|back|second-input|second-back)$')) {
+                    $record = $Matches[0]
+                    $stage = $Matches[1]
+                    $pickerReady = $true
+                    if ($seen.Contains($record)) { continue }
+                    if ($imeStageIndex -ge $imeStages.Count -or $stage -ne $imeStages[$imeStageIndex]) { throw '输入法验收阶段顺序不符' }
+                    if ($instrument.HasExited) { throw '输入法运行器提前退出' }
+                    $beforeInput = Wait-SettingsImeState -Stage "$stage/pre" -Visible $true
+                    # 唯一运行标识及应用用户日志绑定本轮独立包；只发送合成字符与普通按键。
+                    $command = switch ($stage) {
+                        'input' { @('shell','input','text','konataaudit') }
+                        'second-input' { @('shell','input','text','konatasecond') }
+                        'delete' { @('shell','input','keyevent','KEYCODE_DEL') }
+                        default { @('shell','input','keyevent','KEYCODE_BACK') }
+                    }
+                    if ($stage -in @('back','second-back') -and $env:KONATA_SETTINGS_IME_BACK_GESTURE -eq '1') {
+                        # 仅在真实系统手势导航下从当前活动显示器边缘注入触摸；不修改导航配置。
+                        $navMode = (Invoke-Device @('shell','settings','get','secure','navigation_mode')) -join ''
+                        if ($navMode.Trim() -ne '2') { throw '当前设备未启用手势导航，不能验证边缘返回' }
+                        $frames = @(Invoke-Device @('shell','dumpsys','input') | ForEach-Object {
+                            if ($_ -match 'Viewport INTERNAL: displayId=0,.*?logicalFrame=\[0, 0, (\d+), (\d+)\].*?isActive=\[1\]') {
+                                "$($Matches[1])x$($Matches[2])"
+                            }
+                        } | Sort-Object -Unique)
+                        if ($frames.Count -ne 1 -or $frames[0] -notmatch '^(\d+)x(\d+)$') { throw '活动显示器坐标无法唯一确认' }
+                        $width = [int]$Matches[1]
+                        $height = [int]$Matches[2]
+                        if ($width -lt 320 -or $height -lt 320) { throw '活动显示器尺寸不合法' }
+                        $edgeY = [int]($height * 0.35)
+                        $endX = [int]($width * 0.22)
+                        $command = @('shell','input','touchscreen','swipe','1',"$edgeY","$endX","$edgeY",'350')
+                        ([ordered]@{ stage=$stage; route='system-edge-touch-injection'; display=$frames[0]; start_x=1; y=$edgeY; end_x=$endX; duration_ms=350 } | ConvertTo-Json -Compress) | Add-Content "$output/ime-gesture.jsonl" -Encoding utf8NoBOM
+                    }
+                    $focusAgain = Get-SettingsImeSnapshot
+                    if (!$focusAgain.owned -or $focusAgain.window -ne $beforeInput.window -or !$focusAgain.visible -or !$focusAgain.target -or $instrument.HasExited) { throw '输入前窗口或真实输入法目标发生变化' }
+                    $null = Invoke-Device $command
+                    if ($stage -in @('back','second-back')) {
+                        $null = Wait-SettingsImeState -Stage "$stage/post" -Visible $false -ExpectedWindow $beforeInput.window
+                    }
+                    $null = $seen.Add($record)
+                    Add-Content $gateLog $record -Encoding utf8NoBOM
+                    $imeStageIndex++
+                } elseif ($line -match ('SETTINGS_IME_SWITCH_SAMPLE=' + [regex]::Escape($run) + '/\{.*\}$')) {
+                    $record = $Matches[0]
+                    if ($seen.Add($record)) { Add-Content $gateLog $record -Encoding utf8NoBOM }
+                } elseif ($line -match 'SETTINGS_IME_EVIDENCE=\{.*\}$') {
+                    $record = $Matches[0]
                     if ($seen.Add($record)) { Add-Content $gateLog $record -Encoding utf8NoBOM }
                 }
                 continue
@@ -310,6 +408,40 @@ try {
         }
         $result | Add-Member -NotePropertyName captures -NotePropertyValue @($captures.ToArray())
         $result | ConvertTo-Json -Depth 5 | Set-Content "$output/detail-entry-evidence.json" -Encoding utf8NoBOM
+        return
+    }
+    if ($SettingsIme) {
+        $evidence = @(Get-Content $gateLog | Where-Object { $_.StartsWith('SETTINGS_IME_EVIDENCE=') })
+        if ($instrument.ExitCode -ne 0 -or $report -notmatch 'OK \(1 test\)' -or $imeStageIndex -ne $imeStages.Count -or $evidence.Count -ne 1) { throw '设置输入法真机测试未取得完整通过证据' }
+        $result = $evidence[0].Substring('SETTINGS_IME_EVIDENCE='.Length) | ConvertFrom-Json
+        if ($result.run -ne $run -or $result.initial_inset -le 0 -or $result.reopened_inset -le 0 -or $result.platform -notin @('androidPhone','androidTablet')) { throw '设备证据与本轮输入法验收不符' }
+        # 核对非零物理视口、逻辑尺寸与平台分类，避免原生运行器首帧前的默认值误判。
+        if ($result.physical_width -le 0 -or $result.physical_height -le 0 -or $result.device_pixel_ratio -le 0 -or $result.logical_width -le 0 -or $result.logical_height -le 0) { throw '缺少有效真实视口证据' }
+        if ([Math]::Abs($result.physical_width / $result.device_pixel_ratio - $result.logical_width) -gt 0.01 -or [Math]::Abs($result.physical_height / $result.device_pixel_ratio - $result.logical_height) -gt 0.01) { throw '逻辑视口与物理视口换算不符' }
+        $expectedPlatform = if ([Math]::Min([double]$result.logical_width,[double]$result.logical_height) -ge 600) { 'androidTablet' } else { 'androidPhone' }
+        if ($result.platform -ne $expectedPlatform) { throw '实际视口与平台分类不符' }
+        if ($env:KONATA_SETTINGS_IME_BACK_GESTURE -eq '1') {
+            $gestures = @(Get-Content "$output/ime-gesture.jsonl" | ForEach-Object { $_ | ConvertFrom-Json })
+            $expectedDisplay = "$([int]$result.physical_width)x$([int]$result.physical_height)"
+            if ($gestures.Count -ne 2 -or $gestures[0].stage -ne 'back' -or $gestures[1].stage -ne 'second-back' -or @($gestures | Where-Object { $_.route -ne 'system-edge-touch-injection' -or $_.display -ne $expectedDisplay }).Count) { throw '系统边缘触摸与真实视口证据不一致' }
+            $result | Add-Member -NotePropertyName return_route -NotePropertyValue 'system-edge-touch-injection'
+        } else {
+            $result | Add-Member -NotePropertyName return_route -NotePropertyValue 'adb-keyevent'
+        }
+        $samplePrefix = "SETTINGS_IME_SWITCH_SAMPLE=$run/"
+        $samples = @(Get-Content $gateLog | Where-Object { $_.StartsWith($samplePrefix) } | ForEach-Object { $_.Substring($samplePrefix.Length) | ConvertFrom-Json })
+        if ($result.switch_ime_stable_inset -le 0 -or $samples.Count -lt 11 -or $samples.Count -ne $result.switch_ime_sample_count) { throw '缺少输入框切换后连续稳定遮挡证据' }
+        for ($i = 0; $i -lt $samples.Count; $i++) {
+            if ($samples[$i].index -ne $i -or $samples[$i].focus_retained -ne $true -or ($i -gt 0 -and $samples[$i].elapsed_ms -lt $samples[$i-1].elapsed_ms)) { throw '切换采样顺序或焦点证据不一致' }
+        }
+        if (@($samples | Where-Object { $_.inset_dp -le 0 }).Count -ne $result.switch_ime_zero_samples) { throw '切换遮挡零值证据不一致' }
+        $lastSamples = @($samples | Select-Object -Last 11)
+        if (@($lastSamples | Where-Object { $_.inset_dp -ne $result.switch_ime_stable_inset -or $_.focus_retained -ne $true }).Count) { throw '第二编辑器稳定证据不一致' }
+        foreach ($key in 'system_input','system_delete','system_back','same_editor_after_ime','switch_editor','second_system_input','first_back_page_retained','second_back_page_retained') {
+            if ($result.$key -isnot [bool] -or !$result.$key) { throw "验收项目缺失：$key" }
+        }
+        $result | Add-Member -NotePropertyName switch_ime_samples -NotePropertyValue $samples
+        $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$output/settings-evidence.json" -Encoding utf8NoBOM
         return
     }
     $evidence = @(Get-Content $gateLog | Where-Object { $_.StartsWith('ANDROID_DOCUMENT_TREE_EVIDENCE=') })

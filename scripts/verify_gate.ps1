@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented')][string]$Mode = 'Module',
+    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented')][string]$Mode = 'Module',
     [string]$StageTag = 'work',
     [switch]$RunWorkload
 )
@@ -55,6 +55,10 @@ try {
     }
     if ($Mode -eq 'AndroidDetailEntryInstrumented') {
         Invoke-Checked 'pwsh' @('-NoProfile', '-File', 'scripts/android_saf_instrumented.ps1', '-DetailEntry', '-StageTag', $StageTag)
+        exit 0
+    }
+    if ($Mode -eq 'AndroidSettingsImeInstrumented') {
+        Invoke-Checked 'pwsh' @('-NoProfile', '-File', 'scripts/android_saf_instrumented.ps1', '-SettingsIme', '-StageTag', $StageTag)
         exit 0
     }
     if ($Mode -eq 'AndroidSafInstrumented') {

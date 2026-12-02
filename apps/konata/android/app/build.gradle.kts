@@ -37,8 +37,8 @@ val konataLane = resolveKonataLane()
 val laneIdSuffix = if (konataLane.isEmpty()) "" else ".$konataLane"
 val isolatedSafInstrumentation = System.getenv("KONATA_SAF_INSTRUMENTATION") == "1"
 if (isolatedSafInstrumentation) {
-    require(konataLane in setOf("android_saf_audit", "android_detail_audit") && System.getenv("KONATA_ISOLATED_VALIDATION") == "1") {
-        "目录授权原生测试只能构建独立调试包"
+    require(konataLane in setOf("android_saf_audit", "android_detail_audit", "android_settings_audit") && System.getenv("KONATA_ISOLATED_VALIDATION") == "1") {
+        "原生验收只能构建明确授权的独立调试包"
     }
 }
 val publicKeystore = File(System.getProperty("user.home"), ".konata/konata-release.p12")

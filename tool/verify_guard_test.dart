@@ -561,4 +561,113 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
       }
     });
   });
+  group('子进程退出及输出门禁', () {
+    Future<int> runFixture(
+      String source, {
+      Duration timeout = const Duration(seconds: 10),
+    }) {
+      write('fixture.dart', source);
+      return runProcessStep(
+        executable: Platform.resolvedExecutable,
+        arguments: ['fixture.dart'],
+        workingDirectory: root.path,
+        label: '受控进程夹具',
+        timeout: timeout,
+        beepOnTimeout: false,
+      );
+    }
+
+    for (final code in [0, 23]) {
+      test('保留正常诊断输出与实际退出码 $code', () async {
+        expect(
+          await runFixture('''
+import 'dart:io';
+void main() {
+  stdout.writeln('标准输出');
+  stderr.writeln('诊断输出');
+  exit($code);
+}
+'''),
+          code,
+        );
+      });
+    }
+
+    test('父进程成功退出但输出管道未关闭仍判超时', () async {
+      final done = File('${root.path}/done');
+      try {
+        expect(
+          await runFixture(r'''
+import 'dart:io';
+Future<void> main(List<String> args) async {
+  if (args.isNotEmpty) {
+    File('started').writeAsStringSync('1');
+    await Future<void>.delayed(const Duration(seconds: 6));
+    File('done').writeAsStringSync('1');
+    return;
+  }
+  await Process.start(
+    Platform.resolvedExecutable,
+    [Platform.script.toFilePath(), 'child'],
+    mode: ProcessStartMode.inheritStdio,
+  );
+  exit(0);
+}
+''', timeout: const Duration(seconds: 3)),
+          124,
+        );
+        expect(File('${root.path}/started').existsSync(), isTrue);
+        expect(done.existsSync(), isFalse);
+      } finally {
+        // 后代自行结束后再回收独立测试目录。
+        final wait = Stopwatch()..start();
+        while (!done.existsSync() &&
+            wait.elapsed < const Duration(seconds: 10)) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      }
+      expect(done.existsSync(), isTrue);
+    });
+
+    test('正在运行的根进程超时不能假通过', () async {
+      expect(
+        await runFixture(r'''
+import 'dart:io';
+Future<void> main() async {
+  File('started').writeAsStringSync('$pid');
+  await Future<void>.delayed(const Duration(seconds: 8));
+}
+''', timeout: const Duration(seconds: 3)),
+        124,
+      );
+      final started = File('${root.path}/started');
+      expect(started.existsSync(), isTrue);
+      if (Platform.isWindows) {
+        final childPid = started.readAsStringSync();
+        final result = await Process.run('tasklist', [
+          '/FI',
+          'PID eq $childPid',
+          '/FO',
+          'CSV',
+          '/NH',
+        ]);
+        expect(result.exitCode, 0);
+        expect(result.stdout.toString(), isNot(contains(',"$childPid",')));
+      }
+    });
+
+    test('启动不存在的程序必须失败', () async {
+      expect(
+        await runProcessStep(
+          executable: '${root.path}/missing-program.exe',
+          arguments: [],
+          workingDirectory: root.path,
+          label: '启动失败夹具',
+          timeout: const Duration(seconds: 3),
+          beepOnTimeout: false,
+        ),
+        1,
+      );
+    });
+  });
 }

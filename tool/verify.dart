@@ -801,7 +801,7 @@ Future<int> _runChanged(Directory repoRoot, List<String> args) async {
     return 0;
   }
   if (plan.scripts.isNotEmpty) {
-    final code = await _runProcessStep(
+    final code = await runProcessStep(
       executable: 'pwsh',
       arguments: [
         '-NoProfile',
@@ -841,7 +841,7 @@ Future<int> _runAnalyze(Directory repoRoot, List<String> targets) async {
     '--fatal-warnings',
     ...targets,
   ];
-  return _runProcessStep(
+  return runProcessStep(
     executable: dartBin,
     arguments: analyzeArgs,
     workingDirectory: repoRoot.path,
@@ -886,7 +886,7 @@ Future<int> _runTest(Directory repoRoot, List<String> targets) async {
       path == 'tool' || path == 'tool/verify_guard_test.dart';
   final runGuardTests = targets.isEmpty || normalizedTargets.any(isGuardTarget);
   if (runGuardTests) {
-    final guardTestCode = await _runProcessStep(
+    final guardTestCode = await runProcessStep(
       executable: dartBin,
       arguments: ['test', 'tool/verify_guard_test.dart'],
       workingDirectory: repoRoot.path,
@@ -963,7 +963,7 @@ Future<int> _runTest(Directory repoRoot, List<String> targets) async {
     final label = useFlutter
         ? 'Flutter 测试 [${item.pkg.name}]'
         : '纯 Dart 测试 [${item.pkg.name}]';
-    final code = await _runProcessStep(
+    final code = await runProcessStep(
       executable: bin,
       arguments: ['test', ...item.extraArgs],
       workingDirectory: item.pkg.absPath,
@@ -998,7 +998,7 @@ Future<int> _runBuild(Directory repoRoot) async {
     args.add('--dart-define-from-file=../../dart_defines.dev.json');
   }
 
-  return _runProcessStep(
+  return runProcessStep(
     executable: flutterBin,
     arguments: args,
     workingDirectory: appDir.path,
@@ -1182,77 +1182,122 @@ _WorkspacePackage? _matchPackageForTarget(
   return best;
 }
 
-/// 启动子进程并实时透传输出，超时后强制终止整棵子进程树防止锁文件残留。
-Future<int> _runProcessStep({
+/// 启动子进程并透传输出；退出、输出排空与清理分别记录真实结果。
+Future<int> runProcessStep({
   required String executable,
   required List<String> arguments,
   required String workingDirectory,
   required String label,
   required Duration timeout,
+  bool beepOnTimeout = true,
 }) async {
   stdout.writeln(
     '==> [$label] ($workingDirectory) 执行：${arguments.join(' ')}（超时上限 ${timeout.inSeconds} 秒）',
   );
   final stopwatch = Stopwatch()..start();
-
-  final process = await Process.start(
-    executable,
-    arguments,
-    workingDirectory: workingDirectory,
-    runInShell: Platform.isWindows && executable.toLowerCase().endsWith('.bat'),
-  );
-
+  final Process process;
+  try {
+    process = await Process.start(
+      executable,
+      arguments,
+      workingDirectory: workingDirectory,
+      runInShell:
+          Platform.isWindows && executable.toLowerCase().endsWith('.bat'),
+    );
+  } on ProcessException catch (error) {
+    stderr.writeln('[$label] 子进程启动失败：$error');
+    return 1;
+  }
   final stdoutDone = Completer<void>();
   final stderrDone = Completer<void>();
+  var streamFailed = false;
+  void finish(Completer<void> done) {
+    if (!done.isCompleted) done.complete();
+  }
 
-  process.stdout.listen(
+  void streamFailure(Completer<void> done, Object error) {
+    streamFailed = true;
+    stderr.writeln('[$label] 输出流读取失败：$error');
+    finish(done);
+  }
+
+  final output = process.stdout.listen(
     stdout.add,
-    onDone: () {
-      if (!stdoutDone.isCompleted) stdoutDone.complete();
-    },
-    onError: (_) {
-      if (!stdoutDone.isCompleted) stdoutDone.complete();
-    },
+    onDone: () => finish(stdoutDone),
+    onError: (Object error) => streamFailure(stdoutDone, error),
   );
-  process.stderr.listen(
+  final errors = process.stderr.listen(
     stderr.add,
-    onDone: () {
-      if (!stderrDone.isCompleted) stderrDone.complete();
-    },
-    onError: (_) {
-      if (!stderrDone.isCompleted) stderrDone.complete();
-    },
+    onDone: () => finish(stderrDone),
+    onError: (Object error) => streamFailure(stderrDone, error),
   );
-
-  var timedOut = false;
-  final timer = Timer(timeout, () {
-    timedOut = true;
-    unawaited(_terminateProcessTree(process));
+  int? rootExit;
+  final exit = process.exitCode.then((code) {
+    rootExit = code;
+    return code;
   });
-
-  final code = await process.exitCode;
-  timer.cancel();
-  await Future.wait([stdoutDone.future, stderrDone.future]);
-  await stdout.flush();
-  await stderr.flush();
-  stopwatch.stop();
-
-  if (timedOut) {
+  final completed = exit.then((code) async {
+    await Future.wait([stdoutDone.future, stderrDone.future]);
+    await stdout.flush();
+    await stderr.flush();
+    return code;
+  });
+  try {
+    // 父进程退出不等于管道已关闭；后代可能仍持有输出句柄。
+    final remaining = timeout - stopwatch.elapsed;
+    final code = await completed.timeout(
+      remaining.isNegative ? Duration.zero : remaining,
+    );
+    if (streamFailed) {
+      stderr.writeln('[$label] 输出不完整，不能判定为成功（根进程退出：$code）。');
+      return code == 0 ? 1 : code;
+    }
+    if (code == 0) {
+      stdout.writeln(
+        '✅ [$label] 通过，耗时 ${(stopwatch.elapsedMilliseconds / 1000).toStringAsFixed(1)} 秒。',
+      );
+    } else {
+      stderr.writeln('❌ [$label] 失败，退出码：$code。');
+    }
+    return code;
+  } on TimeoutException {
     stderr.writeln(
-      '❌ [$label] 超过 ${timeout.inSeconds} 秒上限，已强杀子进程树 (PID=${process.pid})。',
+      '❌ [$label] 超过 ${timeout.inSeconds} 秒上限（PID=${process.pid}，根进程退出：${rootExit ?? '未观测'}）。',
     );
-    await _playBeep();
+    if (rootExit == null) {
+      await _terminateProcessTree(process, exit, () => rootExit);
+    } else {
+      stderr.writeln('根进程已退出但输出未排空，无法确认所有后代已终止。');
+    }
+    try {
+      await Future.wait([
+        output.cancel(),
+        errors.cancel(),
+      ]).timeout(const Duration(seconds: 3));
+    } catch (error) {
+      stderr.writeln('[$label] 输出订阅取消未确认：$error');
+    }
+    finish(stdoutDone);
+    finish(stderrDone);
+    if (beepOnTimeout) await _playBeep();
     return 124;
+  } catch (error) {
+    stderr.writeln('[$label] 进程或日志收尾失败：$error');
+    if (rootExit == null) {
+      await _terminateProcessTree(process, exit, () => rootExit);
+    }
+    try {
+      await Future.wait([
+        output.cancel(),
+        errors.cancel(),
+      ]).timeout(const Duration(seconds: 3));
+    } catch (error) {
+      stderr.writeln('[$label] 输出订阅取消未确认：$error');
+    }
+    finish(stdoutDone);
+    finish(stderrDone);
+    return rootExit == null || rootExit == 0 ? 1 : rootExit!;
   }
-
-  if (code == 0) {
-    stdout.writeln(
-      '✅ [$label] 通过，耗时 ${(stopwatch.elapsedMilliseconds / 1000).toStringAsFixed(1)} 秒。',
-    );
-  } else {
-    stderr.writeln('❌ [$label] 失败，退出码：$code。');
-  }
-  return code;
 }
 
 /// 基于当前脚本位置反推仓库根目录，避免调用目录偏移导致路径错乱。
@@ -1281,17 +1326,41 @@ String? _resolveFlutterExecutable() {
   return null;
 }
 
-/// 在 Windows 下使用 `taskkill /F /T` 彻底结束整棵子进程树。
-Future<void> _terminateProcessTree(Process process) async {
+/// 仅对本次启动且尚未观测退出的根进程尝试终止；不能把发送命令当作清理证据。
+Future<void> _terminateProcessTree(
+  Process process,
+  Future<int> exit,
+  int? Function() observedExit,
+) async {
+  if (observedExit() != null) return;
+  var treeCommandSucceeded = false;
   if (Platform.isWindows) {
+    Process? killer;
     try {
-      await Process.run('taskkill', ['/F', '/T', '/PID', '${process.pid}']);
-      return;
-    } catch (_) {
-      // 兜底交由原生信号终止。
+      killer = await Process.start('taskkill', [
+        '/F',
+        '/T',
+        '/PID',
+        '${process.pid}',
+      ], mode: ProcessStartMode.inheritStdio);
+      final code = await killer.exitCode.timeout(const Duration(seconds: 5));
+      treeCommandSucceeded = code == 0;
+      stderr.writeln('进程树终止命令实际退出：$code。');
+    } catch (error) {
+      killer?.kill();
+      stderr.writeln('进程树终止命令未完成：$error');
     }
   }
-  process.kill(ProcessSignal.sigkill);
+  if (!treeCommandSucceeded && observedExit() == null) {
+    final sent = process.kill(ProcessSignal.sigkill);
+    stderr.writeln('根进程终止请求：$sent；未确认所有后代已终止。');
+  }
+  try {
+    final code = await exit.timeout(const Duration(seconds: 3));
+    stderr.writeln('根进程实际退出：$code。');
+  } on TimeoutException {
+    stderr.writeln('根进程退出未确认。');
+  }
 }
 
 /// 在全量门禁结束或超时熔断时触发轻量提示音。

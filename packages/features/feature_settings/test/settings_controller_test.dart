@@ -10,36 +10,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
 
-final class _TestStorageRoot implements StorageRootPort {
-  _TestStorageRoot(this.rootPath);
-
-  final String rootPath;
-
-  @override
-  Future<String> ensureDatabaseDirPath() async => '$rootPath/userdata/db';
-
-  @override
-  Future<String> ensureLogsDirPath() async => '$rootPath/userdata/logs';
-
-  @override
-  Future<String> ensureTempDirPath() async => '$rootPath/cache/tmp';
-
-  @override
-  Future<String> ensureUserdataDirPath() async => '$rootPath/userdata';
-
-  @override
-  Future<String> resolveAppRootPath() async => rootPath;
-
-  @override
-  Future<String> resolveCacheRootPath() async => '$rootPath/cache';
-
-  @override
-  Future<String> resolveDatabaseFilePath(String dbFileName) async =>
-      '$rootPath/userdata/db/$dbFileName';
-
-  @override
-  Future<String> resolvePhotosDirPath() async => '$rootPath/photos';
-}
+import 'support/test_storage_root.dart';
 
 final class _FakeHttpClient implements KonataHttpClientPort {
   KonataNetworkConfig _config = const KonataNetworkConfig();
@@ -307,7 +278,7 @@ void main() {
     scopedPrefs = ScopedPrefsStore(db.userState);
     secureStorage = InMemorySecureStorage();
     httpClient = _FakeHttpClient();
-    photosStorage = PhotosStorage(storageRoot: _TestStorageRoot(tempDir.path));
+    photosStorage = PhotosStorage(storageRoot: TestStorageRoot(tempDir.path));
     backupFilePort = _FakeBackupFilePort();
     urlOpener = _FakeUrlOpener();
     diagnosticLog = _SensitiveDiagnosticLog();
@@ -333,7 +304,7 @@ void main() {
       backupFilePort: backupFilePort,
       urlOpener: urlOpener,
       diagnosticLog: diagnosticLog,
-      storageRoot: _TestStorageRoot(tempDir.path),
+      storageRoot: TestStorageRoot(tempDir.path),
       onThemeModeChanged: themes.add,
       onAmbientBackdropChanged: ambients.add,
     );
@@ -365,7 +336,7 @@ void main() {
       backupFilePort: backupFilePort,
       urlOpener: urlOpener,
       diagnosticLog: diagnosticLog,
-      storageRoot: _TestStorageRoot(tempDir.path),
+      storageRoot: TestStorageRoot(tempDir.path),
       onWindowMaterialChanged: materials.add,
     );
     addTearDown(controller.dispose);
@@ -406,7 +377,7 @@ void main() {
       backupFilePort: backupFilePort,
       urlOpener: urlOpener,
       diagnosticLog: diagnosticLog,
-      storageRoot: _TestStorageRoot(tempDir.path),
+      storageRoot: TestStorageRoot(tempDir.path),
     );
     addTearDown(controller.dispose);
     await controller.initialize();
@@ -470,7 +441,7 @@ void main() {
       backupFilePort: backupFilePort,
       urlOpener: urlOpener,
       diagnosticLog: diagnosticLog,
-      storageRoot: _TestStorageRoot(tempDir.path),
+      storageRoot: TestStorageRoot(tempDir.path),
     );
     addTearDown(controller.dispose);
     await controller.initialize();
@@ -517,7 +488,7 @@ void main() {
       backupFilePort: backupFilePort,
       urlOpener: urlOpener,
       diagnosticLog: diagnosticLog,
-      storageRoot: _TestStorageRoot(tempDir.path),
+      storageRoot: TestStorageRoot(tempDir.path),
     );
     addTearDown(controller.dispose);
     await controller.initialize();
@@ -549,7 +520,7 @@ void main() {
       backupFilePort: backupFilePort,
       urlOpener: urlOpener,
       diagnosticLog: diagnosticLog,
-      storageRoot: _TestStorageRoot(tempDir.path),
+      storageRoot: TestStorageRoot(tempDir.path),
       connectivityProbeOverride: (targetId) async => ConnectivityReport(
         reachable: true,
         latencyMs: 36,
@@ -667,7 +638,7 @@ void main() {
       backupFilePort: backupFilePort,
       urlOpener: urlOpener,
       diagnosticLog: diagnosticLog,
-      storageRoot: _TestStorageRoot(tempDir.path),
+      storageRoot: TestStorageRoot(tempDir.path),
     );
     addTearDown(controller.dispose);
     await controller.refreshPhotosStorage();

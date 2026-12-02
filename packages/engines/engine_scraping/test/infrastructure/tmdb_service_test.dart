@@ -10,14 +10,6 @@ import 'package:test/test.dart';
 
 import '../support/test_helpers.dart';
 
-http.Response _jsonResponse(Object data, [int statusCode = 200]) {
-  return http.Response.bytes(
-    utf8.encode(jsonEncode(data)),
-    statusCode,
-    headers: const {'content-type': 'application/json; charset=utf-8'},
-  );
-}
-
 final class _FaultingArtworkCache implements ArtworkCacheStore {
   _FaultingArtworkCache({required this.failRead, required this.failWrite});
 
@@ -296,7 +288,7 @@ void main() {
       final mockClient = MockClient((request) async {
         capturedUri = request.url;
         capturedAuth = request.headers[HttpHeaders.authorizationHeader];
-        return _jsonResponse({
+        return jsonResponse({
           'results': [
             {
               'id': 209867,
@@ -329,7 +321,7 @@ void main() {
       final mockClient = MockClient((request) async {
         capturedAuth = request.headers[HttpHeaders.authorizationHeader];
         if (request.url.path.endsWith('/tv/209867')) {
-          return _jsonResponse({
+          return jsonResponse({
             'id': 209867,
             'name': '葬送的芙莉莲',
             'original_name': '葬送のフリーレン',
@@ -433,7 +425,7 @@ void main() {
               headers: {'retry-after': '0'},
             );
           }
-          return _jsonResponse({
+          return jsonResponse({
             'episodes': [
               {'episode_number': 1, 'name': '冒险的终点', 'overview': '简介'},
             ],
@@ -475,7 +467,7 @@ void main() {
           throw const SocketException('TLS handshake blocked');
         }
         if (request.url.host == 'api.tmdb.org') {
-          return _jsonResponse({'results': <Map<String, Object?>>[]});
+          return jsonResponse({'results': <Map<String, Object?>>[]});
         }
         if (request.url.host == 'image.tmdb.org') {
           throw TimeoutException('official image timeout');
@@ -542,11 +534,11 @@ void main() {
             );
           }
           if (backupCalls == 2) {
-            return _jsonResponse({'results': <Map<String, Object?>>[]});
+            return jsonResponse({'results': <Map<String, Object?>>[]});
           }
           throw const HandshakeException('still flaky');
         }
-        return _jsonResponse({'results': <Map<String, Object?>>[]});
+        return jsonResponse({'results': <Map<String, Object?>>[]});
       });
 
       final client = TmdbHttpClient(

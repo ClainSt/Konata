@@ -1,15 +1,9 @@
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:test/test.dart';
 
-const _mb = 1024 * 1024;
+import '../support/test_helpers.dart';
 
-ScannedFileInput _video(String path, {int size = 900 * _mb}) =>
-    ScannedFileInput(
-      relativePath: path,
-      fileName: path.split('/').last,
-      fileSize: size,
-      assetKind: AssetKind.video,
-    );
+const _mb = 1024 * 1024;
 
 List<GroupedWorkFolder> _group(List<ScannedFileInput> files) =>
     groupAndSplitFiles(sourceId: 's', files: files);
@@ -27,18 +21,18 @@ void main() {
       const root = '动画-多作品/盖塔机器人系列/盖塔机器人G (1975) {tmdb-39369}';
       final groups = _group([
         for (var i = 1; i <= 3; i++) ...[
-          _video('$root/CHS/[Group] Getter Robo G - ${_ep(i)}.mkv'),
-          _video('$root/CHT/[Group] Getter Robo G - ${_ep(i)}.mkv'),
+          videoInput('$root/CHS/[Group] Getter Robo G - ${_ep(i)}.mkv'),
+          videoInput('$root/CHT/[Group] Getter Robo G - ${_ep(i)}.mkv'),
         ],
-        _video(
+        videoInput(
           '$root/Creditless OPEDs/[Group] Getter Robo G NCOP.mkv',
           size: 80 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/NC Ver/[Group] Getter Robo G - 01 NC.mkv',
           size: 80 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/BD Menu/[Group] Getter Robo G Menu 01.mkv',
           size: 20 * _mb,
         ),
@@ -66,7 +60,7 @@ void main() {
       final groups = _group([
         for (var v = 1; v <= 2; v++)
           for (var i = 1; i <= 3; i++)
-            _video(
+            videoInput(
               '$root/[FLsnow & WBX][Princession_Orchestra][BDrip][vol.$v]/'
               '[FLsnow & WBX][Princession_Orchestra][${_ep((v - 1) * 3 + i)}][BDrip].mp4',
             ),
@@ -80,10 +74,10 @@ void main() {
       const root = '动画-单作品/与魔共舞 (2015) {tmdb-68768}';
       final groups = _group([
         for (var i = 1; i <= 12; i++)
-          _video(
+          videoInput(
             '$root/[Shiniori-Raws] Dance with Devils - ${_ep(i)} (BD 1920x1080 x265 10bit FLAC).mkv',
           ),
-        _video(
+        videoInput(
           '$root/[Shiniori-Raws] Dance with Devils Fortuna The Movie (BD 1920x1080 x265 10bit FLAC).mkv',
           size: 4000 * _mb,
         ),
@@ -93,20 +87,17 @@ void main() {
       final movieGroup = groups.firstWhere((g) => g.explicitTmdbId == null);
       expect(tvGroup.mainEpisodeNumbers, List.generate(12, (i) => i + 1));
       expect(movieGroup.isMovieHint, isTrue);
-      expect(
-        movieGroup.cleanTitle.toLowerCase(),
-        contains('fortuna'),
-      );
+      expect(movieGroup.cleanTitle.toLowerCase(), contains('fortuna'));
     });
 
     test('「标题 (年份)」目录名写明 `A & B` 时仍允许拆分为多部作品', () {
       const root = '动画-多作品/FLCL作品集/FLCL Alternative & FLCL Progressive (2018)';
       final groups = _group([
-        _video(
+        videoInput(
           '$root/[Group] FLCL Alternative [BDRip 1080p].mkv',
           size: 4000 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[Group] FLCL Progressive [BDRip 1080p].mkv',
           size: 4000 * _mb,
         ),
@@ -126,7 +117,7 @@ void main() {
       String s2(int i) =>
           '$root/[Liuyun&VCB-S&ANK-Raws] Chihayafuru II [${_ep(i)}][Hi10p_1080p][x264_flac].mkv';
       final g = _group([
-        for (var i = 1; i <= 12; i++) ...[_video(s1(i)), _video(s2(i))],
+        for (var i = 1; i <= 12; i++) ...[videoInput(s1(i)), videoInput(s2(i))],
       ]).single;
       expect(_slot(g, s1(3)).seasonNumber, 1);
       expect(_slot(g, s2(3)).seasonNumber, 2);
@@ -140,7 +131,7 @@ void main() {
       String r2(int i) =>
           '$geass/[ANK&VCB-Studio][Code Geass Lelouch of the Rebellion R2][${_ep(i)}][Hi10P FLAC][1920X1080].mkv';
       final g1 = _group([
-        for (var i = 1; i <= 10; i++) ...[_video(r1(i)), _video(r2(i))],
+        for (var i = 1; i <= 10; i++) ...[videoInput(r1(i)), videoInput(r2(i))],
       ]).single;
       expect(_slot(g1, r1(5)).seasonNumber, 1);
       expect(_slot(g1, r2(5)).seasonNumber, 2);
@@ -151,7 +142,7 @@ void main() {
       String m2(int i) =>
           '$maou/[ReinForce] Hataraku Maou-sama!! - ${_ep(i)} (BDRip 1920x1080 x264 FLAC).mkv';
       final g2 = _group([
-        for (var i = 1; i <= 10; i++) ...[_video(m1(i)), _video(m2(i))],
+        for (var i = 1; i <= 10; i++) ...[videoInput(m1(i)), videoInput(m2(i))],
       ]).single;
       expect(_slot(g2, m1(4)).seasonNumber, 1);
       expect(_slot(g2, m2(4)).seasonNumber, 2);
@@ -167,9 +158,9 @@ void main() {
           '$root/[OtherSub] Kuutei Dragons - ${_ep(i)} [1080p].mkv';
       final g = _group([
         for (var i = 1; i <= 12; i++) ...[
-          _video(main(i), size: 1000 * _mb),
-          _video(mini(i), size: 80 * _mb),
-          _video(other(i), size: 400 * _mb),
+          videoInput(main(i), size: 1000 * _mb),
+          videoInput(mini(i), size: 80 * _mb),
+          videoInput(other(i), size: 400 * _mb),
         ],
       ]).single;
       expect(_slot(g, mini(2)).category, EpisodeCategory.extra);
@@ -185,10 +176,10 @@ void main() {
           '$root/[VCB-Studio] Turn A Gundam I Earth Light [Ma10p_1080p][x265_flac].mkv';
       final g = _group([
         for (var i = 1; i <= 12; i++)
-          _video(
+          videoInput(
             '$root/[VCB-Studio] Turn A Gundam [${_ep(i)}][Ma10p_1080p][x265_flac].mkv',
           ),
-        _video(movie, size: 6000 * _mb),
+        videoInput(movie, size: 6000 * _mb),
       ]).single;
       expect(_slot(g, movie).category, EpisodeCategory.extra);
       expect(g.mainEpisodeNumbers, List.generate(12, (i) => i + 1));
@@ -297,10 +288,10 @@ void main() {
           '$root/[VCB-Studio] Shomin Sample [NCOP][Ma10p_1080p][x265_flac].mkv';
       final g = _group([
         for (var i = 1; i <= 12; i++)
-          _video(
+          videoInput(
             '$root/[VCB-Studio] Shomin Sample [${_ep(i)}][Ma10p_1080p][x265_2flac].mkv',
           ),
-        _video(ncop, size: 80 * _mb),
+        videoInput(ncop, size: 80 * _mb),
       ]).single;
       expect(_slot(g, ep).category, EpisodeCategory.main);
       expect(_slot(g, ncop).category, EpisodeCategory.extra);
@@ -348,7 +339,7 @@ void main() {
     test('搜索词剔除压制组名、技术参数与画质标记', () {
       const root = '动画-多作品/摇曳露营△系列/电影 摇曳露营△ 1080P (2022)';
       final g = _group([
-        _video(
+        videoInput(
           '$root/[Nekomoe kissaten][Yuru Camp Movie][BDRip 1080p HEVC-10bit FLAC].mkv',
           size: 8000 * _mb,
         ),
@@ -365,7 +356,7 @@ void main() {
     const tvRoot = '动画-单作品/16bit的感动 ANOTHER LAYER (2023) {tmdb-217512}';
     final series = _group([
       for (var i = 1; i <= 12; i++)
-        _video(
+        videoInput(
           '$tvRoot/[SweetSub&VCB-Studio] 16bit Sensation Another Layer [${_ep(i)}][Ma10p_1080p][x265_flac].mkv',
         ),
     ]).single;
@@ -386,11 +377,7 @@ void main() {
     test('剧集目录在两侧同号条目都存在时选中标题一致的剧集', () {
       expect(series.isMovieHint, isFalse);
       expect(
-        chooseExplicitTypeCandidate(
-          series,
-          tv: tv,
-          movie: movie,
-        ).mediaType,
+        chooseExplicitTypeCandidate(series, tv: tv, movie: movie).mediaType,
         TmdbMediaType.tv,
       );
     });
@@ -409,11 +396,7 @@ void main() {
         fileHints: series.fileHints,
       );
       expect(
-        chooseExplicitTypeCandidate(
-          misleading,
-          tv: tv,
-          movie: movie,
-        ).mediaType,
+        chooseExplicitTypeCandidate(misleading, tv: tv, movie: movie).mediaType,
         TmdbMediaType.tv,
       );
     });
@@ -449,10 +432,10 @@ void main() {
       const clannadAnnounce =
           '$clannadRoot/劇場アナウンス/劇場版 CLANNAD -クラナド- - 渚・智代・杏 [DVD].mkv';
       final clannad = _group([
-        _video(clannadMain, size: 1559 * _mb),
-        _video(clannadSpot, size: 5 * _mb),
-        _video(clannadMv, size: 18 * _mb),
-        _video(clannadAnnounce, size: 7 * _mb),
+        videoInput(clannadMain, size: 1559 * _mb),
+        videoInput(clannadSpot, size: 5 * _mb),
+        videoInput(clannadMv, size: 18 * _mb),
+        videoInput(clannadAnnounce, size: 7 * _mb),
       ]).single;
       expect(clannad.inventory?.shape, WorkShape.feature);
       expect(_slot(clannad, clannadMain).category, EpisodeCategory.main);
@@ -465,9 +448,9 @@ void main() {
       const sgBonusMpg = '$sgRoot/Bonus/03_STEINS GATE_PSPOP.mpg';
       const sgCdIso = '$sgRoot/Soundtrack/CDs/DVD_VIDEO.ISO';
       final sg = _group([
-        _video(sgMain, size: 900 * _mb),
-        _video(sgBonusMpg, size: 120 * _mb),
-        _video(sgCdIso, size: 300 * _mb),
+        videoInput(sgMain, size: 900 * _mb),
+        videoInput(sgBonusMpg, size: 120 * _mb),
+        videoInput(sgCdIso, size: 300 * _mb),
       ]).single;
       expect(_slot(sg, sgMain).category, EpisodeCategory.main);
       expect(_slot(sg, sgBonusMpg).category, EpisodeCategory.extra);
@@ -478,14 +461,14 @@ void main() {
       const root = '动画-天雪论坛/异国迷宫的十字路口';
       final files = <ScannedFileInput>[
         for (var i = 1; i <= 12; i++)
-          _video(
+          videoInput(
             '$root/[ANK-Raws] 異国迷路のクロワーゼ The Animation ${_ep(i)} (BDrip 1920x1080 HEVC-YUV420P10 FLAC).mkv',
             size: 700 * _mb,
           ),
-        _video('$root/「SD『湯音＆アリス』スペシャル映像（しゃっくり編）」.mkv', size: 98 * _mb),
-        _video('$root/「SD『湯音＆アリス』スペシャル映像１（未公開）」.mkv', size: 53 * _mb),
-        _video('$root/「ピクチャードラマ１ 『教えて 湯音ちゃん』」.mkv', size: 326 * _mb),
-        _video('$root/「ピクチャードラマ２ 『赤ずきん 湯音』」.mkv', size: 363 * _mb),
+        videoInput('$root/「SD『湯音＆アリス』スペシャル映像（しゃっくり編）」.mkv', size: 98 * _mb),
+        videoInput('$root/「SD『湯音＆アリス』スペシャル映像１（未公開）」.mkv', size: 53 * _mb),
+        videoInput('$root/「ピクチャードラマ１ 『教えて 湯音ちゃん』」.mkv', size: 326 * _mb),
+        videoInput('$root/「ピクチャードラマ２ 『赤ずきん 湯音』」.mkv', size: 363 * _mb),
       ];
       final groups = _group(files);
       expect(groups, hasLength(1));
@@ -511,9 +494,9 @@ void main() {
           '$root/[FLsnow_feat.AO][Aikatsu_Planet!][BD_SP_Live_${_ep(i)}][AVC_FLAC].mkv',
       ];
       final groups = _group([
-        _video(movie, size: 2798 * _mb),
-        for (final path in lives) _video(path, size: 320 * _mb),
-        _video(talk, size: 280 * _mb),
+        videoInput(movie, size: 2798 * _mb),
+        for (final path in lives) videoInput(path, size: 320 * _mb),
+        videoInput(talk, size: 280 * _mb),
       ]);
       expect(groups, hasLength(1));
       expect(groups.single.inventory?.shape, WorkShape.feature);
@@ -527,51 +510,51 @@ void main() {
     test('东方活动写真馆：德语 Menue/Vorschau/OP/ED 与同人短片盘不被拆碎成多部假电影', () {
       const root = '动画-多作品/东方Project 作品集/东方活动写真馆 2009';
       final files = <ScannedFileInput>[
-        _video(
+        videoInput(
           '$root/[Akiba]_Touhou_Kinema_Kan_1_Erster_Akt_1_Touhou_Kinema_Kan_OP_[BD-1080p_Hi10P_AAC][Ger-Sub][11FEECB3].mkv',
           size: 73 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[Akiba]_Touhou_Kinema_Kan_1_Erster_Akt_2_Touhou-Spielplatz_[BD-1080p_Hi10P_AAC][Ger-Sub][B38A3A40].mkv',
           size: 44 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[Akiba]_Touhou_Kinema_Kan_1_Erster_Akt_3_Touhou_Kinema_Kan_ED_[BD-1080p_Hi10P_AAC][ADB48684].mkv',
           size: 26 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[Akiba]_Touhou_Kinema_Kan_1_Erster_Akt_Menue_[BD-1080p_Hi10P_AAC][Ger-Sub][E7A6CC5C].mkv',
           size: 68 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[Akiba]_Touhou_Kinema_Kan_2_Zweiter_Akt_2_Touhou_Unterstuetzergruppe_[BD-1080p_Hi10P_AAC][Ger-Sub][71C81331].mkv',
           size: 128 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[Akiba]_Touhou_Kinema_Kan_2_Zweiter_Akt_3_Touhou_Blumentanz_[BD-1080p_Hi10P_AAC][Ger-Sub][2E266699].mkv',
           size: 104 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[Akiba]_Touhou_Kinema_Kan_3_Chens_Gensoukyou_Ondo_1_Chens_Gensoukyou_Ondo_[BD-1080p_Hi10P_AAC][Ger-Sub][8C4FA94A].mkv',
           size: 37 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[Akiba]_Touhou_Kinema_Kan_4_Touhou_Kourindou_1_Touhou_Kourindou_[BD-1080p_Hi10P_AAC][Ger-Sub_V2][1B89B0B6].mkv',
           size: 42 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[Akiba]_Touhou_Kinema_Kan_4_Touhou_Kourindou_3_Vorschau_zu_Touhou_Tagtraum_[BD-1080p_Hi10P_AAC][Ger-Sub][24D9DDB5].mkv',
           size: 11 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[Akiba]_Touhou_Kinema_Kan_5_Touhou_Tagtraum_1_Touhou_Tagtraum_[BD-1080p_Hi10P_AAC][Ger-Sub][47DF23C4].mkv',
           size: 58 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[Akiba]_Touhou_Kinema_Kan_5_Touhou_Tagtraum_3_A_Flower_[BD-1080p_Hi10P_AAC][Ger-Sub][992A19C0].mkv',
           size: 305 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[Akiba]_Touhou_Kinema_Kan_Hauptmenue_[BD-1080p_Hi10P_AAC][Ger-Sub][47659D2B].mkv',
           size: 47 * _mb,
         ),
@@ -599,15 +582,15 @@ void main() {
     test('薄樱鬼双章剧场版拆分为两部独立电影并保留章节副标题', () {
       const root = '动画-多作品/薄樱鬼系列/薄樱鬼 剧场版 (2013) {tmdb-461067}';
       final groups = _group([
-        _video(
+        videoInput(
           '$root/[AI-Raws] 劇場版 薄桜鬼 第一章 京都乱舞 (BD HEVC 1920x1080 FLAC)[8550EB3A].mkv',
           size: 4159 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[AI-Raws] 劇場版 薄桜鬼 第二章 士魂蒼穹 (BD HEVC 1920x1080 FLAC)[8ADCD915].mkv',
           size: 3993 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[AI-Raws] 劇場版 薄桜鬼 予告編・PV・CM集 (BD HEVC 1920x1080 FLAC)[DE9DC841].mkv',
           size: 255 * _mb,
         ),
@@ -622,19 +605,19 @@ void main() {
     test('特『刀剑乱舞-花丸-』雪月花三卷剧场版拆分为三部独立电影且迷你动画归特典', () {
       const root = '动画-多作品/刀剑乱舞系列/特『刀剑乱舞-花丸-』～雪月花～ (2022) {tmdb-978039}';
       final groups = _group([
-        _video(
+        videoInput(
           '$root/[AI-Raws] 特・刀剣乱舞-花丸- #1～雪の巻～ (BD HEVC 1920x1080 FLAC).mkv',
           size: 4903 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[AI-Raws] 特・刀剣乱舞-花丸- #2～月の巻～ (BD HEVC 1920x1080 FLAC).mkv',
           size: 5495 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[AI-Raws] 特・刀剣乱舞-花丸- #3～華の巻～ (BD HEVC 1920x1080 FLAC).mkv',
           size: 4282 * _mb,
         ),
-        _video(
+        videoInput(
           '$root/[AI-Raws] 特・刀剣乱舞-花丸- 先付けミニアニメ『花丸日記』①あぶらげ編 (BD HEVC 1920x1080 FLAC).mkv',
           size: 24 * _mb,
         ),
@@ -651,8 +634,8 @@ void main() {
       final files = <ScannedFileInput>[
         for (final arc in ['倾物语', '囮物语']) ...[
           for (var i = 1; i <= 4; i++)
-            _video('$root/$arc/[VCB-S] $arc [${_ep(i)}][1080p].mkv'),
-          _video('$root/$arc/SPs/[VCB-S] $arc [NCOP].mkv', size: 80 * _mb),
+            videoInput('$root/$arc/[VCB-S] $arc [${_ep(i)}][1080p].mkv'),
+          videoInput('$root/$arc/SPs/[VCB-S] $arc [NCOP].mkv', size: 80 * _mb),
           ScannedFileInput(
             relativePath: '$root/$arc/CDs/ost.flac',
             fileName: 'ost.flac',
@@ -670,11 +653,11 @@ void main() {
     test('防误拆底线：单章剧场版、PRIVILEGE DISC、7 集 OVA 与单集副标题含「映画」绝不误拆', () {
       const nanoha = '动画-多作品/魔法少女奈叶系列/魔法少女奈叶 The MOVIE 1st (2010) {tmdb-50716}';
       final nanohaGroups = _group([
-        _video(
+        videoInput(
           '$nanoha/MAIN MOVIE/[FLsnow][NANOHA_The_Movie_1st][Main_Movie].mkv',
           size: 8000 * _mb,
         ),
-        _video(
+        videoInput(
           '$nanoha/PRIVILEGE DISC/[FLsnow][NANOHA_The_Movie_1st][CV_Chat].mkv',
           size: 900 * _mb,
         ),
@@ -684,18 +667,19 @@ void main() {
       const uc = '未添加TMDB ID/机动战士高达 作品集/机动战士高达UC (2010) {tmdb-45500}';
       final ucGroups = _group([
         for (var i = 1; i <= 7; i++)
-          _video(
+          videoInput(
             '$uc/[Group] Mobile Suit Gundam Unicorn Movie ${_ep(i)} - Ep $i.mkv',
             size: 3500 * _mb,
           ),
       ]);
       expect(ucGroups, hasLength(1));
 
-      const precure = '动画-多作品/光之美少女 作品集/【第十四代】Star☆Twinkle 光之美少女 (2019) {tmdb-85322}';
+      const precure =
+          '动画-多作品/光之美少女 作品集/【第十四代】Star☆Twinkle 光之美少女 (2019) {tmdb-85322}';
       final precureGroups = _group([
         for (var i = 1; i <= 10; i++)
-          _video('$precure/[Group] Star Twinkle Precure - ${_ep(i)}.mkv'),
-        _video(
+          videoInput('$precure/[Group] Star Twinkle Precure - ${_ep(i)}.mkv'),
+        videoInput(
           '$precure/[Group] Star Twinkle Precure - 11 さよならララ！？映画監督は宇宙人☆.mkv',
           size: 900 * _mb,
         ),
@@ -707,7 +691,7 @@ void main() {
     test('未添加TMDB ID 与系列分类目录不污染搜索词，独立 OAD01..10 提取第 0 季集号', () {
       const root = '未添加TMDB ID/新撰组异闻录 铁系列/新撰组异闻录 铁 ～想道～';
       final folder = _group([
-        _video(
+        videoInput(
           '$root/[AI-Raws] 劇場版 PEACEMAKER鐵 #01 前篇 想道 (BD HEVC).mkv',
           size: 1477 * _mb,
         ),

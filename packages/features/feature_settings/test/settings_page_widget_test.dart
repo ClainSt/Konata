@@ -11,36 +11,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
 
-final class _TestStorageRoot implements StorageRootPort {
-  _TestStorageRoot(this.rootPath);
-
-  final String rootPath;
-
-  @override
-  Future<String> ensureDatabaseDirPath() async => '$rootPath/userdata/db';
-
-  @override
-  Future<String> ensureLogsDirPath() async => '$rootPath/userdata/logs';
-
-  @override
-  Future<String> ensureTempDirPath() async => '$rootPath/cache/tmp';
-
-  @override
-  Future<String> ensureUserdataDirPath() async => '$rootPath/userdata';
-
-  @override
-  Future<String> resolveAppRootPath() async => rootPath;
-
-  @override
-  Future<String> resolveCacheRootPath() async => '$rootPath/cache';
-
-  @override
-  Future<String> resolveDatabaseFilePath(String dbFileName) async =>
-      '$rootPath/userdata/db/$dbFileName';
-
-  @override
-  Future<String> resolvePhotosDirPath() async => '$rootPath/photos';
-}
+import 'support/test_storage_root.dart';
 
 final class _StubNavigator implements AppNavigator {
   @override
@@ -334,13 +305,13 @@ void main() {
       scopedPrefs: ScopedPrefsStore(db.userState),
       secureStorage: vault,
       httpClient: _StubHttpClient(),
-      photosStorage: PhotosStorage(storageRoot: _TestStorageRoot(dir.path)),
+      photosStorage: PhotosStorage(storageRoot: TestStorageRoot(dir.path)),
       backupFilePort: _FakeBackupFilePort(),
       urlOpener: _FakeUrlOpener(),
       diagnosticLog: _StubLog(),
       navigator: _StubNavigator(),
       currentPlatform: KonataPlatform.androidPhone,
-      storageRoot: _TestStorageRoot(dir.path),
+      storageRoot: TestStorageRoot(dir.path),
     );
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -429,13 +400,13 @@ void main() {
       scopedPrefs: ScopedPrefsStore(db.userState),
       secureStorage: InMemorySecureStorage(),
       httpClient: _StubHttpClient(),
-      photosStorage: PhotosStorage(storageRoot: _TestStorageRoot(tempDir.path)),
+      photosStorage: PhotosStorage(storageRoot: TestStorageRoot(tempDir.path)),
       backupFilePort: backupPort,
       urlOpener: urlOpener,
       diagnosticLog: _StubLog(),
       navigator: _StubNavigator(),
       currentPlatform: KonataPlatform.windows,
-      storageRoot: _TestStorageRoot(tempDir.path),
+      storageRoot: TestStorageRoot(tempDir.path),
       sections: externalSections,
       onThemeModeChanged: themes.add,
       onAmbientBackdropChanged: ambients.add,
@@ -564,13 +535,13 @@ void main() {
       scopedPrefs: ScopedPrefsStore(db.userState),
       secureStorage: InMemorySecureStorage(),
       httpClient: _StubHttpClient(),
-      photosStorage: PhotosStorage(storageRoot: _TestStorageRoot(tempDir.path)),
+      photosStorage: PhotosStorage(storageRoot: TestStorageRoot(tempDir.path)),
       backupFilePort: _FakeBackupFilePort(),
       urlOpener: _FakeUrlOpener(),
       diagnosticLog: _StubLog(),
       navigator: _StubNavigator(),
       currentPlatform: KonataPlatform.androidPhone,
-      storageRoot: _TestStorageRoot(tempDir.path),
+      storageRoot: TestStorageRoot(tempDir.path),
       onThemeModeChanged: selectedModes.add,
       onDetailVisibilityChanged: detailStates.add,
       sections: [
@@ -648,7 +619,7 @@ void main() {
     addTearDown(db.close);
 
     final photosStorage = PhotosStorage(
-      storageRoot: _TestStorageRoot(tempDir.path),
+      storageRoot: TestStorageRoot(tempDir.path),
     );
     final photosRoot = await photosStorage.resolveRootDirectory();
     final orphanThumb = File(
@@ -667,7 +638,7 @@ void main() {
       diagnosticLog: _StubLog(),
       navigator: _StubNavigator(),
       currentPlatform: KonataPlatform.windows,
-      storageRoot: _TestStorageRoot(tempDir.path),
+      storageRoot: TestStorageRoot(tempDir.path),
       connectivityProbeOverride: (targetId) async => ConnectivityReport(
         reachable: true,
         latencyMs: 42,
@@ -779,14 +750,14 @@ void main() {
         secureStorage: InMemorySecureStorage(),
         httpClient: _StubHttpClient(),
         photosStorage: PhotosStorage(
-          storageRoot: _TestStorageRoot(tempDir.path),
+          storageRoot: TestStorageRoot(tempDir.path),
         ),
         backupFilePort: _FakeBackupFilePort(),
         urlOpener: _FakeUrlOpener(),
         diagnosticLog: _StubLog(),
         navigator: _StubNavigator(),
         currentPlatform: vp.platform,
-        storageRoot: _TestStorageRoot(tempDir.path),
+        storageRoot: TestStorageRoot(tempDir.path),
       );
       final toastCtrl = KonataToastController();
 

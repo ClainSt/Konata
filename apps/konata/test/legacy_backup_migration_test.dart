@@ -11,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
+import 'support/legacy_backup_fixtures.dart';
+
 Map<String, Object?> _encode(Map<String, Object?> value) => value;
 Map<String, Object?> _decode(Map<String, Object?> value, int version) => value;
 const _appearance = TypedPrefsSlice<Map<String, Object?>>(
@@ -41,65 +43,6 @@ KonataBackupService _service(KonataDatabaseBundle db) => KonataBackupService(
     ...featureLyricsManifest.legacyPreferenceMigrations,
   ],
 );
-Future<Uint8List> _fixture(int version, [String extension = 'konata']) => File(
-  '../../packages/features/feature_sync/test/fixtures/legacy_backup/legacy-complete-v$version.$extension',
-).readAsBytes();
-Future<Uint8List> _mutate(
-  int version,
-  void Function(Map<String, Object?>) change, {
-  bool rehash = true,
-}) async {
-  final root =
-      jsonDecode(utf8.decode(await _fixture(version, 'json')))
-          as Map<String, Object?>;
-  final payload = root['payload']! as Map<String, Object?>;
-  change(payload);
-  if (rehash) {
-    root['payload'] = jsonDecode(SyncSanitizer.canonicalJsonEncode(payload));
-    root['payloadSha256'] = SyncSanitizer.computeMapSha256(payload);
-  }
-  return Uint8List.fromList(utf8.encode(jsonEncode(root)));
-}
-
-void _seedV1(KonataDatabaseBundle db) {
-  db.library.mediaSources.upsert(
-    const MediaSourceRecord(
-      id: SourceId.trusted('local-source'),
-      kind: MediaSourceKind.local,
-      label: '隔离源',
-      location: 'D:/isolated',
-    ),
-  );
-  db.library.works.upsert(
-    const WorkRecord(
-      id: WorkId.trusted('local-work'),
-      title: '合成作品',
-      tmdbId: 100565,
-      tmdbMediaType: TmdbMediaType.tv,
-      matchedSeason: 1,
-      bangumiId: 293049,
-    ),
-  );
-  db.library.episodes.upsert(
-    const EpisodeRecord(
-      id: EpisodeId.trusted('local-ep'),
-      workId: WorkId.trusted('local-work'),
-      seasonNumber: 1,
-      episodeNumber: 1,
-    ),
-  );
-  db.library.mediaVariants.upsert(
-    const MediaVariantRecord(
-      id: VariantId.trusted('local-video'),
-      workId: WorkId.trusted('local-work'),
-      episodeId: EpisodeId.trusted('local-ep'),
-      sourceId: SourceId.trusted('local-source'),
-      relativePath: '01.mkv',
-      fileName: '01.mkv',
-      fileSize: 1024,
-    ),
-  );
-}
 
 void _addLegacyAudio(Map<String, Object?> payload) {
   (payload['playbackEntries']! as List<Object?>).add({
@@ -123,12 +66,13 @@ void main() {
   test('旧外观迁移使用所属切片默认值并严格拒绝未知模式和版本', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    _seedV1(db);
+    seedV1(db);
     final service = _service(db);
     final prefs = ScopedPrefsStore(db.userState);
-    Future<Uint8List> archive(Map<String, Object?> values) => _mutate(1, (p) {
-      p['preferences'] = {'updatedAtMs': 1700000000000, 'values': values};
-    });
+    Future<Uint8List> archive(Map<String, Object?> values) =>
+        mutateBackup(1, (p) {
+          p['preferences'] = {'updatedAtMs': 1700000000000, 'values': values};
+        });
     for (final bad in [
       {'konata_v2_theme_mode': 'unknown'},
       {'konata_v2_window_material': 'unknown'},
@@ -165,7 +109,7 @@ void main() {
   test('八项旧网络设置迁移，迁址默认值更新且自定义地址保留', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    _seedV1(db);
+    seedV1(db);
     const network = TypedPrefsSlice<Map<String, Object?>>(
       namespace: 'feature_settings.network',
       schemaVersion: 1,
@@ -176,7 +120,7 @@ void main() {
     );
     final prefs = ScopedPrefsStore(db.userState);
     prefs.write(network, {'futureNetworkFlag': true}, updatedAtMs: 100);
-    final bytes = await _mutate(1, (p) {
+    final bytes = await mutateBackup(1, (p) {
       p['preferences'] = {
         'updatedAtMs': 1700000000000,
         'values': {
@@ -216,7 +160,7 @@ void main() {
   test('旧网络部分恢复保留代理配置并拒绝含凭据或无效地址', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    _seedV1(db);
+    seedV1(db);
     const network = TypedPrefsSlice<Map<String, Object?>>(
       namespace: 'feature_settings.network',
       schemaVersion: 1,
@@ -232,9 +176,10 @@ void main() {
       'tmdbBackupApiBase': 'https://keep.example/3',
     }, updatedAtMs: 100);
     final service = _service(db);
-    Future<Uint8List> archive(Map<String, Object?> values) => _mutate(1, (p) {
-      p['preferences'] = {'updatedAtMs': 1700000000000, 'values': values};
-    });
+    Future<Uint8List> archive(Map<String, Object?> values) =>
+        mutateBackup(1, (p) {
+          p['preferences'] = {'updatedAtMs': 1700000000000, 'values': values};
+        });
     await service.restoreFromArchiveBytes(
       await archive({'konata_v2_fanart_backup_image': 'https://art.example/'}),
     );
@@ -265,7 +210,7 @@ void main() {
   test('旧播放 JSON 拆分三个自治偏好且不授予上传、外设或歌词权限', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    _seedV1(db);
+    seedV1(db);
     final prefs = ScopedPrefsStore(db.userState);
     const video = TypedPrefsSlice<Map<String, Object?>>(
       namespace: 'playback_video',
@@ -345,12 +290,13 @@ void main() {
       'subOverrideMode': 'preserveAss',
       'subColorHex': '#FFFFFF',
     };
-    Future<Uint8List> archive(Map<String, Object?> data) => _mutate(1, (p) {
-      p['preferences'] = {
-        'updatedAtMs': 1700000000000,
-        'values': {'konata.playback.preferences.v1': jsonEncode(data)},
-      };
-    });
+    Future<Uint8List> archive(Map<String, Object?> data) =>
+        mutateBackup(1, (p) {
+          p['preferences'] = {
+            'updatedAtMs': 1700000000000,
+            'values': {'konata.playback.preferences.v1': jsonEncode(data)},
+          };
+        });
     final service = _service(db);
     final bytes = await archive(payload);
     final before = prefs.read(video);
@@ -410,7 +356,7 @@ void main() {
       throwsFormatException,
     );
     expect(prefs.read(video), v);
-    final malformed = await _mutate(1, (p) {
+    final malformed = await mutateBackup(1, (p) {
       p['preferences'] = {
         'updatedAtMs': 1700000000000,
         'values': {'konata.playback.preferences.v1': '{"broken":'},
@@ -438,15 +384,16 @@ void main() {
   test('旧播放权限只校验不落盘，共享字段独立转换且非法值整体拒绝', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    _seedV1(db);
+    seedV1(db);
     final prefs = ScopedPrefsStore(db.userState);
     final service = _service(db);
-    Future<Uint8List> archive(Map<String, Object?> fields) => _mutate(1, (p) {
-      p['preferences'] = {
-        'updatedAtMs': 1700000000000,
-        'values': {'konata.playback.preferences.v1': jsonEncode(fields)},
-      };
-    });
+    Future<Uint8List> archive(Map<String, Object?> fields) =>
+        mutateBackup(1, (p) {
+          p['preferences'] = {
+            'updatedAtMs': 1700000000000,
+            'values': {'konata.playback.preferences.v1': jsonEncode(fields)},
+          };
+        });
     final permissions = {
       'bitstreamPassthrough': true,
       'androidBitPerfectUsb': true,
@@ -519,9 +466,11 @@ void main() {
         'password': 'fixture-secret',
       });
       final service = _service(db);
-      final bytes = await _fixture(2);
+      final bytes = await backupFixture(2);
       for (final ext in ['json', 'konata']) {
-        final preview = await service.previewRestore(await _fixture(2, ext));
+        final preview = await service.previewRestore(
+          await backupFixture(2, ext),
+        );
         expect(preview.legacyFormatVersion, 2);
         expect(preview.archiveSliceIds.toSet(), {
           PrefsSyncSlice.id,
@@ -626,7 +575,7 @@ void main() {
         'ambientBackdropEnabled': true,
       });
       expect(prefs.read(_local)['baseUrl'], 'https://device-only.invalid');
-      await _service(reopened).restoreFromArchiveBytes(await _fixture(2));
+      await _service(reopened).restoreFromArchiveBytes(await backupFixture(2));
       expect(reopened.library.works.listVisible(), hasLength(1));
       expect(
         reopened.userState.playbackRecords.listAllWithTombstones(),
@@ -694,7 +643,7 @@ void main() {
       ),
     );
     final service = _service(db);
-    final bytes = await _fixture(2);
+    final bytes = await backupFixture(2);
     final preview = await service.previewRestore(bytes);
     expect(preview.totalInserts, 12);
     expect(db.library.works.listVisible(), hasLength(1));
@@ -736,7 +685,7 @@ void main() {
       ),
     );
     final service = _service(db);
-    final bytes = await _fixture(2);
+    final bytes = await backupFixture(2);
     expect((await service.previewRestore(bytes)).totalInserts, 11);
     await service.restoreFromArchiveBytes(bytes);
     expect(db.library.mediaSources.findById(source)?.label, '本机连接名称');
@@ -774,8 +723,8 @@ void main() {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
     final service = _service(db);
-    final original = await _fixture(2);
-    final rekeyed = await _mutate(2, (p) {
+    final original = await backupFixture(2);
+    final rekeyed = await mutateBackup(2, (p) {
       final catalog = p['libraryCatalog']! as Map<String, Object?>;
       for (final key in [
         'mediaSources',
@@ -886,7 +835,7 @@ void main() {
       ),
     );
     final service = _service(db);
-    final bytes = await _fixture(2);
+    final bytes = await backupFixture(2);
     await expectLater(
       service.previewRestore(bytes),
       throwsA(
@@ -906,7 +855,7 @@ void main() {
   });
 
   test('v2 同源文件路径碰撞或已编辑目录实体不会被重复恢复覆盖', () async {
-    final bytes = await _fixture(2);
+    final bytes = await backupFixture(2);
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
     final service = _service(db);
@@ -974,12 +923,12 @@ void main() {
   });
 
   test('v2 非空目标存在作品身份或媒体源地址冲突时整份拒绝', () async {
-    final bytes = await _fixture(2);
+    final bytes = await backupFixture(2);
     for (final kind in ['work', 'source', 'id']) {
       final db = KonataDatabaseBundle.openInMemory();
       addTearDown(db.close);
       if (kind == 'work') {
-        _seedV1(db);
+        seedV1(db);
       } else {
         db.library.mediaSources.upsert(
           MediaSourceRecord(
@@ -1010,10 +959,10 @@ void main() {
   test('v1 通过唯一逻辑身份恢复至不同物理ID，重复合并不增加记录', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    _seedV1(db);
+    seedV1(db);
     final service = _service(db);
     for (final ext in ['json', 'konata']) {
-      final bytes = await _fixture(1, ext);
+      final bytes = await backupFixture(1, ext);
       expect((await service.previewRestore(bytes)).legacyFormatVersion, 1);
       await service.restoreFromArchiveBytes(bytes);
     }
@@ -1034,7 +983,7 @@ void main() {
       final db = await KonataDatabaseBundle.openFromStorageRoot(storage);
       try {
         if (version == 1) {
-          _seedV1(db);
+          seedV1(db);
           db.library.mediaVariants.upsert(
             const MediaVariantRecord(
               id: VariantId.trusted('local-cd'),
@@ -1048,7 +997,7 @@ void main() {
           );
         }
         final service = _service(db);
-        final bytes = await _mutate(version, _addLegacyAudio);
+        final bytes = await mutateBackup(version, _addLegacyAudio);
         expect(
           (await service.previewRestore(bytes)).legacyFormatVersion,
           version,
@@ -1084,7 +1033,7 @@ void main() {
   test('旧 CUE 曲名与轨号唯一核验后恢复母轨断点，拒绝未索引和歧义清单', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    _seedV1(db);
+    seedV1(db);
     const work = WorkId.trusted('local-work');
     const source = SourceId.trusted('local-source');
     db.library.mediaVariants.upsert(
@@ -1109,7 +1058,7 @@ void main() {
         assetKind: AssetKind.cdAlbum,
       ),
     );
-    final bytes = await _mutate(1, (payload) {
+    final bytes = await mutateBackup(1, (payload) {
       _addLegacyAudio(payload);
       final audio =
           (payload['playbackEntries'] as List).last as Map<String, Object?>;
@@ -1179,7 +1128,7 @@ void main() {
     ]) {
       final db = KonataDatabaseBundle.openInMemory();
       try {
-        final bytes = await _mutate(2, (payload) {
+        final bytes = await mutateBackup(2, (payload) {
           _addLegacyAudio(payload);
           final catalog = payload['libraryCatalog']! as Map<String, Object?>;
           final variants = (catalog['variants']! as List<Object?>)
@@ -1221,7 +1170,7 @@ void main() {
     ]) {
       final db = KonataDatabaseBundle.openInMemory();
       try {
-        final bytes = await _mutate(2, (payload) {
+        final bytes = await mutateBackup(2, (payload) {
           if (includeAudio) _addLegacyAudio(payload);
           (payload['tombstones']! as List<Object?>).add({
             'entityKey': 'playback::tmdb:tv:100565:s1::audio::01',
@@ -1262,19 +1211,19 @@ void main() {
     addTearDown(db.close);
     final service = _service(db);
     final cases = <Uint8List>[
-      await _mutate(
+      await mutateBackup(
         2,
         (p) => (p['playbackEntries']! as List).clear(),
         rehash: false,
       ),
-      await _mutate(
+      await mutateBackup(
         2,
         (p) =>
             ((p['preferences']! as Map<String, Object?>)['values']!
                     as Map<String, Object?>)['unknown_pref'] =
                 true,
       ),
-      await _mutate(
+      await mutateBackup(
         2,
         (p) => (p['tombstones']! as List).add({
           'entityKey': 'test',
@@ -1283,14 +1232,14 @@ void main() {
           'deviceId': 'old',
         }),
       ),
-      await _mutate(
+      await mutateBackup(
         2,
         (p) =>
             ((p['playbackEntries']! as List).first
                     as Map<String, Object?>)['isAudio'] =
                 true,
       ),
-      await _mutate(
+      await mutateBackup(
         2,
         (p) =>
             (((p['libraryCatalog']! as Map<String, Object?>)['variants']!
@@ -1299,7 +1248,7 @@ void main() {
                     as Map<String, Object?>)['relativePath'] =
                 '../outside.mkv',
       ),
-      await _mutate(
+      await mutateBackup(
         2,
         (p) =>
             (((p['libraryCatalog']! as Map<String, Object?>)['works']! as List)
@@ -1307,7 +1256,7 @@ void main() {
                     as Map<String, Object?>)['futureField'] =
                 'unsupported',
       ),
-      await _mutate(
+      await mutateBackup(
         2,
         (p) =>
             (((p['libraryCatalog']! as Map<String, Object?>)['works']! as List)
@@ -1315,7 +1264,7 @@ void main() {
                     as Map<String, Object?>)['isHidden'] =
                 true,
       ),
-      await _mutate(
+      await mutateBackup(
         2,
         (p) =>
             (((p['libraryCatalog']! as Map<String, Object?>)['works']! as List)
@@ -1340,12 +1289,12 @@ void main() {
     for (final seedHistory in [false, true]) {
       final db = KonataDatabaseBundle.openInMemory();
       try {
-        _seedV1(db);
+        seedV1(db);
         final service = _service(db);
-        final active = await _fixture(1);
+        final active = await backupFixture(1);
         if (seedHistory) await service.restoreFromArchiveBytes(active);
         const deletedAt = 1700000000001;
-        final tombstone = await _mutate(1, (p) {
+        final tombstone = await mutateBackup(1, (p) {
           (p['playbackEntries']! as List).clear();
           (p['tombstones']! as List).add({
             'entityKey': 'playback::tmdb:tv:100565:s1::s1::e1',
@@ -1371,7 +1320,7 @@ void main() {
               .deletedAtMs,
           deletedAt,
         );
-        final newer = await _mutate(1, (p) {
+        final newer = await mutateBackup(1, (p) {
           final row =
               (p['playbackEntries']! as List).first as Map<String, Object?>;
           row['updatedAtMs'] = deletedAt + 1;
@@ -1400,7 +1349,7 @@ void main() {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
     final service = _service(db);
-    final unsupported = await _mutate(2, (p) {
+    final unsupported = await mutateBackup(2, (p) {
       (p['tombstones']! as List).add({
         'entityKey': 'series::old-series',
         'entityType': 'series',
@@ -1412,7 +1361,7 @@ void main() {
       service.restoreFromArchiveBytes(unsupported),
       throwsFormatException,
     );
-    final bytes = await _mutate(2, (p) {
+    final bytes = await mutateBackup(2, (p) {
       (p['tombstones']! as List).add({
         'entityKey': 'playback::tmdb:tv:100565:s1::s1::e1',
         'entityType': 'playback',
@@ -1431,7 +1380,7 @@ void main() {
     for (final key in ['work_id::old-work', 'work_catalog::bgm:293049']) {
       final db = KonataDatabaseBundle.openInMemory();
       try {
-        final bytes = await _mutate(2, (p) {
+        final bytes = await mutateBackup(2, (p) {
           (p['tombstones']! as List).add({
             'entityKey': key,
             'entityType': 'work_catalog',
@@ -1475,7 +1424,7 @@ void main() {
 
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    final older = await _mutate(2, (p) {
+    final older = await mutateBackup(2, (p) {
       (p['tombstones']! as List).add({
         'entityKey': 'work_catalog::tmdb:tv:100565:s1',
         'entityType': 'work_catalog',
@@ -1491,7 +1440,7 @@ void main() {
   test('v2 缺少对应实体的作品墓碑拒绝，目标库保持空库', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    final bytes = await _mutate(2, (p) {
+    final bytes = await mutateBackup(2, (p) {
       (p['tombstones']! as List).add({
         'entityKey': 'work_id::absent-work',
         'entityType': 'work_catalog',
@@ -1511,7 +1460,7 @@ void main() {
     for (final newer in [true, false]) {
       final db = KonataDatabaseBundle.openInMemory();
       try {
-        final bytes = await _mutate(2, (p) {
+        final bytes = await mutateBackup(2, (p) {
           final row = (p['workOverrides']! as List).single as Map;
           row['title'] = '已过期的整理状态';
           (p['tombstones']! as List).add({
@@ -1542,8 +1491,8 @@ void main() {
   test('v1 作品墓碑缺少完整目录时拒绝', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    _seedV1(db);
-    final bytes = await _mutate(1, (p) {
+    seedV1(db);
+    final bytes = await mutateBackup(1, (p) {
       (p['tombstones']! as List).add({
         'entityKey': 'work_id::local-work',
         'entityType': 'work_catalog',
@@ -1561,13 +1510,13 @@ void main() {
   test('v1 未匹配与歧义物理版本拒绝，现有库保持不变', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    final bytes = await _fixture(1);
+    final bytes = await backupFixture(1);
     final service = _service(db);
     await expectLater(
       service.restoreFromArchiveBytes(bytes),
       throwsFormatException,
     );
-    _seedV1(db);
+    seedV1(db);
     db.library.mediaVariants.upsert(
       const MediaVariantRecord(
         id: VariantId.trusted('second-video'),

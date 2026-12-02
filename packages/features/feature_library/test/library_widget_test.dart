@@ -13,6 +13,8 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 
+import 'support/test_storage_root.dart';
+
 final Uint8List _samplePng = Uint8List.fromList(<int>[
   0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, //
   0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, //
@@ -24,37 +26,6 @@ final Uint8List _samplePng = Uint8List.fromList(<int>[
   0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, //
   0x42, 0x60, 0x82,
 ]);
-
-class _TestStorageRoot implements StorageRootPort {
-  _TestStorageRoot(this.rootPath);
-
-  final String rootPath;
-
-  @override
-  Future<String> ensureDatabaseDirPath() async => '$rootPath/userdata/db';
-
-  @override
-  Future<String> ensureLogsDirPath() async => '$rootPath/userdata/logs';
-
-  @override
-  Future<String> ensureTempDirPath() async => '$rootPath/cache/tmp';
-
-  @override
-  Future<String> ensureUserdataDirPath() async => '$rootPath/userdata';
-
-  @override
-  Future<String> resolveAppRootPath() async => rootPath;
-
-  @override
-  Future<String> resolveCacheRootPath() async => '$rootPath/cache';
-
-  @override
-  Future<String> resolveDatabaseFilePath(String dbFileName) async =>
-      '$rootPath/userdata/db/$dbFileName';
-
-  @override
-  Future<String> resolvePhotosDirPath() async => '$rootPath/photos';
-}
 
 class _FakeNavigator implements AppNavigator {
   final List<WorkId> openedWorkDetails = <WorkId>[];
@@ -331,7 +302,7 @@ void main() {
       addTearDown(eventBus.dispose);
       final root = Directory.systemTemp.createTempSync('konata_library_read_');
       addTearDown(() => root.deleteSync(recursive: true));
-      final storage = _TestStorageRoot(root.path);
+      final storage = TestStorageRoot(root.path);
       final photos = PhotosStorage(storageRoot: storage);
       container = ProviderContainer(
         overrides: [
@@ -649,7 +620,7 @@ void main() {
     addTearDown(db.close);
     final bus = InMemoryDomainEventBus();
     addTearDown(bus.dispose);
-    final root = _TestStorageRoot(temp.path);
+    final root = TestStorageRoot(temp.path);
     final photos = PhotosStorage(storageRoot: root);
     final disk = ArtworkDiskCache(photosStorage: photos);
     final cache = _CountingArtworkCache(disk);
@@ -865,7 +836,7 @@ void main() {
     final eventBus = InMemoryDomainEventBus();
     addTearDown(eventBus.dispose);
     final navigator = _FakeNavigator();
-    final storageRoot = _TestStorageRoot(tempRoot.path);
+    final storageRoot = TestStorageRoot(tempRoot.path);
     final prefs = ScopedPrefsStore(db.userState);
     final photos = PhotosStorage(storageRoot: storageRoot);
     final artworkCache = ArtworkDiskCache(photosStorage: photos);
@@ -1043,7 +1014,7 @@ void main() {
     final eventBus = InMemoryDomainEventBus();
     addTearDown(eventBus.dispose);
     final navigator = _FakeNavigator();
-    final storageRoot = _TestStorageRoot(tempRoot.path);
+    final storageRoot = TestStorageRoot(tempRoot.path);
     final prefs = ScopedPrefsStore(db.userState);
     final photos = PhotosStorage(storageRoot: storageRoot);
 
@@ -1250,7 +1221,7 @@ void main() {
     final eventBus = InMemoryDomainEventBus();
     addTearDown(eventBus.dispose);
     final navigator = _FakeNavigator();
-    final storageRoot = _TestStorageRoot(tempRoot.path);
+    final storageRoot = TestStorageRoot(tempRoot.path);
     final prefs = ScopedPrefsStore(db.userState);
     final photos = PhotosStorage(storageRoot: storageRoot);
     final artworkCache = ArtworkDiskCache(photosStorage: photos);

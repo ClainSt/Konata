@@ -8,15 +8,9 @@ import 'package:konata_contracts/konata_contracts.dart'
         WorkId;
 import 'package:test/test.dart';
 
-const _mb = 1024 * 1024;
+import '../support/test_helpers.dart';
 
-ScannedFileInput _video(String path, {int size = 900 * _mb}) =>
-    ScannedFileInput(
-      relativePath: path,
-      fileName: path.split('/').last,
-      fileSize: size,
-      assetKind: AssetKind.video,
-    );
+const _mb = 1024 * 1024;
 
 ({int? start, int? end}) _parse(String name, [String dir = '']) {
   final span = CloudMediaFileClassifier.episodeSpanFromNameInDirectory(
@@ -108,8 +102,8 @@ void main() {
           sourceId: 's',
           files: [
             for (var i = 1; i <= 3; i++)
-              _video('Title/[G] Title - 0$i [1080p].mkv'),
-            _video('Title/$name', size: 80 * _mb),
+              videoInput('Title/[G] Title - 0$i [1080p].mkv'),
+            videoInput('Title/$name', size: 80 * _mb),
           ],
         );
         final g = groups.single;
@@ -156,7 +150,7 @@ void main() {
         final files = spec.$1;
         final groups = groupAndSplitFiles(
           sourceId: 's',
-          files: [for (final f in files) _video('$dir/$f')],
+          files: [for (final f in files) videoInput('$dir/$f')],
         );
         expect(groups, hasLength(1), reason: dir);
         final g = groups.single;
@@ -179,7 +173,7 @@ void main() {
           '$dir/[VCB-Studio] Tamayura [03][Ma10p_1080p][x265_flac_aac].mkv';
       final groups = groupAndSplitFiles(
         sourceId: 's',
-        files: [_video(range), _video(single), _video(third)],
+        files: [videoInput(range), videoInput(single), videoInput(third)],
       );
       final g = groups.single;
       final inventory = g.inventory!;

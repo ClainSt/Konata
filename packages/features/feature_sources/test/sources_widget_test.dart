@@ -17,6 +17,8 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 
+import 'support/test_storage_root.dart';
+
 class _FakeCloudSignIn implements CloudAccountSignInPort {
   _FakeCloudSignIn(this.onFinish);
   final void Function() onFinish;
@@ -42,37 +44,6 @@ class _FakeCloudSignIn implements CloudAccountSignInPort {
   void cancel() {
     cancelled = true;
   }
-}
-
-class _TestStorageRoot implements StorageRootPort {
-  _TestStorageRoot(this.rootPath);
-
-  final String rootPath;
-
-  @override
-  Future<String> ensureDatabaseDirPath() async => '$rootPath/userdata/db';
-
-  @override
-  Future<String> ensureLogsDirPath() async => '$rootPath/userdata/logs';
-
-  @override
-  Future<String> ensureTempDirPath() async => '$rootPath/cache/tmp';
-
-  @override
-  Future<String> ensureUserdataDirPath() async => '$rootPath/userdata';
-
-  @override
-  Future<String> resolveAppRootPath() async => rootPath;
-
-  @override
-  Future<String> resolveCacheRootPath() async => '$rootPath/cache';
-
-  @override
-  Future<String> resolveDatabaseFilePath(String dbFileName) async =>
-      '$rootPath/userdata/db/$dbFileName';
-
-  @override
-  Future<String> resolvePhotosDirPath() async => '$rootPath/photos';
 }
 
 class _FakeNavigator implements AppNavigator {
@@ -530,7 +501,7 @@ void main() {
       addTearDown(db.close);
       final bus = InMemoryDomainEventBus();
       addTearDown(bus.dispose);
-      final storageRoot = _TestStorageRoot(dir.path);
+      final storageRoot = TestStorageRoot(dir.path);
       final prefs = ScopedPrefsStore(db.userState);
       final http = _FakeHttpClient();
       final gateway = _FakeGatewayFactory();
@@ -683,7 +654,7 @@ void main() {
     addTearDown(db.close);
     final bus = InMemoryDomainEventBus();
     addTearDown(bus.dispose);
-    final storageRoot = _TestStorageRoot(dir.path);
+    final storageRoot = TestStorageRoot(dir.path);
     const source = MediaSource(
       id: 'src_password_fixture',
       kind: MediaSourceKind.webdav,
@@ -828,7 +799,7 @@ void main() {
     addTearDown(eventBus.dispose);
     final navigator = _FakeNavigator();
     final picker = _FakeFilePicker('D:/NewAnime');
-    final storageRoot = _TestStorageRoot(tempRoot.path);
+    final storageRoot = TestStorageRoot(tempRoot.path);
     final prefs = ScopedPrefsStore(db.userState);
     final photos = PhotosStorage(storageRoot: storageRoot);
 
@@ -1100,7 +1071,7 @@ void main() {
     final eventBus = InMemoryDomainEventBus();
     addTearDown(eventBus.dispose);
     final navigator = _FakeNavigator();
-    final storageRoot = _TestStorageRoot(tempRoot.path);
+    final storageRoot = TestStorageRoot(tempRoot.path);
     final prefs = ScopedPrefsStore(db.userState);
     final photos = PhotosStorage(storageRoot: storageRoot);
 

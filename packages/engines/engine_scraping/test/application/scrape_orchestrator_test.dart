@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:engine_scraping/engine_scraping.dart';
@@ -8,14 +7,6 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../support/test_helpers.dart';
-
-http.Response _jsonResponse(Object data, [int statusCode = 200]) {
-  return http.Response.bytes(
-    utf8.encode(jsonEncode(data)),
-    statusCode,
-    headers: const {'content-type': 'application/json; charset=utf-8'},
-  );
-}
 
 void main() {
   group('ScrapeOrchestrator 端到端四段漏斗测试', () {
@@ -73,7 +64,7 @@ void main() {
         final query = request.url.queryParameters['query'] ?? '';
         if (path.endsWith('/search/tv')) {
           if (query.toLowerCase().contains('frieren')) {
-            return _jsonResponse({
+            return jsonResponse({
               'results': [
                 {
                   'id': 209867,
@@ -84,7 +75,7 @@ void main() {
               ],
             });
           }
-          return _jsonResponse({
+          return jsonResponse({
             'results': [
               {
                 'id': 5001,
@@ -100,10 +91,10 @@ void main() {
           });
         }
         if (path.endsWith('/search/movie')) {
-          return _jsonResponse({'results': <Map<String, Object?>>[]});
+          return jsonResponse({'results': <Map<String, Object?>>[]});
         }
         if (path.endsWith('/tv/209867')) {
-          return _jsonResponse({
+          return jsonResponse({
             'id': 209867,
             'name': '葬送的芙莉莲',
             'original_name': '葬送のフリーレン',
@@ -124,20 +115,20 @@ void main() {
           });
         }
         if (path.endsWith('/tv/209867/season/1')) {
-          return _jsonResponse({
+          return jsonResponse({
             'episodes': [
               {'episode_number': 1, 'name': '冒险的终点'},
             ],
           });
         }
         if (path.endsWith('/tv/5001')) {
-          return _jsonResponse({'id': 5001, 'name': 'Ambiguous Show Alpha'});
+          return jsonResponse({'id': 5001, 'name': 'Ambiguous Show Alpha'});
         }
         if (path.endsWith('/tv/5002')) {
-          return _jsonResponse({'id': 5002, 'name': 'Ambiguous Show Beta'});
+          return jsonResponse({'id': 5002, 'name': 'Ambiguous Show Beta'});
         }
         if (path.endsWith('/tv/5001/season/1')) {
-          return _jsonResponse({
+          return jsonResponse({
             'episodes': [
               {'episode_number': 1, 'name': '手动确认第一话'},
             ],
@@ -267,7 +258,7 @@ void main() {
             .toLowerCase();
         if (path.endsWith('/search/tv')) {
           if (query.contains('frieren')) {
-            return _jsonResponse({
+            return jsonResponse({
               'results': [
                 {
                   'id': 209867,
@@ -277,7 +268,7 @@ void main() {
               ],
             });
           }
-          return _jsonResponse({
+          return jsonResponse({
             'results': [
               {
                 'id': 300001,
@@ -288,10 +279,10 @@ void main() {
           });
         }
         if (path.endsWith('/search/movie')) {
-          return _jsonResponse({'results': <Map<String, Object?>>[]});
+          return jsonResponse({'results': <Map<String, Object?>>[]});
         }
         if (path.endsWith('/tv/209867')) {
-          return _jsonResponse({
+          return jsonResponse({
             'id': 209867,
             'name': '葬送的芙莉莲',
             'original_name': '葬送のフリーレン',
@@ -307,14 +298,14 @@ void main() {
           });
         }
         if (path.endsWith('/tv/209867/season/1')) {
-          return _jsonResponse({
+          return jsonResponse({
             'episodes': [
               {'episode_number': 1, 'name': '第一话'},
             ],
           });
         }
         if (path.endsWith('/tv/300001')) {
-          return _jsonResponse({
+          return jsonResponse({
             'id': 300001,
             'name': 'OtherAnime',
             'first_air_date': '2022-04-01',
@@ -324,7 +315,7 @@ void main() {
           });
         }
         if (path.endsWith('/tv/300001/season/1')) {
-          return _jsonResponse({
+          return jsonResponse({
             'episodes': [
               {'episode_number': 1, 'name': 'EP 1'},
             ],

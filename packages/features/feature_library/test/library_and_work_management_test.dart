@@ -8,36 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
-class _TestStorageRoot implements StorageRootPort {
-  _TestStorageRoot(this.rootPath);
-
-  final String rootPath;
-
-  @override
-  Future<String> ensureDatabaseDirPath() async => '$rootPath/userdata/db';
-
-  @override
-  Future<String> ensureLogsDirPath() async => '$rootPath/userdata/logs';
-
-  @override
-  Future<String> ensureTempDirPath() async => '$rootPath/cache/tmp';
-
-  @override
-  Future<String> ensureUserdataDirPath() async => '$rootPath/userdata';
-
-  @override
-  Future<String> resolveAppRootPath() async => rootPath;
-
-  @override
-  Future<String> resolveCacheRootPath() async => '$rootPath/cache';
-
-  @override
-  Future<String> resolveDatabaseFilePath(String dbFileName) async =>
-      '$rootPath/userdata/db/$dbFileName';
-
-  @override
-  Future<String> resolvePhotosDirPath() async => '$rootPath/photos';
-}
+import 'support/test_storage_root.dart';
 
 class _FakeHttpClient implements KonataHttpClientPort {
   KonataNetworkConfig _config = const KonataNetworkConfig();
@@ -129,7 +100,7 @@ void main() {
     db = KonataDatabaseBundle.openInMemory();
     prefs = ScopedPrefsStore(db.userState);
     eventBus = InMemoryDomainEventBus();
-    storageRoot = _TestStorageRoot(tempRoot.path);
+    storageRoot = TestStorageRoot(tempRoot.path);
     photos = PhotosStorage(storageRoot: storageRoot);
   });
 
@@ -1090,7 +1061,7 @@ void main() {
 
     final mgmt = WorkManagementController(
       databases: db,
-      storageRoot: _TestStorageRoot(tempRoot.path),
+      storageRoot: TestStorageRoot(tempRoot.path),
       scopedPrefs: prefs,
       eventBus: eventBus,
       httpClient: _FakeHttpClient(),

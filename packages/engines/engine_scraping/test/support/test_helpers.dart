@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:engine_scraping/engine_scraping.dart';
+import 'package:http/http.dart' as http;
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
@@ -18,13 +20,12 @@ final class TestLocalSourceGateway implements MediaSourceGateway {
   @override
   Future<List<RemoteEntry>> listDirectory(String relativePath) async {
     final normalized = _normalizeRel(relativePath);
-    final dirPath = normalized.isEmpty ? rootPath : p.join(rootPath, normalized);
+    final dirPath = normalized.isEmpty
+        ? rootPath
+        : p.join(rootPath, normalized);
     final dir = Directory(dirPath);
     if (!dir.existsSync()) {
-      throw PathNotFoundException(
-        dirPath,
-        const OSError('目录不存在', 2),
-      );
+      throw PathNotFoundException(dirPath, const OSError('目录不存在', 2));
     }
     final entities = dir.listSync(followLinks: false);
     final entries = <RemoteEntry>[];
@@ -64,7 +65,9 @@ final class TestLocalSourceGateway implements MediaSourceGateway {
     int maxBytes = 256 * 1024,
   }) async {
     final normalized = _normalizeRel(relativePath);
-    final filePath = normalized.isEmpty ? rootPath : p.join(rootPath, normalized);
+    final filePath = normalized.isEmpty
+        ? rootPath
+        : p.join(rootPath, normalized);
     final file = File(filePath);
     if (!file.existsSync()) return null;
     final bytes = await file.readAsBytes();
@@ -81,10 +84,7 @@ final class TestLocalSourceGateway implements MediaSourceGateway {
   Future<void> close() async {}
 
   static String _normalizeRel(String raw) {
-    return raw
-        .trim()
-        .replaceAll('\\', '/')
-        .replaceAll(RegExp(r'^/+|/+$'), '');
+    return raw.trim().replaceAll('\\', '/').replaceAll(RegExp(r'^/+|/+$'), '');
   }
 }
 
@@ -128,9 +128,7 @@ final class TestArtworkCacheStore implements ArtworkCacheStore {
       dir.createSync(recursive: true);
     }
     final safe = key.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    File(
-      p.join(dir.path, '$safe.jpg'),
-    ).writeAsBytesSync(bytes, flush: true);
+    File(p.join(dir.path, '$safe.jpg')).writeAsBytesSync(bytes, flush: true);
   }
 
   @override
@@ -156,10 +154,7 @@ openTestScrapeDatabase() {
   addTearDown(() async {
     await bundle.close();
   });
-  return (
-    bundle: bundle,
-    repository: StorageScrapeRepository(bundle),
-  );
+  return (bundle: bundle, repository: StorageScrapeRepository(bundle));
 }
 
 /// 在工作区根目录或包根目录自适应定位跨仓随包资产文件（如 `assets/data/bangumi_tmdb_map.bin`）。
@@ -177,3 +172,21 @@ File resolveRepoAssetFile(String assetRelativePath) {
   }
   return File(p.join('..', '..', 'apps', 'konata', normalized));
 }
+
+/// 构造保留 UTF-8 编码及状态码的 HTTP 响应。
+http.Response jsonResponse(Object data, [int statusCode = 200]) {
+  return http.Response.bytes(
+    utf8.encode(jsonEncode(data)),
+    statusCode,
+    headers: const {'content-type': 'application/json; charset=utf-8'},
+  );
+}
+
+/// 构造固定大小或显式大小的扫描视频输入。
+ScannedFileInput videoInput(String path, {int size = 900 * 1024 * 1024}) =>
+    ScannedFileInput(
+      relativePath: path,
+      fileName: path.split('/').last,
+      fileSize: size,
+      assetKind: AssetKind.video,
+    );

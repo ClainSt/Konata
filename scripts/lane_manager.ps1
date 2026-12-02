@@ -40,28 +40,6 @@ function Resolve-PowerShellHost {
     throw '需要 PowerShell 7 执行验证门禁'
 }
 
-# 确保当前进程 PATH 包含同源 Flutter 工具链。
-function Ensure-FlutterToolchainInPath([string]$RepoRoot) {
-    if (Get-Command 'flutter' -ErrorAction SilentlyContinue) { return }
-    $localProps = Join-Path $RepoRoot 'apps/konata/android/local.properties'
-    if (Test-Path -LiteralPath $localProps) {
-        $sdkLine = @([System.IO.File]::ReadAllLines($localProps) | Where-Object { $_.StartsWith('flutter.sdk=') }) | Select-Object -First 1
-        if ($sdkLine) {
-            $sdkDir = $sdkLine.Substring(12).Replace('\\', '\').Trim()
-            $flutterBin = Join-Path $sdkDir 'bin'
-            if (Test-Path -LiteralPath (Join-Path $flutterBin 'flutter.bat')) {
-                $env:PATH = "$flutterBin;$env:PATH"
-                return
-            }
-        }
-    }
-    if (Test-Path -LiteralPath 'D:\FlutterSDK\bin\flutter.bat') {
-        $env:PATH = "D:\FlutterSDK\bin;$env:PATH"
-        return
-    }
-    throw '未在环境变量或 `local.properties` 中找到 `flutter` 工具链'
-}
-
 # 共享缓存以当前车道双端清单的哈希为身份；只复制通过清单校验的输入。
 function Set-SharedNativeRoot([string]$TargetWorktreeRoot) {
     $target = Join-Path $TargetWorktreeRoot 'native/konata-native'
@@ -243,10 +221,11 @@ function Invoke-LaneNew {
     Write-LaneWhitelist -LanePath $lanePath -LaneName $Name -BranchName $branchName -BaseRef $Base -AllowedPrefixes $allowedPrefixes
     Copy-UntrackedPrerequisites -TargetWorktreeRoot $lanePath
 
-    Ensure-FlutterToolchainInPath -RepoRoot $mainRepoRoot
+    . (Join-Path $PSScriptRoot 'toolchain.ps1')
+    $toolchain = Initialize-KonataToolchain -RepoRoot $lanePath -Flutter
     Push-Location $lanePath
     try {
-        & flutter pub get
+        & $toolchain.Flutter pub get
         if ($LASTEXITCODE -ne 0) {
             throw "车道依赖解析失败：$lanePath"
         }
@@ -429,7 +408,6 @@ function Invoke-LaneCleanup {
 
 # 经跨进程独占文件锁串行执行真机门禁，防止多车道并发争抢设备。
 function Invoke-LockedVerify {
-    Ensure-FlutterToolchainInPath -RepoRoot $mainRepoRoot
     $psHost = Resolve-PowerShellHost
     $verifyScript = Join-Path $currentWorktreeRoot 'scripts/verify_gate.ps1'
     if (-not (Test-Path -LiteralPath $verifyScript)) {

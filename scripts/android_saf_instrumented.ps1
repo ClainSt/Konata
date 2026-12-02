@@ -24,14 +24,9 @@ $package = "com.anime.konata.$lane.validation"
 $run = $folder.Substring($prefix.Length)
 $runnerPackage = "$package.test"
 $serial = $env:KONATA_ANDROID_AUDIT_DEVICE
-$sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { 'D:/AndroidSDK' }
-$adb = Join-Path $sdk 'platform-tools/adb.exe'
-$tools = Get-ChildItem (Join-Path $sdk 'build-tools') -Directory |
-    Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
-    Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
-if (!$tools) { throw '缺少 Android 构建工具' }
-if (!$env:JAVA_HOME -and (Test-Path 'D:/JDK/bin/java.exe')) { $env:JAVA_HOME = 'D:/JDK' }
-if ($env:JAVA_HOME) { $env:Path = (Join-Path $env:JAVA_HOME 'bin') + ';' + $env:Path }
+. (Join-Path $PSScriptRoot 'toolchain.ps1')
+$toolchain = Initialize-KonataToolchain -RepoRoot $root -Flutter -Android -Java -BuildTools
+$adb = $toolchain.Adb
 
 function Invoke-Device([string[]]$Arguments) {
     $result = & $adb -s $serial @Arguments
@@ -140,7 +135,7 @@ $target = if ($DetailEntry) { 'integration_test/android_detail_runtime_test.dart
 $defines = @("KONATA_LANE=$lane", $(if ($DetailEntry) { "KONATA_DETAIL_ENTRY_RUN=$run" } elseif ($SettingsIme) { "KONATA_SETTINGS_IME_RUN=$run" } else { "KONATA_SAF_FIXTURE=$folder" }))
 if (!$prepared -or $PrepareOnly) { Push-Location $app
 try {
-    & flutter build apk --debug --target-platform android-arm64 -t $target "--dart-define=$($defines[0])" "--dart-define=$($defines[1])" *> "$output/app-build.log"
+    & $toolchain.Flutter build apk --debug --target-platform android-arm64 -t $target "--dart-define=$($defines[0])" "--dart-define=$($defines[1])" *> "$output/app-build.log"
     if ($LASTEXITCODE) { throw "隔离包构建失败，见 $output/app-build.log" }
     $absoluteTarget = (Resolve-Path $target).Path
     $encoded = ($defines | ForEach-Object { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_)) }) -join ','
@@ -153,9 +148,9 @@ $appApk = Join-Path $app 'build/app/outputs/flutter-apk/app-debug.apk'
 $runnerApk = Join-Path $app 'build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk'
 $proof = foreach ($pair in @(@($package,$appApk),@($runnerPackage,$runnerApk))) {
     $id,$apk = $pair
-    $badging = & (Join-Path $tools.FullName 'aapt.exe') dump badging $apk
+    $badging = & $toolchain.Aapt dump badging $apk
     if ($LASTEXITCODE -or !($badging -match ("^package: name='" + [regex]::Escape($id) + "'"))) { throw "隔离包标识不符：$id" }
-    $cert = & (Join-Path $tools.FullName 'apksigner.bat') verify --print-certs $apk
+    $cert = & $toolchain.ApkSigner verify --print-certs $apk
     $signer = @($cert | Select-String '^Signer #1 certificate SHA-256 digest: ([a-fA-F0-9]{64})$')
     if ($LASTEXITCODE -or $signer.Count -ne 1) { throw "签名核验失败：$id" }
     [pscustomobject]@{package=$id; sha256=(Get-FileHash $apk).Hash; signer=$signer[0].Matches[0].Groups[1].Value}
@@ -168,7 +163,7 @@ if ($prepared -and !$PrepareOnly) {
         if ($verified.Count -ne 1) { throw '已准备证据与当前安装包不一致' }
     }
 }
-$manifest = & (Join-Path $tools.FullName 'aapt.exe') dump xmltree $runnerApk AndroidManifest.xml
+$manifest = & $toolchain.Aapt dump xmltree $runnerApk AndroidManifest.xml
 if ($LASTEXITCODE -or !($manifest -match ('android:targetPackage\([^)]*\)="' + [regex]::Escape($package) + '"')) -or !($manifest -match '"androidx.test.runner.AndroidJUnitRunner"')) { throw '测试运行器目标不匹配' }
 $proof | ConvertTo-Json | Set-Content -LiteralPath "$output/packages.json" -Encoding utf8NoBOM
 Write-Output "隔离包核验完成：$output"

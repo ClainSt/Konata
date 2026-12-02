@@ -376,6 +376,134 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
   });
 
   if (Platform.isWindows) {
+    group('本机工具链统一解析', () {
+      final source = Directory.current;
+
+      Future<ProcessResult> probe(String body) {
+        write(
+          'toolchain.ps1',
+          File('${source.path}/scripts/toolchain.ps1').readAsStringSync(),
+        );
+        for (final path in [
+          'flutter sdk/bin/flutter.bat',
+          'flutter sdk/bin/dart.bat',
+          'android sdk/platform-tools/adb.exe',
+          'android sdk/build-tools/35.0.0/aapt.exe',
+          'android sdk/build-tools/35.0.0/apksigner.bat',
+          'android sdk/build-tools/36.0.0/aapt.exe',
+          'jdk/bin/java.exe',
+          'jdk/bin/javac.exe',
+          'jdk/bin/keytool.exe',
+        ]) {
+          write(path, '隔离工具夹具，不执行');
+        }
+        write(
+          'repo/apps/konata/android/local.properties',
+          'flutter.sdk=${root.path.replaceAll(r'\', r'\\')}/flutter sdk\n'
+              'sdk.dir=${root.path.replaceAll(r'\', r'\\')}/android sdk\n',
+        );
+        write(
+          'probe.ps1',
+          r'''
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'toolchain.ps1')
+$repo = Join-Path $PSScriptRoot 'repo'
+$props = Join-Path $repo 'apps/konata/android/local.properties'
+$env:JAVA_HOME = Join-Path $PSScriptRoot 'jdk'
+$env:FLUTTER_ROOT = Join-Path $PSScriptRoot 'missing-flutter'
+$env:ANDROID_HOME = Join-Path $PSScriptRoot 'missing-android'
+$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+''' +
+              body,
+        );
+        return Process.run('pwsh', [
+          '-NoProfile',
+          '-NonInteractive',
+          '-File',
+          'probe.ps1',
+        ], workingDirectory: root.path);
+      }
+
+      test('本地配置优先且仅选择完整同源工具', () async {
+        final result = await probe(r'''
+$t = Initialize-KonataToolchain -RepoRoot $repo -Flutter -Android -Java -BuildTools
+if ($t.Flutter -ne (Join-Path $PSScriptRoot 'flutter sdk/bin/flutter.bat') -or
+    $t.Dart -ne (Join-Path $PSScriptRoot 'flutter sdk/bin/dart.bat') -or
+    $t.Adb -ne (Join-Path $PSScriptRoot 'android sdk/platform-tools/adb.exe') -or
+    $t.BuildTools -ne (Join-Path $PSScriptRoot 'android sdk/build-tools/35.0.0') -or
+    $t.Keytool -ne (Join-Path $PSScriptRoot 'jdk/bin/keytool.exe')) { throw '工具选择错误' }
+if ($env:ANDROID_HOME -ne $env:ANDROID_SDK_ROOT -or $env:ANDROID_HOME -ne $t.AndroidSdk) { throw 'Android 环境不一致' }
+$before = $env:PATH
+$null = Initialize-KonataToolchain -RepoRoot $repo -Flutter -Android -Java -BuildTools
+if ($env:PATH -ne $before) { throw '重复初始化改变 PATH' }
+''');
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+      });
+
+      test('显式无效路径拒绝且不留下部分环境', () async {
+        final result = await probe(r'''
+$env:JAVA_HOME = Join-Path $PSScriptRoot 'missing-java'
+$before = @($env:PATH, $env:FLUTTER_ROOT, $env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, $env:JAVA_HOME)
+$failed = $false
+try { $null = Initialize-KonataToolchain -RepoRoot $repo -Flutter -Android -Java -BuildTools }
+catch { $failed = $true }
+if (!$failed) { throw '错误 JDK 未拒绝' }
+$after = @($env:PATH, $env:FLUTTER_ROOT, $env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, $env:JAVA_HOME)
+if (@(Compare-Object $before $after -SyncWindow 0).Count) { throw '失败污染了环境' }
+''');
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+      });
+
+      test('仅 ADB 不解析无关 Flutter 或 JDK', () async {
+        final result = await probe(r'''
+Add-Content -LiteralPath $props 'flutter.sdk='
+$env:JAVA_HOME = Join-Path $PSScriptRoot 'missing-java'
+$t = Initialize-KonataToolchain -RepoRoot $repo -Android
+if ($t.Flutter -or $t.JavaHome -or $t.BuildTools -or !$t.Adb) { throw '按需解析失败' }
+$failed = $false
+try { $null = Initialize-KonataToolchain -RepoRoot $repo -Flutter }
+catch { $failed = $true }
+if (!$failed) { throw '重复 Flutter 配置未拒绝' }
+''');
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+      });
+
+      test('没有完整构建工具或空显式配置时拒绝回退', () async {
+        final result = await probe(r'''
+Remove-Item -LiteralPath (Join-Path $PSScriptRoot 'android sdk/build-tools/35.0.0/apksigner.bat')
+$failed = $false
+try { $null = Initialize-KonataToolchain -RepoRoot $repo -BuildTools }
+catch { $failed = $true }
+if (!$failed) { throw '不完整 Build Tools 未拒绝' }
+Set-Content -LiteralPath $props 'flutter.sdk='
+$failed = $false
+try { $null = Initialize-KonataToolchain -RepoRoot $repo -Flutter }
+catch { $failed = $true }
+if (!$failed) { throw '空 SDK 配置未拒绝' }
+''');
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+      });
+    });
+  }
+
+  if (Platform.isWindows) {
     group('PowerShell 门禁分发', () {
       final sourceRoot = Directory.current;
 
@@ -383,6 +511,7 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
         'PATH': '${root.path}/bin;${Platform.environment['PATH']}',
         'KONATA_PROBE_LOG': '${root.path}/calls.txt',
         'KONATA_PROBE_FAIL': fail,
+        'FLUTTER_ROOT': root.path,
       };
 
       Future<void> prepareDispatch() async {
@@ -390,7 +519,12 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
           'scripts/verify_gate.ps1',
           File('${sourceRoot.path}/scripts/verify_gate.ps1').readAsStringSync(),
         );
-        write('bin/dart.cmd', r'''
+        write(
+          'scripts/toolchain.ps1',
+          File('${sourceRoot.path}/scripts/toolchain.ps1').readAsStringSync(),
+        );
+        write('bin/flutter.bat', '@exit /b 93\n');
+        write('bin/dart.bat', r'''
 @echo off
 if not "%1"=="run" exit /b 91
 if not "%2"=="tool/verify.dart" exit /b 92
@@ -432,7 +566,7 @@ exit 0
         expect(probe.exitCode, 0, reason: probe.stderr.toString());
         expect(
           (probe.stdout as String).trim().replaceAll(r'\', '/').toLowerCase(),
-          '${root.path}/bin/dart.cmd'.replaceAll(r'\', '/').toLowerCase(),
+          '${root.path}/bin/dart.bat'.replaceAll(r'\', '/').toLowerCase(),
         );
       }
 

@@ -1,4 +1,4 @@
-﻿# 仅在签名密钥持有者的交互式 PowerShell 会话中运行。
+# 仅在签名密钥持有者的交互式 PowerShell 会话中运行。
 param(
     [ValidateRange(0, 2147483647)] [int] $BuildNumber = 0,
     [string] $BuildName = '1.0.0',
@@ -12,36 +12,10 @@ if ($env:KONATA_RELEASE_VALIDATION -eq '1') {
 $Host.UI.RawUI.WindowTitle = 'Konata v3 Android 正式签名'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $appDir = Join-Path $repoRoot 'apps/konata'
-$localPropsPath = Join-Path $appDir 'android/local.properties'
-if (!(Test-Path -LiteralPath $localPropsPath -PathType Leaf)) {
-    throw "找不到 Android 本机配置：$localPropsPath"
-}
-
-$local = Get-Content -Raw -Encoding UTF8 -LiteralPath $localPropsPath | ConvertFrom-StringData
-$flutter = Join-Path ($local['flutter.sdk'] -replace '\\\\', '\') 'bin/flutter.bat'
-$env:ANDROID_HOME = $local['sdk.dir'] -replace '\\\\', '\'
-
-# 按优先级自动探测可用 JDK（顺序：$env:JAVA_HOME -> D:\JDK -> ../.jdk-cache/jdk-17）。
-$jdk = $null
-$jdkCandidates = New-Object System.Collections.Generic.List[string]
-if ($env:JAVA_HOME) {
-    $jdkCandidates.Add($env:JAVA_HOME)
-}
-$jdkCandidates.Add('D:\JDK')
-$localJdkCache = Join-Path (Split-Path -Parent ($local['flutter.sdk'] -replace '\\\\', '\')) '../.jdk-cache/jdk-17'
-if (Test-Path -LiteralPath $localJdkCache -PathType Container) {
-    Get-ChildItem -Directory -LiteralPath $localJdkCache -ErrorAction SilentlyContinue | ForEach-Object {
-        $jdkCandidates.Add($_.FullName)
-    }
-}
-foreach ($candidate in $jdkCandidates) {
-    if ($candidate -and (Test-Path -LiteralPath (Join-Path $candidate 'bin/keytool.exe') -PathType Leaf)) {
-        $jdk = $candidate
-        break
-    }
-}
-if ($jdk) { $env:JAVA_HOME = $jdk }
-$keytool = if ($jdk) { Join-Path $jdk 'bin/keytool.exe' } else { 'keytool.exe' }
+. (Join-Path $repoRoot 'scripts/toolchain.ps1')
+$toolchain = Initialize-KonataToolchain -RepoRoot $repoRoot -Flutter -Android -Java -BuildTools
+$flutter = $toolchain.Flutter
+$keytool = $toolchain.Keytool
 
 $store = Join-Path $env:USERPROFILE '.konata/konata-release.p12'
 $keyAlias = 'konata'
@@ -100,14 +74,11 @@ try {
     if ($LASTEXITCODE) { throw 'Android Release 构建失败。' }
 
     $apk = Join-Path $appDir 'build/app/outputs/flutter-apk/app-arm64-v8a-release.apk'
-    $buildTools = Get-ChildItem -Directory (Join-Path $env:ANDROID_HOME 'build-tools') |
-        Where-Object { $_.Name -as [version] } |
-        Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
-    $signature = & (Join-Path $buildTools.FullName 'apksigner.bat') verify --print-certs $apk
+    $signature = & $toolchain.ApkSigner verify --print-certs $apk
     if ($LASTEXITCODE -or !($signature -match "^Signer #1 certificate SHA-256 digest: $fingerprint$")) {
         throw 'APK 证书与自持密钥不匹配。'
     }
-    $badging = & (Join-Path $buildTools.FullName 'aapt.exe') dump badging $apk
+    $badging = & $toolchain.Aapt dump badging $apk
     if ($LASTEXITCODE -or !($badging -match "^package: name='com.anime.konata' versionCode='$expectedVersionCode'")) {
         throw 'APK 实际包名或版本号与预期不符。'
     }

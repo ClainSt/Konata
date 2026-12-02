@@ -29,15 +29,17 @@ function Assert-AndroidAuditPackageInventory([string[]]$Packages, [string]$TestP
 }
 
 try {
+    . (Join-Path $PSScriptRoot 'toolchain.ps1')
+    $toolchain = Initialize-KonataToolchain -RepoRoot $root -Flutter
     # 普通模块迭代只运行实际改动的自动检查；独立专项及完整验收另行执行。
     if ($Mode -eq 'Module' -and !$RunWorkload) {
-        Invoke-Checked 'dart' @('run', 'tool/verify.dart', 'changed')
+        Invoke-Checked $toolchain.Dart @('run', 'tool/verify.dart', 'changed')
         Invoke-Checked 'pwsh' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/check_comments.ps1')
         Write-Output '模块增量自动检查结束；不能替代计划列出的必需专项或完整验收。'
         exit 0
     }
-    Invoke-Checked 'dart' @('run', 'tool/verify.dart', 'guard')
-    Invoke-Checked 'dart' @('run', 'tool/verify.dart', 'analyze')
+    Invoke-Checked $toolchain.Dart @('run', 'tool/verify.dart', 'guard')
+    Invoke-Checked $toolchain.Dart @('run', 'tool/verify.dart', 'analyze')
     Invoke-Checked 'pwsh' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/check_comments.ps1')
     if ($Mode -eq 'WindowsSettingsRuntime') {
         $capture = Join-Path $evidence $StageTag
@@ -45,7 +47,7 @@ try {
         $null = New-Item -ItemType Directory -Path $capture
         Push-Location (Join-Path $root 'apps/konata')
         try {
-            Invoke-Checked 'flutter' @('test', 'integration_test/windows_settings_runtime_test.dart', '-d', 'windows', "--dart-define=KONATA_SETTINGS_NATIVE_CAPTURE=$capture")
+            Invoke-Checked $toolchain.Flutter @('test', 'integration_test/windows_settings_runtime_test.dart', '-d', 'windows', "--dart-define=KONATA_SETTINGS_NATIVE_CAPTURE=$capture")
         } finally {
             Pop-Location
         }
@@ -58,7 +60,7 @@ try {
         $null = New-Item -ItemType Directory -Path $capture
         Push-Location (Join-Path $root 'apps/konata')
         try {
-            Invoke-Checked 'flutter' @('test', 'integration_test/windows_detail_management_runtime_test.dart', '-d', 'windows', "--dart-define=KONATA_DETAIL_MANAGEMENT_CAPTURE=$capture")
+            Invoke-Checked $toolchain.Flutter @('test', 'integration_test/windows_detail_management_runtime_test.dart', '-d', 'windows', "--dart-define=KONATA_DETAIL_MANAGEMENT_CAPTURE=$capture")
         } finally {
             Pop-Location
         }
@@ -86,7 +88,8 @@ try {
     if ($Mode -eq 'AndroidRuntime') {
         $serial = $env:KONATA_ANDROID_AUDIT_DEVICE
         if ([string]::IsNullOrWhiteSpace($serial)) { throw '缺少独立真机验收设备序列号' }
-        $adb = Join-Path 'D:\AndroidSDK' 'platform-tools/adb.exe'
+        $androidTools = Initialize-KonataToolchain -RepoRoot $root -Android -Java
+        $adb = $androidTools.Adb
         $package = 'com.anime.konata.android_audit.validation'
         # Flutter 测试工具的自动清理可能指向基础包名或默认调试包，而不是实际隔离包。
         # 包管理器的已知包清单包含其他用户可能保留的安装，无法确认隔离时一律拒绝运行。
@@ -220,7 +223,7 @@ try {
                     $arguments += @('--dart-define=KONATA_REAL_WEBDAV_FUNCTION=true', '--dart-define=KONATA_REAL_ROUNDS=1', '--dart-define=KONATA_REAL_ASSETS=true')
                 }
             }
-            Invoke-Checked 'flutter' $arguments
+            Invoke-Checked $toolchain.Flutter $arguments
         } catch {
             $primaryFailure = $_
         } finally {
@@ -338,7 +341,7 @@ try {
                 $lifecycleDefine = if ($realAudioAudit) { '--dart-define=KONATA_REAL_WEBDAV_AUDIO_LIFECYCLE=true' } else { '--dart-define=KONATA_REAL_WEBDAV_LIFECYCLE=true' }
                 $lifecycleArgs = @('test', 'integration_test/windows_real_local_lifecycle_test.dart', '-d', 'windows', $lifecycleDefine, "--dart-define=KONATA_REAL_WEBDAV=$env:KONATA_REAL_WEBDAV", "--dart-define=KONATA_REAL_WEBDAV_SCAN_ROOT=$env:KONATA_REAL_WEBDAV_SCAN_ROOT")
                 if ($realResilience) { $lifecycleArgs += '--dart-define=KONATA_REAL_WEBDAV_RESILIENCE=true' }
-                Invoke-Checked 'flutter' $lifecycleArgs
+                Invoke-Checked $toolchain.Flutter $lifecycleArgs
             } finally {
                 Pop-Location
             }
@@ -353,7 +356,7 @@ try {
             }
             Push-Location (Join-Path $root 'apps/konata')
             try {
-                Invoke-Checked 'flutter' @('test', 'integration_test/playback_real_source_benchmark_test.dart', '-d', 'windows', '--dart-define=KONATA_REAL_WEBDAV_FUNCTION=true', '--dart-define=KONATA_REAL_ROUNDS=1', '--dart-define=KONATA_REAL_ASSETS=true', "--dart-define=KONATA_REAL_WEBDAV=$env:KONATA_REAL_WEBDAV", "--dart-define=KONATA_REAL_WEBDAV_SCAN_ROOT=$env:KONATA_REAL_WEBDAV_SCAN_ROOT")
+                Invoke-Checked $toolchain.Flutter @('test', 'integration_test/playback_real_source_benchmark_test.dart', '-d', 'windows', '--dart-define=KONATA_REAL_WEBDAV_FUNCTION=true', '--dart-define=KONATA_REAL_ROUNDS=1', '--dart-define=KONATA_REAL_ASSETS=true', "--dart-define=KONATA_REAL_WEBDAV=$env:KONATA_REAL_WEBDAV", "--dart-define=KONATA_REAL_WEBDAV_SCAN_ROOT=$env:KONATA_REAL_WEBDAV_SCAN_ROOT")
             } finally {
                 Pop-Location
             }
@@ -369,7 +372,7 @@ try {
             }
             Push-Location (Join-Path $root 'apps/konata')
             try {
-                Invoke-Checked 'flutter' @('test', 'integration_test/windows_real_local_lifecycle_test.dart', '-d', 'windows', "--dart-define=KONATA_LOCAL_LIFECYCLE_ROOT=$realLocalRoot")
+                Invoke-Checked $toolchain.Flutter @('test', 'integration_test/windows_real_local_lifecycle_test.dart', '-d', 'windows', "--dart-define=KONATA_LOCAL_LIFECYCLE_ROOT=$realLocalRoot")
             } finally {
                 Pop-Location
             }
@@ -393,14 +396,14 @@ try {
             } else {
                 'integration_test/playback_runtime_test.dart'
             }
-            Invoke-Checked 'flutter' @('test', $integrationTest, '-d', 'windows', "--dart-define=KONATA_PLAYBACK_FIXTURE=$fixture", "--dart-define=KONATA_PLAYBACK_PIPELINE=$pipeline", "--dart-define=KONATA_PLAYBACK_EXPECT_HDR=$(([string]($env:KONATA_PLAYBACK_EXPECT_HDR -eq 'true')).ToLowerInvariant())", "--dart-define=KONATA_PLAYBACK_CAPTURE_SCRIPT=$env:KONATA_PLAYBACK_CAPTURE_SCRIPT", "--dart-define=KONATA_PLAYBACK_DOCK_SCRIPT=$env:KONATA_PLAYBACK_DOCK_SCRIPT", "--dart-define=KONATA_PLAYBACK_WEBDAV=$(([string]($env:KONATA_PLAYBACK_WEBDAV -eq 'true')).ToLowerInvariant())")
+            Invoke-Checked $toolchain.Flutter @('test', $integrationTest, '-d', 'windows', "--dart-define=KONATA_PLAYBACK_FIXTURE=$fixture", "--dart-define=KONATA_PLAYBACK_PIPELINE=$pipeline", "--dart-define=KONATA_PLAYBACK_EXPECT_HDR=$(([string]($env:KONATA_PLAYBACK_EXPECT_HDR -eq 'true')).ToLowerInvariant())", "--dart-define=KONATA_PLAYBACK_CAPTURE_SCRIPT=$env:KONATA_PLAYBACK_CAPTURE_SCRIPT", "--dart-define=KONATA_PLAYBACK_DOCK_SCRIPT=$env:KONATA_PLAYBACK_DOCK_SCRIPT", "--dart-define=KONATA_PLAYBACK_WEBDAV=$(([string]($env:KONATA_PLAYBACK_WEBDAV -eq 'true')).ToLowerInvariant())")
         } finally {
             Pop-Location
         }
         exit 0
     }
-    Invoke-Checked 'dart' @('run', 'tool/verify.dart', 'test')
-    Invoke-Checked 'dart' @('run', 'tool/verify.dart', 'build')
+    Invoke-Checked $toolchain.Dart @('run', 'tool/verify.dart', 'test')
+    Invoke-Checked $toolchain.Dart @('run', 'tool/verify.dart', 'build')
 
     if ($RunWorkload -or $Mode -eq 'Baseline' -or $Mode -eq 'Full') {
         Invoke-Checked 'pwsh' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/workload_hook.ps1', '-StageTag', $StageTag)

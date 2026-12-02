@@ -3,7 +3,8 @@ param([Parameter(Mandatory=$true)][string]$Serial,
       [Parameter(Mandatory=$true)][int]$GatePid)
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$false
-$adb='D:/AndroidSDK/platform-tools/adb.exe'
+. (Join-Path $PSScriptRoot 'toolchain.ps1')
+$adb = (Initialize-KonataToolchain -RepoRoot (Split-Path $PSScriptRoot -Parent) -Android).Adb
 $log=Join-Path $Output "$Serial-saf-picker.log"
 $gateLog=Join-Path $Output 'gate.log'
 $package='com.anime.konata.android_saf_audit.validation'

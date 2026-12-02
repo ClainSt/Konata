@@ -283,16 +283,14 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
       policy(['tool/allowed.txt']);
     });
 
-    test('拒绝暂存区重命名删除未授权旧路径', () async {
-      git(['mv', '--', 'protected.txt', 'tool/allowed.txt']);
-      expect(await runArchitectureGuard(root), 1);
-    });
-
-    test('拒绝已提交重命名删除未授权旧路径', () async {
-      git(['mv', '--', 'protected.txt', 'tool/allowed.txt']);
-      commit('fixture rename');
-      expect(await runArchitectureGuard(root), 1);
-    });
+    for (final committed in [false, true]) {
+      final stage = committed ? '已提交' : '暂存区';
+      test('拒绝${stage}重命名删除未授权旧路径', () async {
+        git(['mv', '--', 'protected.txt', 'tool/allowed.txt']);
+        if (committed) commit('fixture rename');
+        expect(await runArchitectureGuard(root), 1);
+      });
+    }
 
     test('拒绝分离 HEAD 中已提交的越界修改', () async {
       git(['checkout', '--detach', 'main']);

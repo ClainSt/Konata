@@ -35,6 +35,12 @@ fun resolveKonataLane(): String {
 
 val konataLane = resolveKonataLane()
 val laneIdSuffix = if (konataLane.isEmpty()) "" else ".$konataLane"
+val isolatedSafInstrumentation = System.getenv("KONATA_SAF_INSTRUMENTATION") == "1"
+if (isolatedSafInstrumentation) {
+    require(konataLane == "android_saf_audit" && System.getenv("KONATA_ISOLATED_VALIDATION") == "1") {
+        "目录授权原生测试只能构建独立调试包"
+    }
+}
 val publicKeystore = File(System.getProperty("user.home"), ".konata/konata-release.p12")
 val publicKeyAlias = "konata"
 val publicKeyPassword = providers.environmentVariable("KONATA_SIGNING_PASSWORD")
@@ -69,6 +75,9 @@ android {
 
     defaultConfig {
         applicationId = "com.anime.konata"
+        if (isolatedSafInstrumentation) {
+            testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        }
         resValue("string", "konata_app_name", defaultAppLabel)
         manifestPlaceholders["konataLabel"] = "@string/konata_app_name"
         // 以下最小/目标 SDK 与版本号配置按 Flutter 宿主配置自动注入。
@@ -115,6 +124,14 @@ android {
                 signingConfig = signingConfigs.getByName("publicRelease")
             }
         }
+    }
+}
+
+if (isolatedSafInstrumentation) {
+    dependencies {
+        androidTestImplementation("androidx.test:runner:1.3.0")
+        androidTestImplementation("androidx.test:rules:1.2.0")
+        androidTestImplementation("junit:junit:4.12")
     }
 }
 

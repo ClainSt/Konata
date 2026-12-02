@@ -376,6 +376,156 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
   });
 
   if (Platform.isWindows) {
+    group('Android 准备包输入凭证', () {
+      final source = Directory.current;
+      const folder = 'KonataSAFAudit-00000000000000000000000000000001';
+
+      Map<String, String> environment() => {
+        'FLUTTER_ROOT': '${root.path}/sdk/flutter',
+        'ANDROID_HOME': '${root.path}/sdk/android',
+        'ANDROID_SDK_ROOT': '${root.path}/sdk/android',
+        'JAVA_HOME': '${root.path}/sdk/java',
+        'KONATA_ANDROID_AUDIT_DEVICE': '',
+        'KONATA_SAF_PREPARED': '${root.path}/$folder',
+        'KONATA_DETAIL_ENTRY_PREPARED': '',
+        'KONATA_SETTINGS_IME_PREPARED': '',
+        'KONATA_NATIVE_ROOT': '',
+        'KONATA_SCRAPER_PACKAGE': '',
+        'KONATA_RELEASE_VALIDATION': '',
+      };
+
+      Future<void> git(List<String> args) async {
+        final result = await Process.run(
+          'git',
+          args,
+          workingDirectory: '${root.path}/repo',
+        );
+        expect(result.exitCode, 0, reason: result.stderr.toString());
+      }
+
+      Future<void> prepare() async {
+        for (final name in [
+          'android_saf_instrumented.ps1',
+          'toolchain.ps1',
+          'android_prepared_input.ps1',
+        ]) {
+          final file = File('${source.path}/scripts/$name');
+          write('repo/scripts/$name', file.readAsStringSync());
+        }
+        for (final marker in [
+          'flutter/bin/flutter.bat',
+          'flutter/bin/dart.bat',
+          'flutter/bin/cache/flutter.version.json',
+          'flutter/bin/cache/dart-sdk/version',
+          'android/platform-tools/adb.exe',
+          'android/build-tools/36.0.0/aapt.exe',
+          'android/build-tools/36.0.0/apksigner.bat',
+          'android/build-tools/36.0.0/source.properties',
+          'java/bin/java.exe',
+          'java/bin/javac.exe',
+          'java/bin/keytool.exe',
+          'java/release',
+        ]) {
+          write('sdk/$marker', '隔离标记，禁止执行');
+        }
+        write('repo/.gitignore', '.agent-work/\n');
+        write('repo/source.dart', 'const revision = 1;\n');
+        write('$folder/packages.json', '[]');
+        await git(['init', '--quiet']);
+        await git(['add', '.']);
+      }
+
+      Future<ProcessResult> invoke({List<String> flags = const []}) =>
+          Process.run(
+            'pwsh',
+            [
+              '-NoProfile',
+              '-NonInteractive',
+              '-File',
+              'scripts/android_saf_instrumented.ps1',
+              '-StageTag',
+              'fixture',
+              ...flags,
+            ],
+            environment: environment(),
+            workingDirectory: '${root.path}/repo',
+          );
+
+      Future<void> receipt() async {
+        write('receipt.ps1', r'''
+$ErrorActionPreference='Stop'
+$repo=Join-Path $PSScriptRoot 'repo'
+. (Join-Path $repo 'scripts/toolchain.ps1')
+. (Join-Path $repo 'scripts/android_prepared_input.ps1')
+$t=Initialize-KonataToolchain -RepoRoot $repo -Flutter -Android -Java -BuildTools
+$inputReceipt=Get-KonataPreparedInput -RepoRoot $repo -Toolchain $t -Target 'integration_test/android_document_tree_runtime_test.dart' -Defines @('KONATA_LANE=android_saf_audit','KONATA_SAF_FIXTURE=KonataSAFAudit-00000000000000000000000000000001')
+$folder=Join-Path $PSScriptRoot 'KonataSAFAudit-00000000000000000000000000000001'
+@{input=$inputReceipt;packagesSha256=(Get-FileHash -LiteralPath (Join-Path $folder 'packages.json')).Hash}|ConvertTo-Json -Compress|Set-Content -LiteralPath (Join-Path $folder 'prepared-inputs.json') -Encoding utf8NoBOM
+''');
+        final result = await Process.run(
+          'pwsh',
+          ['-NoProfile', '-NonInteractive', '-File', 'receipt.ps1'],
+          environment: environment(),
+          workingDirectory: root.path,
+        );
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+      }
+
+      void expectRejected(ProcessResult result, String reason) {
+        expect(result.exitCode, isNot(0));
+        expect('${result.stdout}\n${result.stderr}', contains(reason));
+      }
+
+      test('历史准备包缺少输入凭证时在设备命令前拒绝', () async {
+        await prepare();
+        expectRejected(await invoke(), '已准备包缺少输入凭证');
+      });
+
+      test('输入凭证与源码树一致时才进入设备预检', () async {
+        await prepare();
+        await receipt();
+        expectRejected(await invoke(), '请指定本次验收的 USB 设备序列号');
+        write('repo/source.dart', 'const revision = 2;\n');
+        await git(['add', 'source.dart']);
+        expectRejected(await invoke(), '已准备包输入与当前验收不一致');
+      });
+
+      test('未暂存及未跟踪的源码不得生成准备包凭证', () async {
+        await prepare();
+        await receipt();
+        write('repo/source.dart', 'const revision = 2;\n');
+        expectRejected(await invoke(), '准备包要求所有跟踪改动已暂存');
+        await git(['restore', '--worktree', 'source.dart']);
+        write('repo/new.dart', 'const newSource = true;\n');
+        expectRejected(await invoke(), '准备包要求未跟踪源码已暂存');
+      });
+
+      test('SDK 版本变化或包证明被替换时拒绝复用', () async {
+        await prepare();
+        await receipt();
+        write('sdk/java/release', '变更后的 JDK');
+        expectRejected(await invoke(), '已准备包输入与当前验收不一致');
+        write('sdk/java/release', '隔离标记，禁止执行');
+        write('$folder/packages.json', '[{}]');
+        expectRejected(await invoke(), '已准备包证明哈希不一致');
+      });
+
+      test('重新准备与旧准备包参数不能同时启用', () async {
+        await prepare();
+        expectRejected(await invoke(flags: ['-PrepareOnly']), '重新准备与复用不能同时启用');
+        expectRejected(
+          await invoke(flags: ['-DetailEntry', '-SettingsIme']),
+          '原生验收模式不能同时启用',
+        );
+      });
+    });
+  }
+
+  if (Platform.isWindows) {
     group('本机工具链统一解析', () {
       final source = Directory.current;
 

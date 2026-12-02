@@ -10,13 +10,14 @@ $root = Split-Path $PSScriptRoot -Parent
 $app = Join-Path $root 'apps/konata'
 if ($DetailEntry -and $SettingsIme) { throw '原生验收模式不能同时启用' }
 $prepared = if ($DetailEntry) { $env:KONATA_DETAIL_ENTRY_PREPARED } elseif ($SettingsIme) { $env:KONATA_SETTINGS_IME_PREPARED } else { $env:KONATA_SAF_PREPARED }
+if ($prepared -and $PrepareOnly) { throw '重新准备与复用不能同时启用' }
 $prefix = if ($DetailEntry) { 'KonataDetailEntry-' } elseif ($SettingsIme) { 'KonataSettingsIme-' } else { 'KonataSAFAudit-' }
 $folder = $prefix + [guid]::NewGuid().ToString('N')
-if ($prepared -and !$PrepareOnly) {
+if ($prepared) {
     $folder = Split-Path $prepared -Leaf
     if ($folder -notmatch ('^' + [regex]::Escape($prefix) + '[0-9a-f]{32}$')) { throw '已准备的夹具标识无效' }
 }
-$attempt = if ($prepared -and !$PrepareOnly) { [guid]::NewGuid().ToString('N') } else { $folder }
+$attempt = if ($prepared) { [guid]::NewGuid().ToString('N') } else { $folder }
 $output = Join-Path $root ".agent-work/benchmarks/$StageTag/$attempt"
 $null = New-Item -ItemType Directory -Path $output
 $lane = if ($DetailEntry) { 'android_detail_audit' } elseif ($SettingsIme) { 'android_settings_audit' } else { 'android_saf_audit' }
@@ -128,12 +129,31 @@ function Assert-DeviceReady {
     if ($inventory -contains "package:$package" -or $inventory -contains "package:$runnerPackage") { throw '已有同名隔离包，保留原安装' }
 }
 
-if (!$PrepareOnly) { Assert-DeviceReady }
 $env:KONATA_ISOLATED_VALIDATION = '1'
 $env:KONATA_SAF_INSTRUMENTATION = '1'
 $target = if ($DetailEntry) { 'integration_test/android_detail_runtime_test.dart' } elseif ($SettingsIme) { 'integration_test/android_settings_ime_runtime_test.dart' } else { 'integration_test/android_document_tree_runtime_test.dart' }
 $defines = @("KONATA_LANE=$lane", $(if ($DetailEntry) { "KONATA_DETAIL_ENTRY_RUN=$run" } elseif ($SettingsIme) { "KONATA_SETTINGS_IME_RUN=$run" } else { "KONATA_SAF_FIXTURE=$folder" }))
-if (!$prepared -or $PrepareOnly) { Push-Location $app
+# 先校验源码、构建目标、工具链和原包证明；不让陈旧准备包进入设备预检。
+$inputReceipt = $null
+$expected = $null
+if ($PrepareOnly -or $prepared) {
+    . (Join-Path $PSScriptRoot 'android_prepared_input.ps1')
+    $inputReceipt = Get-KonataPreparedInput -RepoRoot $root -Toolchain $toolchain -Target $target -Defines $defines
+    if ($prepared) {
+        $receiptFile = Join-Path $prepared 'prepared-inputs.json'
+        $packagesFile = Join-Path $prepared 'packages.json'
+        if (!(Test-Path -LiteralPath $receiptFile -PathType Leaf)) { throw '已准备包缺少输入凭证' }
+        $receipt = Get-Content -LiteralPath $receiptFile -Raw -Encoding utf8 | ConvertFrom-Json
+        if ($receipt.input -cne $inputReceipt) { throw '已准备包输入与当前验收不一致' }
+        if (!(Test-Path -LiteralPath $packagesFile -PathType Leaf)) { throw '已准备包证明哈希不一致' }
+        $packageBytes = [IO.File]::ReadAllBytes($packagesFile)
+        $packageHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($packageBytes))
+        if ($receipt.packagesSha256 -ne $packageHash) { throw '已准备包证明哈希不一致' }
+        $expected = [Text.Encoding]::UTF8.GetString($packageBytes) | ConvertFrom-Json
+    }
+}
+if (!$PrepareOnly) { Assert-DeviceReady }
+if (!$prepared) { Push-Location $app
 try {
     & $toolchain.Flutter build apk --debug --target-platform android-arm64 -t $target "--dart-define=$($defines[0])" "--dart-define=$($defines[1])" *> "$output/app-build.log"
     if ($LASTEXITCODE) { throw "隔离包构建失败，见 $output/app-build.log" }
@@ -156,8 +176,7 @@ $proof = foreach ($pair in @(@($package,$appApk),@($runnerPackage,$runnerApk))) 
     [pscustomobject]@{package=$id; sha256=(Get-FileHash $apk).Hash; signer=$signer[0].Matches[0].Groups[1].Value}
 }
 if ($proof[0].signer -ne $proof[1].signer) { throw '运行器与应用签名不一致' }
-if ($prepared -and !$PrepareOnly) {
-    $expected = Get-Content -LiteralPath (Join-Path $prepared 'packages.json') -Raw | ConvertFrom-Json
+if ($prepared) {
     foreach ($item in $proof) {
         $verified = @($expected | Where-Object { $_.package -eq $item.package -and $_.sha256 -eq $item.sha256 -and $_.signer -eq $item.signer })
         if ($verified.Count -ne 1) { throw '已准备证据与当前安装包不一致' }
@@ -166,6 +185,13 @@ if ($prepared -and !$PrepareOnly) {
 $manifest = & $toolchain.Aapt dump xmltree $runnerApk AndroidManifest.xml
 if ($LASTEXITCODE -or !($manifest -match ('android:targetPackage\([^)]*\)="' + [regex]::Escape($package) + '"')) -or !($manifest -match '"androidx.test.runner.AndroidJUnitRunner"')) { throw '测试运行器目标不匹配' }
 $proof | ConvertTo-Json | Set-Content -LiteralPath "$output/packages.json" -Encoding utf8NoBOM
+if ($inputReceipt) {
+    if ((Get-KonataPreparedInput -RepoRoot $root -Toolchain $toolchain -Target $target -Defines $defines) -cne $inputReceipt) {
+        throw '准备或复用期间验收输入发生变化'
+    }
+    [ordered]@{input=$inputReceipt;packagesSha256=(Get-FileHash -LiteralPath "$output/packages.json").Hash} |
+        ConvertTo-Json -Compress | Set-Content -LiteralPath "$output/prepared-inputs.json" -Encoding utf8NoBOM
+}
 Write-Output "隔离包核验完成：$output"
 if ($PrepareOnly) { return }
 

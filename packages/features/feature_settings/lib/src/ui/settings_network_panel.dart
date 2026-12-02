@@ -362,32 +362,18 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'TMDB API 密钥',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: p.textPrimary,
-                    fontSize: KonataTheme.fontSizeTitleSm,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+          _NetworkCardHeader(
+            title: 'TMDB API 密钥',
+            action: KonataPillButton.ghost(
+              label: '如何获取TMDB API',
+              icon: Icons.help_outline_rounded,
+              compact: true,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              onPressed: () => showTmdbApiHelpDialog(
+                context,
+                onOpenExternalUrl: controller.openExternalUrl,
               ),
-              const SizedBox(width: 8),
-              KonataPillButton.ghost(
-                label: '如何获取TMDB API',
-                icon: Icons.help_outline_rounded,
-                compact: true,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                onPressed: () => showTmdbApiHelpDialog(
-                  context,
-                  onOpenExternalUrl: controller.openExternalUrl,
-                ),
-              ),
-            ],
+            ),
           ),
           const SizedBox(height: 12),
           KonataSoftTextField(
@@ -424,29 +410,15 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'TMDB 服务',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: p.textPrimary,
-                    fontSize: KonataTheme.fontSizeTitleSm,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              KonataPillButton.ghost(
-                label: '恢复默认',
-                icon: Icons.restart_alt_rounded,
-                compact: true,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                onPressed: _restoreTmdbDefaults,
-              ),
-            ],
+          _NetworkCardHeader(
+            title: 'TMDB 服务',
+            action: KonataPillButton.ghost(
+              label: '恢复默认',
+              icon: Icons.restart_alt_rounded,
+              compact: true,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              onPressed: _restoreTmdbDefaults,
+            ),
           ),
           const SizedBox(height: 14),
           _EndpointBackupField(
@@ -496,29 +468,15 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Bangumi 服务',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: p.textPrimary,
-                    fontSize: KonataTheme.fontSizeTitleSm,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              KonataPillButton.ghost(
-                label: '恢复默认',
-                icon: Icons.restart_alt_rounded,
-                compact: true,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                onPressed: _restoreBangumiDefaults,
-              ),
-            ],
+          _NetworkCardHeader(
+            title: 'Bangumi 服务',
+            action: KonataPillButton.ghost(
+              label: '恢复默认',
+              icon: Icons.restart_alt_rounded,
+              compact: true,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              onPressed: _restoreBangumiDefaults,
+            ),
           ),
           const SizedBox(height: 14),
           _EndpointBackupField(
@@ -573,39 +531,25 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Fanart.tv 透明徽标',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: p.textPrimary,
-                    fontSize: KonataTheme.fontSizeTitleSm,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+          _NetworkCardHeader(
+            title: 'Fanart.tv 透明徽标',
+            action: KonataPillButton.ghost(
+              label: '获取个人 Key',
+              icon: Icons.open_in_new_rounded,
+              compact: true,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              onPressed: () => showFanartApiHelpDialog(
+                context,
+                onOpenExternalUrl: controller.openExternalUrl,
               ),
-              const SizedBox(width: 8),
-              KonataPillButton.ghost(
-                label: '获取个人 Key',
-                icon: Icons.open_in_new_rounded,
-                compact: true,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                onPressed: () => showFanartApiHelpDialog(
-                  context,
-                  onOpenExternalUrl: controller.openExternalUrl,
-                ),
-              ),
-            ],
+            ),
           ),
           const SizedBox(height: 4),
           Text(
             '选填，填入后可更快获取新番透明 Logo；留空时默认经内置无状态中继开箱即用',
             style: TextStyle(
               color: p.textMuted,
-              fontSize: KonataTheme.fontSizeCaption,
+              fontSize: KonataTypography.of(context).caption,
             ),
           ),
           const SizedBox(height: 12),
@@ -751,7 +695,7 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
             '网络代理',
             style: TextStyle(
               color: p.textPrimary,
-              fontSize: KonataTheme.fontSizeSubtitle,
+              fontSize: KonataTypography.of(context).dialogTitle,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -812,7 +756,7 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
             '离线动画映射表',
             style: TextStyle(
               color: p.textPrimary,
-              fontSize: KonataTheme.fontSizeSubtitle,
+              fontSize: KonataTypography.of(context).dialogTitle,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -821,7 +765,7 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
             '内置 Bangumi ↔ TMDB 索引，扫描前每 24 小时自动静默检查增量快照',
             style: TextStyle(
               color: p.textMuted,
-              fontSize: KonataTheme.fontSizeCaption,
+              fontSize: KonataTypography.of(context).caption,
             ),
           ),
           const SizedBox(height: 8),
@@ -829,7 +773,7 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
             statusLine,
             style: TextStyle(
               color: p.textSecondary,
-              fontSize: KonataTheme.fontSizeBody,
+              fontSize: KonataTypography.of(context).body,
             ),
           ),
           const SizedBox(height: 10),
@@ -849,17 +793,55 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
               if (result != null)
                 Text(
                   result.message,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: result.state.name == 'failed' ? p.danger : p.success,
-                    fontSize: KonataTheme.fontSizeCaption,
+                    fontSize: KonataTypography.of(context).caption,
                   ),
                 ),
             ],
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 依据卡片净宽安排标题及帮助、恢复按钮，空间不足时自然换行。
+class _NetworkCardHeader extends StatelessWidget {
+  const _NetworkCardHeader({required this.title, required this.action});
+
+  final String title;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final type = KonataTypography.of(
+          context,
+          availableWidth: constraints.maxWidth,
+        );
+        return SizedBox(
+          width: constraints.maxWidth,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              Text(
+                title,
+                style: KonataTheme.textStyle(
+                  color: context.palette.textPrimary,
+                  fontSize: type.dialogTitle,
+                  weight: 700,
+                ),
+              ),
+              action,
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -901,7 +883,7 @@ class _EndpointBackupField extends StatelessWidget {
           title,
           style: TextStyle(
             color: p.textPrimary,
-            fontSize: KonataTheme.fontSizeBody,
+            fontSize: KonataTypography.of(context).body,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -910,7 +892,7 @@ class _EndpointBackupField extends StatelessWidget {
           officialSubtitle,
           style: TextStyle(
             color: p.textMuted,
-            fontSize: KonataTheme.fontSizeCaption,
+            fontSize: KonataTypography.of(context).caption,
           ),
         ),
         const SizedBox(height: 8),
@@ -937,13 +919,11 @@ class _EndpointBackupField extends StatelessWidget {
             if (report != null)
               Text(
                 report!.displayText,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: report!.reachable
                       ? (report!.usedBackup ? p.warning : p.success)
                       : p.danger,
-                  fontSize: KonataTheme.fontSizeCaption,
+                  fontSize: KonataTypography.of(context).caption,
                 ),
               ),
           ],

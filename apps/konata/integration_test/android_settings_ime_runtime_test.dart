@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:feature_settings/feature_settings.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:konata/bootstrap/android_platform_bridges.dart';
@@ -207,6 +209,85 @@ void main() {
       await frames();
       await tester.tap(network);
       await until(() => panel.evaluate().length == 1, '刮削与网络面板未打开');
+      final nativeScale = tester.platformDispatcher.textScaleFactor;
+      final nativeScaler = MediaQueryData.fromView(view).textScaler;
+      final settings = ProviderScope.containerOf(
+        tester.element(page),
+      ).read(settingsControllerProvider);
+      Future<void> capture(String stage) async {
+        final ack = File(
+          '/data/user/0/com.anime.konata.android_settings_audit.validation/files/konata-settings-$run-$stage.ack',
+        );
+        expect(ack.existsSync(), isFalse);
+        debugPrint(
+          'SETTINGS_IME_CAPTURE=$run/$stage/${physical.width.toInt()}x${physical.height.toInt()}',
+        );
+        await until(ack.existsSync, '未收到真实屏幕截图确认');
+        await ack.delete();
+      }
+
+      for (final (label, theme) in [
+        ('dark', ThemeMode.dark),
+        ('light', ThemeMode.light),
+      ]) {
+        settings.setThemeMode(theme);
+        await frames();
+        expect(tester.element(page).palette.isDark, theme == ThemeMode.dark);
+        expect(tester.platformDispatcher.textScaleFactor, nativeScale);
+        final scaler = MediaQuery.textScalerOf(tester.element(panel));
+        for (final size in [10.0, 14.0, 26.0]) {
+          expect(scaler.scale(size), closeTo(nativeScaler.scale(size), .01));
+        }
+        for (final (cardTitle, action) in [
+          ('TMDB API 密钥', '如何获取TMDB API'),
+          ('TMDB 服务', '恢复默认'),
+          ('Bangumi 服务', '恢复默认'),
+          ('Fanart.tv 透明徽标', '获取个人 Key'),
+        ]) {
+          final text = find.descendant(
+            of: panel,
+            matching: find.text(cardTitle),
+          );
+          expect(text, findsOneWidget);
+          await tester.ensureVisible(text);
+          await frames();
+          final paragraph = tester.renderObject<RenderParagraph>(text);
+          expect(paragraph.didExceedMaxLines, isFalse);
+          for (var i = 0; i < cardTitle.length; i++) {
+            expect(
+              paragraph.getBoxesForSelection(
+                TextSelection(baseOffset: i, extentOffset: i + 1),
+              ),
+              isNotEmpty,
+            );
+          }
+          final card = find
+              .ancestor(of: text, matching: find.byType(KonataSurfaceCard))
+              .first;
+          final button = find.descendant(of: card, matching: find.text(action));
+          await tester.ensureVisible(button);
+          await frames();
+          expect(button.hitTestable(), findsOneWidget);
+          expect(
+            tester.getRect(text).overlaps(tester.getRect(button)),
+            isFalse,
+          );
+          expect(
+            tester.widget<Text>(text).style!.fontSize!,
+            inInclusiveRange(16.5, 18.0),
+          );
+          expect(tester.takeException(), isNull);
+          if (cardTitle == 'TMDB API 密钥' || cardTitle == 'Fanart.tv 透明徽标') {
+            final section = cardTitle.startsWith('TMDB')
+                ? 'credential'
+                : 'fanart';
+            await capture('$label-$section');
+          }
+        }
+      }
+      evidence['network_cards_complete'] = true;
+      evidence['system_font_scale'] = nativeScale;
+      evidence['font_scale_is_local_override'] = false;
       expect(editors().evaluate().length, greaterThanOrEqualTo(2));
       final editor = editors().first;
       expect(tester.widget<EditableText>(editor).controller.text, isEmpty);

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:engine_sources/engine_sources.dart';
 import 'package:feature_settings/feature_settings.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -287,6 +288,118 @@ final class _WidgetCredentialVault implements SecureStoragePort {
 }
 
 void main() {
+  for (final (label, size, width, platform, target) in [
+    (
+      '手机竖屏',
+      const Size(375.4, 834.5),
+      375.4,
+      KonataPlatform.androidPhone,
+      TargetPlatform.android,
+    ),
+    (
+      '平板竖屏内容栏',
+      const Size(812.8, 1219.2),
+      460.0,
+      KonataPlatform.androidTablet,
+      TargetPlatform.android,
+    ),
+    (
+      '平板分屏窄栏',
+      const Size(812.8, 1219.2),
+      290.0,
+      KonataPlatform.androidTablet,
+      TargetPlatform.android,
+    ),
+    (
+      '平板横屏内容栏',
+      const Size(1219.2, 812.8),
+      900.0,
+      KonataPlatform.androidTablet,
+      TargetPlatform.android,
+    ),
+    (
+      'Windows 最小窗口内容栏',
+      const Size(947, 613.5),
+      600.0,
+      KonataPlatform.windows,
+      TargetPlatform.windows,
+    ),
+  ]) {
+    testWidgets('刮削网络卡头完整可读及操作可达 $label', (tester) async {
+      debugDefaultTargetPlatformOverride = target;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final root = Directory('.dart_tool/konata-settings-ui-audit');
+      root.createSync(recursive: true);
+      final dir = root.createTempSync('responsive-network-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      final deps = FeatureSettingsDependencies(
+        databases: db,
+        scopedPrefs: ScopedPrefsStore(db.userState),
+        secureStorage: InMemorySecureStorage(),
+        httpClient: _StubHttpClient(),
+        photosStorage: PhotosStorage(storageRoot: TestStorageRoot(dir.path)),
+        backupFilePort: _FakeBackupFilePort(),
+        urlOpener: _FakeUrlOpener(),
+        diagnosticLog: _StubLog(),
+        navigator: _StubNavigator(),
+        currentPlatform: platform,
+        storageRoot: TestStorageRoot(dir.path),
+      );
+      final toast = KonataToastController();
+      addTearDown(toast.dispose);
+      await tester.pumpWidget(
+        _buildHarness(
+          deps: deps,
+          toastCtrl: toast,
+          child: Center(
+            child: SizedBox(
+              width: width,
+              child: const SingleChildScrollView(child: SettingsNetworkPanel()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final (title, action) in [
+        ('TMDB API 密钥', '如何获取TMDB API'),
+        ('TMDB 服务', '恢复默认'),
+        ('Bangumi 服务', '恢复默认'),
+        ('Fanart.tv 透明徽标', '获取个人 Key'),
+      ]) {
+        final text = find.text(title);
+        await tester.ensureVisible(text);
+        await tester.pumpAndSettle();
+        expect(text, findsOneWidget);
+        final para = tester.renderObject<RenderParagraph>(text);
+        expect(para.didExceedMaxLines, isFalse, reason: '$label / $title 不应截断');
+        for (var i = 0; i < title.length; i++) {
+          expect(
+            para.getBoxesForSelection(
+              TextSelection(baseOffset: i, extentOffset: i + 1),
+            ),
+            isNotEmpty,
+          );
+        }
+        final card = find
+            .ancestor(of: text, matching: find.byType(KonataSurfaceCard))
+            .first;
+        final button = find.descendant(of: card, matching: find.text(action));
+        expect(button, findsOneWidget);
+        expect(tester.getRect(button).overlaps(tester.getRect(text)), isFalse);
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        expect(button.hitTestable(), findsOneWidget);
+        final font = tester.widget<Text>(text).style!.fontSize!;
+        expect(font, inInclusiveRange(16.5, 18.0), reason: '统一分区标题语义');
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
   testWidgets('网络密钥读取故障可重试、明确清除且不改健康密钥', (tester) async {
     final root = Directory('.dart_tool/konata-settings-ui-audit');
     root.createSync(recursive: true);

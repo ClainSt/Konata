@@ -13,6 +13,7 @@ $root = Split-Path $PSScriptRoot -Parent
 $app = Join-Path $root 'apps/konata'
 if (@($DetailEntry,$SettingsIme,$ScanBanner,$History,$Library).Where({ $_.IsPresent }).Count -gt 1) { throw '原生验收模式不能同时启用' }
 $nativeVisual = $DetailEntry -or $ScanBanner -or $History -or $Library
+$visualCapture = $nativeVisual -or $SettingsIme
 $visualOrientation = 'portrait'
 if ($ScanBanner -and $env:KONATA_SCAN_BANNER_ORIENTATION) {
     $visualOrientation = $env:KONATA_SCAN_BANNER_ORIENTATION
@@ -24,9 +25,9 @@ if ($Library -and $env:KONATA_LIBRARY_ORIENTATION) {
     $visualOrientation = $env:KONATA_LIBRARY_ORIENTATION
 }
 if ($visualOrientation -cnotin @('portrait','landscape')) { throw '视觉验收方向必须是portrait或landscape' }
-$visualPrefix = if ($Library) { 'LIBRARY' } elseif ($History) { 'HISTORY' } elseif ($ScanBanner) { 'SCAN_BANNER' } else { 'DETAIL_ENTRY' }
-$visualAck = if ($Library) { 'konata-library' } elseif ($History) { 'konata-history' } elseif ($ScanBanner) { 'konata-scan' } else { 'konata-detail' }
-$expectedStages = if ($Library) { @('dark','light','filter','returned') } elseif ($History) { @('dark','light','selection','completed') } elseif ($ScanBanner) { @('dark','light','detail-directory','detail-scope','source-card') } else { @('artwork','disabled') }
+$visualPrefix = if ($SettingsIme) { 'SETTINGS_IME' } elseif ($Library) { 'LIBRARY' } elseif ($History) { 'HISTORY' } elseif ($ScanBanner) { 'SCAN_BANNER' } else { 'DETAIL_ENTRY' }
+$visualAck = if ($SettingsIme) { 'konata-settings' } elseif ($Library) { 'konata-library' } elseif ($History) { 'konata-history' } elseif ($ScanBanner) { 'konata-scan' } else { 'konata-detail' }
+$expectedStages = if ($SettingsIme) { @('dark-credential','dark-fanart','light-credential','light-fanart') } elseif ($Library) { @('dark','light','filter','returned') } elseif ($History) { @('dark','light','selection','completed') } elseif ($ScanBanner) { @('dark','light','detail-directory','detail-scope','source-card') } else { @('artwork','disabled') }
 $prepared = if ($Library) { $env:KONATA_LIBRARY_PREPARED } elseif ($History) { $env:KONATA_HISTORY_PREPARED } elseif ($ScanBanner) { $env:KONATA_SCAN_BANNER_PREPARED } elseif ($DetailEntry) { $env:KONATA_DETAIL_ENTRY_PREPARED } elseif ($SettingsIme) { $env:KONATA_SETTINGS_IME_PREPARED } else { $env:KONATA_SAF_PREPARED }
 if ($prepared -and $PrepareOnly) { throw '重新准备与复用不能同时启用' }
 $prefix = if ($Library) { 'KonataLibrary-' } elseif ($History) { 'KonataHistory-' } elseif ($ScanBanner) { 'KonataScanBanner-' } elseif ($DetailEntry) { 'KonataDetailEntry-' } elseif ($SettingsIme) { 'KonataSettingsIme-' } else { 'KonataSAFAudit-' }
@@ -218,13 +219,13 @@ $launcher = (Invoke-Device @('shell','cmd','package','resolve-activity','--brief
 if (!$launcher -or $launcher -notmatch '^[a-zA-Z0-9_.]+$') { throw '无法确认原桌面启动器' }
 $before = @(Get-Inventory)
 $systemFontScale = $null
-if ($nativeVisual) {
+if ($visualCapture) {
     $systemFontScale = [double]::Parse((Invoke-Device @('shell','settings','get','system','font_scale') | Out-String).Trim(), [Globalization.CultureInfo]::InvariantCulture)
     if (![double]::IsFinite($systemFontScale) -or $systemFontScale -le 0) { throw '系统字体倍率无效' }
     Set-Content -LiteralPath "$output/font-scale-before.txt" -Value $systemFontScale -Encoding utf8NoBOM
 }
 $rotationBefore = $null
-if ($nativeVisual) {
+if ($visualCapture) {
     # 只接受可核验且可恢复的真实系统方向，不修改显示尺寸或密度。
     $mode = (Invoke-Device @('shell','wm','user-rotation') | Out-String).Trim()
     $userRotation = (Invoke-Device @('shell','settings','get','system','user_rotation') | Out-String).Trim()
@@ -332,7 +333,7 @@ try {
         $lines = Invoke-Device @('logcat','-d','-v','epoch',"--uid=$uid",'-s','flutter:I')
         foreach ($line in $lines) {
             if ($line -notmatch '^\s*(\d+)\.\d+\s' -or [long]$Matches[1] -lt [long]$deviceStart) { continue }
-            if ($nativeVisual) {
+            if ($visualCapture) {
                 if ($line -match ($visualPrefix + '_READY=' + [regex]::Escape($run) + '$')) { $pickerReady = $true; continue }
                 if ($line -match ($visualPrefix + '_CAPTURE=' + [regex]::Escape($run) + '/(' + ($expectedStages -join '|') + ')/(\d+)x(\d+)$')) {
                     $record = $Matches[0]; $stage = $Matches[1]; $width = [int]$Matches[2]; $height = [int]$Matches[3]
@@ -359,6 +360,7 @@ try {
                     $null = Invoke-Device @('shell','run-as',$package,'touch',"files/$visualAck-$run-$stage.ack")
                     $null = $seen.Add($record)
                     Add-Content $gateLog $record -Encoding utf8NoBOM
+                    $pickerReady = $true
                 } elseif (($ScanBanner -or $History -or $Library) -and $line -match ($visualPrefix + '_REPORT_READY=' + [regex]::Escape($run) + '$')) {
                     $record = $Matches[0]
                     if ($seen.Contains($record)) { continue }
@@ -376,11 +378,11 @@ try {
                     Add-Content $gateLog "${visualPrefix}_EVIDENCE=$json" -Encoding utf8NoBOM
                     $null = Invoke-Device @('shell','run-as',$package,'touch',"files/$visualAck-$run-report.ack")
                     $null = $seen.Add($record)
-                } elseif (!$ScanBanner -and !$History -and !$Library -and $line -match ($visualPrefix + '_EVIDENCE=\{.*\}$')) {
+                } elseif (!$ScanBanner -and !$History -and !$Library -and !$SettingsIme -and $line -match ($visualPrefix + '_EVIDENCE=\{.*\}$')) {
                     $record=$Matches[0]
                     if ($seen.Add($record)) { Add-Content $gateLog $record -Encoding utf8NoBOM }
                 }
-                continue
+                if ($nativeVisual) { continue }
             }
             if ($SettingsIme) {
                 if ($line -match ('SETTINGS_IME_READY=' + [regex]::Escape($run) + '/(input|delete|back|second-input|second-back)$')) {
@@ -568,6 +570,14 @@ try {
         foreach ($key in 'system_input','system_delete','system_back','same_editor_after_ime','switch_editor','second_system_input','first_back_page_retained','second_back_page_retained') {
             if ($result.$key -isnot [bool] -or !$result.$key) { throw "验收项目缺失：$key" }
         }
+        if ($captures.Count -ne $expectedStages.Count -or $result.network_cards_complete -ne $true -or $result.font_scale_is_local_override -isnot [bool] -or $result.font_scale_is_local_override -or [Math]::Abs($result.system_font_scale - $systemFontScale) -gt .001) { throw '设置网络卡头或真实字体证据不完整' }
+        foreach ($capture in $captures) {
+            if ($capture.width -ne $result.physical_width -or $capture.height -ne $result.physical_height) { throw '设置截图与真实视口不一致' }
+        }
+        $fontScaleAfter = [double]::Parse((Invoke-Device @('shell','settings','get','system','font_scale') | Out-String).Trim(), [Globalization.CultureInfo]::InvariantCulture)
+        if ($fontScaleAfter -ne $systemFontScale) { throw '验收期间系统字体设置变化' }
+        Set-Content -LiteralPath "$output/font-scale-after.txt" -Value $fontScaleAfter -Encoding utf8NoBOM
+        $result | Add-Member -NotePropertyName captures -NotePropertyValue @($captures.ToArray())
         $result | Add-Member -NotePropertyName switch_ime_samples -NotePropertyValue $samples
         $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$output/settings-evidence.json" -Encoding utf8NoBOM
         return

@@ -90,7 +90,7 @@ class SettingsAppearancePanel extends ConsumerWidget {
                     '主题模式',
                     style: TextStyle(
                       color: p.textPrimary,
-                      fontSize: KonataTheme.fontSizeTitleSm,
+                      fontSize: KonataTypography.of(context).dialogTitle,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -162,7 +162,8 @@ class SettingsAppearancePanel extends ConsumerWidget {
                       trailing: KonataSwitch(
                         key: const ValueKey('settings_ambient_canvas_switch'),
                         value: ambientCanvasEnabled,
-                        onChanged: effectiveController.setAmbientBackdropEnabled,
+                        onChanged:
+                            effectiveController.setAmbientBackdropEnabled,
                       ),
                     ),
                   ],
@@ -303,7 +304,7 @@ class _ThemeOptionCard extends StatelessWidget {
                         label,
                         style: TextStyle(
                           color: p.textPrimary,
-                          fontSize: KonataTheme.fontSizeBody,
+                          fontSize: KonataTypography.of(context).body,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -321,7 +322,7 @@ class _ThemeOptionCard extends StatelessWidget {
                   subtitle,
                   style: TextStyle(
                     color: p.textMuted,
-                    fontSize: KonataTheme.fontSizeCaptionSm,
+                    fontSize: KonataTypography.of(context).caption,
                   ),
                 ),
               ],

@@ -236,7 +236,67 @@ void main() {
           await frames();
         }
         await capture(name);
+        if (!columns) {
+          await select('network');
+          expect(panel, findsOneWidget);
+        }
+        final cardResults = <Map<String, Object?>>[];
+        for (final (cardTitle, action) in [
+          ('TMDB API 密钥', '如何获取TMDB API'),
+          ('TMDB 服务', '恢复默认'),
+          ('Bangumi 服务', '恢复默认'),
+          ('Fanart.tv 透明徽标', '获取个人 Key'),
+        ]) {
+          final text = find.descendant(
+            of: panel,
+            matching: find.text(cardTitle),
+          );
+          await tester.ensureVisible(text);
+          await frames();
+          expect(text, findsOneWidget);
+          final paragraph = tester.renderObject<RenderParagraph>(text);
+          expect(paragraph.didExceedMaxLines, isFalse);
+          for (var i = 0; i < cardTitle.length; i++) {
+            expect(
+              paragraph.getBoxesForSelection(
+                TextSelection(baseOffset: i, extentOffset: i + 1),
+              ),
+              isNotEmpty,
+            );
+          }
+          final card = find
+              .ancestor(of: text, matching: find.byType(KonataSurfaceCard))
+              .first;
+          final button = find.descendant(of: card, matching: find.text(action));
+          expect(button, findsOneWidget);
+          await tester.ensureVisible(button);
+          await frames();
+          expect(button.hitTestable(), findsOneWidget);
+          expect(
+            tester.getRect(text).overlaps(tester.getRect(button)),
+            isFalse,
+          );
+          final fontSize = tester.widget<Text>(text).style!.fontSize!;
+          expect(fontSize, inInclusiveRange(16.5, 18.0));
+          cardResults.add({
+            'title': cardTitle,
+            'font_size': fontSize,
+            'complete': true,
+          });
+          expect(tester.takeException(), isNull);
+          if (cardTitle == 'TMDB API 密钥' || cardTitle == 'Fanart.tv 透明徽标') {
+            final section = cardTitle.startsWith('TMDB')
+                ? 'credential'
+                : 'fanart';
+            await capture('$name-$section');
+          }
+        }
+        if (!columns) {
+          await tester.tap(back);
+          await frames();
+        }
         evidence[name] = {
+          'network_cards': cardResults,
           'physical_width': tester.view.physicalSize.width,
           'physical_height': tester.view.physicalSize.height,
           'device_pixel_ratio': tester.view.devicePixelRatio,

@@ -37,7 +37,7 @@ val konataLane = resolveKonataLane()
 val laneIdSuffix = if (konataLane.isEmpty()) "" else ".$konataLane"
 val isolatedSafInstrumentation = System.getenv("KONATA_SAF_INSTRUMENTATION") == "1"
 if (isolatedSafInstrumentation) {
-    require(konataLane == "android_saf_audit" && System.getenv("KONATA_ISOLATED_VALIDATION") == "1") {
+    require(konataLane in setOf("android_saf_audit", "android_detail_audit") && System.getenv("KONATA_ISOLATED_VALIDATION") == "1") {
         "目录授权原生测试只能构建独立调试包"
     }
 }

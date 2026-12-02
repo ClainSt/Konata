@@ -8,7 +8,7 @@ param(
     [string]$Base = 'main',
     [switch]$Force,
     [string]$EvidenceArchive = '',
-    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime')]
+    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented')]
     [string]$Mode = 'Module',
     [string]$StageTag = 'work',
     [int]$LockTimeoutSeconds = 3600

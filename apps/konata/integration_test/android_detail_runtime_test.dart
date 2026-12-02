@@ -4,7 +4,9 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:feature_detail/feature_detail.dart';
+import 'package:feature_library/feature_library.dart';
 import 'package:feature_scan_viewer/feature_scan_viewer.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -59,15 +61,26 @@ void main() {
 
   testWidgets('Android 真机详情溶底与扫图独立页面验收', (tester) async {
     expect(Platform.isAndroid, isTrue);
+    const entryRun = String.fromEnvironment('KONATA_DETAIL_ENTRY_RUN');
+    final entryOnly = entryRun.isNotEmpty;
+    if (entryOnly) {
+      expect(entryRun, matches(RegExp(r'^[0-9a-f]{32}$')));
+    }
     const captureUrl = String.fromEnvironment('KONATA_ANDROID_AUDIT_URL');
     const scanContrastOnly = bool.fromEnvironment('KONATA_SCAN_CONTRAST_AUDIT');
     const coldFilmstripOnly = bool.fromEnvironment(
       'KONATA_COLD_FILMSTRIP_AUDIT',
     );
-    expect(captureUrl, startsWith('http://127.0.0.1:'));
+    if (!entryOnly) expect(captureUrl, startsWith('http://127.0.0.1:'));
     final parent = Directory(
       await (await createAndroidStorageRoot()).resolveAppRootPath(),
     );
+    if (entryOnly) {
+      expect(
+        parent.path,
+        contains('com.anime.konata.android_detail_audit.validation'),
+      );
+    }
     await parent.create(recursive: true);
     final root = await parent.createTemp('konata-android-detail-audit-');
     final media = Directory('${root.path}/media')..createSync();
@@ -78,7 +91,7 @@ void main() {
     KonataBootstrapContext? bootstrap;
     final evidence = <String, Object?>{};
     final view = binding.platformDispatcher.views.first;
-    final tablet =
+    var tablet =
         view.physicalSize.shortestSide / view.devicePixelRatio >=
         KonataAdaptiveTokens.tabletBreakpoint;
 
@@ -147,9 +160,6 @@ void main() {
     }
 
     try {
-      final platform = tablet
-          ? KonataPlatform.androidTablet
-          : KonataPlatform.androidPhone;
       Future<void> orient(bool landscape) async {
         await SystemChrome.setPreferredOrientations(
           landscape
@@ -162,7 +172,7 @@ void main() {
                   DeviceOrientation.portraitDown,
                 ],
         );
-        if (tablet) {
+        if (tablet && !entryOnly) {
           final direction = landscape ? 'landscape' : 'portrait';
           final response = await (await http.getUrl(
             Uri.parse('$captureUrl/display/$direction'),
@@ -175,6 +185,15 @@ void main() {
           final orientationMatches = landscape
               ? size.width > size.height
               : size.height > size.width;
+          if (entryOnly) {
+            final display = view.display.size;
+            return orientationMatches &&
+                display.shortestSide > 0 &&
+                (size.shortestSide - display.shortestSide).abs() <= 1 &&
+                (size.longestSide - display.longestSide).abs() <= 1 &&
+                size.shortestSide / view.devicePixelRatio >=
+                    KonataAdaptiveTokens.tabletBreakpoint;
+          }
           return orientationMatches &&
               (!tablet ||
                   size.shortestSide >= view.display.size.shortestSide - 1);
@@ -182,7 +201,25 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
       }
 
+      if (entryOnly) {
+        debugPrint(
+          'DETAIL_ENTRY_VIEW_INITIAL=${view.physicalSize}/${view.devicePixelRatio}/${view.display.size}',
+        );
+      }
       await orient(false);
+      if (entryOnly) {
+        // 原生运行器启动时视口可能尚未完成布局；仅在真实全屏竖屏稳定后识别平台。
+        tablet =
+            view.physicalSize.shortestSide / view.devicePixelRatio >=
+            KonataAdaptiveTokens.tabletBreakpoint;
+        debugPrint(
+          'DETAIL_ENTRY_VIEW_SETTLED=${view.physicalSize}/${view.devicePixelRatio}/${view.display.size}',
+        );
+        expect(tablet, isTrue, reason: '真实全屏竖屏逻辑短边未达到平板阈值');
+      }
+      final platform = tablet
+          ? KonataPlatform.androidTablet
+          : KonataPlatform.androidPhone;
       evidence['platform'] = platform.name;
       evidence['display_refresh_rate'] = view.display.refreshRate;
       evidence['device_pixel_ratio'] = view.devicePixelRatio;
@@ -232,6 +269,14 @@ void main() {
           location: media.path,
         ),
       );
+      const entryTitle = '少女终末旅行：在漫长冬夜寻找废墟都市中的微光与希望特别纪念篇';
+      const entrySeries = SeriesGroupId.trusted('entry-audit-series');
+      if (entryOnly) {
+        expect(tablet, isTrue);
+        db.seriesGroups.upsert(
+          const SeriesGroupRecord(id: entrySeries, title: '独立详情系列'),
+        );
+      }
       for (final (work, file, title) in [
         (redWork, red, '暖色详情验收'),
         (blueWork, blue, '冷色详情验收'),
@@ -239,8 +284,18 @@ void main() {
         db.works.upsert(
           WorkRecord(
             id: work,
-            title: title,
+            title: entryOnly
+                ? (work == redWork ? entryTitle : '独立详情系列第二季')
+                : title,
             posterRef: LocalCustomArtworkRef(localPath: file.path),
+            portraitBackdropRef: entryOnly
+                ? LocalCustomArtworkRef(localPath: file.path)
+                : null,
+            seriesId: entryOnly ? entrySeries : null,
+            seriesOrder: entryOnly ? (work == redWork ? 1 : 2) : null,
+            year: entryOnly ? 2017 : null,
+            matchedSeason: entryOnly ? 1 : null,
+            metadataLocked: entryOnly,
             overview: '独立合成媒体验收，不涉及正式媒体库。',
             tmdbMediaType: TmdbMediaType.tv,
             scrapeStatus: ScrapeStatus.matched,
@@ -264,6 +319,33 @@ void main() {
         );
       }
 
+      if (entryOnly) {
+        const ep = EpisodeId.trusted('entry-audit-episode');
+        db.episodes.upsert(
+          const EpisodeRecord(
+            id: ep,
+            workId: redWork,
+            seasonNumber: 1,
+            episodeNumber: 1,
+            category: EpisodeCategory.main,
+            title: '独立布局夹具第一话',
+          ),
+        );
+        // 仅用于详情布局，不播放媒体或启动首帧提取。
+        db.mediaVariants.upsert(
+          const MediaVariantRecord(
+            id: VariantId.trusted('entry-audit-variant'),
+            workId: redWork,
+            episodeId: ep,
+            sourceId: source,
+            relativePath: 'layout-only.mkv',
+            fileName: 'layout-only.mkv',
+            fileSize: 1,
+            assetKind: AssetKind.video,
+          ),
+        );
+        tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      }
       await tester.pumpWidget(
         KonataBootstrapApp(
           bootstrap: boot,
@@ -278,6 +360,177 @@ void main() {
         tester.element(find.byType(KonataAdaptiveShell)),
       );
       final navigator = container.read(appNavigatorProvider);
+      if (entryOnly) {
+        final prefs = DetailDisplayPreferencesStore(boot.scopedPrefs);
+        final card = find.byWidgetPredicate(
+          (widget) =>
+              widget is PosterCard && widget.item.work.id == redWork.value,
+        );
+        final artwork = find.byKey(
+          const ValueKey('detail_portrait_hero_artwork'),
+        );
+        final stage = find.byKey(const ValueKey('detail_scrollable_stage'));
+        final title = find.descendant(
+          of: page,
+          matching: find.text(entryTitle),
+        );
+        final back = find.byKey(const ValueKey('detail_back_button'));
+        final play = find.byKey(const Key('detail_primary_play_button'));
+        final series = find.byKey(const Key('series_switcher_capsule'));
+        final tab = find.byKey(const ValueKey('detail_tab_episodes'));
+        final meta = find.byKey(const ValueKey('detail_hero_metadata'));
+        const privateFiles =
+            '/data/user/0/com.anime.konata.android_detail_audit.validation/files';
+        expect(Directory(privateFiles).existsSync(), isTrue);
+        final geometry = <String, Object?>{};
+        double? enabledHeroHeight;
+        double? enabledPlayTop;
+        debugPrint('DETAIL_ENTRY_READY=$entryRun');
+        for (final enabled in [true, false]) {
+          final label = enabled ? 'artwork' : 'disabled';
+          prefs.setShowMainHeroBackdrop(enabled);
+          expect(prefs.read().showMainHeroBackdrop, enabled);
+          await until(
+            () => card.hitTestable().evaluate().length == 1,
+            '真实媒体库首屏作品卡片不可达',
+          );
+          await tester.tap(card.hitTestable());
+          await until(
+            () =>
+                page.evaluate().length == 1 &&
+                stage.evaluate().length == 1 &&
+                title.evaluate().length == 1 &&
+                tab.evaluate().length == 1,
+            '真实媒体库入口未加载完整详情',
+          );
+          if (enabled) {
+            await until(
+              () => tester
+                  .widgetList<RawImage>(
+                    find.descendant(
+                      of: artwork,
+                      matching: find.byType(RawImage),
+                    ),
+                  )
+                  .any((image) => image.image != null),
+              '有效原画未解码',
+            );
+          } else {
+            expect(artwork, findsNothing);
+          }
+          await until(
+            () =>
+                ModalRoute.of(tester.element(page))?.animation?.isCompleted ==
+                true,
+            '详情入场动画未完成',
+          );
+          expect(
+            tester.widget<SingleChildScrollView>(stage).controller!.offset,
+            0,
+          );
+          final size = view.physicalSize / view.devicePixelRatio;
+          expect(size.height, greaterThan(size.width));
+          expect(
+            view.physicalSize.shortestSide,
+            greaterThanOrEqualTo(view.display.size.shortestSide - 1),
+          );
+          final safe = Rect.fromLTRB(
+            view.padding.left / view.devicePixelRatio,
+            view.padding.top / view.devicePixelRatio,
+            size.width - view.padding.right / view.devicePixelRatio,
+            size.height - view.padding.bottom / view.devicePixelRatio,
+          );
+          final paragraph = tester.renderObject<RenderParagraph>(title);
+          expect(paragraph.didExceedMaxLines, isFalse);
+          final bounds = <String, Object?>{};
+          for (final (name, finder) in [
+            ('back', back),
+            ('title', title),
+            ('meta', meta),
+            ('play', play),
+            ('series', series),
+            ('episodes', tab),
+          ]) {
+            expect(finder, findsOneWidget, reason: name);
+            final rect = tester.getRect(finder);
+            expect(
+              rect.left,
+              greaterThanOrEqualTo(safe.left - 1),
+              reason: name,
+            );
+            expect(rect.top, greaterThanOrEqualTo(safe.top - 1), reason: name);
+            expect(rect.right, lessThanOrEqualTo(safe.right + 1), reason: name);
+            expect(
+              rect.bottom,
+              lessThanOrEqualTo(safe.bottom + 1),
+              reason: name,
+            );
+            bounds[name] = [rect.left, rect.top, rect.right, rect.bottom];
+          }
+          for (final finder in [back, play, series, tab]) {
+            expect(finder.hitTestable(), findsOneWidget);
+          }
+          final heroHeight = tester.getSize(header).height;
+          final playTop = tester.getRect(play).top;
+          if (enabled) {
+            enabledHeroHeight = heroHeight;
+            enabledPlayTop = playTop;
+          } else {
+            expect(heroHeight, lessThan(enabledHeroHeight!));
+            expect(playTop, lessThan(enabledPlayTop!));
+          }
+          geometry[label] = {
+            'hero_height': heroHeight,
+            'play_top': playTop,
+            'bounds': bounds,
+          };
+          expect(tester.takeException(), isNull);
+          final ack = File('$privateFiles/konata-detail-$entryRun-$label.ack');
+          expect(ack.existsSync(), isFalse);
+          debugPrint(
+            'DETAIL_ENTRY_CAPTURE=$entryRun/$label/${view.physicalSize.width.toInt()}x${view.physicalSize.height.toInt()}',
+          );
+          await until(ack.existsSync, '未取得本轮真实屏幕截图确认');
+          await ack.delete();
+          expect(
+            tester.widget<SingleChildScrollView>(stage).controller!.offset,
+            0,
+          );
+          await tester.tap(back);
+          await until(
+            () =>
+                page.evaluate().isEmpty &&
+                card.hitTestable().evaluate().length == 1,
+            '详情返回媒体库失败',
+          );
+        }
+        for (final file in files) {
+          expect((
+            file.lengthSync(),
+            file.lastModifiedSync(),
+          ), before[file.path]);
+        }
+        final result = {
+          'run': entryRun,
+          'platform': platform.name,
+          'portrait': true,
+          'process_font_scale': 2.0,
+          'library_entry': true,
+          'zero_scroll': true,
+          'full_title': true,
+          'controls_reachable': true,
+          'artwork_decoded': true,
+          'disabled_artwork_absent': true,
+          'source_files_unchanged': true,
+          'enabled_hero_height': enabledHeroHeight,
+          'enabled_play_top': enabledPlayTop,
+          'disabled_hero_height': (geometry['disabled'] as Map)['hero_height'],
+          'disabled_play_top': (geometry['disabled'] as Map)['play_top'],
+        };
+        binding.reportData = {...result, 'geometry': geometry};
+        debugPrint('DETAIL_ENTRY_EVIDENCE=${jsonEncode(result)}');
+        return;
+      }
       if (coldFilmstripOnly) {
         final dataset = ScanGalleryRepository.loadWorkDataset(
           boot.databases,
@@ -540,6 +793,7 @@ void main() {
         audioRoute.dispose();
         await surface.dispose();
       }
+      if (entryOnly) tester.platformDispatcher.clearTextScaleFactorTestValue();
       http.close(force: true);
       await SystemChrome.setPreferredOrientations(const []);
       await root.delete(recursive: true);

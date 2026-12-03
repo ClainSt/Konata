@@ -857,6 +857,106 @@ void main() {
       );
     });
 
+    test('WebDAV 失效缓存直链回源更新并保留Range及凭据隔离', () async {
+      final origin = Uri.parse('http://127.0.0.1:39861/dav/synthetic-clip.mkv');
+      final cached = Uri.parse(
+        'http://127.0.0.1:39862/synthetic-old?signature=fixture-old',
+      );
+      final renewed = Uri.parse(
+        'http://127.0.0.1:39862/synthetic-new?signature=fixture-new',
+      );
+      const validator = '"synthetic-v1"';
+      final authorization =
+          'Basic ${base64Encode(utf8.encode('fixture-user:fixture-password'))}';
+      final requests = <String>[];
+      var originGets = 0;
+      var cachedGets = 0;
+      final client = MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.followRedirects, isFalse);
+        expect(request.headers[HttpHeaders.rangeHeader], 'bytes=1-2');
+        expect(request.headers[HttpHeaders.ifRangeHeader], validator);
+        if (request.url == origin) {
+          expect(
+            request.headers[HttpHeaders.authorizationHeader],
+            authorization,
+          );
+          requests.add('origin');
+          final target = ++originGets == 1 ? cached : renewed;
+          return http.Response(
+            '',
+            HttpStatus.found,
+            headers: {HttpHeaders.locationHeader: target.toString()},
+          );
+        }
+        expect(request.headers[HttpHeaders.authorizationHeader], isNull);
+        if (request.url == cached) {
+          requests.add('cached');
+          if (++cachedGets > 1) {
+            throw HttpException('合成的直链传输失败', uri: request.url);
+          }
+        } else if (request.url == renewed) {
+          requests.add('renewed');
+        } else {
+          fail('合成网关收到未预期地址');
+        }
+        return http.Response.bytes(
+          [51, 52],
+          HttpStatus.partialContent,
+          headers: const {
+            HttpHeaders.contentRangeHeader: 'bytes 1-2/4',
+            HttpHeaders.contentLengthHeader: '2',
+            HttpHeaders.etagHeader: validator,
+          },
+        );
+      });
+      addTearDown(client.close);
+      final gateway = WebDavSourceGateway(
+        rootUri: origin.resolve('./'),
+        username: 'fixture-user',
+        password: 'fixture-password',
+        httpClient: client,
+      );
+      addTearDown(gateway.close);
+
+      Future<void> checkRange() async {
+        final result = await gateway.openValidatedByteRange(
+          'synthetic-clip.mkv',
+          start: 1,
+          endInclusive: 2,
+          expectedStrongValidator: validator,
+        );
+        expect(result.isPartialContent, isTrue);
+        expect(result.start, 1);
+        expect(result.endInclusive, 2);
+        expect(result.totalLength, 4);
+        expect(result.strongValidator, validator);
+        expect(await result.stream.expand((chunk) => chunk).toList(), [51, 52]);
+      }
+
+      await checkRange();
+      expect(requests, ['origin', 'cached']);
+      await checkRange();
+      expect(requests, [
+        'origin',
+        'cached',
+        'cached',
+        'cached',
+        'origin',
+        'renewed',
+      ]);
+      await checkRange();
+      expect(requests, [
+        'origin',
+        'cached',
+        'cached',
+        'cached',
+        'origin',
+        'renewed',
+        'renewed',
+      ]);
+    });
+
     test('关闭真实 WebDAV 网关时终止活动流和未监听响应，拒绝新请求', () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       final release = Completer<void>();

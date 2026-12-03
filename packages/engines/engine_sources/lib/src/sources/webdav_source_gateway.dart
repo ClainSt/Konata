@@ -757,11 +757,11 @@ class WebDavSourceGateway
         } else {
           cachedStreamed = directResp;
         }
-      } catch (error) {
+      } catch (_) {
+        // 传输异常可能附带直链和签名，只记录固定的回源阶段。
         developer.log(
           'WebDAV 缓存 302 直链失效，自动回源重新签发',
           name: 'konata.webdav_source_gateway',
-          error: error,
         );
         _evictCachedRedirect(uri);
       }

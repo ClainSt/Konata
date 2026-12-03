@@ -521,7 +521,15 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     );
     await tester.tap(find.text('检测当前硬件直通链路'));
     await tester.pumpAndSettle();
-    expect(tester.widget<Text>(feedback).data, contains('已核验 Windows WASAPI'));
+    expect(tester.widget<Text>(feedback).data, contains('缺少当前设备的物理电平核验'));
+    expect(tester.widget<KonataPillButton>(unlock).onPressed, isNull);
+    h.safetyCoordinator.setBackendMeterVerified(
+      true,
+      deviceFingerprint: 'win:wasapi-exclusive',
+    );
+    await tester.tap(find.text('检测当前硬件直通链路'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(feedback).data, contains('已有独立电平核验'));
     expect(tester.widget<KonataPillButton>(unlock).onPressed, isNotNull);
     await tester.tap(unlock);
     await tester.pumpAndSettle();

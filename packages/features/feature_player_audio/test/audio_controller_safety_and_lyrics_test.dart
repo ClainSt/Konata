@@ -119,6 +119,12 @@ void main() {
     );
     expect(prefsRepo.read().audiophileSafetyLimiterEnabled, isTrue);
     // 执行硬件实证并用户显式确认解锁当次会话满幅直通。
+    final detected = await controller.verifyAudiophileHardwareRoute();
+    expect(detected.verified, isFalse);
+    safetyCoordinator.setBackendMeterVerified(
+      true,
+      deviceFingerprint: detected.deviceFingerprint,
+    );
     final verifyResult = await controller.verifyAudiophileHardwareRoute();
     expect(verifyResult.verified, isTrue);
     final unlockedPlan = await controller.confirmFullScaleUnlock();

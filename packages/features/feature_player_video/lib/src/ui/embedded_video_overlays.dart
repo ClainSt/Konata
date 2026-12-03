@@ -11,6 +11,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 import '../state/video_playback_controller.dart';
 import '../state/video_playback_state.dart';
 import 'video_playback_capsule.dart';
+import 'video_probe_overlay.dart';
 import 'video_side_sheet.dart';
 
 /// 内置全屏视频播放舞台的顶底单层毛玻璃浮层、字幕底栏避让与快捷键、滚轮调音协调组件。
@@ -28,6 +29,7 @@ class EmbeddedVideoOverlays extends StatefulWidget {
     this.autoHideDelay = KonataPlaybackTokens.cursorIdleFadeDelay,
     this.isTouchPlatform = false,
     this.screenLocked = false,
+    this.probeCutoutPadding = EdgeInsets.zero,
     this.onHudVisibilityChanged,
   });
 
@@ -52,6 +54,9 @@ class EmbeddedVideoOverlays extends StatefulWidget {
   /// 当前是否处于触屏防误触锁定态（锁定时隐藏顶底胶囊并立即复原字幕位置）。
   final bool screenLocked;
 
+  /// 视频根视口按开孔计算的对称安全边距。
+  final EdgeInsets probeCutoutPadding;
+
   /// 当控制层真实显隐状态变更时通知外层（用于同步左侧防误触锁钮可见性）。
   final ValueChanged<bool>? onHudVisibilityChanged;
 
@@ -63,6 +68,10 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
   static const double _kSubtitleBreathingGapDp = 16.0;
 
   final FocusNode _focusNode = FocusNode(debugLabel: 'embedded_video_hud');
+  final FocusNode _probeDetailsFocus = FocusNode(debugLabel: 'video_probe_all');
+  final FocusNode _probeTopDetailsFocus = FocusNode(debugLabel: 'video_probe_all_top');
+  Object? _probeTopOwner;
+  Future<void> Function(FocusNode)? _openProbeFromTop;
   final GlobalKey _bottomCapsuleKey = GlobalKey();
 
   Timer? _autoHideTimer;
@@ -133,6 +142,8 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
     _autoHideTimer = null;
     _wheelOsdTimer?.cancel();
     _wheelOsdTimer = null;
+    _probeTopDetailsFocus.dispose();
+    _probeDetailsFocus.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -344,6 +355,19 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
     }
   }
 
+  void _updateProbeTopAction(
+    Object owner,
+    Future<void> Function(FocusNode)? action,
+  ) {
+    if (!mounted || (action == null && !identical(_probeTopOwner, owner))) {
+      return;
+    }
+    setState(() {
+      _probeTopOwner = action == null ? null : owner;
+      _openProbeFromTop = action;
+    });
+  }
+
   KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) {
     if (widget.screenLocked) return KeyEventResult.ignored;
     if (event is KeyDownEvent) {
@@ -396,6 +420,16 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
         return KeyEventResult.handled;
       }
       if (key == LogicalKeyboardKey.tab) {
+        if (shift || !_focusNode.hasPrimaryFocus) return KeyEventResult.ignored;
+        final detailEntry = _probeDetailsFocus.context != null
+            ? _probeDetailsFocus
+            : _probeTopDetailsFocus.context != null
+                ? _probeTopDetailsFocus
+                : null;
+        if (detailEntry != null && detailEntry.canRequestFocus) {
+          detailEntry.requestFocus();
+          return KeyEventResult.handled;
+        }
         widget.controller.setProbeOverlayVisible(
           !widget.controller.state.probeOverlayVisible,
         );
@@ -488,134 +522,171 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      if (showHud) ...[
-                        Positioned(
-                          top: topInset,
-                          left: horizontalInset,
-                          right: horizontalInset,
-                          child: _TopBar(
-                            key: const ValueKey('embedded_video_top_bar'),
-                            title: headerTitle,
-                            state: state,
-                            isTouchPlatform: widget.isTouchPlatform,
-                            onBack: widget.onExitRequested,
-                            onCollapseToMini: widget.onEnterMiniRequested,
-                            onEnterMini: () {
-                              _revealHud();
-                              if (widget.controller.env.platform ==
-                                  KonataPlatform.windows) {
-                                unawaited(
-                                  widget.controller.enterMiniPlayer(
-                                    desktopAlwaysOnTop: true,
-                                  ),
-                                );
-                              } else {
-                                widget.onEnterMiniRequested?.call();
-                              }
-                            },
-                            onToggleAudioOnly: () {
-                              _revealHud();
-                              widget.controller.toggleAudioOnlyMode();
-                              _syncSubtitleHudLift();
-                            },
-                            onToggleProbe: () {
-                              _revealHud();
-                              widget.controller.setProbeOverlayVisible(
-                                !state.probeOverlayVisible,
-                              );
-                            },
-                            onOpenVideoSettings: () =>
-                                _openSheet(VideoSideSheetTab.video),
-                            onLaunchExternal: () {
-                              _revealHud();
-                              unawaited(
-                                widget.controller.launchExternalVideoPlayer(),
-                              );
-                            },
-                            hasExternalRelay:
-                                widget.controller.env.desktopRelayGateway !=
-                                    null &&
-                                widget.controller.env.platform ==
-                                    KonataPlatform.windows,
-                          ),
-                        ),
-                        Positioned(
-                          left: horizontalInset,
-                          right: horizontalInset,
-                          bottom: bottomOffset,
-                          child: Center(
-                            child: KeyedSubtree(
-                              key: _bottomCapsuleKey,
-                              child: VideoPlaybackCapsule(
-                                key: const ValueKey(
-                                  'embedded_video_bottom_capsule',
-                                ),
-                                isPlaying: state.isPlaying,
-                                hasPreviousEpisode:
-                                    widget.controller.hasPreviousEpisode,
-                                hasNextEpisode:
-                                    widget.controller.hasNextEpisode,
-                                speed: state.speed,
-                                volume: state.volume,
-                                isMuted: state.isMuted,
-                                isFullscreen: state.isFullscreen,
-                                positionListenable:
-                                    widget.controller.positionNotifier,
-                                durationListenable:
-                                    widget.controller.durationNotifier,
-                                bufferedListenable:
-                                    widget.controller.bufferedNotifier,
-                                chapters: state.chapters,
-                                thumbnailService:
-                                    widget.controller.thumbnailService,
-                                volumeRevealPulse: _volumeRevealPulse,
-                                showDesktopControls:
-                                    widget.controller.env.platform ==
-                                        KonataPlatform.windows &&
-                                    !widget.isTouchPlatform,
-                                enableBackdropBlur:
-                                    !widget.isTouchPlatform ||
-                                    state.audioOnlyMode,
-                                isTouchPlatform: widget.isTouchPlatform,
-                                onUserInteraction: _revealHud,
-                                onVolumePopupActiveChanged: (active) {
-                                  if (_volumePopupActive != active) {
-                                    setState(() => _volumePopupActive = active);
-                                    _syncAutoHideTimer();
-                                  }
-                                },
-                                onTogglePlayPause: () => unawaited(
-                                  widget.controller.togglePlayPause(),
-                                ),
-                                onSeek: (sec) => unawaited(
-                                  widget.controller.seekToSeconds(sec),
-                                ),
-                                onPreviousEpisode: () => unawaited(
-                                  widget.controller.playPreviousEpisode(),
-                                ),
-                                onNextEpisode: () => unawaited(
-                                  widget.controller.playNextEpisode(),
-                                ),
-                                onVolumeChanged: widget.controller.setVolume,
-                                onToggleMute: widget.controller.toggleMute,
-                                onOpenScreenshotMenu: (anchor) =>
-                                    unawaited(_showScreenshotMenu(anchor)),
-                                onOpenEpisodesSheet: () =>
-                                    _openSheet(VideoSideSheetTab.episodes),
-                                onOpenSubtitlesSheet: () =>
-                                    _openSheet(VideoSideSheetTab.subtitles),
-                                onOpenAudioSheet: () =>
-                                    _openSheet(VideoSideSheetTab.audio),
-                                onOpenVideoSheet: () =>
-                                    _openSheet(VideoSideSheetTab.video),
-                                onToggleFullscreen: () => unawaited(
-                                  widget.controller.toggleFullscreen(),
-                                ),
-                              ),
+                      if (showHud ||
+                          (state.probeOverlayVisible && !widget.screenLocked))
+                        CustomMultiChildLayout(
+                          delegate: _VideoHudLayout(
+                            horizontalInset: horizontalInset,
+                            topInset: topInset,
+                            bottomInset: bottomOffset,
+                            probeInsets: EdgeInsets.fromLTRB(
+                              math.max(safe.left, widget.probeCutoutPadding.left),
+                              math.max(safe.top, widget.probeCutoutPadding.top),
+                              math.max(safe.right, widget.probeCutoutPadding.right),
+                              math.max(safe.bottom, widget.probeCutoutPadding.bottom),
                             ),
                           ),
+                          children: [
+                            if (showHud) ...[
+                              LayoutId(
+                                id: _VideoHudSlot.top,
+                                child: _TopBar(
+                                  key: const ValueKey('embedded_video_top_bar'),
+                                  title: headerTitle,
+                                  state: state,
+                                  isTouchPlatform: widget.isTouchPlatform,
+                                  onBack: widget.onExitRequested,
+                                  onCollapseToMini: widget.onEnterMiniRequested,
+                                  onEnterMini: () {
+                                    _revealHud();
+                                    if (widget.controller.env.platform ==
+                                        KonataPlatform.windows) {
+                                      unawaited(
+                                        widget.controller.enterMiniPlayer(
+                                          desktopAlwaysOnTop: true,
+                                        ),
+                                      );
+                                    } else {
+                                      widget.onEnterMiniRequested?.call();
+                                    }
+                                  },
+                                  onToggleAudioOnly: () {
+                                    _revealHud();
+                                    widget.controller.toggleAudioOnlyMode();
+                                    _syncSubtitleHudLift();
+                                  },
+                                  fullProbeFocusNode:
+                                      state.probeOverlayVisible && _openProbeFromTop != null
+                                          ? _probeTopDetailsFocus
+                                          : null,
+                                  onOpenFullProbe: () {
+                                    final action = _openProbeFromTop;
+                                    if (action != null) {
+                                      unawaited(action(_probeTopDetailsFocus));
+                                    }
+                                  },
+                                  onToggleProbe: () {
+                                    _revealHud();
+                                    widget.controller.setProbeOverlayVisible(
+                                      !state.probeOverlayVisible,
+                                    );
+                                  },
+                                  onOpenVideoSettings: () =>
+                                      _openSheet(VideoSideSheetTab.video),
+                                  onLaunchExternal: () {
+                                    _revealHud();
+                                    unawaited(
+                                      widget.controller.launchExternalVideoPlayer(),
+                                    );
+                                  },
+                                  hasExternalRelay:
+                                      widget.controller.env.desktopRelayGateway !=
+                                          null &&
+                                      widget.controller.env.platform ==
+                                          KonataPlatform.windows,
+                                ),
+                              ),
+                              LayoutId(
+                                id: _VideoHudSlot.bottom,
+                                child: KeyedSubtree(
+                                  key: _bottomCapsuleKey,
+                                  child: VideoPlaybackCapsule(
+                                    key: const ValueKey(
+                                      'embedded_video_bottom_capsule',
+                                    ),
+                                    isPlaying: state.isPlaying,
+                                    hasPreviousEpisode:
+                                        widget.controller.hasPreviousEpisode,
+                                    hasNextEpisode:
+                                        widget.controller.hasNextEpisode,
+                                    speed: state.speed,
+                                    volume: state.volume,
+                                    isMuted: state.isMuted,
+                                    isFullscreen: state.isFullscreen,
+                                    positionListenable:
+                                        widget.controller.positionNotifier,
+                                    durationListenable:
+                                        widget.controller.durationNotifier,
+                                    bufferedListenable:
+                                        widget.controller.bufferedNotifier,
+                                    chapters: state.chapters,
+                                    thumbnailService:
+                                        widget.controller.thumbnailService,
+                                    volumeRevealPulse: _volumeRevealPulse,
+                                    showDesktopControls:
+                                        widget.controller.env.platform ==
+                                            KonataPlatform.windows &&
+                                        !widget.isTouchPlatform,
+                                    enableBackdropBlur:
+                                        !widget.isTouchPlatform ||
+                                        state.audioOnlyMode,
+                                    isTouchPlatform: widget.isTouchPlatform,
+                                    onUserInteraction: _revealHud,
+                                    onVolumePopupActiveChanged: (active) {
+                                      if (_volumePopupActive != active) {
+                                        setState(() => _volumePopupActive = active);
+                                        _syncAutoHideTimer();
+                                      }
+                                    },
+                                    onTogglePlayPause: () => unawaited(
+                                      widget.controller.togglePlayPause(),
+                                    ),
+                                    onSeek: (sec) => unawaited(
+                                      widget.controller.seekToSeconds(sec),
+                                    ),
+                                    onPreviousEpisode: () => unawaited(
+                                      widget.controller.playPreviousEpisode(),
+                                    ),
+                                    onNextEpisode: () => unawaited(
+                                      widget.controller.playNextEpisode(),
+                                    ),
+                                    onVolumeChanged: widget.controller.setVolume,
+                                    onToggleMute: widget.controller.toggleMute,
+                                    onOpenScreenshotMenu: (anchor) =>
+                                        unawaited(_showScreenshotMenu(anchor)),
+                                    onOpenEpisodesSheet: () =>
+                                        _openSheet(VideoSideSheetTab.episodes),
+                                    onOpenSubtitlesSheet: () =>
+                                        _openSheet(VideoSideSheetTab.subtitles),
+                                    onOpenAudioSheet: () =>
+                                        _openSheet(VideoSideSheetTab.audio),
+                                    onOpenVideoSheet: () =>
+                                        _openSheet(VideoSideSheetTab.video),
+                                    onToggleFullscreen: () => unawaited(
+                                      widget.controller.toggleFullscreen(),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (state.probeOverlayVisible && !widget.screenLocked)
+                              LayoutId(
+                                id: _VideoHudSlot.probe,
+                                child: VideoProbeOverlay(
+                                  stats: state.probeStats,
+                                  detailsFocusNode: _probeDetailsFocus,
+                                  onDetailsFocusUnavailable: _focusNode.requestFocus,
+                                  onTopActionChanged: _updateProbeTopAction,
+                                  renderBackend: state.renderBackend,
+                                  adapterName: state.adapterName,
+                                  positionSeconds: widget.controller
+                                      .positionNotifier.value.inMilliseconds / 1000.0,
+                                  durationSeconds: state.durationSeconds,
+                                  hwdecForcedReason: state.hwdecForcedSoftwareReason,
+                                ),
+                              ),
+                          ],
                         ),
-                      ],
                       if (state.activeSkipWindow != null &&
                           !widget.screenLocked)
                         Positioned(
@@ -678,6 +749,71 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
   }
 }
 
+enum _VideoHudSlot { top, bottom, probe }
+
+/// 在同一次布局内先测实胶囊，再把统计限制在它们之间；自隐时直接回到安全左上。
+class _VideoHudLayout extends MultiChildLayoutDelegate {
+  _VideoHudLayout({
+    required this.horizontalInset,
+    required this.topInset,
+    required this.bottomInset,
+    required this.probeInsets,
+  });
+
+  final double horizontalInset;
+  final double topInset;
+  final double bottomInset;
+  final EdgeInsets probeInsets;
+
+  @override
+  void performLayout(Size size) {
+    const chromeGap = 8.0;
+    const safeGap = 12.0;
+    final controlsWidth = math.max(0.0, size.width - 2 * horizontalInset);
+    var probeTop = probeInsets.top + safeGap;
+    var probeBottom = size.height - probeInsets.bottom - safeGap;
+    if (hasChild(_VideoHudSlot.top)) {
+      final topSize = layoutChild(
+        _VideoHudSlot.top,
+        BoxConstraints.tightFor(width: controlsWidth),
+      );
+      positionChild(_VideoHudSlot.top, Offset(horizontalInset, topInset));
+      probeTop = math.max(probeTop, topInset + topSize.height + chromeGap);
+    }
+    if (hasChild(_VideoHudSlot.bottom)) {
+      final bottomSize = layoutChild(
+        _VideoHudSlot.bottom,
+        BoxConstraints(maxWidth: controlsWidth),
+      );
+      final bottomTop = size.height - bottomInset - bottomSize.height;
+      positionChild(
+        _VideoHudSlot.bottom,
+        Offset((size.width - bottomSize.width) / 2, bottomTop),
+      );
+      probeBottom = math.min(probeBottom, bottomTop - chromeGap);
+    }
+    if (hasChild(_VideoHudSlot.probe)) {
+      final left = probeInsets.left + safeGap;
+      final right = size.width - probeInsets.right - safeGap;
+      layoutChild(
+        _VideoHudSlot.probe,
+        BoxConstraints(
+          maxWidth: math.max(0.0, right - left),
+          maxHeight: math.max(0.0, probeBottom - probeTop),
+        ),
+      );
+      positionChild(_VideoHudSlot.probe, Offset(left, probeTop));
+    }
+  }
+
+  @override
+  bool shouldRelayout(_VideoHudLayout oldDelegate) =>
+      horizontalInset != oldDelegate.horizontalInset ||
+      topInset != oldDelegate.topInset ||
+      bottomInset != oldDelegate.bottomInset ||
+      probeInsets != oldDelegate.probeInsets;
+}
+
 class _TopBar extends StatelessWidget {
   const _TopBar({
     super.key,
@@ -689,6 +825,8 @@ class _TopBar extends StatelessWidget {
     required this.onEnterMini,
     required this.onToggleAudioOnly,
     required this.onToggleProbe,
+    required this.onOpenFullProbe,
+    required this.fullProbeFocusNode,
     required this.onOpenVideoSettings,
     required this.onLaunchExternal,
     required this.hasExternalRelay,
@@ -702,6 +840,8 @@ class _TopBar extends StatelessWidget {
   final VoidCallback onEnterMini;
   final VoidCallback onToggleAudioOnly;
   final VoidCallback onToggleProbe;
+  final VoidCallback onOpenFullProbe;
+  final FocusNode? fullProbeFocusNode;
   final VoidCallback onOpenVideoSettings;
   final VoidCallback onLaunchExternal;
   final bool hasExternalRelay;
@@ -749,6 +889,19 @@ class _TopBar extends StatelessWidget {
       forceLightIcons: true,
     );
     final btnSize = isTouchPlatform ? 40.0 : 32.0;
+    final sharedProbeAction = fullProbeFocusNode != null;
+    final probeButton = KonataCapsuleIconButton(
+      key: const ValueKey('video_probe_toggle_button'),
+      icon: Icons.analytics_outlined,
+      tooltip: sharedProbeAction ? '查看全部统计' : '详细信息',
+      color: fg,
+      highlighted: state.probeOverlayVisible,
+      highlightColor: p.accent,
+      size: 18,
+      fixedSize: sharedProbeAction && isTouchPlatform ? 48.0 : btnSize,
+      padding: EdgeInsets.zero,
+      onTap: sharedProbeAction ? onOpenFullProbe : onToggleProbe,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -768,7 +921,11 @@ class _TopBar extends StatelessWidget {
           solidBackdropColor: p.isDark
               ? KonataPlaybackTokens.osdSurfaceDark
               : null,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          padding: EdgeInsets.symmetric(
+            horizontal: 10,
+            // 同一步占用原来的上下留白，放大入口但不抬高整条触屏胶囊。
+            vertical: sharedProbeAction && isTouchPlatform ? 0 : 4,
+          ),
           child: Row(
             children: [
               if (onCollapseToMini != null)
@@ -854,18 +1011,41 @@ class _TopBar extends StatelessWidget {
                 padding: EdgeInsets.zero,
                 onTap: onToggleAudioOnly,
               ),
-              KonataCapsuleIconButton(
-                key: const ValueKey('video_probe_toggle_button'),
-                icon: Icons.analytics_outlined,
-                tooltip: '详细信息',
-                color: fg,
-                highlighted: state.probeOverlayVisible,
-                highlightColor: p.accent,
-                size: 18,
-                fixedSize: btnSize,
-                padding: EdgeInsets.zero,
-                onTap: onToggleProbe,
-              ),
+              if (sharedProbeAction)
+                Focus(
+                  focusNode: fullProbeFocusNode,
+                  onKeyEvent: (_, event) {
+                    if (event is KeyDownEvent &&
+                        (event.logicalKey == LogicalKeyboardKey.enter ||
+                            event.logicalKey == LogicalKeyboardKey.space)) {
+                      onOpenFullProbe();
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
+                  child: Semantics(
+                    label: '查看全部统计',
+                    button: true,
+                    excludeSemantics: true,
+                    onTap: onOpenFullProbe,
+                    child: ListenableBuilder(
+                      listenable: fullProbeFocusNode!,
+                      builder: (context, child) => DecoratedBox(
+                        position: DecorationPosition.foreground,
+                        decoration: BoxDecoration(
+                          borderRadius: KonataTheme.borderRadiusPill,
+                          border: fullProbeFocusNode!.hasPrimaryFocus
+                              ? Border.all(color: p.accent, width: 1.5)
+                              : null,
+                        ),
+                        child: child,
+                      ),
+                      child: probeButton,
+                    ),
+                  ),
+                )
+              else
+                probeButton,
               if (hasExternalRelay)
                 KonataCapsuleIconButton(
                   key: const ValueKey('video_external_relay_button'),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_video/feature_player_video.dart';
@@ -77,6 +78,475 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  for (final scenario in const [
+    (fontScale: 1.0, keyboard: false, topOnly: false, name: '标准字号'),
+    (fontScale: 1.6, keyboard: false, topOnly: false, name: '大字号触屏'),
+    (fontScale: 1.6, keyboard: true, topOnly: false, name: '大字号键盘与鼠标'),
+    (fontScale: 1.6, keyboard: false, topOnly: true, name: '不足48与立即画中画'),
+  ]) {
+    final fontScale = scenario.fontScale;
+    final keyboard = scenario.keyboard;
+    final name = scenario.name;
+    final topOnly = scenario.topOnly;
+    testWidgets('短横屏详细信息跟随安全左上及实测胶囊边界：$name', (tester) async {
+      final size = Size(704, topOnly ? 198 : 340);
+      final notch = Rect.fromLTWH(672, topOnly ? 80 : 126, 32, topOnly ? 38 : 76);
+      const safe = FakeViewPadding(top: 12, bottom: 18, right: 32);
+      const delay = Duration(seconds: 3);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      tester.view.padding = safe;
+      tester.view.viewPadding = safe;
+      tester.view.displayFeatures = [
+        DisplayFeature(
+          bounds: notch,
+          type: DisplayFeatureType.cutout,
+          state: DisplayFeatureState.unknown,
+        ),
+      ];
+      tester.platformDispatcher.textScaleFactorTestValue = fontScale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      final client = FakeLibMpvClient();
+      final otherOne = FocusNode(debugLabel: 'probe_fixture_other_one');
+      final otherTwo = FocusNode(debugLabel: 'probe_fixture_other_two');
+      addTearDown(otherOne.dispose);
+      addTearDown(otherTwo.dispose);
+      late final VideoPlaybackController controller;
+      late final VideoLaunchRequest request;
+      await tester.runAsync(() async {
+        final harness = await VideoTestHarness.create(
+          platform: KonataPlatform.androidPhone,
+        );
+        addTearDown(harness.dispose);
+        final seeded = await harness.seedSampleAnime();
+        controller = harness.createController(
+          libMpvClientFactory: () => client,
+          enablePeriodicTimers: false,
+        );
+        addTearDown(controller.dispose);
+        request = VideoLaunchRequest(workId: seeded.work.id);
+        await controller.initialize(request).timeout(
+          const Duration(seconds: 10),
+        );
+        await controller.setPlaying(false);
+        controller.handleDurationUpdate(1441);
+        controller.handlePositionUpdate(43);
+      });
+
+      await tester.pumpWidget(
+        wrapVideoTestApp(
+          child: EmbeddedVideoPage(
+            request: request,
+            controller: controller,
+            autoHideDelay: delay,
+            playerSidePanels: [
+              if (keyboard)
+                PlayerSidePanelContribution(
+                  id: 'probe_focus_fixture',
+                  label: '轨道内键盘控件',
+                  iconKey: 'subtitles',
+                  order: 12,
+                  supportedModes: const {PlayerMediaMode.video},
+                  viewBuilder: (_) => Column(
+                    children: [
+                      Focus(focusNode: otherOne, child: const Text('焦点一')),
+                      Focus(focusNode: otherTwo, child: const Text('焦点二')),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      const topKey = ValueKey('embedded_video_top_bar');
+      const bottomKey = ValueKey('embedded_video_bottom_capsule');
+      final top = find.byKey(topKey);
+      final bottom = find.byKey(bottomKey);
+      final play = find.byKey(const ValueKey('video_play_pause_button'));
+      final probe = find.byKey(const ValueKey('video_probe_overlay'));
+      final toggle = find.byKey(const ValueKey('video_probe_toggle_button'));
+      final showAll = find.byKey(const ValueKey('video_probe_show_all_button'));
+      final dialog = find.byKey(const ValueKey('video_probe_all_dialog'));
+      final scroll = find.byKey(const ValueKey('video_probe_all_scroll'));
+      final close = find.byKey(const ValueKey('video_probe_all_close'));
+      expect(probe, findsNothing);
+      expect(tester.widget<KonataCapsuleIconButton>(toggle).tooltip, '详细信息');
+      if (fontScale == 1.0) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(probe, findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(probe, findsNothing);
+      }
+      client.setPropertyInt64('video-params/w', 1920);
+      client.setPropertyInt64('video-params/h', 1080);
+      client.setPropertyString('video-codec', 'hevc');
+      await tester.tap(toggle.hitTestable());
+      await tester.pump();
+      await tester.pump();
+      expect(controller.state.probeStats.videoWidth, 1920);
+      expect(controller.state.probeStats.videoCodec, 'hevc');
+
+      if (topOnly) {
+        expect(showAll, findsNothing);
+        final bounds = tester.getRect(toggle);
+        final topBounds = tester.getRect(top);
+        final bottomBounds = tester.getRect(bottom);
+        final gap = bottomBounds.top - topBounds.bottom - 16;
+        debugPrint(
+          '夹层净高=$gap 回退顶栏入口=$bounds 顶栏=$topBounds 底栏=$bottomBounds',
+        );
+        expect(gap, inInclusiveRange(0, 47.9));
+        expect(tester.widget<KonataCapsuleIconButton>(toggle).tooltip, '查看全部统计');
+        expect(toggle.hitTestable(), findsOneWidget);
+        expect(bounds.width, greaterThanOrEqualTo(48));
+        expect(bounds.height, greaterThanOrEqualTo(48));
+        expect(topBounds.inflate(.1).contains(bounds.bottomRight), isTrue);
+        expect(bounds.bottom, lessThanOrEqualTo(bottomBounds.top));
+        final navigator = Navigator.of(tester.element(toggle), rootNavigator: true);
+        const otherRoute = ValueKey('video_probe_unrelated_route');
+
+        // 真实点击后不制造任何等待帧；同时推无关路由并触发原生画中画通知。
+        await tester.tap(toggle.hitTestable());
+        unawaited(navigator.push<void>(PageRouteBuilder<void>(
+          opaque: false,
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+          pageBuilder: (_, _, _) => const SizedBox.expand(key: otherRoute),
+        )));
+        controller.setSystemPipActive(true);
+        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(dialog, findsNothing);
+        expect(find.byKey(otherRoute), findsOneWidget);
+        expect(top, findsNothing);
+        expect(bottom, findsNothing);
+        expect(probe, findsNothing);
+        expect(controller.positionNotifier.value, const Duration(seconds: 43));
+
+        navigator.pop();
+        controller.setSystemPipActive(false);
+        await tester.pumpAndSettle();
+        expect(find.byKey(otherRoute), findsNothing);
+        expect(tester.widget<KonataCapsuleIconButton>(toggle).tooltip, '查看全部统计');
+        await tester.tap(toggle.hitTestable());
+        await tester.pumpAndSettle();
+        expect(dialog, findsOneWidget);
+        expect(tester.getRect(scroll).height, greaterThan(0));
+        await tester.tap(close.hitTestable());
+        await tester.pumpAndSettle();
+        expect(dialog, findsNothing);
+        expect(tester.getRect(toggle), bounds);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        return;
+      }
+
+      final text = find.descendant(
+        of: probe,
+        matching: find.byType(KonataOsdStrokedText),
+      );
+      final title = find.descendant(
+        of: probe,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is KonataOsdStrokedText &&
+              widget.text.startsWith('Player · '),
+        ),
+      );
+      Rect titleBounds() {
+        final paragraph = tester.renderObject<RenderBox>(
+          find.descendant(of: title, matching: find.byType(RichText)).last,
+        );
+        return Rect.fromPoints(
+          paragraph.localToGlobal(Offset.zero),
+          paragraph.localToGlobal(paragraph.size.bottomRight(Offset.zero)),
+        );
+      }
+
+      expect(probe, findsOneWidget);
+      expect(play.hitTestable(), findsOneWidget);
+      final shownPanel = tester.getRect(probe);
+      final topBar = tester.getRect(top);
+      final bottomBar = tester.getRect(bottom);
+      final shownTitle = titleBounds();
+      List<String> clippedMetrics(Rect viewport) {
+        final limit = viewport.inflate(.1);
+        return [
+          for (final metric in tester.widgetList<KonataOsdStrokedText>(text))
+            if (!(limit.contains(tester.getRect(find.byWidget(metric)).topLeft) &&
+                limit.contains(tester.getRect(find.byWidget(metric)).bottomRight)))
+              metric.text,
+        ];
+      }
+
+      final shownClipped = clippedMetrics(shownPanel);
+      debugPrint(
+        '统计字号=$fontScale 状态=控件显示 视窗=$shownPanel 标题=$shownTitle '
+        '顶栏=$topBar 底栏=$bottomBar 裁切=$shownClipped',
+      );
+      expect(shownTitle.left, inInclusiveRange(notch.width, notch.width + 24));
+      expect(
+        shownTitle.top,
+        inInclusiveRange(topBar.bottom, topBar.bottom + 24),
+      );
+      expect(shownPanel.bottom, lessThanOrEqualTo(bottomBar.top + .1));
+      expect(shownPanel.right, lessThanOrEqualTo(size.width - notch.width));
+      final titleFont = tester.widget<KonataOsdStrokedText>(title);
+      expect(titleFont.fontSize, KonataTheme.fontSizeBodyXs);
+      final richTitle = find.descendant(
+        of: title,
+        matching: find.byType(RichText),
+      ).last;
+      expect(
+        shownTitle.height,
+        closeTo(tester.renderObject<RenderBox>(richTitle).size.height, .1),
+        reason: '必须按设置字号绘制，不能由外层统一缩字',
+      );
+      expect(
+        tester.widget<RichText>(richTitle).textScaler.scale(titleFont.fontSize),
+        closeTo(titleFont.fontSize * fontScale, .1),
+      );
+
+      const headers = ['File / System:', 'Video:', 'Audio:', 'Cache / Sync:'];
+      const labels = [
+        '引擎', '硬解与输出', '封装与编码',
+        '分辨率', '像素格式', '帧率', '同步与丢帧', '色彩管线', '动态范围',
+        '缩放与抖动', '着色器链', '音频规格', '音频输出', '缓存', '延迟', '进度',
+      ];
+      Iterable<KonataOsdStrokedText> rows(Finder root) => tester
+          .widgetList<KonataOsdStrokedText>(find.descendant(
+            of: root,
+            matching: find.byType(KonataOsdStrokedText),
+          ));
+
+      void verifyAll(Finder root, double position) {
+        final metrics = rows(root).map((entry) => entry.text).toList();
+        expect(metrics.where(headers.contains), orderedEquals(headers));
+        final actualLabels = <String>[];
+        final values = <String, String>{};
+        for (var index = 0; index < metrics.length; index++) {
+          final metric = metrics[index];
+          final separator = metric.indexOf(' · ');
+          final label = separator < 0 ? metric : metric.substring(0, separator);
+          if (!labels.contains(label)) continue;
+          actualLabels.add(label);
+          values[label] = separator < 0
+              ? metrics[index + 1]
+              : metric.substring(separator + 3);
+        }
+        expect(actualLabels, orderedEquals(labels));
+        expect(values['分辨率'], startsWith('1920×1080 → '));
+        expect(values['封装与编码'], contains('HEVC'));
+        expect(values['缓存'], contains('0 MB'));
+        expect(values['延迟'], '字幕 0.00s / 音频 0.00s');
+        expect(
+          values['进度'],
+          startsWith(
+            '${PlaybackFormatters.formatMediaDuration(position)} / '
+            '${PlaybackFormatters.formatMediaDuration(1441)}',
+          ),
+        );
+      }
+
+      void verifyButton(Rect panel) {
+        expect(showAll.hitTestable(), findsOneWidget);
+        final button = tester.getRect(showAll);
+        expect(button.height, greaterThanOrEqualTo(44));
+        expect(panel.inflate(.1).contains(button.topLeft), isTrue);
+        expect(panel.inflate(.1).contains(button.bottomRight), isTrue);
+        for (final row in rows(probe)) {
+          expect(tester.getRect(find.byWidget(row)).bottom, lessThan(button.top));
+        }
+      }
+
+      Future<void> openAll() async {
+        if (keyboard) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          expect(FocusManager.instance.primaryFocus?.debugLabel, 'video_probe_all');
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        } else {
+          await tester.tap(showAll.hitTestable());
+        }
+        await tester.pumpAndSettle();
+        expect(dialog, findsOneWidget);
+        expect(close.hitTestable(), findsOneWidget);
+      }
+
+      final loads = client.commands.where((command) => command.first == 'loadfile').length;
+      final shownOverflow = showAll.evaluate().isNotEmpty;
+      if (shownOverflow) {
+        expect(fontScale, 1.6);
+        verifyButton(shownPanel);
+        await openAll();
+        verifyAll(dialog, 43);
+        final volume = controller.state.volume;
+        final viewport = tester.getRect(scroll);
+        final scrollController = tester.widget<SingleChildScrollView>(scroll).controller!;
+        final viewed = <String>{};
+        void recordVisible() {
+          final visible = viewport.inflate(.1);
+          for (final metric in rows(dialog)) {
+            final bounds = tester.getRect(find.byWidget(metric));
+            if (visible.contains(bounds.topLeft) &&
+                visible.contains(bounds.bottomRight)) {
+              viewed.add(metric.text);
+            }
+          }
+        }
+
+        recordVisible();
+        expect(viewed, contains(headers.first));
+        expect(viewed, isNot(contains(headers.last)));
+        for (var page = 0; page < 24 && scrollController.position.extentAfter > .1; page++) {
+          if (keyboard) {
+            await tester.sendEventToBinding(PointerScrollEvent(
+              kind: PointerDeviceKind.mouse,
+              position: viewport.center,
+              scrollDelta: const Offset(0, 80),
+            ));
+          } else {
+            await tester.timedDrag(
+              scroll,
+              const Offset(0, -80),
+              const Duration(milliseconds: 400),
+            );
+          }
+          await tester.pumpAndSettle();
+          recordVisible();
+        }
+        expect(scrollController.offset, greaterThan(0));
+        expect(scrollController.position.extentAfter, lessThanOrEqualTo(.1));
+        expect(viewed, containsAll(rows(dialog).map((metric) => metric.text)));
+        expect(controller.state.volume, volume, reason: '滚轮不得穿透调音量');
+        debugPrint(
+          '统计字号=$fontScale 完整面板视口=$viewport 实际滚动=${scrollController.offset} '
+          '逐行可见=${viewed.length} 键鼠=$keyboard',
+        );
+        if (keyboard) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          final closeFocus = find.descendant(of: close, matching: find.byType(Focus)).first;
+          expect(Focus.of(tester.element(find.descendant(
+            of: closeFocus,
+            matching: find.byType(KonataPillButton),
+          ))).hasPrimaryFocus, isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        } else {
+          await tester.tap(close.hitTestable());
+        }
+        await tester.pumpAndSettle();
+        expect(dialog, findsNothing);
+        if (keyboard) {
+          expect(FocusManager.instance.primaryFocus?.debugLabel, 'video_probe_all');
+        }
+        expect(tester.getRect(probe), shownPanel);
+        expect(controller.positionNotifier.value, const Duration(seconds: 43));
+      } else {
+        verifyAll(probe, 43);
+      }
+
+      await tester.tap(play.hitTestable());
+      await tester.pump();
+      expect(controller.state.isPlaying, isTrue);
+      controller.handlePositionUpdate(44);
+      await tester.pump(delay + const Duration(milliseconds: 100));
+      await tester.pump();
+      expect(top, findsNothing);
+      expect(bottom, findsNothing);
+      expect(probe, findsOneWidget);
+      final hiddenTitle = titleBounds();
+      expect(hiddenTitle.left, closeTo(shownTitle.left, 1));
+      expect(hiddenTitle.top, inInclusiveRange(safe.top, safe.top + 24));
+      expect(hiddenTitle.top, lessThan(shownTitle.top));
+      expect(
+        tester.getRect(probe).bottom,
+        lessThanOrEqualTo(size.height - safe.bottom),
+      );
+      expect(controller.positionNotifier.value, const Duration(seconds: 44));
+      final hiddenPanel = tester.getRect(probe);
+      final hiddenClipped = clippedMetrics(hiddenPanel);
+      expect(showAll, findsNothing, reason: '控件隐去后有足够高度自然完整显示');
+      verifyAll(probe, 44);
+      debugPrint(
+        '统计字号=$fontScale 状态=控件隐藏 视窗=$hiddenPanel 标题=$hiddenTitle '
+        '裁切=$hiddenClipped',
+      );
+
+      // 统计正文不截住横屏的实际画面点击；控件复现后重新测量，而非借用上一帧布局。
+      await tester.tapAt(const Offset(620, 168));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(top, findsOneWidget);
+      expect(bottom, findsOneWidget);
+      expect(play.hitTestable(), findsOneWidget);
+      final revealedPanel = tester.getRect(probe);
+      final revealedTitle = titleBounds();
+      final revealedClipped = clippedMetrics(revealedPanel);
+      debugPrint(
+        '统计字号=$fontScale 状态=控件重现 视窗=$revealedPanel 标题=$revealedTitle '
+        '底栏=${tester.getRect(bottom)} 裁切=$revealedClipped',
+      );
+      expect(revealedTitle.top, closeTo(shownTitle.top, .1));
+      expect(revealedPanel.bottom, lessThanOrEqualTo(tester.getRect(bottom).top));
+      if (showAll.evaluate().isNotEmpty) {
+        expect(shownOverflow, isTrue);
+        verifyButton(revealedPanel);
+        await openAll();
+        verifyAll(dialog, 44);
+        controller.handlePositionUpdate(45);
+        if (keyboard) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        } else {
+          await tester.binding.handlePopRoute();
+        }
+        await tester.pumpAndSettle();
+        expect(dialog, findsNothing);
+        expect(controller.state.isPlaying, isTrue);
+        expect(controller.positionNotifier.value, const Duration(seconds: 45));
+      } else {
+        verifyAll(probe, 44);
+      }
+      expect(client.commands.where((command) => command.first == 'loadfile').length, loads);
+      if (keyboard) {
+        await tester.tap(find.byKey(const ValueKey('video_episodes_sheet_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey(
+          'side_sheet_tab_contrib_probe_focus_fixture',
+        )));
+        await tester.pumpAndSettle();
+        otherOne.requestFocus();
+        await tester.pump();
+        expect(otherOne.hasPrimaryFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(otherTwo.hasPrimaryFocus, isTrue);
+        expect(controller.state.probeOverlayVisible, isTrue);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+        expect(otherOne.hasPrimaryFocus, isTrue);
+        expect(controller.state.probeOverlayVisible, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('video_side_sheet')), findsNothing);
+      }
+      expect(shownClipped, isEmpty, reason: '控件显示时不得用裁切隐藏统计项目');
+      expect(hiddenClipped, isEmpty, reason: '控件隐藏时不得用裁切隐藏统计项目');
+      expect(revealedClipped, isEmpty, reason: '控件重现后不得有失效的统计宽高');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+  }
 
   testWidgets('画中画退出后控制层重挂载安全发布新原生规格', (tester) async {
     tester.view.physicalSize = const Size(810, 386);

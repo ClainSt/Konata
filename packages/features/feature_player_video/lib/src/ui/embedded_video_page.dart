@@ -15,7 +15,6 @@ import 'embedded_video_overlays.dart';
 import 'video_cutout_symmetry.dart';
 import 'video_floating_mini_player.dart';
 import 'video_hardware_surface.dart';
-import 'video_probe_overlay.dart';
 import 'video_touch_gesture_layer.dart';
 
 /// 全屏内置视频播放舞台页面（Windows / 平板 / 手机三端一律采用纯横屏舞台）。
@@ -294,6 +293,7 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
                         autoHideDelay: widget.autoHideDelay,
                         isTouchPlatform: isTouchPlatform,
                         screenLocked: _screenLocked,
+                        probeCutoutPadding: cutoutPadding,
                         onHudVisibilityChanged: (visible) {
                           if (_hudVisible != visible && mounted) {
                             setState(() => _hudVisible = visible);
@@ -307,28 +307,6 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
                                 desktopAlwaysOnTop: false,
                               ),
                             ),
-                      ),
-                    ),
-                  if (!compactSystemSurface &&
-                      state.probeOverlayVisible &&
-                      !_screenLocked)
-                    Positioned(
-                      left: 16 + cutoutPadding.left,
-                      right: 16 + cutoutPadding.right,
-                      top: 68,
-                      bottom: 16 + cutoutPadding.bottom,
-                      child: Align(
-                        alignment: Alignment.topLeft,
-                        child: VideoProbeOverlay(
-                          stats: state.probeStats,
-                          renderBackend: state.renderBackend,
-                          adapterName: state.adapterName,
-                          positionSeconds:
-                              controller.positionNotifier.value.inMilliseconds /
-                              1000.0,
-                          durationSeconds: state.durationSeconds,
-                          hwdecForcedReason: state.hwdecForcedSoftwareReason,
-                        ),
                       ),
                     ),
                   if (!compactSystemSurface &&

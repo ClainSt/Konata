@@ -49,6 +49,7 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
   late final Animation<double> _scaleAnim;
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
+  final FocusNode _menuFocus = FocusNode(debugLabel: '下拉菜单');
   final ScrollController _scrollCtrl = ScrollController();
   String _query = '';
   int? _hoveredIndex;
@@ -68,11 +69,15 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
       begin: KonataOverlayStyle.initialScale,
       end: 1,
     ).animate(curve);
-    if (widget.searchable) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _searchFocus.requestFocus();
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // 复开时也接收菜单按键；只有搜索下拉请求文本输入焦点。
+      if (widget.searchable) {
+        _searchFocus.requestFocus();
+      } else {
+        _menuFocus.requestFocus();
+      }
+    });
   }
 
   bool _started = false;
@@ -93,6 +98,7 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
     _animCtrl.dispose();
     _searchCtrl.dispose();
     _searchFocus.dispose();
+    _menuFocus.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -109,6 +115,16 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
 
     // 高不透明防文字穿透毛玻璃背景，确保列表与底层文字永不互相叠加干扰
     final panelBg = KonataPlaybackTokens.popoverSurface(p);
+    // 空间只够一行时让装饰退让，保留行内字号和触控尺寸。
+    const panelVerticalBorder = 2.0;
+    final standardRowHeight = math.max(
+      KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.touchTarget : 0.0,
+      MediaQuery.textScalerOf(context).scale(KonataTheme.fontSizeBodyXs) + 16,
+    );
+    final verticalPadding = widget.searchable || widget.multiSelect
+        ? 6.0
+        : ((widget.maxHeight - standardRowHeight - panelVerticalBorder) / 2)
+              .clamp(2.0, 6.0);
 
     Widget buildOptionsList(Set<T>? selectedSet) {
       return MouseRegion(
@@ -119,12 +135,14 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
         },
         child: KonataDraggableScrollbar(
           controller: _scrollCtrl,
+          // 浮层已避让系统安全区，列表只为自身滚动条保留一次轨道空间。
+          trackInsets: EdgeInsets.zero,
           builder: (_, ctrl) => ListView.builder(
             controller: ctrl,
             shrinkWrap: true,
             padding: widget.centerAligned
                 ? const EdgeInsets.symmetric(horizontal: 6, vertical: 4)
-                : const EdgeInsets.fromLTRB(6, 4, 14, 4),
+                : const EdgeInsets.fromLTRB(6, 4, 0, 4),
             itemCount: filtered.length,
             itemBuilder: (_, index) {
               final item = filtered[index];
@@ -170,7 +188,7 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
         const SingleActivator(LogicalKeyboardKey.escape): widget.onDismiss,
       },
       child: Focus(
-        autofocus: !widget.searchable,
+        focusNode: _menuFocus,
         child: Stack(
           children: [
             Positioned.fill(
@@ -214,7 +232,7 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
                       surfaceColor: panelBg,
                       width: widget.width,
                       constraints: BoxConstraints(maxHeight: widget.maxHeight),
-                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      padding: EdgeInsets.symmetric(vertical: verticalPadding),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -376,6 +394,9 @@ class _DropdownOptionTile extends StatelessWidget {
       onHoverEnter: onHoverEnter,
       onHoverExit: onHoverExit,
       onTap: onTap,
+      padding: multiSelect
+          ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
+          : const EdgeInsets.symmetric(horizontal: 7, vertical: 8),
       child: centerAligned
           ? Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -421,10 +442,11 @@ class _DropdownOptionTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      EllipsisTextWithTooltip(
+                        text: label,
+                        // 能放下时保持单行，窄屏与大字体才换行并提供全文。
+                        maxLines: multiSelect ? 1 : 2,
+                        deferTooltipToHover: true,
                         style: TextStyle(
                           color: selected ? p.accent : p.textPrimary,
                           fontSize: KonataTheme.fontSizeBodyXs,
@@ -447,10 +469,20 @@ class _DropdownOptionTile extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (!multiSelect && selected) ...[
-                  const SizedBox(width: 8),
-                  Icon(Icons.check_rounded, size: 15, color: p.accent),
-                ],
+                if (!multiSelect)
+                  SizedBox(
+                    width: 19,
+                    child: selected
+                        ? Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: Icon(
+                              Icons.check_rounded,
+                              size: 15,
+                              color: p.accent,
+                            ),
+                          )
+                        : null,
+                  ),
               ],
             ),
     );

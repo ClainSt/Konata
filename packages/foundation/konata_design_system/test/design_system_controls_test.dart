@@ -1,6 +1,10 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show FontLoader, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
@@ -15,6 +19,8 @@ Widget _wrapApp(Widget child, {bool dark = true}) {
 }
 
 void main() {
+  _registerDropdownGeometryRegression();
+
   testWidgets('切页三端逻辑像素一致，快速中断保持最终页面与元素身份', (tester) async {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -1153,6 +1159,348 @@ void main() {
       await tester.tap(closeFinder);
       await tester.pumpAndSettle();
       expect(find.text('网络异常测试'), findsNothing);
+    });
+  });
+}
+
+Future<void>? _dropdownGeometryFont;
+
+Finder _geometryMenu() => find.descendant(
+  of: find.byType(CompositedTransformFollower),
+  matching: find.byType(KonataGlassPanel),
+);
+
+Finder _geometryMenuText(String text) =>
+    find.descendant(of: _geometryMenu(), matching: find.text(text));
+
+RenderParagraph _geometryParagraph(WidgetTester tester, String label) =>
+    tester.renderObject<RenderParagraph>(_geometryMenuText(label));
+
+void _expectDropdownFullLabel(WidgetTester tester, String label) {
+  final p = _geometryParagraph(tester, label);
+  expect(p.didExceedMaxLines, isFalse, reason: label);
+  final tail = p.getBoxesForSelection(
+    TextSelection(baseOffset: label.length - 1, extentOffset: label.length),
+  );
+  expect(tail, isNotEmpty, reason: '$label 末字必须实际绘制');
+  final list = find.descendant(
+    of: _geometryMenu(),
+    matching: find.byType(ListView),
+  );
+  final clip = tester.getRect(_geometryMenu()).intersect(tester.getRect(list));
+  for (final box in tail) {
+    final a = p.localToGlobal(box.toRect().topLeft);
+    final b = p.localToGlobal(box.toRect().bottomRight);
+    expect(a.dx, greaterThanOrEqualTo(clip.left - 0.5), reason: label);
+    expect(a.dy, greaterThanOrEqualTo(clip.top - 0.5), reason: label);
+    expect(b.dx, lessThanOrEqualTo(clip.right + 0.5), reason: label);
+    expect(b.dy, lessThanOrEqualTo(clip.bottom + 0.5), reason: label);
+  }
+}
+
+void _registerDropdownGeometryRegression() {
+  group('设置及播放公共下拉几何', () {
+    for (final (name, width, label, alternate) in const [
+      ('重采样精度', 140.0, '28-bit (推荐)', '24-bit (高精)'),
+      ('画质档位', 214.0, '高保真 · EWA Lanczos', '标准 · Spline36'),
+      ('输出模式', 180.0, 'HDMI / S/PDIF 透传', '系统共享输出'),
+    ]) {
+      testWidgets('$name 的实字完整且勾位不挤压所选行', (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1100, 900);
+        addTearDown(tester.view.reset);
+        await tester.runAsync(
+          () => _dropdownGeometryFont ??= () async {
+            final font = File(
+              '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
+            );
+            final loader = FontLoader(KonataTheme.uiFontFamily)
+              ..addFont(font.readAsBytes().then(ByteData.sublistView));
+            await loader.load();
+          }(),
+        );
+        final picked = <int>[];
+        var current = 0;
+        final trigger = find.byType(KonataDropdown<int>);
+        await tester.pumpWidget(
+          _wrapApp(
+            Center(
+              child: StatefulBuilder(
+                builder: (context, setState) {
+                  return SizedBox(
+                    width: width,
+                    child: KonataDropdown<int>(
+                      value: current,
+                      dense: name == '重采样精度',
+                      menuWidth: width,
+                      options: [
+                        KonataDropdownOption(value: 0, label: label),
+                        KonataDropdownOption(value: 1, label: alternate),
+                      ],
+                      onChanged: (value) {
+                        picked.add(value);
+                        setState(() => current = value);
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getSize(trigger).width, width);
+
+        Future<void> open() async {
+          await tester.tap(trigger);
+          await tester.pumpAndSettle();
+          expect(tester.getSize(_geometryMenu()).width, width);
+          expect(
+            tester.getTopLeft(_geometryMenu()).dx,
+            closeTo(tester.getTopLeft(trigger).dx, 0.5),
+          );
+          expect(tester.takeException(), isNull);
+        }
+
+        await open();
+        final before = _geometryParagraph(tester, label);
+        final textX = before.localToGlobal(Offset.zero).dx;
+        final firstMaxWidth = before.constraints.maxWidth;
+        final mark = find.descendant(
+          of: _geometryMenu(),
+          matching: find.byIcon(Icons.check_rounded),
+        );
+        expect(mark, findsOneWidget);
+        expect(
+          tester.getTopLeft(mark).dx,
+          greaterThanOrEqualTo(textX + before.size.width - 0.5),
+        );
+        _expectDropdownFullLabel(tester, label);
+        _expectDropdownFullLabel(tester, alternate);
+        expect(
+          before.constraints.maxWidth,
+          closeTo(
+            _geometryParagraph(tester, alternate).constraints.maxWidth,
+            0.5,
+          ),
+        );
+        await tester.tap(_geometryMenuText(alternate));
+        await tester.pumpAndSettle();
+        expect(_geometryMenu(), findsNothing);
+        expect(picked, [1]);
+        await open();
+        final after = _geometryParagraph(tester, label);
+        expect(after.localToGlobal(Offset.zero).dx, closeTo(textX, 0.5));
+        expect(after.constraints.maxWidth, closeTo(firstMaxWidth, 0.5));
+        _expectDropdownFullLabel(tester, alternate);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(_geometryMenu(), findsNothing);
+        expect(picked, [1]);
+      });
+    }
+
+    testWidgets('下拉复开后仅关闭自身并把焦点还给原键盘路径', (tester) async {
+      final previous = FocusNode(debugLabel: '原入口');
+      final next = FocusNode(debugLabel: '下一入口');
+      addTearDown(previous.dispose);
+      addTearDown(next.dispose);
+      var outsideTaps = 0;
+      final selections = <int>[];
+      final trigger = find.byType(KonataDropdown<int>);
+      await tester.pumpWidget(
+        _wrapApp(
+          Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => outsideTaps++,
+                ),
+              ),
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Focus(
+                      focusNode: previous,
+                      child: const SizedBox(height: 12, width: 24),
+                    ),
+                    SizedBox(
+                      width: 180,
+                      child: KonataDropdown<int>(
+                        value: 0,
+                        options: const [
+                          KonataDropdownOption(value: 0, label: '原选项'),
+                        ],
+                        onChanged: selections.add,
+                      ),
+                    ),
+                    Focus(
+                      focusNode: next,
+                      child: const SizedBox(height: 12, width: 24),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      previous.requestFocus();
+      await tester.pumpAndSettle();
+      expect(previous.hasPrimaryFocus, isTrue);
+
+      await tester.tap(trigger);
+      await tester.pumpAndSettle();
+      expect(previous.hasPrimaryFocus, isFalse);
+      expect(_geometryMenu(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_geometryMenu(), findsNothing);
+      expect(trigger, findsOneWidget);
+      expect(previous.hasPrimaryFocus, isTrue);
+
+      await tester.tap(trigger);
+      await tester.pumpAndSettle();
+      expect(_geometryMenu(), findsOneWidget);
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      expect(_geometryMenu(), findsNothing);
+      expect(previous.hasPrimaryFocus, isTrue);
+      expect(outsideTaps, 0);
+      expect(selections, isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(next.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('双侧切口和键盘短视口只裁安全宽高并保留滚动点选', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(300, 228);
+      const notch = FakeViewPadding(left: 37, top: 15, right: 41);
+      tester.view.padding = notch;
+      tester.view.viewPadding = notch;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 86);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final picked = <int>[];
+      var backgroundTaps = 0;
+      var current = 0;
+      final trigger = find.byType(KonataDropdown<int>);
+      await tester.pumpWidget(
+        _wrapApp(
+          Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => backgroundTaps++,
+                ),
+              ),
+              Positioned(
+                left: 67,
+                top: 76,
+                width: 140,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    return KonataDropdown<int>(
+                      value: current,
+                      menuWidth: 240,
+                      options: [
+                        for (var i = 0; i < 12; i++)
+                          KonataDropdownOption(value: i, label: '第$i项'),
+                      ],
+                      onChanged: (value) {
+                        picked.add(value);
+                        setState(() => current = value);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(trigger);
+      await tester.pumpAndSettle();
+      final bounds = tester.getRect(_geometryMenu());
+      expect(bounds.left, greaterThanOrEqualTo(37 + 12 - 0.5));
+      expect(bounds.right, lessThanOrEqualTo(300 - 41 - 12 + 0.5));
+      expect(bounds.top, greaterThanOrEqualTo(15 + 12 - 0.5));
+      expect(bounds.bottom, lessThanOrEqualTo(228 - 86 - 12 + 0.5));
+      expect(bounds.width, closeTo(300 - 37 - 41 - 24, 0.5));
+      expect(tester.getSize(trigger).width, 140);
+      expect(tester.takeException(), isNull);
+      final scrollable = find.descendant(
+        of: _geometryMenu(),
+        matching: find.byType(Scrollable),
+      );
+      final last = _geometryMenuText('第11项');
+      await tester.scrollUntilVisible(
+        last,
+        38,
+        maxScrolls: 40,
+        scrollable: scrollable,
+      );
+      await Scrollable.ensureVisible(tester.element(last), alignment: 0.5);
+      await tester.pumpAndSettle();
+      final position = tester.state<ScrollableState>(scrollable).position;
+      final list = find.descendant(
+        of: _geometryMenu(),
+        matching: find.byType(ListView),
+      );
+      final listBounds = tester.getRect(list);
+      expect(position.viewportDimension, closeTo(listBounds.height, 0.5));
+      expect(position.pixels, greaterThan(position.minScrollExtent));
+      expect(position.maxScrollExtent - position.pixels, lessThan(48));
+      final row = find.ancestor(
+        of: last,
+        matching: find.byType(KonataPopoverOptionTile),
+      );
+      final rowBounds = tester.getRect(row);
+      expect(rowBounds.height, greaterThanOrEqualTo(48));
+      final paragraph = _geometryParagraph(tester, '第11项');
+      expect(paragraph.didExceedMaxLines, isFalse);
+      final glyphs = paragraph.getBoxesForSelection(
+        const TextSelection(baseOffset: 0, extentOffset: 4),
+      );
+      expect(glyphs, isNotEmpty);
+      var ink = Rect.fromPoints(
+        paragraph.localToGlobal(glyphs.first.toRect().topLeft),
+        paragraph.localToGlobal(glyphs.first.toRect().bottomRight),
+      );
+      for (final glyph in glyphs.skip(1)) {
+        ink = ink.expandToInclude(
+          Rect.fromPoints(
+            paragraph.localToGlobal(glyph.toRect().topLeft),
+            paragraph.localToGlobal(glyph.toRect().bottomRight),
+          ),
+        );
+      }
+      final target = bounds
+          .intersect(listBounds)
+          .intersect(rowBounds)
+          .intersect(ink);
+      expect(target.width, greaterThanOrEqualTo(ink.width - 0.5));
+      expect(target.height, greaterThanOrEqualTo(ink.height * 0.9));
+      expect(target.height, greaterThan(16));
+      debugPrint(
+        '下拉末项：滚动=${position.pixels}/${position.maxScrollExtent}，视口=${position.viewportDimension}，行=${rowBounds.height}，字形=${ink.size}，可点=${target.size}',
+      );
+      await tester.tapAt(target.center);
+      await tester.pumpAndSettle();
+      expect(_geometryMenu(), findsNothing);
+      expect(picked, [11]);
+      expect(backgroundTaps, 0);
+      expect(tester.widget<KonataDropdown<int>>(trigger).value, 11);
     });
   });
 }

@@ -141,12 +141,37 @@ mixin _KonataDropdownHostMixin<W extends StatefulWidget> on State<W> {
     }
     final renderBox = context.findRenderObject() as RenderBox?;
     if (renderBox == null || !renderBox.hasSize) return;
-    final triggerSize = renderBox.size;
-    final triggerOffset = renderBox.localToGlobal(Offset.zero);
-    final screenSize = MediaQuery.sizeOf(context);
     final overlay = Overlay.of(context, rootOverlay: true);
-
-    final maxViewportWidth = math.max(1.0, screenSize.width - 24);
+    final overlayBox = overlay.context.findRenderObject();
+    if (overlayBox is! RenderBox || !overlayBox.hasSize) return;
+    final triggerSize = renderBox.size;
+    final triggerOffset = renderBox.localToGlobal(
+      Offset.zero,
+      ancestor: overlayBox,
+    );
+    final view = MediaQueryData.fromView(View.of(context));
+    // 系统切口和输入法取并集，再与根浮层实际绘制范围求交集。
+    final safeWindow = Rect.fromLTRB(
+      math.max(view.viewPadding.left, view.viewInsets.left),
+      math.max(view.viewPadding.top, view.viewInsets.top),
+      view.size.width - math.max(view.viewPadding.right, view.viewInsets.right),
+      view.size.height -
+          math.max(view.viewPadding.bottom, view.viewInsets.bottom),
+    );
+    if (safeWindow.isEmpty) return;
+    final safeViewport = (Offset.zero & overlayBox.size).intersect(
+      Rect.fromPoints(
+        overlayBox.globalToLocal(safeWindow.topLeft),
+        overlayBox.globalToLocal(safeWindow.bottomRight),
+      ),
+    );
+    const viewportMargin = 12.0;
+    const anchorGap = 6.0;
+    if (safeViewport.width <= 2 * viewportMargin ||
+        safeViewport.height <= 2 * viewportMargin) {
+      return;
+    }
+    final maxViewportWidth = safeViewport.width - 2 * viewportMargin;
     final effectiveWidth = math.min(
       maxViewportWidth,
       clampExplicitWidth && menuWidth != null
@@ -156,32 +181,32 @@ mixin _KonataDropdownHostMixin<W extends StatefulWidget> on State<W> {
               math.min(minMenuWidth, maxViewportWidth),
             ),
     );
-    final spaceBelow =
-        screenSize.height - (triggerOffset.dy + triggerSize.height) - 16;
-    final spaceAbove = triggerOffset.dy - 16;
+    final safeTop = safeViewport.top + viewportMargin;
+    final safeBottom = safeViewport.bottom - viewportMargin;
+    final belowTop = triggerOffset.dy + triggerSize.height + anchorGap;
+    final aboveBottom = triggerOffset.dy - anchorGap;
+    final spaceBelow = belowTop >= safeTop
+        ? math.max(0.0, safeBottom - belowTop)
+        : 0.0;
+    final spaceAbove = aboveBottom <= safeBottom
+        ? math.max(0.0, aboveBottom - safeTop)
+        : 0.0;
     final openUpward = spaceBelow < upwardThreshold && spaceAbove > spaceBelow;
-    final sideSpace = math.max(1.0, (openUpward ? spaceAbove : spaceBelow) - 6);
+    final sideSpace = openUpward ? spaceAbove : spaceBelow;
+    if (effectiveWidth <= 0 || sideSpace <= 0) return;
     final availableHeight = math.min(
       sideSpace,
       math.max(minAvailableHeight, math.min(maxMenuHeight, sideSpace)),
     );
-    final double horizontalShift;
-    if (centerAligned) {
-      final centeredLeft =
-          triggerOffset.dx + (triggerSize.width - effectiveWidth) / 2;
-      final clampedLeft = centeredLeft.clamp(
-        12.0,
-        math.max(12.0, screenSize.width - 12 - effectiveWidth),
-      );
-      horizontalShift = clampedLeft - centeredLeft;
-    } else {
-      horizontalShift =
-          triggerOffset.dx.clamp(
-            12.0,
-            math.max(12.0, screenSize.width - 12 - effectiveWidth),
-          ) -
-          triggerOffset.dx;
-    }
+    final minLeft = safeViewport.left + viewportMargin;
+    final maxLeft = math.max(
+      minLeft,
+      safeViewport.right - viewportMargin - effectiveWidth,
+    );
+    final anchoredLeft = centerAligned
+        ? triggerOffset.dx + (triggerSize.width - effectiveWidth) / 2
+        : triggerOffset.dx;
+    final horizontalShift = anchoredLeft.clamp(minLeft, maxLeft) - anchoredLeft;
 
     _entry = OverlayEntry(
       builder: (_) => builder(

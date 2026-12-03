@@ -240,6 +240,179 @@ void main() {
     expect(restored.shouldEnableDesktopKeepAlive, isFalse);
   });
 
+  test('海报版本角标仅统计同一正片的明确物理版本', () async {
+    final repo = StorageScrapeRepository(db);
+    for (final sourceId in ['src_a', 'src_b']) {
+      await repo.upsertMediaSource(
+        MediaSource(
+          id: sourceId,
+          kind: MediaSourceKind.webdav,
+          label: sourceId,
+          location: 'https://fixture.invalid/$sourceId',
+        ),
+      );
+    }
+
+    Future<void> seed(
+      String workId,
+      List<MediaVariant> variants, {
+      bool hasMain = true,
+    }) async {
+      await repo.upsertWork(
+        Work(id: workId, title: workId, scrapeStatus: ScrapeStatus.matched),
+      );
+      if (hasMain) {
+        await repo.upsertEpisode(
+          Episode(
+            id: '${workId}_main',
+            workId: workId,
+            seasonNumber: 1,
+            episodeNumber: 1,
+          ),
+        );
+      }
+      await repo.upsertEpisode(
+        Episode(
+          id: '${workId}_extra',
+          workId: workId,
+          seasonNumber: 0,
+          episodeNumber: 1,
+          category: EpisodeCategory.extra,
+        ),
+      );
+      await repo.upsertMediaVariantsBatch(variants);
+    }
+
+    MediaVariant variant(
+      String workId,
+      String id,
+      String path, {
+      String? slot = 'main',
+      String sourceId = 'src_a',
+      String? remoteId,
+      AssetKind kind = AssetKind.video,
+      String? resolution,
+      List<String> subtitles = const [],
+    }) => MediaVariant(
+      id: '${workId}_$id',
+      workId: workId,
+      episodeId: slot == null ? null : '${workId}_$slot',
+      sourceId: sourceId,
+      relativePath: path,
+      fileName: '[VCB-Studio] Fixture - 01.mkv',
+      fileSize: 100,
+      remoteFileId: remoteId,
+      assetKind: kind,
+      releaseGroup: 'VCB-Studio',
+      resolution: resolution,
+      audioCodec: 'FLAC+Aac',
+      externalSubtitles: subtitles,
+    );
+
+    await seed('single', [
+      variant(
+        'single',
+        'episode',
+        'BD/01.mkv',
+        subtitles: ['01.sc.ass', '01.tc.ass'],
+      ),
+      for (var i = 1; i <= 3; i++)
+        variant('single', 'x$i', 'BD/SP/$i.mkv', slot: 'extra'),
+      variant('single', 'cd', 'BD/CD', kind: AssetKind.cdAlbum),
+      variant('single', 'scan', 'BD/Scan', kind: AssetKind.scanGallery),
+    ]);
+    await seed('stable_alias', [
+      variant('stable_alias', 'a', 'A/01.mkv', remoteId: 'known-id'),
+      variant('stable_alias', 'b', 'B/01.mkv', remoteId: 'known-id'),
+    ]);
+    await seed('same_path', [
+      variant('same_path', 'a', 'A/01.mkv'),
+      variant('same_path', 'b', 'A/01.mkv'),
+    ]);
+    await seed('cross_source', [
+      variant('cross_source', 'a', 'BD/01.mkv', remoteId: 'same-id'),
+      variant(
+        'cross_source',
+        'b',
+        'BD/01.mkv',
+        remoteId: 'same-id',
+        sourceId: 'src_b',
+      ),
+    ]);
+    await seed('real_versions', [
+      variant('real_versions', 'a', 'BD/1080p/01.mkv', resolution: '1080p'),
+      variant('real_versions', 'b', 'BD/2160p/01.mkv', resolution: '2160p'),
+    ]);
+    await seed('unknown_identity', [
+      variant('unknown_identity', 'a', ''),
+      variant('unknown_identity', 'b', ''),
+    ]);
+    await seed('partial_identity', [
+      variant('partial_identity', 'known', 'BD/01.mkv', remoteId: 'known-id'),
+      variant('partial_identity', 'unknown', 'BD/01.mkv'),
+    ]);
+    await seed('only_extra', [
+      variant('only_extra', 'x1', 'Extras/1.mkv', slot: 'extra'),
+      variant('only_extra', 'x2', 'Extras/2.mkv', slot: 'extra'),
+      variant('only_extra', 'loose', 'Import/file.mkv', slot: null),
+    ], hasMain: false);
+
+    final controller = LibraryController(
+      databases: db,
+      scopedPrefs: prefs,
+      eventBus: eventBus,
+      autoStart: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.reload();
+    await controller.reload();
+
+    final byId = {
+      for (final item in controller.allVisibleItems) item.work.id: item,
+    };
+    const expected = {
+      'single': 1,
+      'stable_alias': 1,
+      'same_path': 1,
+      'cross_source': 2,
+      'real_versions': 2,
+      'unknown_identity': 2,
+      'partial_identity': 2,
+      'only_extra': 1,
+    };
+    final persisted = await repo.getAllVariants();
+    for (final entry in expected.entries) {
+      expect(
+        byId[entry.key]!.variants.map((variant) => variant.id),
+        persisted
+            .where((variant) => variant.workId == entry.key)
+            .map((variant) => variant.id),
+      );
+    }
+    expect(
+      byId['real_versions']!.variants.map((variant) => variant.resolution),
+      ['1080p', '2160p'],
+    );
+    expect(byId['single']!.releaseGroups, ['VCB-Studio']);
+    expect(byId['single']!.sourceIds, ['src_a']);
+    expect(byId['single']!.episodeCount, 1);
+    expect(byId['only_extra']!.episodeCount, 3);
+    expect({
+      for (final entry in byId.entries)
+        entry.key: entry.value.maxEpisodeVariantCount,
+    }, expected);
+
+    controller.setOnlyMultiSource(true);
+    expect(
+      controller.displayedItems.map((item) => item.work.id),
+      unorderedEquals(
+        expected.entries
+            .where((entry) => entry.value > 1)
+            .map((entry) => entry.key),
+      ),
+    );
+  });
+
   test('同一轮重复刷新合并，加载期间新增作品仍会重新读取', () async {
     final controller = LibraryController(
       databases: db,

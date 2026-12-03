@@ -480,7 +480,11 @@ class LibraryController extends ChangeNotifier {
     final seenGroups = <String>{};
     final sourceIds = <String>[];
     final seenSources = <String>{};
-    final epVariantCounts = <String, int>{};
+    final mainEpisodeIds = <String>{
+      for (final episode in episodes)
+        if (episode.category == EpisodeCategory.main) episode.id,
+    };
+    final mainEpisodeVersions = <String, Set<(String, String, String)>>{};
     var videoCount = 0;
 
     for (final v in variants) {
@@ -491,8 +495,15 @@ class LibraryController extends ChangeNotifier {
       videoCount++;
 
       final epId = v.episodeId;
-      if (epId != null && epId.isNotEmpty) {
-        epVariantCounts[epId] = (epVariantCounts[epId] ?? 0) + 1;
+      if (epId != null && epId.isNotEmpty && mainEpisodeIds.contains(epId)) {
+        // 只合并同源且身份明确的同一物理文件，播放列表保留所有原记录。
+        final remoteId = v.remoteFileId;
+        final identity = remoteId != null && remoteId.trim().isNotEmpty
+            ? (v.sourceId, 'remote', remoteId)
+            : v.relativePath.trim().isNotEmpty
+            ? (v.sourceId, 'path', v.relativePath)
+            : (v.sourceId, 'variant', v.id);
+        (mainEpisodeVersions[epId] ??= {}).add(identity);
       }
       final parsed = BdripParser.parseFileName(
         v.fileName,
@@ -509,13 +520,12 @@ class LibraryController extends ChangeNotifier {
       }
     }
 
-    final mainEpisodes = episodes
-        .where((e) => e.category == EpisodeCategory.main)
-        .length;
-    final episodeCount = mainEpisodes > 0 ? mainEpisodes : videoCount;
+    final episodeCount = mainEpisodeIds.isEmpty
+        ? videoCount
+        : mainEpisodeIds.length;
     var maxEpVariants = 1;
-    for (final count in epVariantCounts.values) {
-      if (count > maxEpVariants) maxEpVariants = count;
+    for (final versions in mainEpisodeVersions.values) {
+      if (versions.length > maxEpVariants) maxEpVariants = versions.length;
     }
 
     final primarySource = sourceIds.isNotEmpty

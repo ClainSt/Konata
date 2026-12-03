@@ -379,6 +379,7 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
     group('Android 准备包输入凭证', () {
       final source = Directory.current;
       const folder = 'KonataSAFAudit-00000000000000000000000000000001';
+      const driver = 'invoke SAF UTF8.ps1';
 
       Map<String, String> environment() => {
         'FLUTTER_ROOT': '${root.path}/sdk/flutter',
@@ -404,6 +405,17 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
       }
 
       Future<void> prepare() async {
+        write(driver, r'''
+param(
+    [switch]$PrepareOnly,
+    [switch]$DetailEntry,
+    [switch]$SettingsIme
+)
+$ErrorActionPreference = 'Stop'
+# 非终端主机的默认代码页可能在输出阶段丢失中文，先固定输出编码。
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+& (Join-Path $PSScriptRoot 'repo/scripts/android_saf_instrumented.ps1') -StageTag fixture @PSBoundParameters
+''');
         for (final name in [
           'android_saf_instrumented.ps1',
           'toolchain.ps1',
@@ -438,17 +450,11 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
       Future<ProcessResult> invoke({List<String> flags = const []}) =>
           Process.run(
             'pwsh',
-            [
-              '-NoProfile',
-              '-NonInteractive',
-              '-File',
-              'scripts/android_saf_instrumented.ps1',
-              '-StageTag',
-              'fixture',
-              ...flags,
-            ],
+            ['-NoProfile', '-NonInteractive', '-File', '../$driver', ...flags],
             environment: environment(),
             workingDirectory: '${root.path}/repo',
+            stdoutEncoding: utf8,
+            stderrEncoding: utf8,
           );
 
       Future<void> receipt() async {

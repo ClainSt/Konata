@@ -79,7 +79,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
   String? _selectedPath;
   int? _selectedVideoFrameIndex;
   String? _initialAppliedPath;
-  bool _loading = true;
+  bool _loading = false;
   bool _saving = false;
   bool _extractingFrames = false;
   int _extractBatchCount = 0;
@@ -111,11 +111,14 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
   }
 
   Future<void> _loadCandidates() async {
+    // 重复触控可能发生在下一帧之前；先占用加载状态，不依赖按钮重绘去重。
+    if (_loading || _saving || _disposed) return;
+    setState(() => _loading = true);
     try {
       final options = await widget.controller.fetchArtworkOptions(
         includeLogos: widget.kind == WorkArtworkKind.logo,
       );
-      if (!mounted) return;
+      if (!mounted || ModalRoute.of(context)?.isActive == false) return;
       final list = switch (widget.kind) {
         WorkArtworkKind.poster => options.posters,
         WorkArtworkKind.backdrop => options.backdrops,
@@ -127,7 +130,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
         _loading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || ModalRoute.of(context)?.isActive == false) return;
       setState(() => _loading = false);
       showKonataToast(context, '加载候选图片列表失败：$error', isError: true);
     }
@@ -546,16 +549,38 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
                   ),
                 ],
                 const SizedBox(height: 14),
-                Text(
-                  _extractedFrames.isNotEmpty
-                      ? '正片视频抽帧候选 (${_extractedFrames.length})'
-                      : _buildCandidateHeaderText(),
-                  style: KonataTheme.bodyLabelStyle(
-                    p,
-                    color: p.textSecondary,
-                    fontSize: KonataTheme.fontSizeBodyXs,
+                if (_extractedFrames.isNotEmpty || _candidates.isNotEmpty)
+                  Text(
+                    _extractedFrames.isNotEmpty
+                        ? '正片视频抽帧候选 (${_extractedFrames.length})'
+                        : _buildCandidateHeaderText(),
+                    style: KonataTheme.bodyLabelStyle(
+                      p,
+                      color: p.textSecondary,
+                      fontSize: KonataTheme.fontSizeBodyXs,
+                    ),
                   ),
-                ),
+                if (!_loading && _candidates.isEmpty)
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        '暂无在线候选图片',
+                        style: KonataTheme.bodyLabelStyle(
+                          p,
+                          color: p.textSecondary,
+                          fontSize: KonataTheme.fontSizeBodyXs,
+                        ),
+                      ),
+                      KonataPillButton.secondary(
+                        label: '重新加载候选',
+                        compact: true,
+                        onPressed: _saving ? null : _loadCandidates,
+                      ),
+                    ],
+                  ),
                 const SizedBox(height: 10),
               ],
             ),
@@ -819,11 +844,12 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
   }) {
     final preview = _selectedPath ?? '';
     if (preview.isEmpty) {
+      if (widget.kind != WorkArtworkKind.backdrop) {
+        return const SizedBox.shrink();
+      }
       return Center(
         child: Text(
-          widget.kind == WorkArtworkKind.backdrop
-              ? '暂无在线候选背景图，可点击右上「视频抽帧」从正片取帧或挑选本地图片'
-              : '暂无可选候选图片',
+          '可点击「视频抽帧」从正片取帧，或选择本地图片',
           textAlign: TextAlign.center,
           style: KonataTheme.bodyLabelStyle(p, color: p.textMuted),
         ),

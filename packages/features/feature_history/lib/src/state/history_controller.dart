@@ -286,41 +286,18 @@ final class HistoryController extends ChangeNotifier {
   void _markRecordIdsCompleted(Set<String> targetIds) {
     final nowMs = _clock().toUtc().millisecondsSinceEpoch;
     final records = _databases.userState.playbackRecords;
-    // 在同一写事务内重读可见记录，尊重其他入口已提交的删除和元数据更新。
-    var changedCount = 0;
-    _latestRecords = _databases.userState.engine.runTransaction((tx) {
-      final nextRecords = <PlaybackRecordEntity>[];
-      for (final rec in records.listRecent(limit: _recentLimit)) {
-        if (!targetIds.contains(rec.id)) {
-          nextRecords.add(rec);
-          continue;
-        }
-        final updated = PlaybackRecordEntity(
-          id: rec.id,
-          canonicalKey: rec.canonicalKey,
-          workId: rec.workId,
-          episodeId: rec.episodeId,
-          variantId: rec.variantId,
-          seasonNumber: rec.seasonNumber,
-          episodeNumber: rec.episodeNumber,
-          episodeTitle: rec.episodeTitle,
-          sourceKind: rec.sourceKind,
-          playedAtMs: rec.playedAtMs,
-          positionSeconds: rec.durationSeconds > 0
-              ? rec.durationSeconds
-              : rec.positionSeconds,
-          durationSeconds: rec.durationSeconds,
-          isCompleted: true,
-          updatedAtMs: nowMs,
-          sourceDeviceId: _sourceDeviceId,
-          deletedAtMs: rec.deletedAtMs,
-        );
-        records.upsertInTx(tx, updated);
-        changedCount++;
-        nextRecords.add(updated);
-      }
-      return nextRecords;
-    });
+    // 写入使用选中的稳定主键，最近记录窗口只用于重新呈现时间轴。
+    final (nextRecords, changedCount) = _databases.userState.engine
+        .runTransaction((tx) {
+          final count = records.markCompletedInTx(
+            tx,
+            recordIds: targetIds,
+            updatedAtMs: nowMs,
+            sourceDeviceId: _sourceDeviceId,
+          );
+          return (records.listRecent(limit: _recentLimit), count);
+        });
+    _latestRecords = nextRecords;
     _rebuildGroups(refreshMetadata: false);
     _diagnosticLog.logEvent(
       subsystem: DiagnosticSubsystem.ui,

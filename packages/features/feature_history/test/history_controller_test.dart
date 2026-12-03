@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:feature_history/feature_history.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -465,6 +467,168 @@ void main() {
       isTrue,
       reason: '另一写入方提交的墓碑须保留',
     );
+  });
+
+  test('已选播放记录移出最近窗口后仍按稳定主键标记', () async {
+    final records = db.userState.playbackRecords;
+    final controller = HistoryController(
+      databases: db,
+      navigator: navigator,
+      diagnosticLog: _StubLog(),
+      sourceDeviceId: 'win_selected',
+      clock: () => fixedNow,
+      recentLimit: 1,
+    );
+    addTearDown(controller.dispose);
+
+    String visibleRecordId() =>
+        controller.dayGroups.single.works.single.latestItem.record.id;
+    expect(visibleRecordId(), 'rec_1');
+    controller.enterSelectionMode(
+      action: HistorySelectionAction.markCompleted,
+      initialRecordId: visibleRecordId(),
+    );
+    final currentWindowUpdated = Completer<void>();
+    void onHistoryChanged() {
+      if (!currentWindowUpdated.isCompleted && visibleRecordId() == 'rec_new') {
+        currentWindowUpdated.complete();
+      }
+    }
+
+    controller.addListener(onHistoryChanged);
+    final latest = PlaybackRecordEntity(
+      id: 'rec_new',
+      workId: const WorkId.trusted('w_bocchi'),
+      episodeId: const EpisodeId.trusted('cd::v_b_ost#cue:2'),
+      variantId: const VariantId.trusted('v_b_ost'),
+      playedAtMs: fixedNow.millisecondsSinceEpoch,
+      positionSeconds: 31,
+      durationSeconds: 215,
+      updatedAtMs: 87,
+      sourceDeviceId: 'sync_new',
+    );
+    try {
+      records.upsert(latest);
+      await currentWindowUpdated.future.timeout(const Duration(seconds: 5));
+    } finally {
+      controller.removeListener(onHistoryChanged);
+    }
+    expect(visibleRecordId(), 'rec_new');
+    expect(controller.selectedRecordIds, {'rec_1'});
+
+    controller.markSelectedCompleted();
+
+    expect(controller.isSelectionMode, isFalse);
+    expect(controller.totalCount, 1);
+    expect(visibleRecordId(), 'rec_new');
+    final rows = {
+      for (final row in records.listAllWithTombstones()) row.id: row,
+    };
+    expect(rows['rec_1']!.isCompleted, isTrue, reason: '移出显示窗口的仍有效已选记录必须持久化');
+    expect(rows['rec_1']!.positionSeconds, 1440);
+    expect(rows['rec_1']!.updatedAtMs, fixedNow.millisecondsSinceEpoch);
+    expect(rows['rec_1']!.sourceDeviceId, 'win_selected');
+    final newer = rows['rec_new']!;
+    expect(
+      (
+        newer.isCompleted,
+        newer.positionSeconds,
+        newer.updatedAtMs,
+        newer.sourceDeviceId,
+      ),
+      (
+        false,
+        latest.positionSeconds,
+        latest.updatedAtMs,
+        latest.sourceDeviceId,
+      ),
+    );
+  });
+
+  test('标记已有记录仅改完成字段并以提交后有效行的时长为准', () {
+    final records = db.userState.playbackRecords;
+    final controller = HistoryController(
+      databases: db,
+      navigator: navigator,
+      diagnosticLog: _StubLog(),
+      sourceDeviceId: 'win_selected',
+      clock: () => fixedNow,
+    );
+    addTearDown(controller.dispose);
+    controller.enterSelectionMode(
+      initialRecordId: 'rec_1',
+      action: HistorySelectionAction.markCompleted,
+    );
+    for (final id in ['rec_cd', 'rec_old', 'rec_missing']) {
+      controller.toggleRecordSelected(id);
+    }
+
+    // 同一事件轮中由另一个入口提交，历史控制器还未收到异步刷新。
+    const edited = PlaybackRecordEntity(
+      id: 'rec_1',
+      canonicalKey: 'test:stable:new-canonical',
+      workId: WorkId.trusted('w_frieren'),
+      episodeId: EpisodeId.trusted('ep_f2'),
+      variantId: VariantId.trusted('v_f1'),
+      playedAtMs: 1770000000010,
+      seasonNumber: 2,
+      episodeNumber: 3,
+      episodeTitle: '别的入口更新后的标题',
+      sourceKind: MediaSourceKind.smb,
+      positionSeconds: 18,
+      durationSeconds: 1980,
+      updatedAtMs: 1770000000020,
+      sourceDeviceId: 'sync_remote',
+    );
+    const unknownDuration = PlaybackRecordEntity(
+      id: 'rec_cd',
+      workId: WorkId.trusted('w_bocchi'),
+      episodeId: EpisodeId.trusted('cd::v_b_ost#cue:2'),
+      variantId: VariantId.trusted('v_b_ost'),
+      playedAtMs: 1770000000009,
+      episodeTitle: '尚未取得时长',
+      positionSeconds: 57,
+      durationSeconds: 0,
+    );
+    records.upsert(edited);
+    records.upsert(unknownDuration);
+    records.softDelete(
+      'rec_old',
+      deletedAtMs: 1770000000030,
+      sourceDeviceId: 'sync_delete',
+    );
+
+    controller.markSelectedCompleted();
+
+    final rows = {
+      for (final row in records.listAllWithTombstones()) row.id: row,
+    };
+    expect(rows.length, 4);
+    expect(rows.containsKey('rec_missing'), isFalse);
+    final updated = rows['rec_1']!;
+    expect(updated.isCompleted, isTrue);
+    expect(updated.positionSeconds, edited.durationSeconds);
+    expect(updated.durationSeconds, edited.durationSeconds);
+    expect(updated.episodeTitle, edited.episodeTitle);
+    expect(updated.playedAtMs, edited.playedAtMs);
+    expect(updated.canonicalKey, edited.canonicalKey);
+    expect(updated.episodeId, edited.episodeId);
+    expect(updated.seasonNumber, edited.seasonNumber);
+    expect(updated.episodeNumber, edited.episodeNumber);
+    expect(updated.sourceKind, edited.sourceKind);
+    expect(updated.updatedAtMs, fixedNow.millisecondsSinceEpoch);
+    expect(updated.sourceDeviceId, 'win_selected');
+    expect(rows['rec_cd']!.isCompleted, isTrue);
+    expect(rows['rec_cd']!.positionSeconds, unknownDuration.positionSeconds);
+    final tombstone = rows['rec_old']!;
+    expect(tombstone.deletedAtMs, 1770000000030);
+    expect(tombstone.updatedAtMs, 1770000000030);
+    expect(tombstone.sourceDeviceId, 'sync_delete');
+    expect(tombstone.isCompleted, isFalse);
+    final notSelected = rows['rec_2']!;
+    expect(notSelected.positionSeconds, 1400);
+    expect(notSelected.updatedAtMs, 0);
+    expect(notSelected.sourceDeviceId, isEmpty);
   });
 
   test('单条软删除与清空全部均落盘跨设备同步墓碑', () {

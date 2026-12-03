@@ -165,6 +165,43 @@ ON CONFLICT(${PlaybackRecordsSchema.colId}) DO UPDATE SET
     );
   }
 
+  /// 按选择时的稳定主键更新仍有效的记录，不受最近列表窗口影响。
+  int markCompletedInTx(
+    SqliteTransaction tx, {
+    required Set<String> recordIds,
+    required int updatedAtMs,
+    required String sourceDeviceId,
+  }) {
+    var updatedCount = 0;
+    for (final id in recordIds) {
+      if (id.isEmpty) continue;
+      tx.execute(
+        '''
+UPDATE ${PlaybackRecordsSchema.table}
+SET ${PlaybackRecordsSchema.colIsCompleted} = ?,
+    ${PlaybackRecordsSchema.colPositionSeconds} = CASE
+      WHEN ${PlaybackRecordsSchema.colDurationSeconds} > 0
+      THEN ${PlaybackRecordsSchema.colDurationSeconds}
+      ELSE ${PlaybackRecordsSchema.colPositionSeconds}
+    END,
+    ${PlaybackRecordsSchema.colUpdatedAtMs} = ?,
+    ${PlaybackRecordsSchema.colSourceDeviceId} = ?
+WHERE ${PlaybackRecordsSchema.colId} = ?
+  AND ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL;
+''',
+        <Object?>[
+          SqliteRowCodec.encodeBool(true),
+          updatedAtMs,
+          sourceDeviceId,
+          id,
+        ],
+      );
+      updatedCount += tx.rawDatabase.updatedRows;
+    }
+    if (updatedCount > 0) tx.markTablesChanged(_tables);
+    return updatedCount;
+  }
+
   /// 查询指定作品最近一次有效播放记录。
   PlaybackRecordEntity? findLatestByWork(WorkId workId) {
     final rs = _engine.select(

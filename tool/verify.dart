@@ -974,12 +974,26 @@ Future<int> _runTest(Directory repoRoot, List<String> targets) async {
     final label = useFlutter
         ? 'Flutter 测试 [${item.pkg.name}]'
         : '纯 Dart 测试 [${item.pkg.name}]';
+    final coldAppCi =
+        useFlutter &&
+        usesWindowsAppCiTestBudget(
+          isWindows: Platform.isWindows,
+          githubActions: Platform.environment['GITHUB_ACTIONS'],
+          packagePath: item.pkg.relPath,
+          wholePackage: wholePackages.contains(item.pkg),
+          extraArguments: item.extraArgs,
+        );
     final code = await runProcessStep(
       executable: bin,
-      arguments: ['test', ...item.extraArgs],
+      arguments: [
+        'test',
+        if (coldAppCi) ...['--reporter', 'json'],
+        ...item.extraArgs,
+      ],
       workingDirectory: item.pkg.absPath,
       label: label,
       timeout: const Duration(seconds: 180),
+      appTestBudget: coldAppCi ? WindowsAppTestBudget() : null,
     );
     if (code != 0) return code;
   }
@@ -1193,6 +1207,165 @@ _WorkspacePackage? _matchPackageForTarget(
   return best;
 }
 
+/// 冷启动双段截止只用于 Windows 上的 GitHub Actions 应用壳整包。
+bool usesWindowsAppCiTestBudget({
+  required bool isWindows,
+  required String? githubActions,
+  required String packagePath,
+  required bool wholePackage,
+  required List<String> extraArguments,
+}) =>
+    isWindows &&
+    githubActions == 'true' &&
+    packagePath == 'apps/konata' &&
+    wholePackage &&
+    extraArguments.isEmpty;
+
+/// 在父进程单调时钟上观测实际接收的测试事件，不使用子进程的时间戳。
+final class WindowsAppTestBudget {
+  WindowsAppTestBudget({
+    this.bootstrap = const Duration(seconds: 240),
+    this.execution = const Duration(seconds: 180),
+  });
+
+  final Duration bootstrap;
+  final Duration execution;
+  static const _maxLineBytes = 128 * 1024;
+  static const _maxIds = 4096;
+  final _line = <int>[];
+  final _suites = <int>{};
+  final _groups = <int, int>{};
+  final _seenTests = <int>{};
+  final _pending = <int, Duration>{};
+  bool _discardLine = false;
+  bool _hasProtocol = false;
+  bool _hasTerminal = false;
+  bool _terminalSuccess = false;
+  bool _failedTest = false;
+  bool _expired = false;
+  Duration? _confirmed;
+  Duration? firstStdout;
+  Duration? firstStderr;
+
+  Duration? get firstBusinessTest {
+    var first = _confirmed;
+    for (final start in _pending.values) {
+      if (first == null || start < first) first = start;
+    }
+    return first;
+  }
+
+  Duration get hardDeadline => bootstrap + execution;
+
+  Duration get deadline {
+    final first = firstBusinessTest;
+    if (first == null) return bootstrap;
+    final end = first + execution;
+    return end < hardDeadline ? end : hardDeadline;
+  }
+
+  bool expireIfDue(Duration now) => _expired = _expired || now >= deadline;
+
+  bool get acceptsSuccess =>
+      !_expired && _confirmed != null && _terminalSuccess && !_failedTest;
+
+  void addStdout(List<int> bytes, Duration received) {
+    if (bytes.isEmpty) return;
+    firstStdout ??= received;
+    if (expireIfDue(received)) return;
+    for (final byte in bytes) {
+      if (byte == 10) {
+        if (!_discardLine) _readLine(received);
+        _line.clear();
+        _discardLine = false;
+        if (_expired) return;
+      } else if (!_discardLine) {
+        if (_line.length == _maxLineBytes) {
+          _line.clear();
+          _discardLine = true;
+        } else {
+          _line.add(byte);
+        }
+      }
+    }
+  }
+
+  void _readLine(Duration received) {
+    if (_line.isEmpty || _line.first != 123) return;
+    final Object? value;
+    try {
+      value = jsonDecode(utf8.decode(_line));
+    } on FormatException {
+      return;
+    }
+    if (value is! Map<String, Object?> || value['time'] is! int) return;
+    if (!_hasProtocol) {
+      _hasProtocol = switch (value) {
+        {
+          'type': 'start',
+          'protocolVersion': '0.1.1',
+          'pid': final int processId,
+        }
+            when processId > 0 =>
+          true,
+        _ => false,
+      };
+      return;
+    }
+    if (value['type'] == 'done') {
+      _terminalSuccess = !_hasTerminal && value['success'] == true;
+      _hasTerminal = true;
+      return;
+    }
+    if (_hasTerminal) return;
+    if (value case {
+      'type': 'suite',
+      'suite': {'id': final int id, 'path': final String path},
+    } when id >= 0 && path.isNotEmpty && _suites.length < _maxIds) {
+      _suites.add(id);
+    } else if (value case {
+      'type': 'group',
+      'group': {'id': final int id, 'suiteID': final int suite},
+    } when id >= 0 && _suites.contains(suite) && _groups.length < _maxIds) {
+      _groups.putIfAbsent(id, () => suite);
+    } else if (value
+        case {
+          'type': 'testStart',
+          'test': {
+            'id': final int id,
+            'suiteID': final int suite,
+            'name': final String name,
+            'groupIDs': final List<Object?> groups,
+          },
+        }
+        when id >= 0 &&
+            received < bootstrap &&
+            _seenTests.length < _maxIds &&
+            name.isNotEmpty &&
+            !name.endsWith('(setUpAll)') &&
+            !name.endsWith('(tearDownAll)') &&
+            groups.isNotEmpty &&
+            groups.every((group) => group is int && _groups[group] == suite)) {
+      // 跳过或隐藏只由完成事件确认；挂住的真正用例仍从开始时计时。
+      if (_seenTests.add(id)) _pending[id] = received;
+    } else if (value case {
+      'type': 'testDone',
+      'testID': final int id,
+      'hidden': final bool hidden,
+      'skipped': final bool skipped,
+      'result': final String result,
+    }) {
+      final start = _pending.remove(id);
+      if (start != null && !hidden && !skipped) {
+        if (_confirmed == null || start < _confirmed!) _confirmed = start;
+        if (result != 'success') _failedTest = true;
+      }
+    }
+    // 撤回伪开始后若期限已经过去，后续事件不再恢复预算。
+    expireIfDue(received);
+  }
+}
+
 /// 启动子进程并透传输出；退出、输出排空与清理分别记录真实结果。
 Future<int> runProcessStep({
   required String executable,
@@ -1201,9 +1374,13 @@ Future<int> runProcessStep({
   required String label,
   required Duration timeout,
   bool beepOnTimeout = true,
+  WindowsAppTestBudget? appTestBudget,
 }) async {
+  final budgetLabel = appTestBudget == null
+      ? '超时上限 ${timeout.inSeconds} 秒'
+      : '首测试 ${appTestBudget.bootstrap.inSeconds} 秒，执行 ${appTestBudget.execution.inSeconds} 秒，绝对上限 ${appTestBudget.hardDeadline.inSeconds} 秒';
   stdout.writeln(
-    '==> [$label] ($workingDirectory) 执行：${arguments.join(' ')}（超时上限 ${timeout.inSeconds} 秒）',
+    '==> [$label] (${appTestBudget == null ? workingDirectory : 'apps/konata'}) 执行：${arguments.join(' ')}（$budgetLabel）',
   );
   final stopwatch = Stopwatch()..start();
   final Process process;
@@ -1221,7 +1398,36 @@ Future<int> runProcessStep({
   }
   final stdoutDone = Completer<void>();
   final stderrDone = Completer<void>();
+  var stdoutEof = false;
+  var stderrEof = false;
   var streamFailed = false;
+  final appDeadline = appTestBudget == null ? null : Completer<void>();
+  Timer? timer;
+  Duration? scheduled;
+
+  void armAppDeadline() {
+    final budget = appTestBudget;
+    if (budget == null || appDeadline!.isCompleted) return;
+    final now = stopwatch.elapsed;
+    if (budget.expireIfDue(now)) {
+      timer?.cancel();
+      appDeadline.complete();
+      return;
+    }
+    final deadline = budget.deadline;
+    if (scheduled == deadline && (timer?.isActive ?? false)) return;
+    timer?.cancel();
+    scheduled = deadline;
+    timer = Timer(deadline - now, armAppDeadline);
+  }
+
+  if (appTestBudget != null) {
+    stdout.writeln(
+      '[$label] 云端应用测试子进程 PID=${process.pid}，启动耗时 ${stopwatch.elapsedMilliseconds} 毫秒。',
+    );
+    armAppDeadline();
+  }
+
   void finish(Completer<void> done) {
     if (!done.isCompleted) done.complete();
   }
@@ -1233,13 +1439,30 @@ Future<int> runProcessStep({
   }
 
   final output = process.stdout.listen(
-    stdout.add,
-    onDone: () => finish(stdoutDone),
+    (bytes) {
+      final budget = appTestBudget;
+      if (budget != null) budget.addStdout(bytes, stopwatch.elapsed);
+      stdout.add(bytes);
+      if (budget != null) armAppDeadline();
+    },
+    onDone: () {
+      stdoutEof = true;
+      finish(stdoutDone);
+    },
     onError: (Object error) => streamFailure(stdoutDone, error),
   );
   final errors = process.stderr.listen(
-    stderr.add,
-    onDone: () => finish(stderrDone),
+    (bytes) {
+      final budget = appTestBudget;
+      if (budget != null && bytes.isNotEmpty) {
+        budget.firstStderr ??= stopwatch.elapsed;
+      }
+      stderr.add(bytes);
+    },
+    onDone: () {
+      stderrEof = true;
+      finish(stderrDone);
+    },
     onError: (Object error) => streamFailure(stderrDone, error),
   );
   int? rootExit;
@@ -1247,22 +1470,50 @@ Future<int> runProcessStep({
     rootExit = code;
     return code;
   });
+  void reportApp(String outcome) {
+    final budget = appTestBudget;
+    if (budget == null) return;
+    String ms(Duration? value) => value?.inMilliseconds.toString() ?? '未观测';
+    stdout.writeln(
+      '[$label] $outcome：标准输出首字节=${ms(budget.firstStdout)}，诊断首字节=${ms(budget.firstStderr)}，'
+      '首业务测试=${ms(budget.firstBusinessTest)}，截止=${ms(budget.deadline)} 毫秒，'
+      '根进程实际退出=${rootExit ?? '未观测'}，双流结束=$stdoutEof/$stderrEof。',
+    );
+  }
+
   final completed = exit.then((code) async {
     await Future.wait([stdoutDone.future, stderrDone.future]);
     await stdout.flush();
     await stderr.flush();
+    if (appTestBudget?.expireIfDue(stopwatch.elapsed) ?? false) {
+      throw TimeoutException('应用测试已过截止');
+    }
     return code;
   });
   try {
     // 父进程退出不等于管道已关闭；后代可能仍持有输出句柄。
     final remaining = timeout - stopwatch.elapsed;
-    final code = await completed.timeout(
-      remaining.isNegative ? Duration.zero : remaining,
-    );
+    final code = appDeadline == null
+        ? await completed.timeout(
+            remaining.isNegative ? Duration.zero : remaining,
+          )
+        : await Future.any([
+            completed,
+            appDeadline.future.then<int>(
+              (_) => throw TimeoutException('应用测试已过截止'),
+            ),
+          ]);
     if (streamFailed) {
       stderr.writeln('[$label] 输出不完整，不能判定为成功（根进程退出：$code）。');
+      reportApp('输出失败');
       return code == 0 ? 1 : code;
     }
+    if (code == 0 && !(appTestBudget?.acceptsSuccess ?? true)) {
+      stderr.writeln('[$label] 没有已完成的业务用例或有效成功终态，不能判定为通过。');
+      reportApp('协议证据不足');
+      return 1;
+    }
+    reportApp(code == 0 ? '完成' : '子进程失败');
     if (code == 0) {
       stdout.writeln(
         '✅ [$label] 通过，耗时 ${(stopwatch.elapsedMilliseconds / 1000).toStringAsFixed(1)} 秒。',
@@ -1272,8 +1523,14 @@ Future<int> runProcessStep({
     }
     return code;
   } on TimeoutException {
+    final limit = appTestBudget?.deadline ?? timeout;
+    final phase = appTestBudget == null
+        ? ''
+        : appTestBudget.firstBusinessTest == null
+        ? '，等待首个业务测试'
+        : '，业务测试与输出收尾';
     stderr.writeln(
-      '❌ [$label] 超过 ${timeout.inSeconds} 秒上限（PID=${process.pid}，根进程退出：${rootExit ?? '未观测'}）。',
+      '❌ [$label] 超过 ${limit.inSeconds} 秒上限$phase（PID=${process.pid}，根进程退出：${rootExit ?? '未观测'}）。',
     );
     if (rootExit == null) {
       await _terminateProcessTree(process, exit, () => rootExit);
@@ -1290,6 +1547,7 @@ Future<int> runProcessStep({
     }
     finish(stdoutDone);
     finish(stderrDone);
+    reportApp('截止$phase');
     if (beepOnTimeout) await _playBeep();
     return 124;
   } catch (error) {
@@ -1307,7 +1565,10 @@ Future<int> runProcessStep({
     }
     finish(stdoutDone);
     finish(stderrDone);
+    reportApp('进程或输出收尾失败');
     return rootExit == null || rootExit == 0 ? 1 : rootExit!;
+  } finally {
+    timer?.cancel();
   }
 }
 

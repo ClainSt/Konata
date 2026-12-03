@@ -1344,6 +1344,7 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
     Future<int> runFixture(
       String source, {
       Duration timeout = const Duration(seconds: 10),
+      WindowsAppTestBudget? appTestBudget,
     }) {
       write('fixture.dart', source);
       return runProcessStep(
@@ -1353,8 +1354,334 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
         label: '受控进程夹具',
         timeout: timeout,
         beepOnTimeout: false,
+        appTestBudget: appTestBudget,
       );
     }
+
+    group('Windows 应用冷启动预算', () {
+      const start = {'type': 'start', 'protocolVersion': '0.1.1', 'pid': 42};
+      const suite = {
+        'type': 'suite',
+        'suite': {'id': 1, 'path': 'a_test.dart'},
+      };
+      const groupEvent = {
+        'type': 'group',
+        'group': {'id': 2, 'suiteID': 1},
+      };
+      Map<String, Object?> begin(
+        int id, {
+        String name = '正常用例',
+        List<int> groups = const [2],
+      }) => {
+        'type': 'testStart',
+        'test': {'id': id, 'suiteID': 1, 'name': name, 'groupIDs': groups},
+      };
+
+      Map<String, Object?> finish(
+        int id, {
+        bool skipped = false,
+        bool hidden = false,
+        String result = 'success',
+      }) => {
+        'type': 'testDone',
+        'testID': id,
+        'skipped': skipped,
+        'hidden': hidden,
+        'result': result,
+      };
+
+      List<int> line(Map<String, Object?> event) =>
+          utf8.encode('${jsonEncode({'time': 987654321, ...event})}\r\n');
+
+      void inject(
+        WindowsAppTestBudget budget,
+        Map<String, Object?> event,
+        int s,
+      ) {
+        budget.addStdout(line(event), Duration(seconds: s));
+      }
+
+      WindowsAppTestBudget seeded() {
+        final budget = WindowsAppTestBudget();
+        inject(budget, start, 1);
+        inject(budget, suite, 2);
+        inject(budget, groupEvent, 3);
+        return budget;
+      }
+
+      test('仅真实 Windows Actions 应用整包单独切换报告器与两段预算', () {
+        bool hasBudget({
+          bool win = true,
+          String? ci = 'true',
+          String path = 'apps/konata',
+          bool whole = true,
+          List<String> extra = const [],
+        }) => usesWindowsAppCiTestBudget(
+          isWindows: win,
+          githubActions: ci,
+          packagePath: path,
+          wholePackage: whole,
+          extraArguments: extra,
+        );
+        expect(hasBudget(), isTrue);
+        expect(hasBudget(win: false), isFalse);
+        expect(hasBudget(ci: null), isFalse);
+        expect(hasBudget(ci: 'false'), isFalse);
+        expect(hasBudget(ci: 'TRUE'), isFalse);
+        expect(hasBudget(path: 'packages/features/feature_settings'), isFalse);
+        expect(hasBudget(whole: false), isFalse);
+        expect(
+          hasBudget(extra: ['test/settings_acceptance_test.dart']),
+          isFalse,
+        );
+      });
+
+      test('虚拟加载、前后置、未知组、进度和持续字节不切换冷截止', () {
+        final b = seeded();
+        inject(b, begin(3, groups: [], name: 'loading a_test.dart'), 160);
+        inject(b, begin(4, name: '组 (setUpAll)'), 188);
+        inject(b, begin(5, name: '组 (tearDownAll)'), 198);
+        inject(b, begin(6, groups: [111]), 201);
+        inject(b, {'type': 'print', 'message': '新进度'}, 239);
+        expect(b.firstBusinessTest, isNull);
+        expect(b.deadline, const Duration(seconds: 240));
+        expect(b.expireIfDue(const Duration(seconds: 240)), isTrue);
+        inject(b, begin(9), 241);
+        expect(b.firstBusinessTest, isNull);
+      });
+
+      test('分包和异常行不伪造测试，175 秒真开始只获得至 355 秒', () {
+        final b = seeded();
+        b.addStdout(
+          utf8.encode('Flutter 原生资源准备\n{坏行}\n'),
+          const Duration(seconds: 9),
+        );
+        b.addStdout([
+          123,
+          ...List<int>.filled(129 * 1024, 97),
+          10,
+        ], const Duration(seconds: 18));
+        final bytes = line(begin(3));
+        final split = bytes.indexOf(0xe6) + 1;
+        expect(split, greaterThan(0));
+        b.addStdout(bytes.sublist(0, split), const Duration(seconds: 174));
+        expect(b.firstBusinessTest, isNull);
+        b.addStdout(bytes.sublist(split), const Duration(seconds: 175));
+        expect(b.firstBusinessTest, const Duration(seconds: 175));
+        inject(b, begin(4), 191);
+        inject(b, {'type': 'print', 'message': '持续输出'}, 349);
+        expect(b.deadline, const Duration(seconds: 355));
+        expect(b.hardDeadline, const Duration(seconds: 420));
+        expect(b.expireIfDue(const Duration(seconds: 355)), isTrue);
+      });
+
+      test('跳过和隐藏撤回时用下个原始开始时刻，迟到跳过不复活冷窗口', () {
+        final b = seeded();
+        inject(b, begin(3), 100);
+        inject(b, begin(4), 120);
+        inject(b, begin(5), 150);
+        inject(b, finish(3, skipped: true), 155);
+        expect(b.deadline, const Duration(seconds: 300));
+        inject(b, finish(4, hidden: true), 170);
+        expect(b.deadline, const Duration(seconds: 330));
+        inject(b, finish(5), 175);
+        inject(b, {'type': 'done', 'success': true}, 195);
+        expect(b.acceptsSuccess, isTrue);
+
+        final late = seeded();
+        inject(late, begin(3), 200);
+        inject(late, finish(3, skipped: true), 250);
+        inject(late, begin(4), 251);
+        expect(late.firstBusinessTest, isNull);
+        expect(late.expireIfDue(const Duration(seconds: 251)), isTrue);
+      });
+
+      test('无真实完成、无终态、失败或重复终态均不通过协议', () {
+        final b = seeded();
+        inject(b, begin(3), 25);
+        expect(b.acceptsSuccess, isFalse);
+        inject(b, finish(3), 26);
+        expect(b.acceptsSuccess, isFalse);
+        inject(b, {'type': 'done', 'success': false}, 27);
+        expect(b.acceptsSuccess, isFalse);
+        inject(b, {'type': 'done', 'success': true}, 28);
+        expect(b.acceptsSuccess, isFalse);
+
+        final failed = seeded();
+        inject(failed, begin(3), 25);
+        inject(failed, finish(3, result: 'failure'), 26);
+        inject(failed, {'type': 'done', 'success': true}, 27);
+        expect(failed.acceptsSuccess, isFalse);
+      });
+
+      String fixtureProgram(String body) =>
+          '''
+import 'dart:convert';
+import 'dart:io';
+void send(Map<String, Object?> event) =>
+    stdout.writeln(jsonEncode({'time': 1, ...event}));
+void protocol() {
+  send({'type': 'start', 'protocolVersion': '0.1.1', 'pid': pid});
+  send({'type': 'suite', 'suite': {'id': 1, 'path': 'a_test.dart'}});
+  send({'type': 'group', 'group': {'id': 2, 'suiteID': 1}});
+}
+void begin(int id, {bool loader = false}) {
+  send({'type': 'testStart',
+    'test': {'id': id, 'suiteID': 1, 'name': loader ? 'loading' : '正常用例',
+      'groupIDs': loader ? <int>[] : [2]}});
+}
+void finish(int id) {
+  send({'type': 'testDone', 'testID': id, 'result': 'success', 'skipped': false, 'hidden': false});
+}
+Future<void> main(List<String> args) async {
+  $body
+}
+''';
+
+      test('真进程冷启后正常完成，宽于原单段并收齐两流', () async {
+        final b = WindowsAppTestBudget(
+          bootstrap: const Duration(seconds: 4),
+          execution: const Duration(seconds: 2),
+        );
+        expect(
+          await runFixture(
+            fixtureProgram('''
+  stdout.writeln('资源准备');
+  await stdout.flush();
+  await Future<void>.delayed(const Duration(milliseconds: 1300));
+  protocol();
+  begin(3);
+  finish(3);
+  send({'type': 'done', 'success': true});
+  stderr.writeln('结束诊断');
+'''),
+            timeout: const Duration(seconds: 1),
+            appTestBudget: b,
+          ),
+          0,
+        );
+        expect(b.firstBusinessTest!, greaterThan(const Duration(seconds: 1)));
+        expect(b.acceptsSuccess, isTrue);
+        expect(b.firstStderr, isNotNull);
+      });
+
+      test('真进程加载及杂音不续期，真实首测试挂住不被第二条挽救', () async {
+        for (final loader in [true, false]) {
+          final b = WindowsAppTestBudget(
+            bootstrap: const Duration(seconds: 3),
+            execution: const Duration(seconds: 1),
+          );
+          expect(
+            await runFixture(
+              fixtureProgram('''
+  protocol();
+  begin(3, loader: $loader);
+  await stdout.flush();
+  for (var i = 0; i < 26; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    if (i == 1) begin(4, loader: $loader);
+    stdout.writeln('仍有字节');
+    await stdout.flush();
+  }
+'''),
+              appTestBudget: b,
+            ),
+            124,
+          );
+          if (loader) {
+            expect(b.firstBusinessTest, isNull);
+            expect(b.deadline, b.bootstrap);
+          } else {
+            expect(b.firstBusinessTest, isNotNull);
+            expect(b.deadline, b.firstBusinessTest! + b.execution);
+            expect(b.expireIfDue(b.deadline), isTrue);
+          }
+        }
+      }, timeout: const Timeout(Duration(seconds: 25)));
+
+      test('真进程原非零不掩盖，零退出并无完整成功协议仍拒绝', () async {
+        for (final (body, code) in [
+          ("stdout.writeln('业务失败'); stderr.writeln('实际诊断'); exit(23);", 23),
+          ("protocol(); begin(3); finish(3);", 1),
+          (
+            "protocol(); begin(3, loader: true); send({'type': 'done', 'success': true});",
+            1,
+          ),
+        ]) {
+          expect(
+            await runFixture(
+              fixtureProgram(body),
+              appTestBudget: WindowsAppTestBudget(
+                bootstrap: const Duration(seconds: 4),
+                execution: const Duration(seconds: 2),
+              ),
+            ),
+            code,
+          );
+        }
+      });
+
+      test('真进程已报终态但后代持有输出，仍按截止返回超时', () async {
+        final b = WindowsAppTestBudget(
+          bootstrap: const Duration(seconds: 4),
+          execution: const Duration(milliseconds: 1300),
+        );
+        final done = File('${root.path}/holder-done');
+        final holder = File('${root.path}/holder-pid');
+        try {
+          expect(
+            await runFixture(
+              fixtureProgram(r'''
+  if (args.isNotEmpty) {
+    await Future<void>.delayed(const Duration(milliseconds: 2900));
+    File('holder-done').writeAsStringSync('1');
+    return;
+  }
+  protocol();
+  begin(3);
+  finish(3);
+  send({'type': 'done', 'success': true});
+  await stdout.flush();
+  final child = await Process.start(
+    Platform.resolvedExecutable,
+    [Platform.script.toFilePath(), 'hold'],
+    mode: ProcessStartMode.inheritStdio,
+  );
+  File('holder-pid').writeAsStringSync('${child.pid}');
+  exit(0);
+'''),
+              appTestBudget: b,
+            ),
+            124,
+          );
+          expect(holder.existsSync(), isTrue);
+          expect(done.existsSync(), isFalse);
+        } finally {
+          final wait = Stopwatch()..start();
+          while (!done.existsSync() &&
+              wait.elapsed < const Duration(seconds: 8)) {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          }
+          if (Platform.isWindows && holder.existsSync()) {
+            final child = holder.readAsStringSync();
+            while (wait.elapsed < const Duration(seconds: 8)) {
+              final status = await Process.run('tasklist', [
+                '/FI',
+                'PID eq $child',
+                '/FO',
+                'CSV',
+                '/NH',
+              ]);
+              expect(status.exitCode, 0);
+              if (!status.stdout.toString().contains(',"$child",')) break;
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+            }
+            expect(wait.elapsed, lessThan(const Duration(seconds: 8)));
+          }
+        }
+        expect(done.existsSync(), isTrue);
+      });
+    });
 
     for (final code in [0, 23]) {
       test('保留正常诊断输出与实际退出码 $code', () async {

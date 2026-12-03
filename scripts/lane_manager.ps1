@@ -8,7 +8,7 @@ param(
     [string]$Base = 'main',
     [switch]$Force,
     [string]$EvidenceArchive = '',
-    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime', 'AndroidScanBannerInstrumented', 'WindowsScanBannerRuntime', 'AndroidHistoryInstrumented', 'WindowsHistoryRuntime', 'AndroidLibraryInstrumented', 'WindowsLibraryRuntime')]
+    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime', 'AndroidScanBannerInstrumented', 'WindowsScanBannerRuntime', 'AndroidHistoryInstrumented', 'WindowsHistoryRuntime', 'AndroidLibraryInstrumented', 'WindowsLibraryRuntime', 'WindowsAudioTitleRuntime', 'AndroidAudioTitleInstrumented')]
     [string]$Mode = 'Module',
     [string]$StageTag = 'work',
     [int]$LockTimeoutSeconds = 3600

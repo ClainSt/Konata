@@ -606,6 +606,8 @@ ChangedVerificationPlan planChangedVerification(
         'AndroidHistoryInstrumented / WindowsHistoryRuntime',
       'library_runtime_test.dart' =>
         'AndroidLibraryInstrumented / WindowsLibraryRuntime',
+      'audio_title_runtime_test.dart' =>
+        'AndroidAudioTitleInstrumented / WindowsAudioTitleRuntime',
       'android_settings_ime_runtime_test.dart' =>
         'AndroidSettingsImeInstrumented',
       'android_document_tree_runtime_test.dart' => 'AndroidSafInstrumented',

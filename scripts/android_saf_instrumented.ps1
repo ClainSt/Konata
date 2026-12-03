@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$StageTag,
     [switch]$PrepareOnly,
     [switch]$DetailEntry,
+    [switch]$AudioTitle,
     [switch]$SettingsIme,
     [switch]$ScanBanner,
     [switch]$History,
@@ -11,8 +12,8 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $root = Split-Path $PSScriptRoot -Parent
 $app = Join-Path $root 'apps/konata'
-if (@($DetailEntry,$SettingsIme,$ScanBanner,$History,$Library).Where({ $_.IsPresent }).Count -gt 1) { throw '原生验收模式不能同时启用' }
-$nativeVisual = $DetailEntry -or $ScanBanner -or $History -or $Library
+if (@($DetailEntry,$AudioTitle,$SettingsIme,$ScanBanner,$History,$Library).Where({ $_.IsPresent }).Count -gt 1) { throw '原生验收模式不能同时启用' }
+$nativeVisual = $DetailEntry -or $AudioTitle -or $ScanBanner -or $History -or $Library
 $visualCapture = $nativeVisual -or $SettingsIme
 $visualOrientation = 'portrait'
 if ($ScanBanner -and $env:KONATA_SCAN_BANNER_ORIENTATION) {
@@ -24,13 +25,16 @@ if ($History -and $env:KONATA_HISTORY_ORIENTATION) {
 if ($Library -and $env:KONATA_LIBRARY_ORIENTATION) {
     $visualOrientation = $env:KONATA_LIBRARY_ORIENTATION
 }
+if ($AudioTitle -and $env:KONATA_AUDIO_TITLE_ORIENTATION) {
+    $visualOrientation = $env:KONATA_AUDIO_TITLE_ORIENTATION
+}
 if ($visualOrientation -cnotin @('portrait','landscape')) { throw '视觉验收方向必须是portrait或landscape' }
-$visualPrefix = if ($SettingsIme) { 'SETTINGS_IME' } elseif ($Library) { 'LIBRARY' } elseif ($History) { 'HISTORY' } elseif ($ScanBanner) { 'SCAN_BANNER' } else { 'DETAIL_ENTRY' }
-$visualAck = if ($SettingsIme) { 'konata-settings' } elseif ($Library) { 'konata-library' } elseif ($History) { 'konata-history' } elseif ($ScanBanner) { 'konata-scan' } else { 'konata-detail' }
-$expectedStages = if ($SettingsIme) { @('dark-credential','dark-fanart','light-credential','light-fanart') } elseif ($Library) { @('dark','light','filter','returned') } elseif ($History) { @('dark','light','selection','completed') } elseif ($ScanBanner) { @('dark','light','detail-directory','detail-scope','source-card') } else { @('artwork','disabled','selector','picker-poster','picker-backdrop') }
-$prepared = if ($Library) { $env:KONATA_LIBRARY_PREPARED } elseif ($History) { $env:KONATA_HISTORY_PREPARED } elseif ($ScanBanner) { $env:KONATA_SCAN_BANNER_PREPARED } elseif ($DetailEntry) { $env:KONATA_DETAIL_ENTRY_PREPARED } elseif ($SettingsIme) { $env:KONATA_SETTINGS_IME_PREPARED } else { $env:KONATA_SAF_PREPARED }
+$visualPrefix = if ($AudioTitle) { 'AUDIO_TITLE' } elseif ($SettingsIme) { 'SETTINGS_IME' } elseif ($Library) { 'LIBRARY' } elseif ($History) { 'HISTORY' } elseif ($ScanBanner) { 'SCAN_BANNER' } else { 'DETAIL_ENTRY' }
+$visualAck = if ($AudioTitle) { 'konata-audio' } elseif ($SettingsIme) { 'konata-settings' } elseif ($Library) { 'konata-library' } elseif ($History) { 'konata-history' } elseif ($ScanBanner) { 'konata-scan' } else { 'konata-detail' }
+$expectedStages = if ($AudioTitle) { @('stage','full-title','queue') } elseif ($SettingsIme) { @('dark-credential','dark-fanart','light-credential','light-fanart') } elseif ($Library) { @('dark','light','filter','returned') } elseif ($History) { @('dark','light','selection','completed') } elseif ($ScanBanner) { @('dark','light','detail-directory','detail-scope','source-card') } else { @('artwork','disabled','selector','picker-poster','picker-backdrop') }
+$prepared = if ($AudioTitle) { $env:KONATA_AUDIO_TITLE_PREPARED } elseif ($Library) { $env:KONATA_LIBRARY_PREPARED } elseif ($History) { $env:KONATA_HISTORY_PREPARED } elseif ($ScanBanner) { $env:KONATA_SCAN_BANNER_PREPARED } elseif ($DetailEntry) { $env:KONATA_DETAIL_ENTRY_PREPARED } elseif ($SettingsIme) { $env:KONATA_SETTINGS_IME_PREPARED } else { $env:KONATA_SAF_PREPARED }
 if ($prepared -and $PrepareOnly) { throw '重新准备与复用不能同时启用' }
-$prefix = if ($Library) { 'KonataLibrary-' } elseif ($History) { 'KonataHistory-' } elseif ($ScanBanner) { 'KonataScanBanner-' } elseif ($DetailEntry) { 'KonataDetailEntry-' } elseif ($SettingsIme) { 'KonataSettingsIme-' } else { 'KonataSAFAudit-' }
+$prefix = if ($AudioTitle) { 'KonataAudioTitle-' } elseif ($Library) { 'KonataLibrary-' } elseif ($History) { 'KonataHistory-' } elseif ($ScanBanner) { 'KonataScanBanner-' } elseif ($DetailEntry) { 'KonataDetailEntry-' } elseif ($SettingsIme) { 'KonataSettingsIme-' } else { 'KonataSAFAudit-' }
 $folder = $prefix + [guid]::NewGuid().ToString('N')
 if ($prepared) {
     $folder = Split-Path $prepared -Leaf
@@ -39,7 +43,7 @@ if ($prepared) {
 $attempt = if ($prepared) { [guid]::NewGuid().ToString('N') } else { $folder }
 $output = Join-Path $root ".agent-work/benchmarks/$StageTag/$attempt"
 $null = New-Item -ItemType Directory -Path $output
-$lane = if ($Library) { 'android_library_audit' } elseif ($History) { 'android_history_audit' } elseif ($ScanBanner) { 'android_scan_audit' } elseif ($DetailEntry) { 'android_detail_audit' } elseif ($SettingsIme) { 'android_settings_audit' } else { 'android_saf_audit' }
+$lane = if ($Library) { 'android_library_audit' } elseif ($History) { 'android_history_audit' } elseif ($ScanBanner) { 'android_scan_audit' } elseif ($DetailEntry -or $AudioTitle) { 'android_detail_audit' } elseif ($SettingsIme) { 'android_settings_audit' } else { 'android_saf_audit' }
 $package = "com.anime.konata.$lane.validation"
 $run = $folder.Substring($prefix.Length)
 $runnerPackage = "$package.test"
@@ -150,8 +154,8 @@ function Assert-DeviceReady {
 
 $env:KONATA_ISOLATED_VALIDATION = '1'
 $env:KONATA_SAF_INSTRUMENTATION = '1'
-$target = if ($Library) { 'integration_test/library_runtime_test.dart' } elseif ($History) { 'integration_test/history_runtime_test.dart' } elseif ($ScanBanner) { 'integration_test/scan_banner_runtime_test.dart' } elseif ($DetailEntry) { 'integration_test/android_detail_runtime_test.dart' } elseif ($SettingsIme) { 'integration_test/android_settings_ime_runtime_test.dart' } else { 'integration_test/android_document_tree_runtime_test.dart' }
-$defines = @("KONATA_LANE=$lane", $(if ($Library) { "KONATA_LIBRARY_RUN=$run" } elseif ($History) { "KONATA_HISTORY_RUN=$run" } elseif ($ScanBanner) { "KONATA_SCAN_BANNER_RUN=$run" } elseif ($DetailEntry) { "KONATA_DETAIL_ENTRY_RUN=$run" } elseif ($SettingsIme) { "KONATA_SETTINGS_IME_RUN=$run" } else { "KONATA_SAF_FIXTURE=$folder" }))
+$target = if ($AudioTitle) { 'integration_test/audio_title_runtime_test.dart' } elseif ($Library) { 'integration_test/library_runtime_test.dart' } elseif ($History) { 'integration_test/history_runtime_test.dart' } elseif ($ScanBanner) { 'integration_test/scan_banner_runtime_test.dart' } elseif ($DetailEntry) { 'integration_test/android_detail_runtime_test.dart' } elseif ($SettingsIme) { 'integration_test/android_settings_ime_runtime_test.dart' } else { 'integration_test/android_document_tree_runtime_test.dart' }
+$defines = @("KONATA_LANE=$lane", $(if ($AudioTitle) { "KONATA_AUDIO_TITLE_RUN=$run" } elseif ($Library) { "KONATA_LIBRARY_RUN=$run" } elseif ($History) { "KONATA_HISTORY_RUN=$run" } elseif ($ScanBanner) { "KONATA_SCAN_BANNER_RUN=$run" } elseif ($DetailEntry) { "KONATA_DETAIL_ENTRY_RUN=$run" } elseif ($SettingsIme) { "KONATA_SETTINGS_IME_RUN=$run" } else { "KONATA_SAF_FIXTURE=$folder" }))
 # 先校验源码、构建目标、工具链和原包证明；不让陈旧准备包进入设备预检。
 $inputReceipt = $null
 $expected = $null
@@ -522,6 +526,27 @@ try {
         $result | Add-Member -NotePropertyName orientation -NotePropertyValue $visualOrientation
         $result | Add-Member -NotePropertyName captures -NotePropertyValue @($captures.ToArray())
         $result | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath "$output/scan-banner-evidence.json" -Encoding utf8NoBOM
+        return
+    }
+    if ($AudioTitle) {
+        $evidence = @(Get-Content $gateLog | Where-Object { $_.StartsWith('AUDIO_TITLE_EVIDENCE=') })
+        if ($instrument.ExitCode -ne 0 -or $report -notmatch 'OK \(1 test\)' -or $evidence.Count -ne 1 -or $captures.Count -ne $expectedStages.Count) { throw '音频长曲名真实宿主证据不完整' }
+        $result = $evidence[0].Substring('AUDIO_TITLE_EVIDENCE='.Length) | ConvertFrom-Json
+        if ($result.run -ne $run -or $result.platform -ne 'androidTablet' -or $result.cases.Count -ne 1 -or $result.font_scale_is_local_override -isnot [bool] -or $result.font_scale_is_local_override -or [Math]::Abs($result.system_font_scale - $systemFontScale) -gt .001) { throw '音频验收运行标识或真实字体不符' }
+        foreach ($key in 'title_complete','format_complete','controls_reachable','session_retained','source_files_unchanged') {
+            if ($result.$key -isnot [bool] -or !$result.$key) { throw "音频验收缺失：$key" }
+        }
+        $case = $result.cases[0]
+        if ($case.width -le 0 -or $case.height -le 0 -or [Math]::Min($case.width,$case.height) -lt 600 -or $case.wide -isnot [bool] -or $case.wide -ne ($visualOrientation -eq 'landscape') -or [Math]::Abs($case.font_scale - $systemFontScale) -gt .001) { throw '音频实际布局与真实方向不符' }
+        foreach ($capture in $captures) {
+            $dpr = $capture.width / $case.width
+            if ($dpr -le 0 -or [Math]::Abs($capture.height / $dpr - $case.height) -gt .1) { throw '音频截图与逻辑视口不符' }
+        }
+        $fontScaleAfter = [double]::Parse((Invoke-Device @('shell','settings','get','system','font_scale') | Out-String).Trim(), [Globalization.CultureInfo]::InvariantCulture)
+        if ($fontScaleAfter -ne $systemFontScale) { throw '验收期间系统字体设置变化' }
+        Set-Content -LiteralPath "$output/font-scale-after.txt" -Value $fontScaleAfter -Encoding utf8NoBOM
+        $result | Add-Member -NotePropertyName captures -NotePropertyValue @($captures.ToArray())
+        $result | ConvertTo-Json -Depth 5 | Set-Content "$output/audio-title-evidence.json" -Encoding utf8NoBOM
         return
     }
     if ($DetailEntry) {

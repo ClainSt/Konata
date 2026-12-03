@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime', 'AndroidScanBannerInstrumented', 'WindowsScanBannerRuntime', 'AndroidHistoryInstrumented', 'WindowsHistoryRuntime', 'AndroidLibraryInstrumented', 'WindowsLibraryRuntime')][string]$Mode = 'Module',
+    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime', 'AndroidScanBannerInstrumented', 'WindowsScanBannerRuntime', 'AndroidHistoryInstrumented', 'WindowsHistoryRuntime', 'AndroidLibraryInstrumented', 'WindowsLibraryRuntime', 'WindowsAudioTitleRuntime', 'AndroidAudioTitleInstrumented')][string]$Mode = 'Module',
     [string]$StageTag = 'work',
     [switch]$RunWorkload
 )
@@ -77,6 +77,7 @@ try {
         WindowsScanBannerRuntime = @('scan_banner_runtime_test.dart','KONATA_SCAN_BANNER_CAPTURE','scan-banner')
         WindowsHistoryRuntime = @('history_runtime_test.dart','KONATA_HISTORY_CAPTURE','history')
         WindowsLibraryRuntime = @('library_runtime_test.dart','KONATA_LIBRARY_CAPTURE','library')
+        WindowsAudioTitleRuntime = @('audio_title_runtime_test.dart','KONATA_AUDIO_TITLE_CAPTURE','audio-title')
     }
     if ($visualWindows.ContainsKey($Mode)) {
         $target,$define,$prefix = $visualWindows[$Mode]
@@ -104,6 +105,7 @@ try {
         AndroidScanBannerInstrumented = @('-ScanBanner')
         AndroidHistoryInstrumented = @('-History')
         AndroidLibraryInstrumented = @('-Library')
+        AndroidAudioTitleInstrumented = @('-AudioTitle')
         AndroidSafInstrumented = @()
     }
     if ($instrumentedModes.ContainsKey($Mode)) {

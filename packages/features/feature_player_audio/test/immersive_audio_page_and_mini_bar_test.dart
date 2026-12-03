@@ -1394,6 +1394,18 @@ FILE "album.flac" WAVE
       scale: 1.0,
     ),
     (
+      label: 'Windows实际最小窗口',
+      size: const Size(947, 613.5),
+      platform: KonataPlatform.windows,
+      scale: 1.0,
+    ),
+    (
+      label: 'Android平板实际横屏',
+      size: const Size(1219.2, 812.8),
+      platform: KonataPlatform.androidTablet,
+      scale: 1.0,
+    ),
+    (
       label: 'Android平板横屏',
       size: const Size(1024, 700),
       platform: KonataPlatform.androidTablet,
@@ -1577,6 +1589,18 @@ FILE "album.flac" WAVE
       size: const Size(390, 780),
       scale: 1.0,
       platform: KonataPlatform.androidPhone,
+    ),
+    (
+      label: 'tablet-813-1x',
+      size: const Size(812.8, 1219.2),
+      scale: 1.0,
+      platform: KonataPlatform.androidTablet,
+    ),
+    (
+      label: 'windows-580-1x',
+      size: const Size(580, 700),
+      scale: 1.0,
+      platform: KonataPlatform.windows,
     ),
     (
       label: 'phone-320-2x',

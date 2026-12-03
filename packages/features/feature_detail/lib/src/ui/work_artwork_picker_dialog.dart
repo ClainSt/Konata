@@ -81,6 +81,8 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
   String? _initialAppliedPath;
   bool _loading = false;
   bool _saving = false;
+  bool _localPickerBusy = false;
+  bool _pickerChildVisible = false;
   bool _extractingFrames = false;
   int _extractBatchCount = 0;
   bool _disposed = false;
@@ -136,80 +138,161 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     }
   }
 
-  Future<void> _pickLocalImage() async {
-    if (_saving) return;
-    final dialogTitle = switch (widget.kind) {
-      WorkArtworkKind.poster => '选择本地封面海报图片',
-      WorkArtworkKind.backdrop => '选择本地背景原画图片',
-      WorkArtworkKind.portraitBackdrop => '选择本地竖版无字原画图片',
-      WorkArtworkKind.logo => '选择本地透明标题徽标 (PNG/WebP)',
-    };
-    final picked = await widget.controller.pickLocalImageFile(
-      dialogTitle: dialogTitle,
-    );
-    if (!mounted || picked == null || picked.trim().isEmpty) return;
-    final sourcePath = picked.trim();
+  Future<bool?> _openPickerChild(
+    WidgetBuilder builder, {
+    bool keepHiddenAfterSave = false,
+    FocusNode? focusedBeforeOpening,
+  }) async {
+    if (_pickerChildVisible) return null;
+    final parentRoute = ModalRoute.of(context);
+    final previousFocus =
+        focusedBeforeOpening ?? FocusScope.of(context).focusedChild;
+    ModalRoute<bool>? childRoute;
+    bool? saved;
+    setState(() => _pickerChildVisible = true);
+    try {
+      saved = await showKonataGlassDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (childContext) {
+          childRoute ??= ModalRoute.of<bool>(childContext);
+          return builder(childContext);
+        },
+      );
+      // 弹窗返回结果时反向动画仍在绘制，等到覆盖层移除再恢复父表面或释放裁切图片。
+      await childRoute?.completed;
+      return saved;
+    } finally {
+      if (mounted && !(keepHiddenAfterSave && saved == true)) {
+        setState(() => _pickerChildVisible = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              !_pickerChildVisible &&
+              parentRoute?.isCurrent == true &&
+              previousFocus?.context?.mounted == true) {
+            previousFocus!.requestFocus();
+          }
+        });
+      }
+    }
+  }
 
-    if (widget.kind == WorkArtworkKind.logo) {
-      setState(() => _saving = true);
-      try {
+  Future<void> _pickLocalImage() async {
+    if (_saving || _localPickerBusy || _pickerChildVisible) return;
+    // 系统文件选择与原图解码期间也要拦截同一入口的重复激活。
+    final focusedBeforeOpening = FocusScope.of(context).focusedChild;
+    setState(() => _localPickerBusy = true);
+    final parentRoute = ModalRoute.of(context);
+    final isLogo = widget.kind == WorkArtworkKind.logo;
+    try {
+      final dialogTitle = switch (widget.kind) {
+        WorkArtworkKind.poster => '选择本地封面海报图片',
+        WorkArtworkKind.backdrop => '选择本地背景原画图片',
+        WorkArtworkKind.portraitBackdrop => '选择本地竖版无字原画图片',
+        WorkArtworkKind.logo => '选择本地透明标题徽标 (PNG/WebP)',
+      };
+      final picked = await widget.controller.pickLocalImageFile(
+        dialogTitle: dialogTitle,
+      );
+      if (!mounted ||
+          parentRoute?.isCurrent == false ||
+          picked == null ||
+          picked.trim().isEmpty) {
+        return;
+      }
+      final sourcePath = picked.trim();
+
+      if (isLogo) {
+        setState(() => _saving = true);
         await widget.controller.saveLocalLogoArtwork(sourcePath);
-        if (mounted) {
+        if (mounted && parentRoute?.isCurrent != false) {
           PaintingBinding.instance.imageCache.clear();
           Navigator.of(context).pop(true);
         }
-      } catch (error) {
-        if (mounted) {
-          setState(() => _saving = false);
-          showKonataToast(context, '导入本地标题徽标失败：$error', isError: true);
-        }
+        return;
       }
-      return;
-    }
 
-    try {
       final loaded = await widget.controller.loadLocalArtworkForCrop(
         sourcePath,
       );
-      if (!mounted) {
-        loaded.dispose();
-        return;
-      }
-      var savedFromCrop = false;
       try {
-        savedFromCrop =
-            await showKonataGlassDialog<bool>(
-              context: context,
-              barrierDismissible: false,
-              builder: (_) => ArtworkCropDialog(
-                source: loaded,
-                isPoster:
-                    widget.kind == WorkArtworkKind.poster ||
+        if (!mounted || parentRoute?.isCurrent == false) return;
+        final savedFromCrop = await _openPickerChild(
+          (_) => ArtworkCropDialog(
+            source: loaded,
+            isPoster:
+                widget.kind == WorkArtworkKind.poster ||
+                widget.kind == WorkArtworkKind.portraitBackdrop,
+            onSaveCrop: (rect) async {
+              await widget.controller.cropAndSaveLocalArtwork(
+                isPoster: widget.kind == WorkArtworkKind.poster,
+                isPortraitBackdrop:
                     widget.kind == WorkArtworkKind.portraitBackdrop,
-                onSaveCrop: (rect) async {
-                  await widget.controller.cropAndSaveLocalArtwork(
-                    isPoster: widget.kind == WorkArtworkKind.poster,
-                    isPortraitBackdrop:
-                        widget.kind == WorkArtworkKind.portraitBackdrop,
-                    source: loaded,
-                    cropRect: rect,
-                  );
-                },
-              ),
-            ) ??
-            false;
+                source: loaded,
+                cropRect: rect,
+              );
+            },
+          ),
+          keepHiddenAfterSave: true,
+          focusedBeforeOpening: focusedBeforeOpening,
+        );
+        if (savedFromCrop == true &&
+            mounted &&
+            parentRoute?.isCurrent != false) {
+          PaintingBinding.instance.imageCache.clear();
+          Navigator.of(context).pop(true);
+        }
       } finally {
         loaded.dispose();
       }
-      if (savedFromCrop && mounted) {
-        PaintingBinding.instance.imageCache.clear();
-        Navigator.of(context).pop(true);
-      }
     } catch (error) {
-      if (mounted) {
-        showKonataToast(context, '读取本地图片失败：$error', isError: true);
+      if (mounted && parentRoute?.isCurrent != false) {
+        if (isLogo) setState(() => _saving = false);
+        showKonataToast(
+          context,
+          '${isLogo ? '导入本地标题徽标失败' : '读取本地图片失败'}：$error',
+          isError: true,
+        );
       }
+    } finally {
+      if (mounted) setState(() => _localPickerBusy = false);
     }
+  }
+
+  Future<void> _showCompletePoster() async {
+    final path = _selectedPath?.trim();
+    if (path == null || path.isEmpty || _saving || _localPickerBusy) return;
+    final candidateIndex = _findMatchedCandidateIndex(path, _candidates);
+    final originalPath = candidateIndex < 0
+        ? path
+        : _candidates[candidateIndex].filePath;
+    await _openPickerChild(
+      (previewContext) => KonataGlassDialog(
+        key: const ValueKey('detail_complete_poster_preview'),
+        title: '完整海报',
+        width: 680,
+        height: 620,
+        actions: [
+          KonataPillButton.ghost(
+            compact: true,
+            label: '关闭预览',
+            onPressed: () => Navigator.of(previewContext).pop(),
+          ),
+        ],
+        child: SizedBox.expand(
+          child: DetailArtworkCandidateImage(
+            previewPath: originalPath,
+            keyPrefix: 'complete_poster_preview',
+            loader: widget.imageLoader,
+            owner: widget.work.id,
+            artwork: ManagedArtwork.poster,
+            decodeWidth: 1200,
+            fit: BoxFit.contain,
+            compact: false,
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _extractMainVideoFrames() async {
@@ -247,7 +330,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
   }
 
   Future<void> _applySelection() async {
-    if (_saving) return;
+    if (_saving || _localPickerBusy) return;
     final frameIdx = _selectedVideoFrameIndex;
     if (frameIdx != null &&
         frameIdx >= 0 &&
@@ -304,7 +387,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
   }
 
   Future<void> _resetToAuto() async {
-    if (_saving) return;
+    if (_saving || _localPickerBusy) return;
     setState(() => _saving = true);
     try {
       await widget.controller.resetArtworkLockToAuto(
@@ -419,17 +502,33 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
       WorkArtworkKind.logo => '编辑作品标题徽标',
     };
 
-    return KonataGlassDialog(
+    final media = MediaQuery.of(context);
+    final needsPosterPreview =
+        widget.kind == WorkArtworkKind.poster &&
+        (media.size.width - media.padding.horizontal < 500 ||
+            media.size.height - media.padding.vertical < 500) &&
+        (_selectedPath?.trim().isNotEmpty ?? false);
+    final body = KonataGlassDialog(
       width: 680,
       maxHeight: 620,
       title: dialogTitle,
+      headerTrailing: needsPosterPreview
+          ? KonataPillButton.ghost(
+              label: '查看完整海报',
+              icon: Icons.fullscreen_rounded,
+              compact: true,
+              onPressed: (_saving || _localPickerBusy)
+                  ? null
+                  : _showCompletePoster,
+            )
+          : null,
       onClose: _saving ? null : () => Navigator.of(context).pop(false),
       actions: [
         if (canResetToAuto)
           KonataPillButton.ghost(
             label: '恢复自动抓取默认',
             compact: true,
-            onPressed: _saving ? null : _resetToAuto,
+            onPressed: (_saving || _localPickerBusy) ? null : _resetToAuto,
           ),
         KonataPillButton.ghost(
           label: '取消',
@@ -439,7 +538,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
         KonataPillButton.primary(
           label: _saving ? '应用中...' : '应用选中图片',
           compact: true,
-          onPressed: _saving ? null : _applySelection,
+          onPressed: (_saving || _localPickerBusy) ? null : _applySelection,
         ),
       ],
       child: LayoutBuilder(
@@ -482,7 +581,9 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
                           label: '本地图片',
                           icon: Icons.folder_open_rounded,
                           compact: true,
-                          onPressed: _saving ? null : _pickLocalImage,
+                          onPressed: (_saving || _localPickerBusy)
+                              ? null
+                              : _pickLocalImage,
                         ),
                         if (hasFrameAction)
                           KonataPillButton.secondary(
@@ -603,6 +704,13 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
             ],
           );
         },
+      ),
+    );
+    return Offstage(
+      offstage: _pickerChildVisible,
+      child: ExcludeFocus(
+        excluding: _pickerChildVisible,
+        child: ExcludeSemantics(excluding: _pickerChildVisible, child: body),
       ),
     );
   }

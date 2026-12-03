@@ -4,8 +4,15 @@ import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
 
 import 'package:feature_detail/feature_detail.dart';
+import 'package:flutter/gestures.dart'
+    show kSecondaryMouseButton, PointerDeviceKind;
 import 'package:flutter/rendering.dart'
-    show RenderParagraph, RenderRepaintBoundary;
+    show
+        MatrixUtils,
+        RenderAbstractViewport,
+        RenderObject,
+        RenderParagraph,
+        RenderRepaintBoundary;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart' as acrylic;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -124,8 +131,72 @@ void main() {
       }
     }
 
-    Future<void> capture(String name) async {
+    ({RenderParagraph paragraph, Rect glyphs, Rect clip}) mappingPaint(
+      Finder finder,
+    ) {
+      final paragraph = tester.renderObject<RenderParagraph>(finder);
+      final text = paragraph.text.toPlainText();
+      fullText(finder, text);
+      final viewport = RenderAbstractViewport.of(paragraph);
+      Rect global(RenderObject object, Rect local) =>
+          MatrixUtils.transformRect(object.getTransformTo(null), local);
+      var clip = (Offset.zero & viewSize()).intersect(
+        global(viewport, viewport.paintBounds),
+      );
+      RenderObject child = paragraph;
+      while (child.parent != null) {
+        final parent = child.parent!;
+        final parentClip = parent.describeApproximatePaintClip(child);
+        if (parentClip != null) {
+          clip = clip.intersect(global(parent, parentClip));
+        }
+        child = parent;
+      }
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: text.length),
+      );
+      final bounds = boxes
+          .map((box) => box.toRect())
+          .reduce((a, b) => a.expandToInclude(b));
+      return (
+        paragraph: paragraph,
+        glyphs: global(paragraph, bounds),
+        clip: clip,
+      );
+    }
+
+    bool mappingTextVisible(Finder finder) {
+      if (finder.evaluate().length != 1) return false;
+      final paint = mappingPaint(finder);
+      return !paint.glyphs.isEmpty &&
+          paint.clip.intersect(paint.glyphs) == paint.glyphs;
+    }
+
+    Future<void> capture(
+      String name, {
+      Map<String, Finder> mappingText = const {},
+    }) async {
       await frames();
+      final paints = {
+        for (final entry in mappingText.entries)
+          entry.key: mappingPaint(entry.value),
+      };
+      for (final paint in paints.values) {
+        final text = paint.paragraph.text.toPlainText();
+        final style = paint.paragraph.text.style!;
+        expect(style.fontFamily, KonataTheme.uiFontFamily, reason: text);
+        expect(
+          style.decoration?.contains(TextDecoration.underline) ?? false,
+          isFalse,
+          reason: text,
+        );
+        expect(paint.glyphs.isEmpty, isFalse, reason: text);
+        expect(
+          paint.clip.intersect(paint.glyphs),
+          paint.glyphs,
+          reason: '浮层实际裁剪未完整显示：$text',
+        );
+      }
       final boundary = tester.renderObject<RenderRepaintBoundary>(
         find.byKey(_boundary),
       );
@@ -142,6 +213,84 @@ void main() {
         );
         expect(image.width, closeTo(tester.view.physicalSize.width, 2));
         expect(image.height, closeTo(tester.view.physicalSize.height, 2));
+        if (paints.isNotEmpty) {
+          final scale = tester.view.devicePixelRatio;
+          final pixels = (await image.toByteData(
+            format: ImageByteFormat.rawRgba,
+          ))!;
+          final observed = <String, Object?>{};
+          for (final MapEntry(key: role, value: paint) in paints.entries) {
+            final r = paint.glyphs;
+            final x0 = (r.left * scale).floor().clamp(0, image.width).toInt();
+            final y0 = (r.top * scale).floor().clamp(0, image.height).toInt();
+            final x1 = (r.right * scale).ceil().clamp(0, image.width).toInt();
+            final y1 = (r.bottom * scale).ceil().clamp(0, image.height).toInt();
+            expect(x1, greaterThan(x0));
+            expect(y1, greaterThan(y0));
+            final color = paint.paragraph.text.style!.color!;
+            final components = [color.r, color.g, color.b];
+            final backgroundX = x0 - (3 * scale).ceil();
+            expect(
+              backgroundX,
+              greaterThanOrEqualTo((paint.clip.left * scale).ceil()),
+            );
+            var foreground = 0;
+            var longest = 0;
+            // 逐行在字形左侧取背景，与样式实际半透明前景混合后的颜色比对。
+            // 延伸至字形下方两逻辑像素检查异常下划线，范围仍在实际裁剪内。
+            final underlineEnd = ((r.bottom + 2) * scale)
+                .ceil()
+                .clamp(
+                  y1,
+                  (paint.clip.bottom * scale).ceil().clamp(y1, image.height),
+                )
+                .toInt();
+            for (var y = y0; y < underlineEnd; y++) {
+              var run = 0;
+              final bgStart = 4 * (y * image.width + backgroundX);
+              final bg = [
+                for (var c = 0; c < 3; c++) pixels.getUint8(bgStart + c),
+              ];
+              for (var x = x0; x < x1; x++) {
+                final i = 4 * (y * image.width + x);
+                final red = pixels.getUint8(i);
+                final green = pixels.getUint8(i + 1);
+                final blue = pixels.getUint8(i + 2);
+                run = red > 220 && green > 220 && blue < 70 ? run + 1 : 0;
+                if (run > longest) longest = run;
+                if (y >= y1) continue;
+                final actual = [red, green, blue];
+                var contrast = 0;
+                var resemblesInk = true;
+                for (var c = 0; c < 3; c++) {
+                  final expected =
+                      bg[c] * (1 - color.a) + 255 * components[c] * color.a;
+                  if ((actual[c] - expected).abs() > 40) resemblesInk = false;
+                  final difference = (actual[c] - bg[c]).abs();
+                  if (difference > contrast) contrast = difference;
+                }
+                if (resemblesInk && contrast >= 40) foreground++;
+              }
+            }
+            final text = paint.paragraph.text.toPlainText();
+            final area = (x1 - x0) * (y1 - y0);
+            expect(
+              foreground,
+              greaterThan(area * .025),
+              reason: '画面缺少可见文字前景：$text',
+            );
+            expect(longest, lessThan(8 * scale), reason: '字形行出现连续亮黄色水平线：$text');
+            observed[role] = {
+              'text': text,
+              'glyphs': rectData(r),
+              'viewport_clip': rectData(paint.clip),
+              'foreground_pixels': foreground,
+              'sample_pixels': area,
+              'max_yellow_run_px': longest,
+            };
+          }
+          evidence['${name}_visible_text'] = observed;
+        }
         evidence['capture_$name'] = {
           'width': image.width,
           'height': image.height,
@@ -287,6 +436,60 @@ void main() {
           category: EpisodeCategory.main,
         ),
       );
+      const mappingSource = SourceId.trusted('native-mapping-source');
+      const mappingEpisode = EpisodeId.trusted('native-mapping-episode');
+      const mappingVariant = VariantId.trusted('native-mapping-variant');
+      db.mediaSources.upsert(
+        MediaSourceRecord(
+          id: mappingSource,
+          kind: MediaSourceKind.local,
+          label: '隔离映射夹具',
+          location: '${root.path}/mapping-fixture',
+        ),
+      );
+      db.episodes.upsert(
+        const EpisodeRecord(
+          id: mappingEpisode,
+          workId: second,
+          seasonNumber: 2,
+          episodeNumber: 1,
+          title: '映射序章',
+          category: EpisodeCategory.main,
+        ),
+      );
+      const siblingEpisode = EpisodeId.trusted('native-mapping-sibling');
+      const otherEpisode = EpisodeId.trusted('native-series-episode');
+      const siblingVariant = VariantId.trusted(
+        'native-mapping-sibling-variant',
+      );
+      const otherVariant = VariantId.trusted('native-mapping-other-variant');
+      db.episodes.upsert(
+        const EpisodeRecord(
+          id: siblingEpisode,
+          workId: second,
+          seasonNumber: 2,
+          episodeNumber: 3,
+          title: '同作品对照集',
+          category: EpisodeCategory.main,
+        ),
+      );
+      for (final (id, work, episode, file) in [
+        (mappingVariant, second, mappingEpisode, 'S02E01.mkv'),
+        (siblingVariant, second, siblingEpisode, 'S02E03.mkv'),
+        (otherVariant, first, otherEpisode, 'S01E01.mkv'),
+      ]) {
+        db.mediaVariants.upsert(
+          MediaVariantRecord(
+            id: id,
+            workId: work,
+            episodeId: episode,
+            sourceId: mappingSource,
+            relativePath: file,
+            fileName: file,
+            fileSize: 0,
+          ),
+        );
+      }
       DetailDisplayPreferencesStore(
         boot.scopedPrefs,
       ).setShowMainHeroBackdrop(false);
@@ -546,6 +749,133 @@ void main() {
       evidence['selector_title_complete'] = true;
       evidence['selector_query_retained'] = true;
       evidence['selector_switched_work'] = true;
+      // 从刚切换的实际作品分集菜单进入映射，不直接构造弹窗或浮层。
+      final panel = find.byType(FileMappingPanel);
+      final heading = find.text('TMDB 正片分集');
+      const firstLabel = '正片 · 第 01 集 · 映射序章';
+      final firstOption = find.text(firstLabel);
+      final option = find.text('正片 · 第 02 集');
+      final slot = find.descendant(
+        of: panel,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is EpisodeSlotPickerButton &&
+              w.row.variant.id == mappingVariant.value,
+        ),
+      );
+      Future<void> openMapping(EpisodeId id) async {
+        final card = find.byKey(ValueKey('episode_card_${id.value}'));
+        if (card.evaluate().isEmpty) {
+          await tap(find.byKey(const ValueKey('detail_tab_episodes')));
+        }
+        await reach(card);
+        await tester.tapAt(
+          tester.getCenter(card),
+          buttons: kSecondaryMouseButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        final adjust = find.byKey(
+          const ValueKey('episode_menu_adjust_mapping'),
+        );
+        await until(() => adjust.evaluate().length == 1, '分集右键菜单未出现调整季集号操作');
+        await tap(adjust);
+        await until(() => panel.evaluate().length == 1, '文件映射面板未出现');
+        expect(tester.widget<FileMappingPanel>(panel).selectedVariantIds, {
+          mappingVariant.value,
+        });
+        expect(slot, findsOneWidget);
+      }
+
+      for (final (sizeName, size) in [
+        ('minimum', minimum),
+        ('wide', const Size(1280, 800)),
+      ]) {
+        await resize('mapping_${sizeName}_window', size);
+        await openMapping(mappingEpisode);
+        await tap(slot);
+        await until(() => heading.evaluate().length == 1, '映射分组未出现');
+        await tester.ensureVisible(heading);
+        await frames();
+        final prefix = '$sizeName-episode-slot';
+        final textItems = {
+          'heading': heading,
+          'first_option': firstOption,
+          'picked_option': option,
+        };
+        if (textItems.values.every(mappingTextVisible)) {
+          await capture(prefix, mappingText: textItems);
+        } else {
+          // 小窗放不下多个文字行时分别取证，不在裁掉标题后继续声称标题可见。
+          await capture(prefix, mappingText: {'heading': heading});
+          for (final role in ['first_option', 'picked_option']) {
+            final item = textItems[role]!;
+            await reach(item);
+            await capture('$prefix-$role', mappingText: {role: item});
+          }
+        }
+        await tap(option);
+        await until(() => heading.evaluate().isEmpty, '点选映射槽后浮层未关闭');
+        final row = tester.widget<EpisodeSlotPickerButton>(slot).row;
+        expect(row.variant.id, mappingVariant.value);
+        expect(
+          (row.seasonNumber, row.episodeNumber, row.isModified),
+          (2, 2, true),
+        );
+        final save = sizeName == 'wide';
+        await tap(find.text(save ? '保存并锁定变更' : '取消'));
+        await until(() => panel.evaluate().isEmpty, '文件映射面板仍存在');
+        final stored = db.mediaVariants.findById(mappingVariant)!;
+        expect(stored.mappingLocked, save);
+        expect(stored.workId, second);
+        final mapped = db.episodes.findById(stored.episodeId!)!;
+        expect(
+          (mapped.workId, mapped.seasonNumber, mapped.episodeNumber),
+          (second, 2, save ? 2 : 1),
+        );
+        if (save) {
+          await openMapping(mapped.id);
+          final reopened = tester.widget<EpisodeSlotPickerButton>(slot).row;
+          expect(
+            (
+              reopened.seasonNumber,
+              reopened.episodeNumber,
+              reopened.isModified,
+            ),
+            (2, 2, false),
+          );
+          await reach(slot);
+          await capture('wide-episode-slot-saved');
+          await tap(find.text('取消'));
+          await until(() => panel.evaluate().isEmpty, '重开核验后文件映射面板未关闭');
+        } else {
+          expect(stored.episodeId, mappingEpisode);
+        }
+        for (final (id, work, episode, season, number) in [
+          (siblingVariant, second, siblingEpisode, 2, 3),
+          (otherVariant, first, otherEpisode, 1, 1),
+        ]) {
+          final unchanged = db.mediaVariants.findById(id)!;
+          expect(
+            (unchanged.workId, unchanged.episodeId, unchanged.mappingLocked),
+            (work, episode, false),
+          );
+          final retained = db.episodes.findById(episode)!;
+          expect(
+            (retained.workId, retained.seasonNumber, retained.episodeNumber),
+            (work, season, number),
+          );
+        }
+        evidence[prefix] = {
+          'selected_variant': row.variant.id,
+          'draft_season': row.seasonNumber,
+          'draft_episode': row.episodeNumber,
+          'saved_and_reopened': save,
+          'stored_episode_id': mapped.id.value,
+          'stored_season': mapped.seasonNumber,
+          'stored_episode': mapped.episodeNumber,
+          'unchanged_variant_ids': [siblingVariant.value, otherVariant.value],
+        };
+      }
       expect(tester.platformDispatcher.textScaleFactor, nativeFontScale);
       evidence['native_window_resize'] = true;
       await File(

@@ -28,20 +28,27 @@ final class PortableStorageRootService implements StorageRootPort {
     if (override != null && override.trim().isNotEmpty) {
       return _applyLaneIfNeeded(override.trim(), respectCompileTimeLane: false);
     }
-    final base = _detectDesktopPortableBasePathSync();
+    final base = detectDesktopBasePathSync(
+      resolvedExecutablePath: Platform.resolvedExecutable,
+    );
     return _applyLaneIfNeeded(base, respectCompileTimeLane: true);
   }
 
-  /// 计算桌面绿色便携基础路径（支持测试传入显式工作目录与可执行路径）。
+  /// 发布态只以可执行文件为根；开发态才允许当前工作区覆盖。
   static String detectDesktopBasePathSync({
-    required String workingDirectoryPath,
     required String resolvedExecutablePath,
+    String? workingDirectoryPath,
+    bool isProduct = const bool.fromEnvironment('dart.vm.product'),
   }) {
-    final cwdPubspec = File(p.join(workingDirectoryPath, 'pubspec.yaml'));
+    final executableDirectory = p.dirname(resolvedExecutablePath);
+    if (isProduct) return executableDirectory;
+
+    final workingDirectory = workingDirectoryPath ?? Directory.current.path;
+    final cwdPubspec = File(p.join(workingDirectory, 'pubspec.yaml'));
     if (cwdPubspec.existsSync()) {
-      return _resolveWorkspaceRootIfPresent(workingDirectoryPath);
+      return _resolveWorkspaceRootIfPresent(workingDirectory);
     }
-    return p.dirname(resolvedExecutablePath);
+    return executableDirectory;
   }
 
   @override
@@ -114,13 +121,6 @@ final class PortableStorageRootService implements StorageRootPort {
       return basePath;
     }
     return p.join(basePath, isolatedDir);
-  }
-
-  static String _detectDesktopPortableBasePathSync() {
-    return detectDesktopBasePathSync(
-      workingDirectoryPath: Directory.current.path,
-      resolvedExecutablePath: Platform.resolvedExecutable,
-    );
   }
 
   /// 若当前位于工作区子包目录（含 `resolution: workspace`），向上回溯至包含 `workspace:` 的仓根目录。

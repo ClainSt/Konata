@@ -108,28 +108,76 @@ void main() {
   });
 
   group('PortableStorageRootService 绿色便携与车道隔离', () {
-    test('发布态定位可执行同级目录、开发态回溯工作区根、非主干分流 Konata_<lane>', () async {
-      final tempDir = await Directory.systemTemp.createTemp('konata_root_');
-      addTearDown(() async {
-        if (tempDir.existsSync()) {
-          await tempDir.delete(recursive: true);
-        }
-      });
+    late Directory tempDir;
+    late String executableDirectory;
+    late String fakeExe;
+    late String ordinary;
+    late String workspace;
+    late String workspaceChild;
 
-      // 模拟发布态（当前工作目录无 pubspec.yaml）：应严格取可执行文件同级目录。
-      final releaseDir = Directory(p.join(tempDir.path, 'ReleasePortable'))
-        ..createSync(recursive: true);
-      final fakeExe = p.join(releaseDir.path, 'Konata.exe');
-      final detectedRelease =
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('konata_root_');
+      executableDirectory = p.join(tempDir.path, 'bin');
+      fakeExe = p.join(executableDirectory, 'Konata.exe');
+      ordinary = p.join(tempDir.path, 'ordinary');
+      workspace = p.join(tempDir.path, 'workspace');
+      workspaceChild = p.join(workspace, 'child');
+      for (final (directory, content) in [
+        (ordinary, 'name: standalone\n'),
+        (workspace, 'name: workspace_fixture\nworkspace:\n  - child\n'),
+        (workspaceChild, 'name: child\nresolution: workspace\n'),
+      ]) {
+        File(p.join(directory, 'pubspec.yaml'))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(content);
+      }
+    });
+
+    tearDown(() => tempDir.delete(recursive: true));
+
+    test('发布态忽略普通项目、工作区和无法解析的标记，始终定位可执行文件同级目录', () {
+      final unreadable = p.join(tempDir.path, 'invalid');
+      File(p.join(unreadable, 'pubspec.yaml'))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync([0xff]);
+      for (final cwd in [tempDir.path, ordinary, workspaceChild, unreadable]) {
+        expect(
           PortableStorageRootService.detectDesktopBasePathSync(
-            workingDirectoryPath: tempDir.path,
             resolvedExecutablePath: fakeExe,
-          );
-      expect(detectedRelease, releaseDir.path);
+            workingDirectoryPath: cwd,
+            isProduct: true,
+          ),
+          executableDirectory,
+          reason: cwd,
+        );
+      }
+    });
 
-      // 模拟隔离车道与三库路径布局。
+    test('开发态保留普通项目和工作区回溯，无标记时仍定位可执行文件同级目录', () {
+      for (final (cwd, expected) in [
+        (tempDir.path, executableDirectory),
+        (ordinary, ordinary),
+        (workspace, workspace),
+        (workspaceChild, workspace),
+      ]) {
+        expect(
+          PortableStorageRootService.detectDesktopBasePathSync(
+            resolvedExecutablePath: fakeExe,
+            workingDirectoryPath: cwd,
+            isProduct: false,
+          ),
+          expected,
+          reason: cwd,
+        );
+      }
+    });
+
+    test('显式应用沙箱根不走桌面解析，显式隔离车道仍分流存储布局', () async {
+      final sandbox = p.join(tempDir.path, 'android-support');
+      final service = PortableStorageRootService(overrideRootPath: sandbox);
+      expect(service.resolveAppRootPathSync(), sandbox);
       final laneService = PortableStorageRootService(
-        overrideRootPath: releaseDir.path,
+        overrideRootPath: sandbox,
         laneOverride: 'next',
       );
       final dbPath = await laneService.resolveDatabaseFilePath(
@@ -138,7 +186,7 @@ void main() {
       expect(
         dbPath,
         p.join(
-          releaseDir.path,
+          sandbox,
           'Konata_next',
           StoragePathNames.userdataDir,
           StoragePathNames.dbSubdir,
@@ -148,7 +196,7 @@ void main() {
       expect(
         await laneService.ensureTempDirPath(),
         p.join(
-          releaseDir.path,
+          sandbox,
           'Konata_next',
           StoragePathNames.cacheDir,
           StoragePathNames.tempSubdir,

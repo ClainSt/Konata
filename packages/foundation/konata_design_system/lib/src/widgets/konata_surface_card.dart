@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -166,6 +167,11 @@ class _KonataListTileState extends State<KonataListTile> {
     setState(() => _hovered = hovered);
   }
 
+  void _setFocusHighlight(bool focused) {
+    if (_focused == focused || !mounted) return;
+    setState(() => _focused = focused);
+  }
+
   Widget _buildContent(BuildContext context, KonataPalette p) {
     final titleBlock = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -278,11 +284,7 @@ class _KonataListTileState extends State<KonataListTile> {
       return FocusableActionDetector(
         mouseCursor: SystemMouseCursors.click,
         onShowHoverHighlight: _setHovered,
-        onShowFocusHighlight: (focused) {
-          if (_focused != focused && mounted) {
-            setState(() => _focused = focused);
-          }
-        },
+        onShowFocusHighlight: _setFocusHighlight,
         shortcuts: const {
           SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
           SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
@@ -290,6 +292,7 @@ class _KonataListTileState extends State<KonataListTile> {
         actions: {
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) {
+              _setFocusHighlight(true);
               widget.onTap?.call();
               return null;
             },
@@ -298,11 +301,16 @@ class _KonataListTileState extends State<KonataListTile> {
         child: Builder(
           builder: (context) => GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () {
-              // 桌面从二级路由返回时由焦点作用域恢复上一次分类焦点。
-              if (!android) Focus.of(context).requestFocus();
-              widget.onTap?.call();
+            onTapUp: (details) {
+              if (details.kind == PointerDeviceKind.mouse) {
+                // 鼠标选择不接管键盘焦点，也不保留本行此前的键盘描边。
+                _setFocusHighlight(false);
+              } else if (!android) {
+                // 桌面触控打开二级页时保留入口焦点，供路由返回后恢复。
+                Focus.of(context).requestFocus();
+              }
             },
+            onTap: widget.onTap,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: !android && _hovered ? hoverFill : Colors.transparent,

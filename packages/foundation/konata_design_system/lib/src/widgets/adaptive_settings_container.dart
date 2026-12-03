@@ -377,48 +377,52 @@ class _SettingsCategoriesState<T> extends State<_SettingsCategories<T>> {
       padding: EdgeInsets.only(bottom: widget.bottomClearance),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          for (final c in widget.categories)
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: c.value == widget.selected ? null : Colors.transparent,
-                gradient: c.value == widget.selected
-                    ? KonataTheme.opticalSheenGradient(
-                        context.palette,
-                        baseColor: context.palette.softFill,
-                      )
-                    : null,
-                borderRadius: BorderRadius.circular(
-                  KonataAdaptiveTokens.settingsRadius,
-                ),
-                border: c.value == widget.selected
-                    ? Border.all(color: context.palette.hairline, width: 0.9)
-                    : null,
-              ),
-              child: Semantics(
-                selected: c.value == widget.selected,
-                button: true,
-                hint: c.summary.isNotEmpty && c.summary != c.title
-                    ? c.summary
-                    : null,
-                child: KonataListTile(
-                  key: ValueKey('settings_category_${c.value}'),
-                  title: c.title,
-                  titleFontSize: KonataTypography.of(context).categoryTitle,
-                  keyboardActivation: true,
-                  estimatedTrailingWidth: 24,
-                  leading: Icon(c.icon, color: context.palette.textSecondary),
-                  trailing: widget.opensDetailRoute
-                      ? Icon(
-                          Icons.chevron_right_rounded,
-                          color: context.palette.textSecondary,
+        children: widget.categories
+            .map((c) {
+              // 窄屏入口打开独立页面，不表示当前列表中有选中的面板。
+              final selected =
+                  !widget.opensDetailRoute && c.value == widget.selected;
+              return DecoratedBox(
+                decoration: BoxDecoration(
+                  color: selected ? null : Colors.transparent,
+                  gradient: selected
+                      ? KonataTheme.opticalSheenGradient(
+                          context.palette,
+                          baseColor: context.palette.softFill,
                         )
                       : null,
-                  onTap: () => widget.onTap(c),
+                  borderRadius: BorderRadius.circular(
+                    KonataAdaptiveTokens.settingsRadius,
+                  ),
+                  border: selected
+                      ? Border.all(color: context.palette.hairline, width: 0.9)
+                      : null,
                 ),
-              ),
-            ),
-        ],
+                child: Semantics(
+                  selected: widget.opensDetailRoute ? null : selected,
+                  button: true,
+                  hint: c.summary.isNotEmpty && c.summary != c.title
+                      ? c.summary
+                      : null,
+                  child: KonataListTile(
+                    key: ValueKey('settings_category_${c.value}'),
+                    title: c.title,
+                    titleFontSize: KonataTypography.of(context).categoryTitle,
+                    keyboardActivation: true,
+                    estimatedTrailingWidth: 24,
+                    leading: Icon(c.icon, color: context.palette.textSecondary),
+                    trailing: widget.opensDetailRoute
+                        ? Icon(
+                            Icons.chevron_right_rounded,
+                            color: context.palette.textSecondary,
+                          )
+                        : null,
+                    onTap: () => widget.onTap(c),
+                  ),
+                ),
+              );
+            })
+            .toList(growable: false),
       ),
     ),
   );

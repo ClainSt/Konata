@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
@@ -471,6 +472,150 @@ void main() {
   });
 
   group('设置容器自适应分栏与手机二级推栈', () {
+    const titles = {'appearance': '外观', 'network': '刮削与网络'};
+    Finder row(String id) => find.byKey(ValueKey('settings_category_$id'));
+
+    Future<void> openCategories(
+      WidgetTester tester, {
+      required TargetPlatform platform,
+      required Size viewport,
+      required List<bool> details,
+      required List<String> activations,
+    }) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = viewport;
+      addTearDown(tester.view.reset);
+      var selected = 'appearance';
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KonataTheme.darkTheme(),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, update) => AdaptiveSettingsContainer<String>(
+                categories: [
+                  for (final entry in titles.entries)
+                    AdaptiveSettingsCategory(
+                      value: entry.key,
+                      icon: Icons.settings_outlined,
+                      title: entry.value,
+                      summary: entry.value,
+                      panel: (_) => Text('面板_${entry.value}'),
+                    ),
+                ],
+                selected: selected,
+                onSelected: (value) {
+                  activations.add(value);
+                  update(() => selected = value);
+                },
+                onDetailVisibilityChanged: details.add,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Semantics categorySemantics(WidgetTester tester, String id) =>
+        tester.widget<Semantics>(
+          find.byWidgetPredicate(
+            (w) => w is Semantics && w.child == tester.widget(row(id)),
+          ),
+        );
+
+    BoxDecoration selectionShell(WidgetTester tester, String id) {
+      final semantics = categorySemantics(tester, id);
+      return tester
+              .widget<DecoratedBox>(
+                find.byWidgetPredicate(
+                  (w) => w is DecoratedBox && w.child == semantics,
+                ),
+              )
+              .decoration
+          as BoxDecoration;
+    }
+
+    BoxDecoration inputShell(WidgetTester tester, String id) =>
+        tester
+                .widget<DecoratedBox>(
+                  find
+                      .descendant(
+                        of: row(id),
+                        matching: find.byType(DecoratedBox),
+                      )
+                      .first,
+                )
+                .decoration
+            as BoxDecoration;
+
+    testWidgets('手机设置从刮削与网络返回，根列表没有残留选中外壳', (tester) async {
+      final details = <bool>[];
+      final activations = <String>[];
+      await openCategories(
+        tester,
+        platform: TargetPlatform.android,
+        viewport: const Size(390, 780),
+        details: details,
+        activations: activations,
+      );
+      expect(find.text('面板_外观'), findsNothing);
+      await tester.tap(row('network'));
+      await tester.pumpAndSettle();
+      expect(find.text('面板_刮削与网络'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('settings_detail_back')));
+      await tester.pumpAndSettle();
+      expect(activations, ['network']);
+      expect(details, [true, false]);
+      for (final id in ['network', 'appearance']) {
+        expect(selectionShell(tester, id).gradient, isNull);
+        expect(selectionShell(tester, id).border, isNull);
+        expect(categorySemantics(tester, id).properties.selected, isNull);
+      }
+    });
+
+    testWidgets('桌面设置鼠标点击无蓝框，键盘焦点和激活仍可用', (tester) async {
+      final activations = <String>[];
+      await openCategories(
+        tester,
+        platform: TargetPlatform.windows,
+        viewport: const Size(1280, 800),
+        details: <bool>[],
+        activations: activations,
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      Future<void> click(String id) async {
+        final point = tester.getCenter(row(id));
+        await mouse.down(point);
+        await mouse.up();
+        await tester.pumpAndSettle();
+      }
+
+      await click('network');
+      expect(find.text('面板_刮削与网络'), findsOneWidget);
+      expect(categorySemantics(tester, 'network').properties.selected, isTrue);
+      expect(selectionShell(tester, 'network').gradient, isNotNull);
+      expect(inputShell(tester, 'network').border, isNull);
+      final categoryFocus = Focus.of(tester.element(find.text('刮削与网络')));
+      expect(categoryFocus.hasPrimaryFocus, isFalse);
+      for (var i = 0; i < 8 && !categoryFocus.hasPrimaryFocus; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(categoryFocus.hasPrimaryFocus, isTrue);
+      expect(inputShell(tester, 'network').border, isNotNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await click('network');
+      expect(inputShell(tester, 'network').border, isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(inputShell(tester, 'network').border, isNotNull);
+      expect(activations, List.filled(4, 'network'));
+    });
+
     testWidgets('桌面/平板左右分栏与手机推入二级路由及 desktopOnly 平台过滤', (tester) async {
       final categories = <AdaptiveSettingsCategory<String>>[
         AdaptiveSettingsCategory<String>(

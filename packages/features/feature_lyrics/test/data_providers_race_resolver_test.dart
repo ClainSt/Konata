@@ -10,6 +10,252 @@ import 'package:konata_storage/konata_storage.dart';
 import 'support/lyrics_test_helpers.dart';
 
 void main() {
+  group('自动采用与手选使用不同的身份条件', () {
+    const weak = LyricCandidate(
+      source: LyricSource.netease,
+      sourceId: 'other-recording',
+      title: '微光 (feat. 山雀)',
+      artist: '山雀',
+      durationSeconds: 190,
+      lrcContent: kSampleBilingualLrc,
+      hasTranslation: true,
+      hasWordTiming: true,
+    );
+    const verified = LyricCandidate(
+      source: LyricSource.lrclib,
+      sourceId: 'target-recording',
+      title: '微光',
+      album: '夏季小调',
+      artist: '雪燕',
+      durationSeconds: 182,
+      lrcContent: kSampleJapaneseLrc,
+    );
+    final req = LyricResolveRequest(
+      trackKey: 'identity-current',
+      query: LyricSearchQuery(title: '微光', album: '夏季小调', durationSeconds: 182),
+    );
+    const engine = LyricRaceEngine(
+      firstPaintGrace: Duration.zero,
+      lowConfidencePaintAfter: Duration(milliseconds: 10),
+      deadline: Duration(seconds: 3),
+    );
+
+    test('只有同名异版时不首显不写获胜缓存，仍可显选并锁定', () async {
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      final repo = StorageLyricCacheRepository.fromBundle(db);
+      final resolver = LyricsResolver(
+        cacheRepository: repo,
+        raceEngine: engine,
+        sourcesFactory: () async => [
+          FakeLyricCandidateSource(
+            label: '合成',
+            streamBuilder: (_) => Stream.value(weak),
+          ),
+        ],
+      );
+      final result = await resolver.resolve(req);
+      await pumpEventQueue();
+      expect(result.sourceId, isEmpty);
+      expect(result.lrcDocument, isNull);
+      expect(
+        (await repo.findByTrackKey(req.trackKey))?.status,
+        isNot(LyricCacheStatus.found),
+      );
+      final available = resolver.cachedCandidatesForTrack(req.trackKey);
+      expect(available.single.candidate.sourceId, weak.sourceId);
+      await resolver.applyManualCandidate(
+        trackKey: req.trackKey,
+        selected: available.single,
+      );
+      final again = await resolver.resolve(req);
+      expect(again.sourceId, weak.sourceId);
+      expect(again.userEdited, isTrue);
+    });
+
+    test('弱候选先到已过软截止，仍等有专辑身份的迟到候选再首显', () async {
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      final repo = StorageLyricCacheRepository.fromBundle(db);
+      final next = Completer<LyricCandidate>();
+      addTearDown(() {
+        if (!next.isCompleted) next.complete(verified);
+      });
+      final started = Completer<void>();
+      final resolver = LyricsResolver(
+        cacheRepository: repo,
+        raceEngine: engine,
+        sourcesFactory: () async => [
+          FakeLyricCandidateSource(
+            label: '早到',
+            streamBuilder: (_) => Stream.value(weak),
+          ),
+          FakeLyricCandidateSource(
+            label: '迟到',
+            streamBuilder: (_) => Stream.fromFuture(next.future),
+          ),
+        ],
+      );
+      var earlyPaint = false;
+      final pending = resolver
+          .resolve(req, onNetworkLookupStarted: started.complete)
+          .then((r) {
+            earlyPaint = true;
+            return r;
+          });
+      await started.future;
+      await Future<void>.delayed(const Duration(milliseconds: 45));
+      final wasEarly = earlyPaint;
+      next.complete(verified);
+      expect((await pending).sourceId, verified.sourceId);
+      expect(wasEarly, isFalse);
+      await pumpEventQueue();
+      final replay = await resolver.resolve(req);
+      expect(replay.fromCache, isTrue);
+      expect(replay.sourceId, verified.sourceId);
+    });
+
+    test('旧算法正负缓存重新匹配，用户锁定与偏移不依赖算法版本', () async {
+      for (final id in ['old-found', 'old-empty', 'old-manual']) {
+        final db = KonataDatabaseBundle.openInMemory();
+        addTearDown(db.close);
+        final repo = StorageLyricCacheRepository.fromBundle(db);
+        var calls = 0;
+        final resolver = LyricsResolver(
+          cacheRepository: repo,
+          raceEngine: engine,
+          sourcesFactory: () async {
+            calls++;
+            return [
+              FakeLyricCandidateSource(
+                label: '测试来源',
+                streamBuilder: (_) => Stream.value(verified),
+              ),
+            ];
+          },
+        );
+        await repo.save(
+          LyricCacheEntry(
+            trackKey: id,
+            status: id == 'old-empty'
+                ? LyricCacheStatus.notFound
+                : LyricCacheStatus.found,
+            source: weak.source,
+            sourceId: weak.sourceId,
+            lrcContent: weak.lrcContent,
+            engineVersion: 4,
+            updatedAt: DateTime.now(),
+            userEdited: id == 'old-manual',
+            userOffsetLocked: true,
+            offsetMillis: 150,
+          ),
+        );
+        await resolver.saveTrackOffset(id, offsetMillis: 150);
+        final o = await resolver.resolve(
+          LyricResolveRequest(trackKey: id, query: req.query),
+        );
+        expect(
+          o.sourceId,
+          id == 'old-manual' ? weak.sourceId : verified.sourceId,
+        );
+        expect(o.userEdited, id == 'old-manual');
+        expect(o.trackOffsetMillis, 150);
+        expect(calls, id == 'old-manual' ? 0 : 1);
+      }
+    });
+
+    test('独立来源多行原文互证可采用，同一歌曲编号的派生源不构成第二份证据', () async {
+      final q = LyricSearchQuery(title: verified.title, durationSeconds: 182);
+      final a = verified.copyWith(source: LyricSource.netease, sourceId: 'a');
+      Future<LyricRaceSettlement> round(LyricCandidate b) => engine.start(q, [
+        FakeLyricCandidateSource(
+          label: '第一来源',
+          streamBuilder: (_) => Stream.value(a),
+        ),
+        FakeLyricCandidateSource(
+          label: '第二来源',
+          streamBuilder: (_) => Stream.value(b),
+        ),
+      ]).settled;
+      expect(
+        (await round(a.copyWith(source: LyricSource.amll, sourceId: 'a'))).best,
+        isNull,
+      );
+      expect(
+        (await round(
+          a.copyWith(source: LyricSource.lrclib, sourceId: 'b', artist: '远山'),
+        )).best,
+        isNull,
+      );
+      final corroborated = await round(
+        a.copyWith(source: LyricSource.lrclib, sourceId: 'b'),
+      );
+      expect(corroborated.best?.crossSourceAgreed, isTrue);
+      expect(corroborated.best?.candidate.sourceId, isIn(['a', 'b']));
+    });
+
+    test('冲突或身份缺失不按时长采用，有明确艺人支持的原名别名仍可用', () async {
+      Future<LyricRaceSettlement> settle(
+        LyricSearchQuery query,
+        LyricCandidate c,
+      ) => engine.start(query, [
+        FakeLyricCandidateSource(
+          label: '测试',
+          streamBuilder: (_) => Stream.value(c),
+        ),
+      ]).settled;
+      final known = LyricSearchQuery(
+        title: '微光',
+        artist: '雪燕',
+        durationSeconds: 182,
+        extraTitleAliases: const ['黎明之歌'],
+      );
+      for (final c in [
+        verified.copyWith(title: '微光 (Live)'),
+        verified.copyWith(title: '微光 (TV Size)'),
+        verified.copyWith(isInstrumental: true),
+        verified.copyWith(
+          artist: '远山',
+          album: '',
+          hasTranslation: true,
+          hasWordTiming: true,
+        ),
+      ]) {
+        expect((await settle(known, c)).best, isNull, reason: c.title);
+      }
+      expect(
+        (await settle(
+          LyricSearchQuery(title: '微光', durationSeconds: 182),
+          verified,
+        )).best,
+        isNull,
+      );
+      expect(
+        (await settle(
+          known,
+          verified.copyWith(title: '黎明之歌'),
+        )).best?.candidate.sourceId,
+        verified.sourceId,
+      );
+      final plain = verified.copyWith(
+        isSynced: false,
+        lrcContent: '',
+        plainLyrics: '山谷回响低吟的声音\n河畔点亮远方的天空\n冷杉依然守候着你',
+      );
+      expect(
+        (await settle(known, plain)).plainFallback?.candidate.sourceId,
+        verified.sourceId,
+      );
+      expect(
+        (await settle(
+          LyricSearchQuery(title: '微光', durationSeconds: 182),
+          plain,
+        )).plainFallback,
+        isNull,
+      );
+    });
+  });
+
   group('多源歌词适配器与传输端口适配', () {
     test('AMLL 镜像对冲竞速在主镜像超时后采纳备用镜像，明确 404 时立即短路', () async {
       final slowHits = <String>[];
@@ -747,6 +993,7 @@ void main() {
                   sourceId: 'id-${q.title}',
                   title: q.title,
                   artist: q.artist,
+                  album: q.album,
                   durationSeconds: q.durationSeconds,
                   lrcContent: kSampleJapaneseLrc,
                 ),
@@ -776,15 +1023,27 @@ void main() {
       final wifiQueue = [
         LyricResolveRequest(
           trackKey: 'q-1',
-          query: LyricSearchQuery(title: 'Q1', durationSeconds: 180.0),
+          query: LyricSearchQuery(
+            title: 'Q1',
+            artist: '巡演组',
+            durationSeconds: 180.0,
+          ),
         ),
         LyricResolveRequest(
           trackKey: 'q-2',
-          query: LyricSearchQuery(title: 'Q2', durationSeconds: 185.0),
+          query: LyricSearchQuery(
+            title: 'Q2',
+            artist: '巡演组',
+            durationSeconds: 185.0,
+          ),
         ),
         LyricResolveRequest(
           trackKey: 'q-3',
-          query: LyricSearchQuery(title: 'Q3', durationSeconds: 190.0),
+          query: LyricSearchQuery(
+            title: 'Q3',
+            artist: '巡演组',
+            durationSeconds: 190.0,
+          ),
         ),
       ];
       expect(await prefetchResolver.prefetchUpcomingTracks(wifiQueue), 2);
@@ -796,11 +1055,19 @@ void main() {
       final meteredQueue = [
         LyricResolveRequest(
           trackKey: 'q-m1',
-          query: LyricSearchQuery(title: 'QM1', durationSeconds: 195.0),
+          query: LyricSearchQuery(
+            title: 'QM1',
+            artist: '巡演组',
+            durationSeconds: 195.0,
+          ),
         ),
         LyricResolveRequest(
           trackKey: 'q-m2',
-          query: LyricSearchQuery(title: 'QM2', durationSeconds: 198.0),
+          query: LyricSearchQuery(
+            title: 'QM2',
+            artist: '巡演组',
+            durationSeconds: 198.0,
+          ),
         ),
       ];
       expect(await prefetchResolver.prefetchUpcomingTracks(meteredQueue), 1);

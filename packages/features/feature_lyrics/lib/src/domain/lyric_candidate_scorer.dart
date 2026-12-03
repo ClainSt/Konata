@@ -22,6 +22,18 @@ abstract final class LyricMatchThresholds {
   static const double timingAnomalyPenalty = 0.20;
 }
 
+/// 自动采用需要曲目身份证据；完整度与译文等能力仅用于同身份候选排序。
+enum LyricIdentityEvidence {
+  /// 已知冲突，或没有足够线索建立独立佐证。
+  manualOnly,
+
+  /// 原名和近似时长相符，但还需独立来源同步正文互证。
+  needsCorroboration,
+
+  /// 曲名或可靠别名与已知歌手或专辑吻合。
+  confirmed,
+}
+
 /// 跨来源统一歌词候选打分器（曲名 / 歌手 / 时长 / 专辑加权 + 清洗占位否决 + 时间轴校验 + 能力与交叉验证加分）。
 abstract final class LyricCandidateScorer {
   static const Set<TrackVersionTag> _criticalTags = {
@@ -31,6 +43,66 @@ abstract final class LyricCandidateScorer {
     TrackVersionTag.acoustic,
     TrackVersionTag.remix,
   };
+
+  /// 判定候选能否自动匹配，不把缺失字段、来源偏好或歌词附加能力当作身份证据。
+  static LyricIdentityEvidence identityEvidence(
+    LyricSearchQuery query,
+    LyricCandidate candidate,
+  ) {
+    if (_hasVersionConflict(query.title, candidate.title) ||
+        candidate.isInstrumental !=
+            LyricVersionMatcher.isInstrumentalTrack(
+              title: query.title,
+              fileName: query.fileName,
+            )) {
+      return LyricIdentityEvidence.manualOnly;
+    }
+    final title = _titleMatch(query, candidate.title);
+    if (title < 0.80) return LyricIdentityEvidence.manualOnly;
+    final hasArtists =
+        query.artist.trim().isNotEmpty && candidate.artist.trim().isNotEmpty;
+    if (hasArtists) {
+      return LyricTextSimilarity.artistSimilarity(
+                query.artist,
+                candidate.artist,
+              ) >=
+              0.80
+          ? LyricIdentityEvidence.confirmed
+          : LyricIdentityEvidence.manualOnly;
+    }
+    final hasAlbums =
+        query.album.trim().isNotEmpty && candidate.album.trim().isNotEmpty;
+    if (hasAlbums) {
+      return LyricTextSimilarity.titleSimilarity(
+                query.album,
+                candidate.album,
+              ) >=
+              0.85
+          ? LyricIdentityEvidence.confirmed
+          : LyricIdentityEvidence.manualOnly;
+    }
+    final local = query.durationSeconds, remote = candidate.durationSeconds;
+    if (title == 1 &&
+        local != null &&
+        local > 0 &&
+        remote != null &&
+        remote > 0 &&
+        (local - remote).abs() <= 2.5) {
+      return LyricIdentityEvidence.needsCorroboration;
+    }
+    return LyricIdentityEvidence.manualOnly;
+  }
+
+  static double _titleMatch(LyricSearchQuery query, String title) {
+    var best = LyricTextSimilarity.titleSimilarity(query.title, title);
+    if (best == 1) return best;
+    for (final alias in query.titleAliases) {
+      final match = LyricTextSimilarity.titleSimilarity(alias, title);
+      if (match > best) best = match;
+      if (best == 1) break;
+    }
+    return best;
+  }
 
   /// 对单个候选打分（元数据 `0.0 ~ 1.0` 加能力与交叉验证加分）；时长严重失配返回 `null`（淘汰），占位或残缺歌词返回 `0.0`。
   ///
@@ -101,12 +173,7 @@ abstract final class LyricCandidateScorer {
     final durS = _durationScore(query.durationSeconds, durationSeconds);
     if (durS == null) return null;
 
-    var titleS = LyricTextSimilarity.titleSimilarity(query.title, title);
-    for (final alias in query.titleAliases) {
-      final s = LyricTextSimilarity.titleSimilarity(alias, title);
-      if (s > titleS) titleS = s;
-      if (titleS >= 1.0) break;
-    }
+    final titleS = _titleMatch(query, title);
 
     final artistS = LyricTextSimilarity.artistSimilarity(query.artist, artist);
     final albumS = query.album.trim().isEmpty || album.trim().isEmpty

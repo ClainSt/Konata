@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -258,7 +259,287 @@ Future<void> _capturePortraitDetail(WidgetTester tester, String name) async {
   });
 }
 
+const _surfaceLandscape = '/k431-horizontal.png';
+const _surfacePortrait = '/k431-alpha-portrait.png';
+const _surfacePoster = '/k431-full-poster.png';
+
+final _surfacePngs = <String, ({Size size, Uint8List png})>{
+  _surfaceLandscape: (
+    size: const Size(160, 90),
+    png: base64Decode('iVBORw0KGgoAAAANSUhEUgAAAKAAAABaCAYAAAA/xl1SAAAAzklEQVR42u3SQREAIAgAQaIYxyDUspsB6IApHD772AI3F3mqYUqIgAExIBgQA4IBMSAYEAOCATEgfBlw7dswxYAYEAOCATEgGBADggExIBgQA4IBMSAYEAOCATEgGBADggExIBgQA4IBMSAYEAOCATEgGBADggExIAYUAQNiQDAgBgQDYkAwIAYEA2JAMCAGBANiQDAgBgQDYkAwIAYEA2JAMCAGBANiQDAgBgQDYkAwINMD5qmGKQbEgBgQDIgBwYAYEAyIAcGAGBC+DPgAgjDMyGErE9wAAAAASUVORK5CYII='),
+  ),
+  _surfacePortrait: (
+    size: const Size(126, 180),
+    png: base64Decode('iVBORw0KGgoAAAANSUhEUgAAAH4AAAC0CAYAAABSUJhaAAABT0lEQVR42u3RAQkAQAgEQaMY7dNaS1s8CnOwBW4izMzMzMzMzMzM7PCyXmt/4MGDBw8ePHjw4MGDBw8ePHjwAi/wAi/wAi/wAi/wAi/wAi/wAi/wAg8ePHjw4MGDBw8ePHjw4MGDdyp4gRd4gRd4gRd4gRd4gRd4gRd4gRd48ODBgwcPHjx48ODBgwcPHjx48AIv8AIv8AIv8AIv8AIv8AIv8AIv8AIPHjx48ODBgwcPHjx48ODBg3cseIEXeIEXeIEXeIEXeIEXeIEXeIEXePDgwYMHDx48ePDgwYMHDx48ePACL/ACL/ACL/ACL/ACL/ACL/ACL/ACDx48ePDgwYMHDx48ePDgwYMXeIEXeIEXeIEXeIEXeIEXeIEXeIEXePDgwYMHDx48ePDgwYMHDx48ePACL/ACL/ACL/ACL/ACrz3wZmZmZmZmZmZm9nED6TxkC76z9s8AAAAASUVORK5CYII='),
+  ),
+  _surfacePoster: (
+    size: const Size(120, 180),
+    png: base64Decode('iVBORw0KGgoAAAANSUhEUgAAAHgAAAC0CAYAAABfTugdAAABTElEQVR42u3aMQ0AIRREQYxAiQd6Slyc+hNADSp+QmCKZ2Cn3dTGt3RvyQiABViABViABViAAQvw482aQwMMGDBgwIAFGDBgwIABAwYMGDBgwAIswIABAwYMGDBgwIAFWD5ZAizAAizAAgxYgAVYgAVYgAUYsAALsAALsAALMGAjABZgARZgARZgAQYswAIswAIswAIMWIAFWIAFWIAFWIABC7AAC7AAC7AAAxZgARZgARZgAQYswAIswAIswAIswIAFWIAFWIAFWIABC7AAC7AAC7AAAzYEYAEWYAEWYAEWYMACLMACLMACLMCABViABViABViABRiwAAuwAAuwAAswYAEWYAEWYAEWYMACLMACLMACLMCxlb+HBhgwYMCAAQswYMCAAQMGDBgwYMCABViAAQMGDBgwYMCAActlR4AFWIAFWIAFGLAA6/A2rszBoPoWxtQAAAAASUVORK5CYII='),
+  ),
+};
+
+Future<Uint8List> _surfaceLoader(
+  String url, {
+  int? targetWidth,
+  TmdbImageSize? imageSize,
+}) async {
+  final key = _surfacePngs.keys.where(url.endsWith).firstOrNull;
+  if (key == null) throw StateError('合成艺术图中没有所请求的路径');
+  return _surfacePngs[key]!.png;
+}
+
+Future<({RawImage image, Rect rect, int sample})> _surfaceHero(
+  WidgetTester tester,
+) async {
+  final area = find.byWidgetPredicate(
+    (widget) =>
+        widget.key == const ValueKey('detail_wide_backdrop_stage') ||
+        widget.key == const ValueKey('detail_portrait_hero_header'),
+  );
+  final artwork = find.descendant(
+    of: area,
+    matching: find.byType(DetailManagedImage),
+  );
+  final raster = find.descendant(
+    of: artwork,
+    matching: find.byType(RawImage),
+  );
+  for (var i = 0; i < 45; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 16)),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    if (artwork.evaluate().length != 1 || raster.evaluate().length != 1) {
+      continue;
+    }
+    final source = tester.widget<DetailManagedImage>(artwork).url;
+    final natural = _surfacePngs[source]?.size;
+    final image = tester.widget<RawImage>(raster);
+    final pixels = image.image;
+    if (natural == null || pixels == null ||
+        (pixels.width / pixels.height - natural.aspectRatio).abs() > .025) {
+      continue;
+    }
+    final rgba = (await tester.runAsync(() async {
+      final data = (await pixels.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      return data.getUint32(
+        (pixels.width * (pixels.height ~/ 2) + pixels.width ~/ 2) * 4,
+      );
+    }))!;
+    return (image: image, rect: tester.getRect(raster), sample: rgba);
+  }
+  fail('详情真实头图区未解出当前艺术图，不能以请求路径替代绘制');
+}
+
+Future<({bool top, bool bottom})> _surfaceMarkerPixels(
+  WidgetTester tester,
+  Rect drawn,
+) async {
+  final painter = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(const ValueKey('portrait_detail_capture')),
+  );
+  return (await tester.runAsync(() async {
+    final snap = await painter.toImage();
+    try {
+      final data = (await snap.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      bool sees(double x, double y, {required bool isRed}) {
+        var hits = 0;
+        final cx = (drawn.left + drawn.width * x).round();
+        final cy = (drawn.top + drawn.height * y).round();
+        for (var dy = -3; dy <= 3; dy++) {
+          for (var dx = -3; dx <= 3; dx++) {
+            if (cx + dx < 0 || cx + dx >= snap.width ||
+                cy + dy < 0 || cy + dy >= snap.height) {
+              continue;
+            }
+            final offset = ((cy + dy) * snap.width + cx + dx) * 4;
+            final r = data.getUint8(offset);
+            final g = data.getUint8(offset + 1);
+            final b = data.getUint8(offset + 2);
+            if (isRed ? r > g + 40 && r > b + 40 : g > r + 40 && g > b + 40) {
+              hits++;
+            }
+          }
+        }
+        return hits >= 18;
+      }
+
+      return (
+        top: sees(.75, .11, isRed: true),
+        bottom: sees(.75, .89, isRed: false),
+      );
+    } finally {
+      snap.dispose();
+    }
+  }))!;
+}
+
+Future<WorkDetailController> _mountSurfaceWork(
+  WidgetTester tester, {
+  required KonataPlatform platform,
+  required bool posterOnly,
+  String landscapePath = _surfaceLandscape,
+}) async {
+  debugDefaultTargetPlatformOverride = TargetPlatform.android;
+  addTearDown(() => debugDefaultTargetPlatformOverride = null);
+  addTearDown(tester.view.reset);
+  final (harness, controller) = (await tester.runAsync(() async {
+    final harness = await DetailTestHarness.create();
+    await _seedRichWork(
+      harness,
+      title: '完整海报标题',
+      posterPath: _surfacePoster,
+      portraitPath: posterOnly ? null : _surfacePortrait,
+    );
+    final work = (await harness.repository.findWorkById('w_ui_1'))!;
+    await harness.repository.upsertWork(
+      work.copyWith(
+        backdropPath: posterOnly ? null : landscapePath,
+        scrapeStatus: ScrapeStatus.matched,
+      ),
+    );
+    final controller = harness.createController(
+      const WorkId.trusted('w_ui_1'),
+      platform: platform,
+    );
+    await controller.load();
+    return (harness, controller);
+  }))!;
+  addTearDown(controller.dispose);
+  await tester.pumpWidget(
+    RepaintBoundary(
+      key: const ValueKey('portrait_detail_capture'),
+      child: wrapDetailTestApp(
+        materialHost: true,
+        dependencies: harness.buildDependencies(platform: platform),
+        child: Material(
+          type: MaterialType.transparency,
+          child: WorkDetailPage(
+            workId: const WorkId.trusted('w_ui_1'),
+            controllerOverride: controller,
+            imageLoaderOverride: _surfaceLoader,
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return controller;
+}
+
+void _registerK431SurfaceTests() {
+  testWidgets('K431-F08 同作旋转按实际净宽选择横图并保留选集状态', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1219, 812);
+    tester.view.padding = const FakeViewPadding(
+      left: 12, top: 24, right: 12, bottom: 32,
+    );
+    final controller = await _mountSurfaceWork(
+      tester,
+      platform: KonataPlatform.androidTablet,
+      posterOnly: false,
+    );
+    final drawer = find.byType(DetailBottomDrawer);
+    final cdTab = find.byKey(const ValueKey('detail_tab_cd'));
+    final cdCard = find.byKey(const ValueKey('cd_card_var_ui_cd1'));
+    await tester.tap(cdTab);
+    await tester.pumpAndSettle();
+    final drawerState = tester.state(drawer);
+    expect(cdCard, findsOneWidget);
+
+    final actual = <int>[];
+    const viewports = [
+      Size(1219, 812),
+      Size(812, 1219),
+      Size(420, 812),
+      Size(812, 1219),
+      Size(1219, 812),
+    ];
+    for (final (step, size) in viewports.indexed) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      final hero = await _surfaceHero(tester);
+      actual.add(hero.sample);
+      if (size.width >= 812) {
+        final usableWidth = size.width - 24;
+        expect(hero.rect.width, greaterThan(usableWidth * .8),
+          reason: '宽度充足的真实头图不能只是中间手机窄栏：$size');
+      }
+      expect(tester.state(drawer), same(drawerState));
+      expect(cdCard, findsOneWidget);
+      expect(controller.bundle?.work.id, 'w_ui_1');
+      expect(find.byKey(const Key('series_switcher_capsule')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      debugPrint('详情真绘制 第$step步 视口=$size 头图=${hero.rect} 色签=${hero.sample.toRadixString(16)}');
+      await _capturePortraitDetail(tester, 'k431-f08-step-$step');
+    }
+    expect(
+      actual,
+      [0x2048E0FF, 0x2048E0FF, 0x20C660FF, 0x2048E0FF, 0x2048E0FF],
+      reason: '平板净宽足够的竖横屏均用真实横图，只有窄分屏回到独立竖图',
+    );
+  });
+
+  testWidgets('K433-F08 横图解码失败时恢复本作品的独立竖图', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(812, 1219);
+    tester.view.padding = const FakeViewPadding(
+      left: 12,
+      top: 24,
+      right: 12,
+      bottom: 32,
+    );
+    await _mountSurfaceWork(
+      tester,
+      platform: KonataPlatform.androidTablet,
+      posterOnly: false,
+      landscapePath: '/k433-broken-horizontal.png',
+    );
+    final hero = await _surfaceHero(tester);
+    expect(hero.sample, 0x20C660FF, reason: '横图失效不可跳过作品独立竖图');
+    expect(find.byKey(const Key('detail_primary_play_button')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('K431-F14 手机仅有海报时整图上下标记均实际可见', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 32);
+    await _mountSurfaceWork(
+      tester,
+      platform: KonataPlatform.androidPhone,
+      posterOnly: true,
+    );
+    final hero = await _surfaceHero(tester);
+    expect(hero.sample, 0x394C63FF, reason: '实际显示图必须仍是海报原资源');
+    final raster = hero.image.image!;
+    final src = Size(raster.width.toDouble(), raster.height.toDouble());
+    final fit = applyBoxFit(hero.image.fit ?? BoxFit.scaleDown, src, hero.rect.size);
+    final alignment = hero.image.alignment.resolve(TextDirection.ltr);
+    final drawn = alignment.inscribe(fit.destination, hero.rect);
+    final title = find.text('完整海报标题');
+    expect(title, findsOneWidget);
+    expect(tester.renderObject<RenderParagraph>(title).didExceedMaxLines, isFalse);
+    expect(tester.getRect(title).left, greaterThanOrEqualTo(0));
+    expect(tester.getRect(title).right, lessThanOrEqualTo(390));
+    await _capturePortraitDetail(tester, 'k431-f14-actual-frame');
+    final markers = await _surfaceMarkerPixels(tester, drawn);
+    expect(
+      (
+        fit.source == src,
+        (drawn.width / drawn.height - src.aspectRatio).abs() < .005,
+        markers.top,
+        markers.bottom,
+      ),
+      (true, true, true, true),
+      reason: '原比例、整幅源框和最终帧的上下角点均须通过，不能以解码图代替',
+    );
+    expect(tester.takeException(), isNull);
+  });
+}
+
 void main() {
+  _registerK431SurfaceTests();
   for (final (name, viewport, platform, scale, dark) in const [
     ('390-2x', Size(390, 844), KonataPlatform.androidPhone, 2.0, true),
     ('320-1x', Size(320, 700), KonataPlatform.androidPhone, 1.0, false),

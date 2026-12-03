@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:flutter/gestures.dart';
@@ -742,13 +743,25 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
                     ),
                   );
                   final textScale = MediaQuery.textScalerOf(ctx).scale(16) / 16;
+                  final double minWideWidth =
+                      760 + 120 * (textScale - 1).clamp(0, 1);
+                  final double minWideHeight =
+                      524 + 80 * (textScale - 1).clamp(0, 1);
                   final wide = space.fits(
-                    minWidth: 760 + 120 * (textScale - 1).clamp(0, 1),
-                    minHeight: 524 + 80 * (textScale - 1).clamp(0, 1),
+                    minWidth: minWideWidth,
+                    minHeight: minWideHeight,
                     minAspectRatio: 1,
                   );
 
                   if (!wide) {
+                    final flowPadding = EdgeInsets.only(
+                      left: math.max(16.0, safePad.left + 12),
+                      right: math.max(16.0, safePad.right + 12),
+                    );
+                    // 先扣除流式内容实际使用的完整留白，不再重复扣系统安全区。
+                    final landscapeHeaderFits =
+                        size.width - flowPadding.horizontal >= minWideWidth &&
+                        space.size.height >= minWideHeight;
                     final portraitCanvas = p.elevatedSurface.withValues(
                       alpha: 1,
                     );
@@ -774,8 +787,15 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
                         scrollController: _portraitScrollCtrl,
                         viewport: size,
                         safePad: safePad,
+                        horizontalPadding: flowPadding,
                         bottomClearance: bottomClearance,
                         dissolveColor: dissolveColor,
+                        landscapeBackdrop: landscapeHeaderFits
+                            ? bundle.effectiveHeroBackdrop
+                            : null,
+                        showCompletePoster: isPhone &&
+                            space.size.width <
+                                DetailPortraitHeroGeometry.widePortraitWidth,
                         isPhone: isPhone,
                         showDesktopChrome: platform == KonataPlatform.windows,
                         drawerExpanded: _drawerExpanded,

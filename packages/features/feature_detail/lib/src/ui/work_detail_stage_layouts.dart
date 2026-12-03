@@ -272,8 +272,11 @@ class DetailPortraitStageLayout extends StatelessWidget {
     required this.scrollController,
     required this.viewport,
     required this.safePad,
+    required this.horizontalPadding,
     required this.bottomClearance,
     required this.dissolveColor,
+    required this.landscapeBackdrop,
+    required this.showCompletePoster,
     required this.isPhone,
     required this.showDesktopChrome,
     required this.drawerExpanded,
@@ -319,11 +322,20 @@ class DetailPortraitStageLayout extends StatelessWidget {
   /// 系统安全区边距。
   final EdgeInsets safePad;
 
+  /// 与横图门槛共用的流式页面左右内容留白。
+  final EdgeInsets horizontalPadding;
+
   /// 底部避让高度。
   final double bottomClearance;
 
   /// 竖版原画底部吸色合成的主题溶底背景色。
   final Color dissolveColor;
+
+  /// 实际净空间足够时可使用的横版头图。
+  final ({String path, String ownerWorkId, bool isShared})? landscapeBackdrop;
+
+  /// 紧凑手机仅有海报时保留完整幅面。
+  final bool showCompletePoster;
 
   /// 是否处于手机形态（开启紧凑胶囊与底部系列抽屉）。
   final bool isPhone;
@@ -392,9 +404,6 @@ class DetailPortraitStageLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final work = bundle.work;
-    final padLeft = math.max(16.0, safePad.left + 12);
-    final padRight = math.max(16.0, safePad.right + 12);
-    final horizontalPadding = EdgeInsets.only(left: padLeft, right: padRight);
     final isCompactLayout =
         isPhone ||
         viewport.width < DetailPortraitHeroGeometry.widePortraitWidth;
@@ -424,6 +433,8 @@ class DetailPortraitStageLayout extends StatelessWidget {
                 safeTop: safePad.top,
                 dissolveColor: dissolveColor,
                 showArtwork: displayPreferences.showMainHeroBackdrop,
+                landscapeBackdrop: landscapeBackdrop,
+                showCompletePoster: showCompletePoster,
                 info: Padding(
                   padding: horizontalPadding,
                   child: DetailHeroInfo(
@@ -502,8 +513,8 @@ class DetailPortraitStageLayout extends StatelessWidget {
         ),
         Positioned(
           top: safePad.top + 10,
-          left: padLeft,
-          right: padRight,
+          left: horizontalPadding.left,
+          right: horizontalPadding.right,
           child: WorkDetailTopBar(
             showDesktopChrome: showDesktopChrome,
             onBack: onBack,
@@ -528,7 +539,7 @@ class DetailPortraitStageLayout extends StatelessWidget {
   }
 }
 
-/// 头图与信息区共享可用性状态，不改变有图时的沉浸构图。
+/// 头图与信息区共享同一条候选链，失败后由实际显示的图决定构图。
 class _PortraitHeroSection extends StatefulWidget {
   const _PortraitHeroSection({
     required this.work,
@@ -537,6 +548,8 @@ class _PortraitHeroSection extends StatefulWidget {
     required this.safeTop,
     required this.dissolveColor,
     required this.showArtwork,
+    required this.landscapeBackdrop,
+    required this.showCompletePoster,
     required this.info,
   });
 
@@ -546,6 +559,8 @@ class _PortraitHeroSection extends StatefulWidget {
   final double safeTop;
   final Color dissolveColor;
   final bool showArtwork;
+  final ({String path, String ownerWorkId, bool isShared})? landscapeBackdrop;
+  final bool showCompletePoster;
   final Widget info;
 
   @override
@@ -553,7 +568,7 @@ class _PortraitHeroSection extends StatefulWidget {
 }
 
 class _PortraitHeroSectionState extends State<_PortraitHeroSection> {
-  bool _unavailable = false;
+  final _failed = <DetailPortraitHeroArtwork>{};
   int _generation = 0;
 
   @override
@@ -562,55 +577,88 @@ class _PortraitHeroSectionState extends State<_PortraitHeroSection> {
     if (oldWidget.work.id != widget.work.id ||
         DetailPortraitHeroGeometry.artworkPaths(oldWidget.work) !=
             DetailPortraitHeroGeometry.artworkPaths(widget.work) ||
+        oldWidget.landscapeBackdrop != widget.landscapeBackdrop ||
         oldWidget.showArtwork != widget.showArtwork ||
         oldWidget.imageLoader != widget.imageLoader) {
       _generation++;
-      _unavailable = false;
+      _failed.clear();
     }
   }
 
-  void _onAvailability(bool available, int generation) {
-    // 图片错误兜底可能在构建期间触发，帧末更新并丢弃已切换作品的旧通知。
+  DetailPortraitHeroArtwork? _preferredArtwork() {
+    if (!widget.showArtwork) return null;
+    final (portrait, poster) = DetailPortraitHeroGeometry.artworkPaths(
+      widget.work,
+    );
+    final landscape = widget.landscapeBackdrop;
+    final candidates = <DetailPortraitHeroArtwork>[
+      if (landscape != null)
+        (
+          kind: DetailPortraitHeroKind.landscape,
+          path: landscape.path,
+          ownerWorkId: landscape.ownerWorkId,
+        ),
+      if (portrait.isNotEmpty)
+        (
+          kind: DetailPortraitHeroKind.portrait,
+          path: portrait,
+          ownerWorkId: widget.work.id,
+        ),
+      if (poster.isNotEmpty)
+        (
+          kind: DetailPortraitHeroKind.poster,
+          path: poster,
+          ownerWorkId: widget.work.id,
+        ),
+    ];
+    return candidates.where((item) => !_failed.contains(item)).firstOrNull;
+  }
+
+  void _onFailure(DetailPortraitHeroArtwork artwork, int generation) {
+    // 受管图片可能同步回报错误；帧末切换候选，不接受上一作品或上一视口的回调。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || generation != _generation || _unavailable == !available) {
+      if (!mounted ||
+          generation != _generation ||
+          _failed.contains(artwork)) {
         return;
       }
-      setState(() => _unavailable = !available);
+      setState(() => _failed.add(artwork));
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final (portrait, poster) = DetailPortraitHeroGeometry.artworkPaths(
-      widget.work,
-    );
-    final hasArtwork =
-        widget.showArtwork &&
-        (portrait.isNotEmpty || poster.isNotEmpty) &&
-        !_unavailable;
+    final artwork = _preferredArtwork();
+    final completePoster = widget.showCompletePoster &&
+        artwork?.kind == DetailPortraitHeroKind.poster;
     final minimumClearance = widget.safeTop + 88.0;
-    final heroHeight = hasArtwork
-        ? DetailPortraitHeroGeometry.heightFor(
-            widget.viewport.width,
-            widget.viewport.height,
-          )
-        : minimumClearance;
-    final clearance = hasArtwork
-        ? math.max(minimumClearance, heroHeight * 0.62)
-        : minimumClearance;
+    final heroHeight = switch (artwork?.kind) {
+      DetailPortraitHeroKind.landscape => math.max(
+        minimumClearance,
+        math.min(widget.viewport.width * 9 / 16, widget.viewport.height * 0.58),
+      ),
+      DetailPortraitHeroKind.portrait ||
+      DetailPortraitHeroKind.poster => DetailPortraitHeroGeometry.heightFor(
+        widget.viewport.width,
+        widget.viewport.height,
+      ),
+      null => minimumClearance,
+    };
+    final clearance = completePoster
+        ? heroHeight
+        : math.max(minimumClearance, heroHeight * 0.62);
     final generation = _generation;
     return Stack(
       children: [
         DetailPortraitHeroHeader(
-          work: widget.work,
+          artwork: artwork,
           imageLoader: widget.imageLoader,
-          viewportWidth: widget.viewport.width,
-          viewportHeight: widget.viewport.height,
           dissolveColor: widget.dissolveColor,
-          showHeroBackdrop: widget.showArtwork,
-          heightOverride: heroHeight,
-          onArtworkAvailabilityChanged: (available) =>
-              _onAvailability(available, generation),
+          height: heroHeight,
+          completePoster: completePoster,
+          onArtworkFailed: artwork == null
+              ? null
+              : () => _onFailure(artwork, generation),
         ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

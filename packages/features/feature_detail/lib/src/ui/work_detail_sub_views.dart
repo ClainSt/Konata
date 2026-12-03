@@ -307,175 +307,116 @@ abstract final class DetailPortraitHeroGeometry {
       : (height * 0.48).clamp(290.0, 420.0);
 }
 
-/// 手机纯竖屏与平板竖屏详情页顶部沉浸竖版原画组件。
-///
-/// 优先展示 `work.portraitBackdropPath` 并吸色溶入主题底色；为空时回退常规竖版海报并抬高底部溶底渐变，绝不强裁 16:9 横图。
+/// 流式详情头图当前使用的艺术图槽位。
+enum DetailPortraitHeroKind { landscape, portrait, poster }
+
+/// 当前头图的实际来源，系列横图保留其原作品归属。
+typedef DetailPortraitHeroArtwork = ({
+  DetailPortraitHeroKind kind,
+  String path,
+  String ownerWorkId,
+});
+
+/// 流式详情页的单一头图表面，由实际上屏的艺术图决定构图。
 class DetailPortraitHeroHeader extends StatelessWidget {
-  /// 创建竖屏沉浸头图。
+  /// 创建流式详情头图。
   const DetailPortraitHeroHeader({
     super.key,
-    required this.work,
+    required this.artwork,
     required this.imageLoader,
-    required this.viewportWidth,
-    required this.viewportHeight,
-    this.backdropPathOverride,
-    this.backdropOwnerWorkId,
+    required this.height,
+    required this.completePoster,
     this.dissolveColor,
-    this.showHeroBackdrop = true,
-    this.heightOverride,
-    this.onArtworkAvailabilityChanged,
+    this.onArtworkFailed,
   });
 
-  /// 作品领域实体。
-  final Work work;
-
-  /// 受管图片加载器。
+  final DetailPortraitHeroArtwork? artwork;
   final ManagedImageLoader imageLoader;
-
-  /// 当前视口宽度。
-  final double viewportWidth;
-
-  /// 当前视口高度。
-  final double viewportHeight;
-
-  /// 预留字段（竖屏阶段严禁强裁 16:9 横版原画）。
-  final String? backdropPathOverride;
-
-  /// 预留字段。
-  final String? backdropOwnerWorkId;
-
-  /// 原画下缘吸色并适配深/浅主题后的背景溶底目标色（为空时回落 `palette.canvas`）。
+  final double height;
+  final bool completePoster;
   final Color? dissolveColor;
-
-  /// 是否允许展示头图原画。
-  final bool showHeroBackdrop;
-
-  /// 由信息区共同决定的头图占高。
-  final double? heightOverride;
-
-  /// 首帧可用或所有图片候选均加载失败时通知布局。
-  final ValueChanged<bool>? onArtworkAvailabilityChanged;
+  final VoidCallback? onArtworkFailed;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final (portraitBackdrop, posterPath) =
-        DetailPortraitHeroGeometry.artworkPaths(work);
+    final stage = artwork;
     final baseCanvas = dissolveColor ?? p.canvas;
+    final poster = stage?.kind == DetailPortraitHeroKind.poster;
+    final fullPoster = completePoster && poster;
 
-    final heroHeight =
-        heightOverride ??
-        DetailPortraitHeroGeometry.heightFor(viewportWidth, viewportHeight);
-    final availability = onArtworkAvailabilityChanged;
-    Widget terminalFallback() {
-      availability?.call(false);
-      return ColoredBox(color: baseCanvas);
+    final Widget image;
+    if (stage != null) {
+      final isLandscape = stage.kind == DetailPortraitHeroKind.landscape;
+      image = DetailManagedImage(
+        stage.path,
+        key: ValueKey<String>(switch (stage.kind) {
+          DetailPortraitHeroKind.landscape => 'detail_portrait_hero_landscape',
+          DetailPortraitHeroKind.portrait => 'detail_portrait_hero_artwork',
+          DetailPortraitHeroKind.poster => 'detail_portrait_hero_poster_fallback',
+        }),
+        loader: imageLoader,
+        owner: stage.ownerWorkId,
+        artwork: isLandscape ? ManagedArtwork.backdrop : ManagedArtwork.poster,
+        imageSize: TmdbImageSize.original,
+        isHeroBackdrop: isLandscape,
+        fit: fullPoster ? BoxFit.contain : BoxFit.cover,
+        alignment: fullPoster || isLandscape
+            ? Alignment.center
+            : poster
+            ? KonataSmartCoverFraming.defaultPosterAlignment
+            : const Alignment(0, -0.25),
+        errorBuilder: (_, _, _) {
+          onArtworkFailed?.call();
+          return ColoredBox(color: baseCanvas);
+        },
+      );
+    } else {
+      image = DecoratedBox(
+        key: const ValueKey<String>('detail_portrait_hero_neutral'),
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(0, -0.35),
+            radius: 1.15,
+            colors: [
+              p.accent.withValues(alpha: p.isDark ? 0.16 : 0.10),
+              baseCanvas,
+            ],
+          ),
+        ),
+      );
     }
-
-    final bool hasPortraitBackdrop =
-        showHeroBackdrop && portraitBackdrop.isNotEmpty;
-    final bool isPosterFallback =
-        !hasPortraitBackdrop && showHeroBackdrop && posterPath.isNotEmpty;
 
     return SizedBox(
       key: const ValueKey<String>('detail_portrait_hero_header'),
-      height: heroHeight,
+      height: height,
       width: double.infinity,
       child: Stack(
         fit: StackFit.expand,
         children: [
           ColoredBox(color: baseCanvas),
-          ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (bounds) => LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              stops: isPosterFallback
-                  ? const [0, 0.30, 0.50, 0.72, 0.96, 1]
-                  : const [0, 0.42, 0.66, 0.86, 0.96, 1],
-              colors: [
-                const Color(0xFFFFFFFF),
-                const Color(0xFFFFFFFF),
-                const Color(
-                  0xFFFFFFFF,
-                ).withValues(alpha: isPosterFallback ? 0.44 : 0.48),
-                const Color(
-                  0xFFFFFFFF,
-                ).withValues(alpha: isPosterFallback ? 0.06 : 0.10),
-                const Color(0x00FFFFFF),
-                const Color(0x00FFFFFF),
-              ],
-            ).createShader(bounds),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (hasPortraitBackdrop)
-                  DetailManagedImage(
-                    portraitBackdrop,
-                    key: const ValueKey<String>('detail_portrait_hero_artwork'),
-                    loader: imageLoader,
-                    owner: work.id,
-                    artwork: ManagedArtwork.poster,
-                    imageSize: TmdbImageSize.original,
-                    fit: BoxFit.cover,
-                    alignment: const Alignment(0, -0.25),
-                    onImageResolved: availability == null
-                        ? null
-                        : (_, _) => availability(true),
-                    errorBuilder: (_, _, _) => posterPath.isNotEmpty
-                        ? DetailManagedImage(
-                            posterPath,
-                            key: const ValueKey<String>(
-                              'detail_portrait_hero_poster_fallback',
-                            ),
-                            loader: imageLoader,
-                            owner: work.id,
-                            artwork: ManagedArtwork.poster,
-                            imageSize: TmdbImageSize.original,
-                            fit: BoxFit.cover,
-                            alignment:
-                                KonataSmartCoverFraming.defaultPosterAlignment,
-                            onImageResolved: availability == null
-                                ? null
-                                : (_, _) => availability(true),
-                            errorBuilder: (_, _, _) => terminalFallback(),
-                          )
-                        : terminalFallback(),
-                  )
-                else if (isPosterFallback)
-                  DetailManagedImage(
-                    posterPath,
-                    key: const ValueKey<String>(
-                      'detail_portrait_hero_poster_fallback',
-                    ),
-                    loader: imageLoader,
-                    owner: work.id,
-                    artwork: ManagedArtwork.poster,
-                    imageSize: TmdbImageSize.original,
-                    fit: BoxFit.cover,
-                    alignment: KonataSmartCoverFraming.defaultPosterAlignment,
-                    onImageResolved: availability == null
-                        ? null
-                        : (_, _) => availability(true),
-                    errorBuilder: (_, _, _) => terminalFallback(),
-                  )
-                else
-                  DecoratedBox(
-                    key: const ValueKey<String>('detail_portrait_hero_neutral'),
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        center: const Alignment(0, -0.35),
-                        radius: 1.15,
-                        colors: [
-                          p.accent.withValues(alpha: p.isDark ? 0.16 : 0.10),
-                          baseCanvas,
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
+          if (fullPoster)
+            image
+          else
+            ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (bounds) => LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: poster
+                    ? const [0, 0.30, 0.50, 0.72, 0.96, 1]
+                    : const [0, 0.42, 0.66, 0.86, 0.96, 1],
+                colors: [
+                  const Color(0xFFFFFFFF),
+                  const Color(0xFFFFFFFF),
+                  const Color(0xFFFFFFFF).withValues(alpha: poster ? 0.44 : 0.48),
+                  const Color(0xFFFFFFFF).withValues(alpha: poster ? 0.06 : 0.10),
+                  const Color(0x00FFFFFF),
+                  const Color(0x00FFFFFF),
+                ],
+              ).createShader(bounds),
+              child: image,
             ),
-          ),
           IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -485,7 +426,7 @@ class DetailPortraitHeroHeader extends StatelessWidget {
                   stops: const [0, 0.16],
                   colors: [
                     KonataTheme.cinemaObsidian.withValues(
-                      alpha: isPosterFallback ? 0.36 : 0.34,
+                      alpha: poster ? 0.36 : 0.34,
                     ),
                     const Color(0x00000000),
                   ],

@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime', 'AndroidScanBannerInstrumented', 'WindowsScanBannerRuntime', 'AndroidHistoryInstrumented', 'WindowsHistoryRuntime', 'AndroidLibraryInstrumented', 'WindowsLibraryRuntime', 'WindowsAudioTitleRuntime', 'AndroidAudioTitleInstrumented')][string]$Mode = 'Module',
+    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime', 'AndroidScanBannerInstrumented', 'WindowsScanBannerRuntime', 'AndroidHistoryInstrumented', 'WindowsHistoryRuntime', 'AndroidLibraryInstrumented', 'WindowsLibraryRuntime', 'WindowsAudioTitleRuntime', 'AndroidAudioTitleInstrumented', 'WindowsLocalCueResumeRuntime')][string]$Mode = 'Module',
     [string]$StageTag = 'work',
     [switch]$RunWorkload
 )
@@ -47,6 +47,60 @@ try {
     Invoke-Checked $toolchain.Dart @('run', 'tool/verify.dart', 'guard')
     Invoke-Checked $toolchain.Dart @('run', 'tool/verify.dart', 'analyze')
     Invoke-Checked 'pwsh' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/check_comments.ps1')
+    if ($Mode -eq 'WindowsLocalCueResumeRuntime') {
+        $capture = Join-Path $evidence $StageTag
+        if (Test-Path -LiteralPath $capture) { throw '本地分轨验收目录已存在' }
+        $fixture = Join-Path $capture 'fixture'
+        $cd = Join-Path $fixture 'CD'
+        $null = New-Item -ItemType Directory -Path $cd -Force
+        # 38秒静音PCM与三个CUE索引仅用于真实时钟与磁盘续播；不代表听感。
+        $wave = [byte[]]::new(3648044)
+        $header = [Convert]::FromHexString('5249464624AA370057415645666D7420100000000100010080BB000000770100020010006461746100AA3700')
+        [Array]::Copy($header,$wave,$header.Length)
+        [IO.File]::WriteAllBytes((Join-Path $cd '05.wav'),$wave)
+        $cue = @(
+            'FILE "05.wav" WAVE',
+            '  TRACK 01 AUDIO',
+            '    TITLE "Track 1"',
+            '    INDEX 01 00:00:00',
+            '  TRACK 02 AUDIO',
+            '    TITLE "Track 2"',
+            '    INDEX 01 00:05:00',
+            '  TRACK 03 AUDIO',
+            '    TITLE "Track 3"',
+            '    INDEX 01 00:25:00'
+        ) -join [char]10
+        [IO.File]::WriteAllText((Join-Path $cd '05.cue'),$cue + [char]10,$utf8)
+        $before = @(Get-ChildItem -LiteralPath $fixture -Recurse -File | Sort-Object FullName | ForEach-Object {
+            [pscustomobject]@{path=$_.FullName.Substring($fixture.Length+1);bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName).Hash}
+        })
+        $before | ConvertTo-Json -Depth 3 | Set-Content "$capture/source-before.json" -Encoding utf8NoBOM
+        $oldPhase = $env:KONATA_COLD_PHASE
+        Push-Location (Join-Path $root 'apps/konata')
+        try {
+            foreach ($phase in 'writer','reader') {
+                $env:KONATA_COLD_PHASE = $phase
+                & $toolchain.Flutter @('test','integration_test/windows_local_cue_resume_test.dart','-d','windows',"--dart-define=KONATA_LOCAL_CUE_RESUME_FIXTURE=$fixture")
+                $phaseExit = $LASTEXITCODE
+                Set-Content "$capture/$phase.exit" $phaseExit -Encoding utf8NoBOM
+                if ($phaseExit -ne 0) { throw "本地分轨 $phase 进程验收失败：$phaseExit" }
+                if (!(Test-Path -LiteralPath "$capture/$phase.json" -PathType Leaf)) { throw "缺少 $phase 真实进程证据" }
+                $after = @(Get-ChildItem -LiteralPath $fixture -Recurse -File | Sort-Object FullName | ForEach-Object {
+                    [pscustomobject]@{path=$_.FullName.Substring($fixture.Length+1);bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName).Hash}
+                })
+                if (($before | ConvertTo-Json -Compress) -cne ($after | ConvertTo-Json -Compress)) { throw '本地音源文件发生变化' }
+            }
+        } finally {
+            $env:KONATA_COLD_PHASE = $oldPhase
+            Pop-Location
+        }
+        $writer = Get-Content "$capture/writer.json" -Raw | ConvertFrom-Json
+        $reader = Get-Content "$capture/reader.json" -Raw | ConvertFrom-Json
+        if ($writer.pid -eq $reader.pid -or $writer.id -ne $reader.id -or $writer.track -ne 2 -or $reader.track -ne 2 -or $writer.variant -ne $reader.variant -or $writer.relativeSeconds -ne $reader.relativeSeconds -or $reader.queueTracks -ne 3 -or $reader.nativeLater -le $reader.nativeStart) { throw '跨进程证据不一致' }
+        $after | ConvertTo-Json -Depth 3 | Set-Content "$capture/source-after.json" -Encoding utf8NoBOM
+        Write-Output "本地CUE跨进程恢复证据：$capture"
+        exit 0
+    }
     if ($Mode -eq 'WindowsSettingsRuntime') {
         $capture = Join-Path $evidence $StageTag
         if (Test-Path -LiteralPath $capture) { throw '原生设置验收证据目录已存在' }

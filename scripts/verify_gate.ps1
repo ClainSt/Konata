@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime', 'AndroidScanBannerInstrumented', 'WindowsScanBannerRuntime', 'AndroidHistoryInstrumented', 'WindowsHistoryRuntime', 'AndroidLibraryInstrumented', 'WindowsLibraryRuntime', 'WindowsAudioTitleRuntime', 'AndroidAudioTitleInstrumented', 'WindowsLocalCueResumeRuntime')][string]$Mode = 'Module',
+    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime', 'AndroidScanBannerInstrumented', 'WindowsScanBannerRuntime', 'AndroidHistoryInstrumented', 'WindowsHistoryRuntime', 'AndroidLibraryInstrumented', 'WindowsLibraryRuntime', 'WindowsAudioTitleRuntime', 'AndroidAudioTitleInstrumented', 'WindowsLocalCueResumeRuntime', 'AndroidPictureInstrumented')][string]$Mode = 'Module',
     [string]$StageTag = 'work',
     [switch]$RunWorkload
 )
@@ -160,6 +160,7 @@ try {
         AndroidHistoryInstrumented = @('-History')
         AndroidLibraryInstrumented = @('-Library')
         AndroidAudioTitleInstrumented = @('-AudioTitle')
+        AndroidPictureInstrumented = @('-Picture')
         AndroidSafInstrumented = @()
     }
     if ($instrumentedModes.ContainsKey($Mode)) {

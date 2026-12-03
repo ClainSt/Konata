@@ -609,6 +609,7 @@ ChangedVerificationPlan planChangedVerification(
       'audio_title_runtime_test.dart' =>
         'AndroidAudioTitleInstrumented / WindowsAudioTitleRuntime',
       'windows_local_cue_resume_test.dart' => 'WindowsLocalCueResumeRuntime',
+      'android_picture_runtime_test.dart' => 'AndroidPictureInstrumented',
       'android_settings_ime_runtime_test.dart' =>
         'AndroidSettingsImeInstrumented',
       'android_document_tree_runtime_test.dart' => 'AndroidSafInstrumented',

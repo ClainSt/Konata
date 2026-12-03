@@ -597,6 +597,7 @@ ChangedVerificationPlan planChangedVerification(
   String integrationSpecialty(String path) {
     final name = path.split('/').last;
     return switch (name) {
+      'windows_bangumi_cover_runtime_test.dart' => 'WindowsBangumiCoverRuntime',
       'windows_settings_runtime_test.dart' => 'WindowsSettingsRuntime',
       'windows_detail_management_runtime_test.dart' =>
         'WindowsDetailManagementRuntime',

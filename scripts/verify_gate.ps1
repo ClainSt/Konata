@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime', 'AndroidScanBannerInstrumented', 'WindowsScanBannerRuntime', 'AndroidHistoryInstrumented', 'WindowsHistoryRuntime', 'AndroidLibraryInstrumented', 'WindowsLibraryRuntime', 'WindowsAudioTitleRuntime', 'AndroidAudioTitleInstrumented', 'WindowsLocalCueResumeRuntime', 'AndroidPictureInstrumented')][string]$Mode = 'Module',
+    [ValidateSet('Baseline', 'Module', 'Full', 'Playback', 'WorkloadWindows', 'AndroidRuntime', 'AndroidProfileWorkload', 'AndroidSafInstrumented', 'WindowsSettingsRuntime', 'AndroidDetailEntryInstrumented', 'AndroidSettingsImeInstrumented', 'WindowsDetailManagementRuntime', 'AndroidScanBannerInstrumented', 'WindowsScanBannerRuntime', 'WindowsBangumiCoverRuntime', 'AndroidHistoryInstrumented', 'WindowsHistoryRuntime', 'AndroidLibraryInstrumented', 'WindowsLibraryRuntime', 'WindowsAudioTitleRuntime', 'AndroidAudioTitleInstrumented', 'WindowsLocalCueResumeRuntime', 'AndroidPictureInstrumented')][string]$Mode = 'Module',
     [string]$StageTag = 'work',
     [switch]$RunWorkload
 )
@@ -125,6 +125,57 @@ try {
             Pop-Location
         }
         if (!(Test-Path -LiteralPath "$capture/detail-management-evidence.json")) { throw '缺少原生详情管理验收证据' }
+        exit 0
+    }
+    if ($Mode -eq 'WindowsBangumiCoverRuntime') {
+        $capture = Join-Path $evidence $StageTag
+        if (Test-Path -LiteralPath $capture) { throw '公网封面验收证据目录已存在' }
+        $null = New-Item -ItemType Directory -Path $capture
+        Push-Location (Join-Path $root 'apps/konata')
+        try {
+            Invoke-Checked $toolchain.Flutter @('test', 'integration_test/windows_bangumi_cover_runtime_test.dart', '-d', 'windows', '--dart-define=KONATA_LIVE_BANGUMI_COVER=true', "--dart-define=KONATA_BANGUMI_COVER_CAPTURE=$capture")
+        } finally { Pop-Location }
+        $report = Get-Content -LiteralPath (Join-Path $capture 'bangumi-cover.json') -Raw -Encoding utf8 | ConvertFrom-Json
+        if ($report.result -ne 'passed' -or $report.reference_api_status -ne 200 -or -not (Test-Path -LiteralPath (Join-Path $capture 'bangumi-cover.png') -PathType Leaf)) {
+            throw '缺少成功的匿名条目、应用内解码或截图证据'
+        }
+        # 独立核对官方图与候选地址的完整图像字节；不写入原图，不让公开镜像冒充官方直连。
+        $official = [uri]$report.reference_cover
+        $chosen = [uri]$report.candidate_url
+        if ($report.controller_subject -ne 1606 -or $official.Host -notin @('lain.bgm.tv','lain.bangumi.tv','lain.chii.in') -or
+            $chosen.Host -notin @($official.Host,'lain.bgm.lat') -or $chosen.AbsolutePath -cne $official.AbsolutePath -or
+            $official.AbsolutePath -cnotmatch '^/pic/cover/[A-Za-z0-9_./-]+$') { throw '公开候选与官方条目不一致' }
+        $handler = [System.Net.Http.HttpClientHandler]::new()
+        $handler.AllowAutoRedirect = $false
+        $handler.UseCookies = $false
+        $client = [System.Net.Http.HttpClient]::new($handler)
+        $client.MaxResponseContentBufferSize = 4194304
+        $client.Timeout = [TimeSpan]::FromSeconds(18)
+        $client.DefaultRequestHeaders.UserAgent.ParseAdd('ClainSt/Konata (+https://github.com/ClainSt/Konata)')
+        $proof = [ordered]@{ passed = $false; addresses = [ordered]@{} }
+        try {
+            foreach ($uri in @($official,$chosen)) {
+                if ($uri.Scheme -ne 'https' -or !$uri.IsDefaultPort -or $uri.UserInfo -or $uri.Query -or $uri.Fragment) { throw '验收仅接受无凭据的公开 HTTPS 地址' }
+                if ($proof.addresses.Contains($uri.AbsoluteUri)) { continue }
+                $row = [ordered]@{}
+                $proof.addresses[$uri.AbsoluteUri] = $row
+                $response = $client.GetAsync($uri).GetAwaiter().GetResult()
+                try {
+                    $row.status = [int]$response.StatusCode
+                    $row.type = $response.Content.Headers.ContentType.MediaType
+                    if ($row.status -ne 200 -or $row.type -notlike 'image/*') { throw '公网图源未返回有效图片响应' }
+                    $bytes = $response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+                    if ($bytes.Length -le 0) { throw '公网图像响应为空' }
+                    $row.bytes = $bytes.Length
+                    $row.sha256 = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes))
+                } finally { $response.Dispose() }
+            }
+            $proof.passed = $proof.addresses[$official.AbsoluteUri].sha256 -ceq $proof.addresses[$chosen.AbsoluteUri].sha256
+            if (!$proof.passed) { throw '公开候选与官方图像内容哈希不一致' }
+        } finally {
+            $client.Dispose()
+            $proof | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $capture 'bangumi-cover-content.json') -Encoding utf8NoBOM
+        }
         exit 0
     }
     $visualWindows = @{

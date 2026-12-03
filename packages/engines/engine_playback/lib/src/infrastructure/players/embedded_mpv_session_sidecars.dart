@@ -261,6 +261,14 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     }
   }
 
+  // 分类只使用闭集常量，目录和异常原文不进入诊断接口。
+  static String _remoteSubtitleDirectoryFailureKind(Object error) =>
+      switch (error) {
+        FormatException() => '格式异常',
+        StateError() => '状态异常',
+        _ => '其他异常',
+      };
+
   Future<void> _discoverAndAttachRemoteSidecars(
     EmbeddedVideoLoadRequest request, {
     required int generation,
@@ -334,7 +342,10 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
               PlaybackLogHelper.record(
                 logStore,
                 'mpv-sidecar',
-                '续扫远程字幕子目录 $subDir 失败：$e',
+                '续扫远程字幕子目录失败',
+                context: {
+                  'failureKind': _remoteSubtitleDirectoryFailureKind(e),
+                },
               );
             }
           }
@@ -401,7 +412,10 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
               PlaybackLogHelper.record(
                 logStore,
                 'mpv-sidecar',
-                '扫描远程字幕子目录 $subDir 失败：$e',
+                '扫描远程字幕子目录失败',
+                context: {
+                  'failureKind': _remoteSubtitleDirectoryFailureKind(e),
+                },
               );
             }
           }

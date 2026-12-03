@@ -279,6 +279,112 @@ void main() {
       },
     );
 
+    for (final resume in [false, true]) {
+      final phase = resume ? '续扫' : '扫描';
+      test('远程字幕子目录$phase失败不泄露路径或异常详情', () async {
+        final gateway = _SidecarPrivacyGateway(resume: resume);
+        final bridge = _SidecarPrivacyBridge();
+        final client = FakeLibMpvClient();
+        final log = _SidecarPrivacyLog();
+        final session = EmbeddedMpvSession(
+          storageRoot: PortableStorageRootService(
+            overrideRootPath: tempRoot.path,
+          ),
+          streamBridge: bridge,
+          gatewayFactory: gateway,
+          logStore: log,
+          clientFactory: () => client,
+          isWindowsOverride: true,
+          isAndroidOverride: false,
+        );
+        addTearDown(session.dispose);
+
+        const request = EmbeddedVideoLoadRequest(
+          workId: 'synthetic-sidecar-work',
+          source: MediaSourceView(
+            id: SourceId.trusted('synthetic-source'),
+            kind: MediaSourceKind.webdav,
+            label: '合成只读源',
+            location: 'https://synthetic.invalid/dav',
+          ),
+          variant: MediaVariantRecord(
+            id: VariantId.trusted('synthetic-variant'),
+            workId: WorkId.trusted('synthetic-sidecar-work'),
+            sourceId: SourceId.trusted('synthetic-source'),
+            relativePath: 'synthetic-work/episode.mkv',
+            fileName: 'episode.mkv',
+            fileSize: 128,
+            externalSubtitles: ['synthetic-work/episode.eng.srt'],
+          ),
+        );
+        const quality = PlaybackQualityConfig();
+        final first = bridge.nextMaterialization();
+        await session.initializeAndLoad(
+          request: request,
+          qualityConfig: quality,
+        );
+        client.emitEvent(const MpvFileLoadedEvent());
+        expect(
+          await first.timeout(const Duration(seconds: 3)),
+          containsAll([
+            _SidecarPrivacyGateway.discoveredSubtitle,
+            request.variant.externalSubtitles.single,
+          ]),
+        );
+        expect(gateway.visited, [
+          _SidecarPrivacyGateway.directory,
+          ..._SidecarPrivacyGateway.subdirs.take(4).map(gateway.child),
+        ]);
+        if (resume) {
+          final second = bridge.nextMaterialization();
+          await session.loadMediaVariant(request);
+          client.emitEvent(const MpvFileLoadedEvent());
+          expect(
+            await second.timeout(const Duration(seconds: 3)),
+            containsAll([
+              _SidecarPrivacyGateway.discoveredSubtitle,
+              request.variant.externalSubtitles.single,
+            ]),
+          );
+          expect(gateway.visited, [
+            _SidecarPrivacyGateway.directory,
+            ..._SidecarPrivacyGateway.subdirs.map(gateway.child),
+          ]);
+        }
+
+        expect(
+          client.commands.where((cmd) => cmd.first == 'loadfile'),
+          hasLength(resume ? 2 : 1),
+        );
+        expect(bridge.activeSessionCount, 1);
+        final warnings = log.store.snapshotEvents().where(
+          (event) =>
+              event.code == 'mpv-sidecar' &&
+              event.message.startsWith('$phase远程字幕子目录'),
+        );
+        expect(warnings, hasLength(1));
+        final warning = warnings.single;
+        expect(warning.message, '$phase远程字幕子目录失败');
+        expect(warning.severity, DiagnosticSeverity.info);
+        expect(warning.subsystem, DiagnosticSubsystem.playback);
+        expect(warning.source, 'mpv-sidecar');
+        expect(warning.context, {'failureKind': resume ? '状态异常' : '格式异常'});
+        expect(warning.errorType, isNull);
+        expect(warning.appStackFrames, isEmpty);
+        expect(log.sidecarPassedRawDetails, [false]);
+        final export = await log.store.buildJsonBundle();
+        for (final marker in [
+          _SidecarPrivacyGateway.subdirs.first,
+          _SidecarPrivacyGateway.subdirs.last,
+          _SidecarPrivacyGateway.freshErrorMarker,
+          _SidecarPrivacyGateway.resumeErrorMarker,
+        ]) {
+          expect(warning.message, isNot(contains(marker)));
+          expect(export, isNot(contains(marker)));
+        }
+      });
+    }
+
     test('关闭时在途 Android 表面事件不得重新挂载原生输出', () async {
       final client = FakeLibMpvClient();
       final surface = FakeAndroidVideoSurfacePort(
@@ -606,4 +712,167 @@ class _GatedAsyncMpvClient extends FakeLibMpvClient
   @override
   Future<String?> getPropertyStringAsync(String name) async =>
       getPropertyString(name);
+}
+
+class _SidecarPrivacyGateway
+    implements
+        MediaSourceGateway,
+        ByteRangeReadableGateway,
+        MediaSourceGatewayFactoryPort {
+  _SidecarPrivacyGateway({required this.resume});
+  final bool resume;
+  static const directory = 'synthetic-work';
+  static const subdirs = [
+    'Subs_83619427',
+    'Subs_2',
+    'Subs_3',
+    'Subs_4',
+    'Subs_17509327',
+  ];
+  static const discoveredSubtitle = '$directory/Subs_2/episode.jpn.ass';
+  final visited = <String>[];
+  String child(String name) => '$directory/$name';
+  String get failedDir => resume ? subdirs.last : subdirs.first;
+  static const freshErrorMarker = 'SYNTHETIC-FRESH-ERROR-82541';
+  static const resumeErrorMarker = 'SYNTHETIC-RESUME-ERROR-23184';
+  String get errorMarker => resume ? resumeErrorMarker : freshErrorMarker;
+
+  @override
+  Future<MediaSourceGateway> create(
+    MediaSourceView source, {
+    String? passwordOverride,
+    bool clearPassword = false,
+  }) async => this;
+
+  @override
+  Future<List<RemoteEntry>> listDirectory(String relativePath) async {
+    visited.add(relativePath);
+    if (relativePath == directory) {
+      return [
+        for (final name in subdirs)
+          RemoteEntry(name: name, relativePath: child(name), isDirectory: true),
+      ];
+    }
+    if (relativePath == child(failedDir)) {
+      if (resume) throw StateError(errorMarker);
+      throw FormatException(errorMarker);
+    }
+    if (relativePath == child('Subs_2')) {
+      return const [
+        RemoteEntry(
+          name: 'episode.jpn.ass',
+          relativePath: discoveredSubtitle,
+          isDirectory: false,
+        ),
+      ];
+    }
+    return const [];
+  }
+
+  @override
+  Future<String?> readTextFile(
+    String relativePath, {
+    int maxBytes = 256 * 1024,
+  }) async => null;
+
+  @override
+  Future<String?> testConnection() async => null;
+
+  @override
+  Future<int?> probeFileLength(String relativePath) async => 128;
+
+  @override
+  Future<Stream<List<int>>> openByteRange(
+    String relativePath, {
+    required int start,
+    int? endInclusive,
+  }) async => const Stream.empty();
+
+  @override
+  Future<void> close() async {}
+}
+
+class _SidecarPrivacyBridge extends FakeLocalStreamBridge {
+  Completer<List<String>>? _pending;
+
+  Future<List<String>> nextMaterialization() {
+    final materialized = Completer<List<String>>();
+    _pending = materialized;
+    return materialized.future;
+  }
+
+  @override
+  Future<List<String>> materializeRemoteSubtitles({
+    required ByteRangeReadableGateway gateway,
+    required String workId,
+    required List<String> subtitleRelativePaths,
+    String? sourceId,
+    Map<String, String>? validatorsByPath,
+  }) async {
+    _pending?.complete(subtitleRelativePaths);
+    _pending = null;
+    return const [];
+  }
+}
+
+class _SidecarPrivacyLog implements DiagnosticLogPort {
+  final store = DiagnosticLogStore();
+  final sidecarPassedRawDetails = <bool>[];
+
+  bool _isScopedFailure(String code, String message) =>
+      code == 'mpv-sidecar' &&
+      (message.startsWith('扫描远程字幕子目录') || message.startsWith('续扫远程字幕子目录'));
+
+  @override
+  void logEvent({
+    required DiagnosticSubsystem subsystem,
+    required String code,
+    required String message,
+    DiagnosticSeverity severity = DiagnosticSeverity.info,
+    String? source,
+    Map<String, Object?> context = const <String, Object?>{},
+    Object? error,
+    StackTrace? stackTrace,
+  }) {
+    if (_isScopedFailure(code, message)) {
+      sidecarPassedRawDetails.add(error != null || stackTrace != null);
+    }
+    store.logEvent(
+      subsystem: subsystem,
+      code: code,
+      message: message,
+      severity: severity,
+      source: source,
+      context: context,
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+
+  @override
+  void logError({
+    required DiagnosticSubsystem subsystem,
+    required String code,
+    required String message,
+    required Object error,
+    StackTrace? stackTrace,
+    DiagnosticSeverity severity = DiagnosticSeverity.error,
+    String? source,
+    Map<String, Object?> context = const <String, Object?>{},
+  }) {
+    if (_isScopedFailure(code, message)) sidecarPassedRawDetails.add(true);
+    store.logError(
+      subsystem: subsystem,
+      code: code,
+      message: message,
+      error: error,
+      stackTrace: stackTrace,
+      severity: severity,
+      source: source,
+      context: context,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

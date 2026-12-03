@@ -6,6 +6,156 @@ import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('候选顺序反转时，合格无字封面和背景仍按路径稳定决胜', () {
+    for (final portrait in [true, false]) {
+      final candidates = [
+        for (final path in ['/b', '/a'])
+          TmdbArtworkImage(
+            filePath: path,
+            isoLanguage: null,
+            width: portrait ? 1000 : 1920,
+            height: portrait ? 1500 : 1080,
+          ),
+        TmdbArtworkImage(
+          filePath: '/zh',
+          isoLanguage: 'zh',
+          width: portrait ? 2000 : 3840,
+          height: portrait ? 3000 : 2160,
+          voteCount: 100,
+          voteAverage: 9,
+        ),
+        const TmdbArtworkImage(filePath: '/0'),
+      ];
+      for (final input in [candidates, candidates.reversed]) {
+        final sorted = portrait
+            ? ArtworkRanker.rankTmdbPosters(input)
+            : ArtworkRanker.rankTmdbBackdrops(input);
+        expect(sorted.first.filePath, '/a');
+      }
+    }
+  });
+
+  test('背景缺少高度、语言字段或标清共识票数时不作为高可信原画', () {
+    for (final image in const [
+      TmdbArtworkImage(
+        filePath: '/missing-height',
+        isoLanguage: null,
+        width: 3840,
+      ),
+      TmdbArtworkImage(
+        filePath: '/missing-language',
+        width: 3840,
+        height: 2160,
+      ),
+      TmdbArtworkImage(
+        filePath: '/missing-votes',
+        isoLanguage: null,
+        width: 1920,
+        height: 1080,
+      ),
+    ]) {
+      expect(ArtworkRanker.isHighConfidenceCleanTmdbBackdrop(image), isFalse);
+    }
+  });
+
+  test('Fanart 同季无语言封面优先，缺字段与点赞平票不依赖响应顺序', () {
+    final entries = [
+      for (final id in ['b', 'a'])
+        {
+          'url': 'https://assets.fanart.tv/$id.jpg',
+          'lang': '00',
+          'season': '2',
+          'likes': '1',
+        },
+      {
+        'url': 'https://assets.fanart.tv/zh.jpg',
+        'lang': 'zh',
+        'season': '2',
+        'likes': '99',
+      },
+      {
+        'url': 'https://assets.fanart.tv/unknown.jpg',
+        'season': '2',
+        'likes': '99',
+      },
+    ];
+    for (final ordered in [entries, entries.reversed.toList()]) {
+      final posters = FanartService.parseAndSortPosters({
+        'seasonposter': ordered,
+      }, mediaType: TmdbMediaType.tv);
+      final bundle = FanartArtworkResult(posters: posters);
+      expect(bundle.bestPosterUrlForSeason(2), endsWith('/a.jpg'));
+      expect(posters.last.url, endsWith('/unknown.jpg'));
+    }
+  });
+
+  test('仅有其他季的无字封面时保留当前季的回退选择', () {
+    const bundle = FanartArtworkResult(
+      posters: [
+        FanartPosterCandidate(
+          id: 'p',
+          url: '/s1',
+          season: 1,
+          lang: '00',
+          likes: 1,
+        ),
+      ],
+    );
+    expect(bundle.bestPosterUrlForSeason(2), isNull);
+    expect(
+      ArtworkRanker.selectFanartTextlessPortraitBackdrop(
+        bundle,
+        matchedSeason: 2,
+      ),
+      isNull,
+    );
+    expect(
+      ArtworkRanker.selectFanartPosterForUpgrade(
+        bundle,
+        matchedSeason: 2,
+        allowAnyLanguage: true,
+      ),
+      isNull,
+    );
+  });
+
+  test('同季普通扫描沿用已选图，主动重刮或改季重新选择', () {
+    const existing = Work(
+      id: 'w',
+      title: '作品',
+      tmdbId: 123,
+      matchedSeason: 1,
+      posterPath: '/old',
+      backdropPath: '/old-bg',
+    );
+    final candidate = existing.copyWith(
+      posterPath: '/new',
+      backdropPath: '/new-bg',
+    );
+    final scanned = ScrapeWorkPersister.mergeWorkWithLocks(
+      existing: existing,
+      candidate: candidate,
+      preserveScanArtwork: true,
+    );
+    expect(scanned.posterPath, '/old');
+    expect(scanned.backdropPath, '/old-bg');
+    expect(
+      ScrapeWorkPersister.mergeWorkWithLocks(
+        existing: existing,
+        candidate: candidate,
+      ).posterPath,
+      '/new',
+    );
+    expect(
+      ScrapeWorkPersister.mergeWorkWithLocks(
+        existing: existing,
+        candidate: candidate.copyWith(matchedSeason: 2),
+        preserveScanArtwork: true,
+      ).posterPath,
+      '/new',
+    );
+  });
+
   group('ArtworkRanker 背景图六档排序与方案 A 质量判定', () {
     test('魔具少女场景：4K 无字官方原画严格胜过 1080p 低票高均分动画截图', () {
       const screenshot1080p = TmdbArtworkImage(
@@ -405,6 +555,13 @@ void main() {
                 'backdrop_path': '/7dE2I1Z22kndVgUliYQL7AhaLHs.jpg',
                 'images': {
                   'posters': [
+                    {'file_path': '/unknown.jpg', 'width': 2000, 'height': 3000},
+                    {
+                      'file_path': '/clean.jpg',
+                      'iso_639_1': null,
+                      'width': 1000,
+                      'height': 1500,
+                    },
                     {
                       'iso_639_1': 'en',
                       'file_path': '/raw_en_poster.jpg',
@@ -497,7 +654,8 @@ void main() {
       final detail = await tmdb.getWorkDetail(4242, TmdbMediaType.tv);
       expect(detail, isNotNull);
       expect(detail!.backdropPath, '/official_4k_kv.jpg');
-      expect(detail.posterPath, '/zh_cn_2k.jpg');
+      expect(detail.posterPath, '/clean.jpg');
+      expect(detail.candidatePosters.last.filePath, '/unknown.jpg');
 
       final season = await tmdb.getSeasonDetail(4242, 2);
       expect(season, isNotNull);

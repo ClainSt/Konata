@@ -205,10 +205,22 @@ class ScrapeWorkPersister {
     required Work? existing,
     required Work candidate,
     bool resetManualLocks = false,
+    bool preserveScanArtwork = false,
   }) {
     if (existing == null || resetManualLocks) {
       return candidate;
     }
+    // 普通扫描只在同一作品、同一季沿用已选图；主动重刮仍可重新择优。
+    final sameArtworkIdentity =
+        preserveScanArtwork &&
+        existing.matchedSeason == candidate.matchedSeason &&
+        existing.tmdbId == candidate.tmdbId &&
+        existing.tmdbMediaType == candidate.tmdbMediaType &&
+        existing.bangumiId == candidate.bangumiId &&
+        (candidate.tmdbId != null || candidate.bangumiId != null);
+    final keepPoster =
+        existing.posterLocked ||
+        (sameArtworkIdentity && _nonEmpty(existing.posterPath) != null);
     final nextLogoPath = existing.logoLocked
         ? existing.logoPath
         : (candidate.logoPath ?? existing.logoPath);
@@ -234,16 +246,21 @@ class ScrapeWorkPersister {
       overview: existing.metadataLocked
           ? existing.overview
           : candidate.overview,
-      posterPath: existing.posterLocked
+      posterPath: keepPoster
           ? existing.posterPath
           : (candidate.posterPath ?? existing.posterPath),
-      posterFallback: existing.posterLocked
+      posterFallback: keepPoster
           ? existing.posterFallback
           : (candidate.posterFallback ?? existing.posterFallback),
-      backdropPath: existing.backdropLocked
+      backdropPath:
+          existing.backdropLocked ||
+              (sameArtworkIdentity && _nonEmpty(existing.backdropPath) != null)
           ? existing.backdropPath
           : (candidate.backdropPath ?? existing.backdropPath),
-      portraitBackdropPath: existing.portraitBackdropLocked
+      portraitBackdropPath:
+          existing.portraitBackdropLocked ||
+              (sameArtworkIdentity &&
+                  _nonEmpty(existing.portraitBackdropPath) != null)
           ? existing.portraitBackdropPath
           : (candidate.portraitBackdropPath ?? existing.portraitBackdropPath),
       logoPath: nextLogoPath,

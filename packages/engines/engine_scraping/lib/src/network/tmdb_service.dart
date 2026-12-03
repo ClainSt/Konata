@@ -1172,7 +1172,9 @@ class TmdbService {
       parsed.add(
         TmdbArtworkImage(
           filePath: path,
-          isoLanguage: item['iso_639_1']?.toString(),
+          isoLanguage: key == 'logos' || item.containsKey('iso_639_1')
+              ? item['iso_639_1']?.toString()
+              : 'und',
           isoCountry: item['iso_3166_1']?.toString(),
           width: (item['width'] as num?)?.toInt(),
           height: (item['height'] as num?)?.toInt(),

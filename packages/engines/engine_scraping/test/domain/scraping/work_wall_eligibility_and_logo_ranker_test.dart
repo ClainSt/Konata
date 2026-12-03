@@ -188,6 +188,7 @@ void main() {
               isoLanguage: null,
               width: 1920,
               height: 1080,
+              voteCount: 3,
             ),
           ],
         ),

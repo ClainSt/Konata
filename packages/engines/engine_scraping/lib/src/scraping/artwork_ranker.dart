@@ -18,7 +18,7 @@ enum BackdropQualityTier {
   /// 带语言文字标签的高清横图（`width >= 1280`）。
   textedHd(4),
 
-  /// 低于 720p 或非 16:9 异常比例横图。
+  /// 尺寸未知、低于 720p 或非标准比例横图。
   lowResOrMalformed(5);
 
   const BackdropQualityTier(this.rank);
@@ -130,16 +130,16 @@ abstract final class ArtworkRanker {
     final w = image.width;
     final h = image.height;
     final hasDims = w != null && w > 0;
-    if (hasDims && (w < hdBackdropMinWidth || !isStandard16x9Aspect(w, h))) {
+    if (!hasDims ||
+        h == null ||
+        h <= 0 ||
+        w < hdBackdropMinWidth ||
+        !isStandard16x9Aspect(w, h)) {
       return BackdropQualityTier.lowResOrMalformed;
     }
     final textless = isTextlessLanguage(image.isoLanguage);
     if (!textless) {
       return BackdropQualityTier.textedHd;
-    }
-    if (!hasDims) {
-      // 仅含路径无尺寸元数据时保守归为标准 1080p 兜底档。
-      return BackdropQualityTier.standard1080pTextless;
     }
     if (isUltraHdBackdrop(w, h)) {
       return BackdropQualityTier.ultraHdTextless;
@@ -160,7 +160,7 @@ abstract final class ArtworkRanker {
     if (tier == BackdropQualityTier.ultraHdTextless) return true;
     if (tier == BackdropQualityTier.standard1080pTextless) {
       final votes = image.voteCount;
-      return votes == null || votes >= minTrustedStandard1080pVotes;
+      return votes != null && votes >= minTrustedStandard1080pVotes;
     }
     return false;
   }
@@ -171,9 +171,9 @@ abstract final class ArtworkRanker {
     TmdbArtworkImage b, {
     String? primaryDefaultPath,
   }) {
-    final tierCmp = backdropQualityTier(a).rank.compareTo(
-      backdropQualityTier(b).rank,
-    );
+    final tierCmp = backdropQualityTier(
+      a,
+    ).rank.compareTo(backdropQualityTier(b).rank);
     if (tierCmp != 0) return tierCmp;
 
     final langCmp = backdropLanguageRank(
@@ -183,7 +183,7 @@ abstract final class ArtworkRanker {
 
     final aScore = bayesianVoteScore(a);
     final bScore = bayesianVoteScore(b);
-    if ((bScore - aScore).abs() > 1e-6) {
+    if (aScore != bScore) {
       return bScore.compareTo(aScore);
     }
 
@@ -199,7 +199,8 @@ abstract final class ArtworkRanker {
 
     final aArea = (a.width ?? 0) * (a.height ?? 0);
     final bArea = (b.width ?? 0) * (b.height ?? 0);
-    return bArea.compareTo(aArea);
+    final areaCmp = bArea.compareTo(aArea);
+    return areaCmp != 0 ? areaCmp : a.filePath.compareTo(b.filePath);
   }
 
   /// 对 TMDB 候选背景图列表去重并按最优顺序排序（最多保留 [limit] 张）。
@@ -208,22 +209,15 @@ abstract final class ArtworkRanker {
     String? primaryDefaultPath,
     int limit = 24,
   }) {
-    final deduped = <TmdbArtworkImage>[];
+    final ranked = raw.where((item) => item.filePath.trim().isNotEmpty).toList()
+      ..sort(
+        (a, b) =>
+            compareTmdbBackdrops(a, b, primaryDefaultPath: primaryDefaultPath),
+      );
     final seen = <String>{};
-    for (final item in raw) {
-      final key = item.filePath.trim();
-      if (key.isEmpty || !seen.add(key)) continue;
-      deduped.add(item);
-    }
-    deduped.sort(
-      (a, b) => compareTmdbBackdrops(
-        a,
-        b,
-        primaryDefaultPath: primaryDefaultPath,
-      ),
+    return List<TmdbArtworkImage>.unmodifiable(
+      ranked.where((item) => seen.add(item.filePath.trim())).take(limit),
     );
-    if (deduped.length <= limit) return List<TmdbArtworkImage>.unmodifiable(deduped);
-    return List<TmdbArtworkImage>.unmodifiable(deduped.take(limit));
   }
 
   /// 从已排序的 TMDB 候选背景图与接口默认路径中挑选最佳单源背景图。
@@ -244,7 +238,8 @@ abstract final class ArtworkRanker {
     final bestAnyHd = rankedBackdrops
         .where((b) => (b.width ?? 0) >= hdBackdropMinWidth)
         .firstOrNull;
-    return bestAnyHd?.filePath.trim();
+    return bestAnyHd?.filePath.trim() ??
+        rankedBackdrops.firstOrNull?.filePath.trim();
   }
 
   /// 按方案 A 判断当前 TMDB 背景图是否欠佳、需要尝试用 Fanart.tv 精选 `1920×1080` 无字横图升级。
@@ -252,7 +247,7 @@ abstract final class ArtworkRanker {
   /// 触发升级条件（满足任一）：
   /// 1. 缺图、低清（`< 1920px`）、非标准 16:9 或带文字语言标签；
   /// 2. 命中非标准零头高像素分辨率（如 `2008×1129`、`2024×1138`）；
-  /// 3. 仅有标准 `1920×1080` 且明确携带低投票共识（`voteCount <= 2`，大概率为未审核动画截帧）。
+  /// 3. 标准 `1920×1080` 缺少票数或不足三票。
   static bool isTmdbBackdropSuboptimal({
     required String? selectedBackdropPath,
     required List<TmdbArtworkImage> candidateBackdrops,
@@ -286,18 +281,18 @@ abstract final class ArtworkRanker {
   }
 
   /// 判定竖版封面海报语言优先级：
-  /// `简中 (0) < 繁中 (1) < 日文原版 (2) < 无字纯画 (3) < 英文 (4) < 其他 (5)`。
+  /// `无字纯画 (0) < 简中 (1) < 繁中 (2) < 日文原版 (3) < 英文 (4) < 其他 (5)`。
   static int posterLanguageRank(String? isoLanguage, String? isoCountry) {
     final lang = (isoLanguage ?? '').trim().toLowerCase();
     final country = (isoCountry ?? '').trim().toUpperCase();
+    if (isTextlessLanguage(lang)) return 0;
     if (lang == 'zh' || lang == 'cn') {
       if (country == 'TW' || country == 'HK' || country == 'MO') {
-        return 1;
+        return 2;
       }
-      return 0;
+      return 1;
     }
-    if (lang == 'ja') return 2;
-    if (isTextlessLanguage(lang)) return 3;
+    if (lang == 'ja') return 3;
     if (lang == 'en') return 4;
     return 5;
   }
@@ -310,8 +305,9 @@ abstract final class ArtworkRanker {
     final w = image.width;
     final h = image.height;
     final hasDims = w != null && w > 0;
-    if (hasDims && !isStandardPosterAspect(w, h)) return 2;
-    if (hasDims && w < minCrispPosterWidth) return 1;
+    if (!hasDims || h == null || h <= 0) return 1;
+    if (!isStandardPosterAspect(w, h)) return 2;
+    if (w < minCrispPosterWidth) return 1;
     return 0;
   }
 
@@ -324,7 +320,7 @@ abstract final class ArtworkRanker {
   ///
   /// 规则：
   /// 1. 清晰度与竖版比例门槛：清晰标准竖版（`>= 680px`）严格压过模糊小图与异常横方比例图；
-  /// 2. 语言序：`简中 > 繁中 > 日文原版 > 无字纯画 > 英文 > 其他`；
+  /// 2. 语言序：`无字纯画 > 简中 > 繁中 > 日文原版 > 英文 > 其他`；
   /// 3. 同语言内优先全高清（`>= 1000px`）与明确 `zh-CN/SG` 地区标；
   /// 4. 贝叶斯平滑投票分 + 投票人数 + TMDB 默认主封面平票保护 + 像素宽度。
   static int compareTmdbPosters(
@@ -332,7 +328,9 @@ abstract final class ArtworkRanker {
     TmdbArtworkImage b, {
     String? primaryDefaultPath,
   }) {
-    final gateCmp = _posterResolutionGate(a).compareTo(_posterResolutionGate(b));
+    final gateCmp = _posterResolutionGate(
+      a,
+    ).compareTo(_posterResolutionGate(b));
     if (gateCmp != 0) return gateCmp;
 
     final aLang = posterLanguageRank(a.isoLanguage, a.isoCountry);
@@ -340,15 +338,11 @@ abstract final class ArtworkRanker {
     if (aLang != bLang) return aLang.compareTo(bLang);
 
     // 同语言档内优先清晰全高清封面（如 1000×1500 / 2000×3000 优于 680×1000）。
-    final aFull = (a.width == null || a.width == 0 || a.width! >= fullHdPosterWidth)
-        ? 0
-        : 1;
-    final bFull = (b.width == null || b.width == 0 || b.width! >= fullHdPosterWidth)
-        ? 0
-        : 1;
+    final aFull = (a.width ?? 0) >= fullHdPosterWidth ? 0 : 1;
+    final bFull = (b.width ?? 0) >= fullHdPosterWidth ? 0 : 1;
     if (aFull != bFull) return aFull.compareTo(bFull);
 
-    if (aLang == 0) {
+    if (aLang == 1) {
       final aCn = _isExplicitSimplifiedRegion(a.isoCountry) ? 0 : 1;
       final bCn = _isExplicitSimplifiedRegion(b.isoCountry) ? 0 : 1;
       if (aCn != bCn) return aCn.compareTo(bCn);
@@ -356,7 +350,7 @@ abstract final class ArtworkRanker {
 
     final aScore = bayesianVoteScore(a);
     final bScore = bayesianVoteScore(b);
-    if ((bScore - aScore).abs() > 1e-6) {
+    if (aScore != bScore) {
       return bScore.compareTo(aScore);
     }
 
@@ -370,7 +364,8 @@ abstract final class ArtworkRanker {
       if (aPrimary != bPrimary) return aPrimary.compareTo(bPrimary);
     }
 
-    return (b.width ?? 0).compareTo(a.width ?? 0);
+    final widthCmp = (b.width ?? 0).compareTo(a.width ?? 0);
+    return widthCmp != 0 ? widthCmp : a.filePath.compareTo(b.filePath);
   }
 
   /// 对 TMDB 候选封面海报去重并按最优顺序排序（最多保留 [limit] 张）。
@@ -379,22 +374,15 @@ abstract final class ArtworkRanker {
     String? primaryDefaultPath,
     int limit = 24,
   }) {
-    final deduped = <TmdbArtworkImage>[];
+    final ranked = raw.where((item) => item.filePath.trim().isNotEmpty).toList()
+      ..sort(
+        (a, b) =>
+            compareTmdbPosters(a, b, primaryDefaultPath: primaryDefaultPath),
+      );
     final seen = <String>{};
-    for (final item in raw) {
-      final key = item.filePath.trim();
-      if (key.isEmpty || !seen.add(key)) continue;
-      deduped.add(item);
-    }
-    deduped.sort(
-      (a, b) => compareTmdbPosters(
-        a,
-        b,
-        primaryDefaultPath: primaryDefaultPath,
-      ),
+    return List<TmdbArtworkImage>.unmodifiable(
+      ranked.where((item) => seen.add(item.filePath.trim())).take(limit),
     );
-    if (deduped.length <= limit) return List<TmdbArtworkImage>.unmodifiable(deduped);
-    return List<TmdbArtworkImage>.unmodifiable(deduped.take(limit));
   }
 
   /// 从已排序的 TMDB 候选封面与接口默认路径中挑选最佳单源竖版封面。
@@ -416,10 +404,9 @@ abstract final class ArtworkRanker {
     Iterable<TmdbArtworkImage> candidatePosters,
   ) {
     final textless = <TmdbArtworkImage>[];
-    final seen = <String>{};
     for (final item in candidatePosters) {
       final path = item.filePath.trim();
-      if (path.isEmpty || !seen.add(path)) continue;
+      if (path.isEmpty) continue;
       if (!isTextlessLanguage(item.isoLanguage)) continue;
       textless.add(item);
     }
@@ -447,7 +434,7 @@ abstract final class ArtworkRanker {
       }
     }
     for (final item in bundle.posters) {
-      if (isTextlessLanguage(item.lang)) {
+      if (matchedSeason == null && isTextlessLanguage(item.lang)) {
         return item.url;
       }
     }
@@ -586,7 +573,7 @@ abstract final class ArtworkRanker {
         return item.url;
       }
     }
-    if (allowAnyLanguage) {
+    if (allowAnyLanguage && matchedSeason == null) {
       return bundle.posters.first.url;
     }
     return null;

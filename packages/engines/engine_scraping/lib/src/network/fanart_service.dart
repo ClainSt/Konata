@@ -5,6 +5,7 @@ import 'dart:developer' as developer;
 import 'package:konata_contracts/konata_contracts.dart';
 
 import '../models/fanart_models.dart';
+import '../scraping/artwork_ranker.dart';
 import 'tmdb_service.dart';
 
 /// Fanart.tv 整包艺术图（徽标 + 封面 + 无字背景）内存有界 LRU 与并发去重缓存（由 Riverpod 托管）。
@@ -23,7 +24,10 @@ class FanartArtworkCache {
   /// 单条整包结果内存有效期。
   final Duration ttl;
 
-  final LinkedHashMap<String, ({FanartArtworkResult result, DateTime expiresAt})>
+  final LinkedHashMap<
+    String,
+    ({FanartArtworkResult result, DateTime expiresAt})
+  >
   _entries = LinkedHashMap();
   final Map<String, Future<FanartArtworkResult>> _inFlight = {};
 
@@ -150,7 +154,10 @@ class FanartCircuitBreaker {
   bool isOpen([DateTime? now]) => snapshot(now).isDegraded;
 
   /// 记录单 IP 频率限流（遵守服务端建议退避时长，最短 60 秒）。
-  void recordRateLimited({Duration retryAfter = const Duration(seconds: 60), DateTime? now}) {
+  void recordRateLimited({
+    Duration retryAfter = const Duration(seconds: 60),
+    DateTime? now,
+  }) {
     final current = now ?? DateTime.now();
     final safeWait = retryAfter < const Duration(seconds: 60)
         ? const Duration(seconds: 60)
@@ -311,7 +318,9 @@ class FanartService {
       }
     }
 
-    if (isUsingRelay && !bypassCircuitBreaker && _circuitBreaker.isOpen(_now())) {
+    if (isUsingRelay &&
+        !bypassCircuitBreaker &&
+        _circuitBreaker.isOpen(_now())) {
       return const FanartArtworkResult(authRejected: true);
     }
 
@@ -444,9 +453,9 @@ class FanartService {
     }
 
     parsed.sort((a, b) {
-      final langCmp = fanartLanguageRank(a.lang).compareTo(
-        fanartLanguageRank(b.lang),
-      );
+      final langCmp = fanartLanguageRank(
+        a.lang,
+      ).compareTo(fanartLanguageRank(b.lang));
       if (langCmp != 0) return langCmp;
       final qualityCmp = b.kind.qualityRank.compareTo(a.kind.qualityRank);
       if (qualityCmp != 0) return qualityCmp;
@@ -477,7 +486,9 @@ class FanartService {
         final normalizedUrl = FanartUrlHelper.normalizeOriginalUrl(rawUrl);
         if (!seenUrls.add(normalizedUrl)) continue;
         final id = item['id']?.toString().trim() ?? normalizedUrl;
-        final lang = _normalizeFanartLang(item['lang']?.toString());
+        final lang = item.containsKey('lang')
+            ? _normalizeFanartLang(item['lang']?.toString())
+            : 'und';
         final likes = _parseInt(item['likes']);
         final int? season = hasSeason
             ? _parseOptionalSeason(item['season'])
@@ -502,11 +513,13 @@ class FanartService {
         final sCmp = (a.season ?? 999).compareTo(b.season ?? 999);
         if (sCmp != 0) return sCmp;
       }
-      final langCmp = fanartLanguageRank(a.lang).compareTo(
-        fanartLanguageRank(b.lang),
-      );
+      final langCmp = ArtworkRanker.posterLanguageRank(
+        a.lang,
+        null,
+      ).compareTo(ArtworkRanker.posterLanguageRank(b.lang, null));
       if (langCmp != 0) return langCmp;
-      return b.likes.compareTo(a.likes);
+      final likesCmp = b.likes.compareTo(a.likes);
+      return likesCmp != 0 ? likesCmp : a.url.compareTo(b.url);
     });
     return List<FanartPosterCandidate>.unmodifiable(parsed.take(36));
   }
@@ -536,7 +549,10 @@ class FanartService {
         FanartBackgroundCandidate(id: id, url: normalizedUrl, likes: likes),
       );
     }
-    parsed.sort((a, b) => b.likes.compareTo(a.likes));
+    parsed.sort((a, b) {
+      final likesCmp = b.likes.compareTo(a.likes);
+      return likesCmp != 0 ? likesCmp : a.url.compareTo(b.url);
+    });
     return List<FanartBackgroundCandidate>.unmodifiable(parsed.take(24));
   }
 
@@ -614,7 +630,8 @@ class FanartService {
       }
       return null;
     } catch (error) {
-      if (isUsingRelay && NetworkErrorSanitizer.isTransientNetworkError(error)) {
+      if (isUsingRelay &&
+          NetworkErrorSanitizer.isTransientNetworkError(error)) {
         _circuitBreaker.recordRelayUnavailable(_now());
         return null;
       }

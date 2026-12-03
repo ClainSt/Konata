@@ -262,7 +262,7 @@ class FanartArtworkResult {
         return p.url;
       }
     }
-    return posters.first.url;
+    return matchedSeason == null ? posters.first.url : null;
   }
 }
 

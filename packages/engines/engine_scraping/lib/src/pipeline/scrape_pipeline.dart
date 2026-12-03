@@ -1485,6 +1485,7 @@ class ScrapePipeline {
       final work = ScrapeWorkPersister.mergeWorkWithLocks(
         existing: existing,
         candidate: builtBgmWork,
+        preserveScanArtwork: true,
       );
       final bgmEpisodes =
           (bgmStatus == ScrapeStatus.matched || tmdbNetworkError != null)
@@ -1542,6 +1543,7 @@ class ScrapePipeline {
       final work = ScrapeWorkPersister.mergeWorkWithLocks(
         existing: existing,
         candidate: builtFallback,
+        preserveScanArtwork: true,
       );
       await scanContext.persistMutex.synchronized(() async {
         await _repository.upsertWork(work);
@@ -1699,6 +1701,7 @@ class ScrapePipeline {
     final work = ScrapeWorkPersister.mergeWorkWithLocks(
       existing: existing,
       candidate: candidateWork,
+      preserveScanArtwork: true,
     );
 
     final effectiveBgmId = bangumiCandidate?.subject.id ?? existing?.bangumiId;

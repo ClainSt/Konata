@@ -150,7 +150,7 @@ class TmdbArtworkImage {
   /// 创建候选图条目。
   const TmdbArtworkImage({
     required this.filePath,
-    this.isoLanguage,
+    this.isoLanguage = 'und',
     this.isoCountry,
     this.width,
     this.height,
@@ -161,7 +161,7 @@ class TmdbArtworkImage {
   /// TMDB 相对图片路径。
   final String filePath;
 
-  /// 语言代码（如 `zh`、`ja`、`en`）。
+  /// 来源明确无语言时为 null，缺少字段时为 und。
   final String? isoLanguage;
 
   /// 国家或地区细分代码（如 `CN`、`TW`、`HK`，用于区分简繁体中文徽标）。

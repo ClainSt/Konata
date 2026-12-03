@@ -1267,7 +1267,11 @@ final class WindowsAppTestBudget {
   bool expireIfDue(Duration now) => _expired = _expired || now >= deadline;
 
   bool get acceptsSuccess =>
-      !_expired && _confirmed != null && _terminalSuccess && !_failedTest;
+      !_expired &&
+      _pending.isEmpty &&
+      _confirmed != null &&
+      _terminalSuccess &&
+      !_failedTest;
 
   void addStdout(List<int> bytes, Duration received) {
     if (bytes.isEmpty) return;
@@ -1300,10 +1304,11 @@ final class WindowsAppTestBudget {
     }
     if (value is! Map<String, Object?> || value['time'] is! int) return;
     if (!_hasProtocol) {
+      // 新小版只为完成事件增加重试标记，不改变结束判据。
       _hasProtocol = switch (value) {
         {
           'type': 'start',
-          'protocolVersion': '0.1.1',
+          'protocolVersion': '0.1.1' || '0.1.2',
           'pid': final int processId,
         }
             when processId > 0 =>

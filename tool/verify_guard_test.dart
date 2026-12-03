@@ -1401,9 +1401,9 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
         budget.addStdout(line(event), Duration(seconds: s));
       }
 
-      WindowsAppTestBudget seeded() {
+      WindowsAppTestBudget seeded({String version = '0.1.1'}) {
         final budget = WindowsAppTestBudget();
-        inject(budget, start, 1);
+        inject(budget, {...start, 'protocolVersion': version}, 1);
         inject(budget, suite, 2);
         inject(budget, groupEvent, 3);
         return budget;
@@ -1512,6 +1512,52 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
         inject(failed, finish(3, result: 'failure'), 26);
         inject(failed, {'type': 'done', 'success': true}, 27);
         expect(failed.acceptsSuccess, isFalse);
+      });
+
+      group('协议完成语义', () {
+        test('接收新增重试标记的已知版本，仍按最终结果、跳过和隐藏处理', () {
+          final b = seeded(version: '0.1.2');
+          inject(b, begin(3), 90);
+          inject(b, {...finish(3, skipped: true), 'retried': false}, 91);
+          inject(b, begin(4), 92);
+          inject(b, {...finish(4, hidden: true), 'retried': false}, 93);
+          expect(b.firstBusinessTest, isNull);
+          inject(b, begin(5), 100);
+          inject(b, {...finish(5), 'retried': true}, 105);
+          inject(b, {'type': 'done', 'success': true}, 110);
+          expect(b.firstBusinessTest, const Duration(seconds: 100));
+          expect(b.acceptsSuccess, isTrue);
+
+          final failed = seeded(version: '0.1.2');
+          inject(failed, begin(3), 25);
+          inject(failed, {
+            ...finish(3, result: 'failure'),
+            'retried': true,
+          }, 26);
+          inject(failed, {'type': 'done', 'success': false}, 27);
+          expect(failed.acceptsSuccess, isFalse);
+        });
+
+        test('未明确支持的协议即使声称完成也不通过', () {
+          for (final unknown in ['0.1', '0.1.3', '1.0.0', '任意版本']) {
+            final b = seeded(version: unknown);
+            inject(b, begin(3), 25);
+            inject(b, finish(3), 26);
+            inject(b, {'type': 'done', 'success': true}, 27);
+            expect(b.firstBusinessTest, isNull);
+            expect(b.acceptsSuccess, isFalse);
+          }
+        });
+
+        test('已有真实成功但另一条早期用例未结束，提前成功终态必须拒绝', () {
+          final b = seeded();
+          inject(b, begin(3), 25);
+          inject(b, begin(4), 26);
+          inject(b, finish(3), 27);
+          inject(b, {'type': 'done', 'success': true}, 28);
+          expect(b.firstBusinessTest, const Duration(seconds: 25));
+          expect(b.acceptsSuccess, isFalse);
+        });
       });
 
       String fixtureProgram(String body) =>

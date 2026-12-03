@@ -9,6 +9,9 @@ import 'audio_aurora_backdrop.dart';
 import 'audio_lyrics_slot.dart';
 import 'immersive_audio_queue_and_safety.dart';
 
+// 单栏与双栏均从可容纳倒影的净边长等比留白，不缩小外部舞台和交互热区。
+const double _stageCoverScale = .85;
+
 /// 音频舞台右侧面板展示标签页枚举。
 enum AudioStageRightTab {
   /// 沉浸滚动歌词面板。
@@ -150,10 +153,11 @@ class DesktopAudioDualStage extends StatelessWidget {
         final hPad = (constraints.maxWidth * 0.038).clamp(24.0, 52.0);
         final coverWidth = (constraints.maxWidth - hPad * 2 - hGap) * .46;
         final coverHeight = math.max(0.0, constraints.maxHeight - 20) / 1.24;
-        final coverSize = math.max(
+        final fittedCoverSize = math.max(
           0.0,
           math.min(460.0, math.min(coverWidth, coverHeight)),
         );
+        final coverSize = fittedCoverSize * _stageCoverScale;
         final reflectionH = coverSize * .24;
         return Padding(
           padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 10),
@@ -261,7 +265,7 @@ class PortraitPhoneAudioStage extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final pad = isTabletPortrait ? 48.0 : 24.0;
-        final coverSize = math.max(
+        final fittedCoverSize = math.max(
           0.0,
           math.min(
             isTabletPortrait ? 460.0 : 380.0,
@@ -271,6 +275,7 @@ class PortraitPhoneAudioStage extends StatelessWidget {
             ),
           ),
         );
+        final coverSize = fittedCoverSize * _stageCoverScale;
         final reflectionH = coverSize * .2;
         return AnimatedSwitcher(
           duration: const Duration(milliseconds: 260),

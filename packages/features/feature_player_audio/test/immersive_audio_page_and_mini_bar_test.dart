@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:engine_playback/engine_playback.dart';
@@ -23,6 +24,48 @@ Widget _wrapWithApp(Widget child, {ThemeData? theme}) {
     theme: theme ?? KonataTheme.darkTheme(),
     home: Scaffold(body: child),
   );
+}
+
+/// 以同一可用舞台在验收基线的净边长作参照；只量实际正面与倒影，不含阴影外扩。
+void _expectScaledCover(WidgetTester tester, {required bool dual}) {
+  final stage = tester.getSize(
+    find.byType(dual ? DesktopAudioDualStage : PortraitPhoneAudioStage),
+  );
+  final artwork = find
+      .descendant(
+        of: find.byType(ImmersiveCoverWithReflection),
+        matching: find.byType(AudioCoverArtworkView),
+      )
+      .first;
+  final face = tester.getRect(artwork);
+  final reflection = tester.getRect(
+    find.byKey(const ValueKey('immersive_cover_reflection')),
+  );
+  final double baseline;
+  if (dual) {
+    final gap = (stage.width * .032).clamp(22.0, 48.0);
+    final inset = (stage.width * .038).clamp(24.0, 52.0);
+    baseline = math.min(
+      460,
+      math.min(
+        (stage.width - 2 * inset - gap) * .46,
+        (stage.height - 20) / 1.24,
+      ),
+    );
+  } else {
+    final wide = stage.width >= 600;
+    baseline = math.min(
+      wide ? 460 : 380,
+      math.min(stage.width - (wide ? 96 : 48), (stage.height - 16) / 1.2),
+    );
+  }
+  final expected = baseline * .85;
+  expect(face.width, closeTo(expected, .01));
+  expect(face.height, closeTo(expected, .01));
+  expect(reflection.width, closeTo(expected, .01));
+  expect(reflection.height, closeTo(expected * (dual ? .24 : .2), .01));
+  expect(reflection.left, closeTo(face.left, .01));
+  expect(reflection.top, closeTo(face.bottom, .01));
 }
 
 Future<void> _captureAudioStage(WidgetTester tester, String name) async {
@@ -1535,6 +1578,7 @@ FILE "album.flac" WAVE
       );
       await tester.pump(const Duration(milliseconds: 300));
       await _captureAudioStage(tester, scenario.label);
+      _expectScaledCover(tester, dual: true);
       final capsule = find.byKey(const ValueKey('salt_smoke_playback_capsule'));
       final play = find.byKey(
         const ValueKey('audio_desktop_play_pause_button'),
@@ -1721,6 +1765,7 @@ FILE "album.flac" WAVE
         const ValueKey('audio_portrait_play_pause_button'),
       );
       final queue = find.byKey(const ValueKey('audio_portrait_queue_button'));
+      _expectScaledCover(tester, dual: false);
       final titleRect = tester.getRect(title);
       final formatRect = tester.getRect(format);
       final trackRect = tester.getRect(track);

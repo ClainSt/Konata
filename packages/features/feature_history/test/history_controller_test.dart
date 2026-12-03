@@ -438,6 +438,35 @@ void main() {
     await resume('cd::legacy-cue::track_3', physicalId);
   });
 
+  test('并发软删除后标记已完成应保留墓碑', () {
+    final controller = HistoryController(
+      databases: db,
+      navigator: navigator,
+      diagnosticLog: _StubLog(),
+    );
+    addTearDown(controller.dispose);
+    db.userState.playbackRecords.softDelete(
+      'rec_old',
+      deletedAtMs: 1770000000010,
+    );
+    expect(
+      db.userState.playbackRecords
+          .listAllWithTombstones()
+          .singleWhere((r) => r.id == 'rec_old')
+          .isDeleted,
+      isTrue,
+    );
+    controller.markRecordCompleted('rec_old');
+    expect(
+      db.userState.playbackRecords
+          .listAllWithTombstones()
+          .singleWhere((r) => r.id == 'rec_old')
+          .isDeleted,
+      isTrue,
+      reason: '另一写入方提交的墓碑须保留',
+    );
+  });
+
   test('单条软删除与清空全部均落盘跨设备同步墓碑', () {
     final controller = HistoryController(
       databases: db,

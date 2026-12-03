@@ -53,9 +53,20 @@ final class SyncLibrarySourceItem {
       if (!checked.isValid) throw const FormatException('云盘同步地址无效或含凭据');
       return checked.normalizedLocation;
     }
-    return kind == MediaSourceKind.local
-        ? location
-        : SyncSanitizer.stripUrlPassword(location);
+    if (kind == MediaSourceKind.local) return location;
+    final uri = Uri.tryParse(location.trim());
+    if (uri == null || !uri.hasAuthority) {
+      final checked = SourceLocationValidator.validate(kind, location);
+      if (!checked.isValid) throw const FormatException('远程媒体源地址无效');
+      return checked.normalizedLocation;
+    }
+    // 旧库可能在源地址中携带临时签名；跨设备只传递协议、主机与目录。
+    return uri
+        .replace(userInfo: '')
+        .removeFragment()
+        .toString()
+        .split('?')
+        .first;
   }
 
   final String id;

@@ -446,7 +446,7 @@ final class LegacyBackupMigration {
             );
             if (!checked.isValid) failLegacyBackup('媒体源地址无效');
             if (source.kind != MediaSourceKind.local) {
-              final uri = Uri.tryParse(source.location);
+              final uri = Uri.tryParse((item['location'] ?? '').toString().trim());
               if (uri == null ||
                   uri.userInfo.isNotEmpty ||
                   uri.hasQuery ||

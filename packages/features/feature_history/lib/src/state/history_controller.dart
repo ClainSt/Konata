@@ -31,7 +31,8 @@ final class HistoryController extends ChangeNotifier {
     DateTime Function()? clock,
     int recentLimit = 500,
     HistoryMediaFilter initialFilter = HistoryMediaFilter.all,
-  }) : _clock = clock ?? DateTime.now,
+  }) : _recentLimit = recentLimit,
+       _clock = clock ?? DateTime.now,
        _filter = initialFilter {
     _recentSub = _databases.userState.playbackRecords
         .watchRecent(limit: recentLimit)
@@ -47,6 +48,7 @@ final class HistoryController extends ChangeNotifier {
   final AppNavigator _navigator;
   final DiagnosticLogPort _diagnosticLog;
   final String _sourceDeviceId;
+  int _recentLimit;
   final DateTime Function() _clock;
 
   StreamSubscription<List<PlaybackRecordEntity>>? _recentSub;
@@ -283,44 +285,47 @@ final class HistoryController extends ChangeNotifier {
 
   void _markRecordIdsCompleted(Set<String> targetIds) {
     final nowMs = _clock().toUtc().millisecondsSinceEpoch;
-    final nextRecords = <PlaybackRecordEntity>[];
-    var changed = false;
-    for (final rec in _latestRecords) {
-      if (!targetIds.contains(rec.id)) {
-        nextRecords.add(rec);
-        continue;
+    final records = _databases.userState.playbackRecords;
+    // 在同一写事务内重读可见记录，尊重其他入口已提交的删除和元数据更新。
+    var changedCount = 0;
+    _latestRecords = _databases.userState.engine.runTransaction((tx) {
+      final nextRecords = <PlaybackRecordEntity>[];
+      for (final rec in records.listRecent(limit: _recentLimit)) {
+        if (!targetIds.contains(rec.id)) {
+          nextRecords.add(rec);
+          continue;
+        }
+        final updated = PlaybackRecordEntity(
+          id: rec.id,
+          canonicalKey: rec.canonicalKey,
+          workId: rec.workId,
+          episodeId: rec.episodeId,
+          variantId: rec.variantId,
+          seasonNumber: rec.seasonNumber,
+          episodeNumber: rec.episodeNumber,
+          episodeTitle: rec.episodeTitle,
+          sourceKind: rec.sourceKind,
+          playedAtMs: rec.playedAtMs,
+          positionSeconds: rec.durationSeconds > 0
+              ? rec.durationSeconds
+              : rec.positionSeconds,
+          durationSeconds: rec.durationSeconds,
+          isCompleted: true,
+          updatedAtMs: nowMs,
+          sourceDeviceId: _sourceDeviceId,
+          deletedAtMs: rec.deletedAtMs,
+        );
+        records.upsertInTx(tx, updated);
+        changedCount++;
+        nextRecords.add(updated);
       }
-      final updated = PlaybackRecordEntity(
-        id: rec.id,
-        canonicalKey: rec.canonicalKey,
-        workId: rec.workId,
-        episodeId: rec.episodeId,
-        variantId: rec.variantId,
-        seasonNumber: rec.seasonNumber,
-        episodeNumber: rec.episodeNumber,
-        episodeTitle: rec.episodeTitle,
-        sourceKind: rec.sourceKind,
-        playedAtMs: rec.playedAtMs,
-        positionSeconds: rec.durationSeconds > 0
-            ? rec.durationSeconds
-            : rec.positionSeconds,
-        durationSeconds: rec.durationSeconds,
-        isCompleted: true,
-        updatedAtMs: nowMs,
-        sourceDeviceId: _sourceDeviceId,
-        deletedAtMs: rec.deletedAtMs,
-      );
-      _databases.userState.playbackRecords.upsert(updated);
-      nextRecords.add(updated);
-      changed = true;
-    }
-    if (!changed) return;
-    _latestRecords = nextRecords;
+      return nextRecords;
+    });
     _rebuildGroups(refreshMetadata: false);
     _diagnosticLog.logEvent(
       subsystem: DiagnosticSubsystem.ui,
       code: 'HISTORY_MARK_COMPLETED',
-      message: '已标记 ${targetIds.length} 条播放记录为已完播',
+      message: '已标记 $changedCount 条播放记录为已完播',
       source: 'HistoryController',
     );
   }
@@ -405,6 +410,7 @@ final class HistoryController extends ChangeNotifier {
 
   /// 主动从数据库重新拉取最新播放记录与作品元数据。
   void refresh({int limit = 500}) {
+    _recentLimit = limit;
     _latestRecords = _loadInitialRecent(limit);
     _rebuildGroups();
   }

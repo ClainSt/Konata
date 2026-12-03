@@ -49,6 +49,12 @@ class SourceLocationValidator {
             errorMessage: 'WebDAV 地址必须以 http:// 或 https:// 开头并包含主机名',
           );
         }
+        if (uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment) {
+          return const ValidatedSourceLocation(
+            normalizedLocation: '',
+            errorMessage: '媒体源地址不能包含登录信息、查询参数或片段，请通过独立凭据栏配置',
+          );
+        }
         return ValidatedSourceLocation(normalizedLocation: uri.toString());
 
       case MediaSourceKind.smb:
@@ -108,6 +114,12 @@ class SourceLocationValidator {
       );
     }
 
+    if (uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment) {
+      return const ValidatedSourceLocation(
+        normalizedLocation: '',
+        errorMessage: '媒体源地址不能包含登录信息、查询参数或片段，请通过独立凭据栏配置',
+      );
+    }
     if (uri.hasPort && uri.port != 445) {
       return ValidatedSourceLocation(
         normalizedLocation: raw,

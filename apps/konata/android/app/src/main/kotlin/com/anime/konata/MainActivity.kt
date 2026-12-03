@@ -789,7 +789,12 @@ class MainActivity : FlutterActivity() {
         }
         val chosen = bitPerfectList.firstOrNull {
             it.format.sampleRate == preferredSampleRateHz
-        } ?: bitPerfectList.first()
+        } ?: return mapOf(
+            "supported" to true,
+            "engaged" to false,
+            "operationSucceeded" to false,
+            "detail" to "设备没有与请求采样率匹配的逐位混音格式"
+        )
         val ok = try {
             audioManager.setPreferredMixerAttributes(mediaAttrs, usbDevice, chosen)
         } catch (_: Exception) {

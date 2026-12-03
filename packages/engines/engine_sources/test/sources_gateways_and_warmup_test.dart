@@ -98,6 +98,20 @@ void main() {
   });
 
   group('SourceLocationValidator 地址校验与规范化', () {
+    test('远程源拒绝地址内凭据与临时签名', () {
+      for (final kind in [MediaSourceKind.webdav, MediaSourceKind.smb]) {
+        final scheme = kind == MediaSourceKind.webdav ? 'https' : 'smb';
+        for (final address in [
+          '$scheme://alice:fixture@host/share',
+          '$scheme://host/share?signature=fixture',
+          '$scheme://host/share#fixture',
+        ]) {
+          final result = SourceLocationValidator.validate(kind, address);
+          expect(result.isValid, isFalse);
+          expect(result.normalizedLocation, isEmpty);
+        }
+      }
+    });
     test('支持本地路径、WebDAV HTTP(S) 与 SMB 445 端口及防穿越校验', () {
       expect(
         SourceLocationValidator.validate(MediaSourceKind.local, '').isValid,

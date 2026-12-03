@@ -615,18 +615,7 @@ class AudiophileSafetyCoordinator {
         final fingerprint = activeDevice.isNotEmpty && activeDevice != 'auto'
             ? 'win:$activeDevice'
             : 'win:wasapi-exclusive';
-        setBackendMeterVerified(true, deviceFingerprint: fingerprint);
-        PlaybackLogHelper.record(
-          _logStore,
-          'AUDIO-SAFETY',
-          '已完成 Windows WASAPI 独占链路核验：$fingerprint',
-        );
-        return HardwareRouteVerificationResult(
-          verified: true,
-          deviceFingerprint: fingerprint,
-          detail:
-              '已核验 Windows WASAPI 独占直通链路（$fingerprint），可确认解锁本次会话满幅零 DSP 输出。',
-        );
+        return _meterResultForRoute(fingerprint);
       }
 
       setBackendMeterVerified(false);
@@ -698,23 +687,27 @@ class AudiophileSafetyCoordinator {
           ? res.deviceName.trim()
           : 'usb-dac';
       final fingerprint = 'android-usb:$devName';
-      setBackendMeterVerified(true, deviceFingerprint: fingerprint);
-      PlaybackLogHelper.record(
-        _logStore,
-        'AUDIO-SAFETY',
-        '已完成 Android 14+ USB DAC 逐位直通核验：$fingerprint',
-      );
-      return HardwareRouteVerificationResult(
-        verified: true,
-        deviceFingerprint: fingerprint,
-        detail: '已核验 Android 逐位直通 USB DAC（$devName），可确认解锁本次会话满幅直出。',
-      );
+      return _meterResultForRoute(fingerprint);
     }
 
     return HardwareRouteVerificationResult(
       verified: false,
       deviceFingerprint: _deviceSafetyState.deviceFingerprint,
       detail: AudiophileSafetyPolicy.unverifiedFullScaleLockReason,
+    );
+  }
+
+  HardwareRouteVerificationResult _meterResultForRoute(String fingerprint) {
+    final verified =
+        _deviceSafetyState.isBackendMeterVerified &&
+        _deviceSafetyState.deviceFingerprint == fingerprint;
+    setBackendMeterVerified(verified, deviceFingerprint: fingerprint);
+    return HardwareRouteVerificationResult(
+      verified: verified,
+      deviceFingerprint: fingerprint,
+      detail: verified
+          ? '当前输出路由已有独立电平核验，可再次确认满幅输出。'
+          : '已确认系统路由；缺少当前设备的物理电平核验，保留 -12 dBFS 安全上限。',
     );
   }
 

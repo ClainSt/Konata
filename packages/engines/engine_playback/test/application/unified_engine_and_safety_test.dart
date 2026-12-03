@@ -173,6 +173,15 @@ void main() {
       client.setPropertyString('current-ao', 'wasapi');
       expect(
         (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
+        isFalse,
+      );
+      expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isFalse);
+      coordinator.setBackendMeterVerified(
+        true,
+        deviceFingerprint: 'win:wasapi-exclusive',
+      );
+      expect(
+        (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
         isTrue,
       );
       expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isTrue);
@@ -209,6 +218,15 @@ void main() {
       coordinator.applyToClient(client, prefs: active);
       client.setPropertyFlag('audio-exclusive', true);
       client.setPropertyString('current-ao', 'wasapi');
+      expect(
+        (await coordinator.verifyActiveHardwareRoute(active)).verified,
+        isFalse,
+      );
+      expect(await coordinator.confirmSessionFullScaleUnlock(active), isFalse);
+      coordinator.setBackendMeterVerified(
+        true,
+        deviceFingerprint: 'win:wasapi-exclusive',
+      );
       expect(
         (await coordinator.verifyActiveHardwareRoute(active)).verified,
         isTrue,
@@ -291,6 +309,15 @@ void main() {
       coordinator.applyToClient(client, prefs: prefs);
       expect(
         (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
+        isFalse,
+      );
+      expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isFalse);
+      coordinator.setBackendMeterVerified(
+        true,
+        deviceFingerprint: 'android-usb:Mock USB DAC',
+      );
+      expect(
+        (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
         isTrue,
       );
       expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isTrue);
@@ -330,6 +357,15 @@ void main() {
         onTransientMuteAndPause: (_) {},
       );
       coordinator.applyToClient(client, prefs: prefs);
+      expect(
+        (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
+        isFalse,
+      );
+      expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isFalse);
+      coordinator.setBackendMeterVerified(
+        true,
+        deviceFingerprint: 'android-usb:Mock USB DAC',
+      );
       expect(
         (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
         isTrue,
@@ -406,6 +442,14 @@ void main() {
       expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isFalse);
 
       // 完成 Android USB DAC 实证并二次确认解锁
+      expect(
+        (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
+        isFalse,
+      );
+      coordinator.setBackendMeterVerified(
+        true,
+        deviceFingerprint: 'android-usb:Mock USB DAC',
+      );
       final verifyRes = await coordinator.verifyActiveHardwareRoute(prefs);
       expect(verifyRes.verified, isTrue);
       expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isTrue);

@@ -1741,7 +1741,8 @@ void main() {
           id: srcId,
           kind: MediaSourceKind.webdav,
           label: '主力 NAS',
-          location: 'https://user:secret-inline-pass@nas.example.com/anime',
+          location:
+              'https://user:secret-inline-pass@nas.example.com/anime?sig=fixture-signature#fixture-fragment',
           username: 'alice',
           updatedAtMs: 1000,
           sourceDeviceId: 'dev-a',
@@ -1828,6 +1829,8 @@ void main() {
       expect(jsonStr, isNot(contains('custom_poster_secret.jpg')));
       expect(jsonStr, isNot(contains('local_backdrop.png')));
       expect(jsonStr, isNot(contains('secret-inline-pass')));
+      expect(jsonStr, isNot(contains('fixture-signature')));
+      expect(jsonStr, isNot(contains('fixture-fragment')));
       expect(jsonStr, contains('bakemonogatari_logo.png'));
 
       final worksList = exported.data['works']! as List<Object?>;

@@ -62,7 +62,6 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
   final ScrollController _wideHeroScrollCtrl = ScrollController();
   bool _rematching = false;
   late bool _drawerExpanded;
-  bool _lockedPortraitOrientation = false;
   String? _sampledDissolveKey;
   Color? _sampledDissolveColor;
 
@@ -70,17 +69,6 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
   void initState() {
     super.initState();
     _drawerExpanded = widget.initialTabId?.trim().isNotEmpty ?? false;
-    final platform =
-        widget.controllerOverride?.platform ??
-        ref.read(workDetailControllerProvider(widget.workId)).platform;
-    if (platform == KonataPlatform.androidPhone) {
-      _lockedPortraitOrientation = true;
-      unawaited(
-        SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
-          DeviceOrientation.portraitUp,
-        ]),
-      );
-    }
   }
 
   @override
@@ -96,11 +84,6 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
 
   @override
   void dispose() {
-    if (_lockedPortraitOrientation) {
-      unawaited(
-        SystemChrome.setPreferredOrientations(DeviceOrientation.values),
-      );
-    }
     _portraitScrollCtrl.dispose();
     _wideHeroScrollCtrl.dispose();
     super.dispose();
@@ -793,9 +776,6 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
                         landscapeBackdrop: landscapeHeaderFits
                             ? bundle.effectiveHeroBackdrop
                             : null,
-                        showCompletePoster: isPhone &&
-                            space.size.width <
-                                DetailPortraitHeroGeometry.widePortraitWidth,
                         isPhone: isPhone,
                         showDesktopChrome: platform == KonataPlatform.windows,
                         drawerExpanded: _drawerExpanded,

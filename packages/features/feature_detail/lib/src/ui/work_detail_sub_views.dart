@@ -325,7 +325,7 @@ class DetailPortraitHeroHeader extends StatelessWidget {
     required this.artwork,
     required this.imageLoader,
     required this.height,
-    required this.completePoster,
+    required this.edgeToEdgePortrait,
     this.dissolveColor,
     this.onArtworkFailed,
   });
@@ -333,7 +333,7 @@ class DetailPortraitHeroHeader extends StatelessWidget {
   final DetailPortraitHeroArtwork? artwork;
   final ManagedImageLoader imageLoader;
   final double height;
-  final bool completePoster;
+  final bool edgeToEdgePortrait;
   final Color? dissolveColor;
   final VoidCallback? onArtworkFailed;
 
@@ -343,7 +343,6 @@ class DetailPortraitHeroHeader extends StatelessWidget {
     final stage = artwork;
     final baseCanvas = dissolveColor ?? p.canvas;
     final poster = stage?.kind == DetailPortraitHeroKind.poster;
-    final fullPoster = completePoster && poster;
 
     final Widget image;
     if (stage != null) {
@@ -353,15 +352,16 @@ class DetailPortraitHeroHeader extends StatelessWidget {
         key: ValueKey<String>(switch (stage.kind) {
           DetailPortraitHeroKind.landscape => 'detail_portrait_hero_landscape',
           DetailPortraitHeroKind.portrait => 'detail_portrait_hero_artwork',
-          DetailPortraitHeroKind.poster => 'detail_portrait_hero_poster_fallback',
+          DetailPortraitHeroKind.poster =>
+            'detail_portrait_hero_poster_fallback',
         }),
         loader: imageLoader,
         owner: stage.ownerWorkId,
         artwork: isLandscape ? ManagedArtwork.backdrop : ManagedArtwork.poster,
         imageSize: TmdbImageSize.original,
         isHeroBackdrop: isLandscape,
-        fit: fullPoster ? BoxFit.contain : BoxFit.cover,
-        alignment: fullPoster || isLandscape
+        fit: BoxFit.cover,
+        alignment: isLandscape
             ? Alignment.center
             : poster
             ? KonataSmartCoverFraming.defaultPosterAlignment
@@ -395,28 +395,27 @@ class DetailPortraitHeroHeader extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           ColoredBox(color: baseCanvas),
-          if (fullPoster)
-            image
-          else
-            ShaderMask(
-              blendMode: BlendMode.dstIn,
-              shaderCallback: (bounds) => LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: poster
-                    ? const [0, 0.30, 0.50, 0.72, 0.96, 1]
-                    : const [0, 0.42, 0.66, 0.86, 0.96, 1],
-                colors: [
-                  const Color(0xFFFFFFFF),
-                  const Color(0xFFFFFFFF),
-                  const Color(0xFFFFFFFF).withValues(alpha: poster ? 0.44 : 0.48),
-                  const Color(0xFFFFFFFF).withValues(alpha: poster ? 0.06 : 0.10),
-                  const Color(0x00FFFFFF),
-                  const Color(0x00FFFFFF),
-                ],
-              ).createShader(bounds),
-              child: image,
-            ),
+          ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) => LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: edgeToEdgePortrait
+                  ? const [0, 0.61, 0.78, 0.90, 0.98, 1]
+                  : poster
+                  ? const [0, 0.30, 0.50, 0.72, 0.96, 1]
+                  : const [0, 0.42, 0.66, 0.86, 0.96, 1],
+              colors: [
+                const Color(0xFFFFFFFF),
+                const Color(0xFFFFFFFF),
+                const Color(0xFFFFFFFF).withValues(alpha: poster ? 0.44 : 0.48),
+                const Color(0xFFFFFFFF).withValues(alpha: poster ? 0.06 : 0.10),
+                const Color(0x00FFFFFF),
+                const Color(0x00FFFFFF),
+              ],
+            ).createShader(bounds),
+            child: image,
+          ),
           IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(

@@ -40,6 +40,22 @@ void main() {
       deadline: Duration(seconds: 3),
     );
 
+    test('共用歌词缓存要求曲目信息匹配，同名异专辑或异时长分开', () {
+      String? key({
+        String artist = '雪燕',
+        String album = '夏季小调',
+        double seconds = 182,
+      }) => LyricSearchQuery(
+        title: '微光',
+        artist: artist,
+        album: album,
+        durationSeconds: seconds,
+      ).songKey;
+      expect(key(), isNot(key(album: '现场专辑')));
+      expect(key(), isNot(key(seconds: 183)));
+      expect(key(artist: '', album: ''), isNull);
+    });
+
     test('只有同名异版时不首显不写获胜缓存，仍可显选并锁定', () async {
       final db = KonataDatabaseBundle.openInMemory();
       addTearDown(db.close);
@@ -164,7 +180,7 @@ void main() {
       }
     });
 
-    test('独立来源多行原文互证可采用，同一歌曲编号的派生源不构成第二份证据', () async {
+    test('来源一致的原文和时间轴也不能替代曲目身份', () async {
       final q = LyricSearchQuery(title: verified.title, durationSeconds: 182);
       final a = verified.copyWith(source: LyricSource.netease, sourceId: 'a');
       Future<LyricRaceSettlement> round(LyricCandidate b) => engine.start(q, [
@@ -190,8 +206,7 @@ void main() {
       final corroborated = await round(
         a.copyWith(source: LyricSource.lrclib, sourceId: 'b'),
       );
-      expect(corroborated.best?.crossSourceAgreed, isTrue);
-      expect(corroborated.best?.candidate.sourceId, isIn(['a', 'b']));
+      expect(corroborated.best, isNull);
     });
 
     test('冲突或身份缺失不按时长采用，有明确艺人支持的原名别名仍可用', () async {
@@ -212,6 +227,9 @@ void main() {
       );
       for (final c in [
         verified.copyWith(title: '微光 (Live)'),
+        verified.copyWith(durationSeconds: 186),
+        verified.copyWith(artist: '雪燕 / 远山'),
+        verified.copyWith(title: '微光与夏天'),
         verified.copyWith(title: '微光 (TV Size)'),
         verified.copyWith(isInstrumental: true),
         verified.copyWith(
@@ -834,7 +852,7 @@ void main() {
       expect(upgraded.activeSpanLines, isNotEmpty);
       expect(networkCalls, 1);
 
-      // 不同物理文件但同一歌曲 songKey，零网络直接复用缓存。
+      // 同身份且时长落在同一秒的不同文件可零网络复用。
       emitSlowWordUpgrade = false;
       final reusedOutcome = await resolver.resolve(
         LyricResolveRequest(
@@ -842,7 +860,7 @@ void main() {
           query: LyricSearchQuery(
             title: '同じ空',
             artist: 'Singer',
-            durationSeconds: 211.0,
+            durationSeconds: 210.2,
           ),
         ),
       );

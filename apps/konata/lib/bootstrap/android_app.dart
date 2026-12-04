@@ -16,7 +16,9 @@ import 'host_storage_adapters.dart';
 Future<void> runAndroidKonataApp() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  final platform = _detectAndroidFormFactor();
+  final platform = detectAndroidFormFactor(
+    ui.PlatformDispatcher.instance.views,
+  );
   final storageRoot = await createAndroidStorageRoot();
   const filePicker = HostFilePickerAdapter();
   final bootstrap = await KonataBootstrapContext.initialize(
@@ -45,17 +47,19 @@ Future<void> runAndroidKonataApp() async {
   );
 }
 
-KonataPlatform _detectAndroidFormFactor() {
-  final views = ui.PlatformDispatcher.instance.views;
+/// 从物理显示屏识别设备形态，兼容窗口尺寸仅用于页面排版。
+KonataPlatform detectAndroidFormFactor(Iterable<ui.FlutterView> views) {
   if (views.isEmpty) {
     return KonataPlatform.androidPhone;
   }
   final view = views.first;
-  final dpr = view.devicePixelRatio;
+  // 兼容模式下 Flutter 窗口可能被缩成竖屏，设备形态应依据实际显示屏。
+  final display = view.display;
+  final dpr = display.devicePixelRatio;
   if (dpr <= 0) {
     return KonataPlatform.androidPhone;
   }
-  final logicalSize = view.physicalSize / dpr;
+  final logicalSize = display.size / dpr;
   return logicalSize.shortestSide >= KonataAdaptiveTokens.tabletBreakpoint
       ? KonataPlatform.androidTablet
       : KonataPlatform.androidPhone;

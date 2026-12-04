@@ -173,11 +173,14 @@ class LyricRaceSession {
     final key = '${candidate.source.name}::${candidate.sourceId}';
     final prev = _qualifiedByKey[key];
     if (prev != null &&
-        !_isBetter(
-          baseScore,
-          candidate,
-          ScoredLyricCandidate(prev.candidate, prev.baseScore),
-        )) {
+        (prev.identity == LyricIdentityEvidence.confirmed &&
+                identity != LyricIdentityEvidence.confirmed ||
+            prev.identity == identity &&
+                !_isBetter(
+                  baseScore,
+                  candidate,
+                  ScoredLyricCandidate(prev.candidate, prev.baseScore),
+                ))) {
       return;
     }
     _qualifiedByKey[key] = (
@@ -185,10 +188,10 @@ class LyricRaceSession {
       baseScore: baseScore,
       identity: identity,
     );
+    if (identity != LyricIdentityEvidence.confirmed) return;
     _recomputeDirty = true;
 
-    if (identity == LyricIdentityEvidence.confirmed &&
-        baseScore >= LyricMatchThresholds.autoAccept &&
+    if (baseScore >= LyricMatchThresholds.autoAccept &&
         _graceTimer == null &&
         !_firstPaint.isCompleted) {
       _graceTimer = Timer(_engine.firstPaintGrace, _completeFirstPaintIfAny);
@@ -229,21 +232,9 @@ class LyricRaceSession {
     }
 
     // 构造跨源伙伴优先表（富轨与高分在前），确保验证与借轨优先命中并快速短路。
-    final possible = _qualifiedByKey.values
-        .where((entry) => entry.identity != LyricIdentityEvidence.manualOnly)
-        .toList(growable: false);
     final partnerPool =
-        possible
-            .where(
-              (entry) =>
-                  entry.identity == LyricIdentityEvidence.confirmed ||
-                  possible.any(
-                    (peer) => _independentlyCorroborated(
-                      entry.candidate,
-                      peer.candidate,
-                    ),
-                  ),
-            )
+        _qualifiedByKey.values
+            .where((entry) => entry.identity == LyricIdentityEvidence.confirmed)
             .toList(growable: false)
           ..sort((a, b) {
             final richA =
@@ -309,26 +300,6 @@ class LyricRaceSession {
     _best = best;
   }
 
-  /// 两个歌词服务只有分别取证、歌手不冲突且多行原文时间轴一致时才可支撑缺资料的自动采用。
-  bool _independentlyCorroborated(LyricCandidate a, LyricCandidate b) {
-    if (a.source == b.source) return false;
-    // 网易云与按网易云歌曲编号命中的逐字库共享身份来源，不构成两份歌曲身份依据。
-    const sharedLookup = {LyricSource.netease, LyricSource.amll};
-    if (sharedLookup.contains(a.source) && sharedLookup.contains(b.source)) {
-      return false;
-    }
-    if (a.artist.trim().isNotEmpty &&
-        b.artist.trim().isNotEmpty &&
-        LyricTextSimilarity.artistSimilarity(a.artist, b.artist) < 0.8) {
-      return false;
-    }
-    final aligned = _crossCache.align(a, b);
-    return aligned.matchedPairs >= 3 &&
-        aligned.matchRatio >= LyricMerger.crossVerifyMinMatchRatio &&
-        aligned.medianShiftSeconds.abs() <=
-            LyricMerger.crossVerifyMaxMedianShiftSeconds;
-  }
-
   /// 跨源增强后可能达到的严格得分上界：最多叠加交叉验证 0.05 与借译文 0.05。
   static double _maxEnrichedScore(LyricCandidate candidate, double baseScore) {
     return baseScore + 0.05 + (candidate.hasTranslation ? 0.0 : 0.05);
@@ -386,7 +357,7 @@ class LyricRaceSession {
     for (final sub in _subs) {
       unawaited(sub.cancel().catchError((Object _) {}));
     }
-    if (_recomputeDirty || (_best == null && _qualifiedByKey.isNotEmpty)) {
+    if (_recomputeDirty) {
       _recomputeDirty = false;
       _recomputeBest();
     }

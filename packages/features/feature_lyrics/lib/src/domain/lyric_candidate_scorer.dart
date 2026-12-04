@@ -24,14 +24,11 @@ abstract final class LyricMatchThresholds {
 
 /// 自动采用需要曲目身份证据；完整度与译文等能力仅用于同身份候选排序。
 enum LyricIdentityEvidence {
-  /// 已知冲突，或没有足够线索建立独立佐证。
-  manualOnly,
-
-  /// 原名和近似时长相符，但还需独立来源同步正文互证。
-  needsCorroboration,
-
-  /// 曲名或可靠别名与已知歌手或专辑吻合。
+  /// 标题以及演唱者或专辑身份一致。
   confirmed,
+
+  /// 身份缺失或存在冲突，可由用户手选。
+  manualOnly,
 }
 
 /// 跨来源统一歌词候选打分器（曲名 / 歌手 / 时长 / 专辑加权 + 清洗占位否决 + 时间轴校验 + 能力与交叉验证加分）。
@@ -57,40 +54,33 @@ abstract final class LyricCandidateScorer {
             )) {
       return LyricIdentityEvidence.manualOnly;
     }
-    final title = _titleMatch(query, candidate.title);
-    if (title < 0.80) return LyricIdentityEvidence.manualOnly;
-    final hasArtists =
-        query.artist.trim().isNotEmpty && candidate.artist.trim().isNotEmpty;
-    if (hasArtists) {
-      return LyricTextSimilarity.artistSimilarity(
-                query.artist,
-                candidate.artist,
-              ) >=
-              0.80
-          ? LyricIdentityEvidence.confirmed
-          : LyricIdentityEvidence.manualOnly;
+    if (!query.matchesIdentityTitle(candidate.title)) {
+      return LyricIdentityEvidence.manualOnly;
     }
-    final hasAlbums =
-        query.album.trim().isNotEmpty && candidate.album.trim().isNotEmpty;
-    if (hasAlbums) {
-      return LyricTextSimilarity.titleSimilarity(
-                query.album,
-                candidate.album,
-              ) >=
-              0.85
-          ? LyricIdentityEvidence.confirmed
-          : LyricIdentityEvidence.manualOnly;
-    }
-    final local = query.durationSeconds, remote = candidate.durationSeconds;
-    if (title == 1 &&
-        local != null &&
+    final local = query.durationSeconds;
+    final remote = candidate.durationSeconds;
+    if (local != null &&
         local > 0 &&
         remote != null &&
         remote > 0 &&
-        (local - remote).abs() <= 2.5) {
-      return LyricIdentityEvidence.needsCorroboration;
+        (local - remote).abs() > 2.5) {
+      return LyricIdentityEvidence.manualOnly;
     }
-    return LyricIdentityEvidence.manualOnly;
+    final localArtists = LyricTextSimilarity.splitArtists(query.artist);
+    final remoteArtists = LyricTextSimilarity.splitArtists(candidate.artist);
+    if (localArtists.isNotEmpty && remoteArtists.isNotEmpty) {
+      return localArtists.length == remoteArtists.length &&
+              localArtists.containsAll(remoteArtists)
+          ? LyricIdentityEvidence.confirmed
+          : LyricIdentityEvidence.manualOnly;
+    }
+    return LyricTextSimilarity.exactLabelMatch(query.album, candidate.album) &&
+            local != null &&
+            local > 0 &&
+            remote != null &&
+            remote > 0
+        ? LyricIdentityEvidence.confirmed
+        : LyricIdentityEvidence.manualOnly;
   }
 
   static double _titleMatch(LyricSearchQuery query, String title) {

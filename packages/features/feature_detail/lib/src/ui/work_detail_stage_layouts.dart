@@ -276,7 +276,6 @@ class DetailPortraitStageLayout extends StatelessWidget {
     required this.bottomClearance,
     required this.dissolveColor,
     required this.landscapeBackdrop,
-    required this.showCompletePoster,
     required this.isPhone,
     required this.showDesktopChrome,
     required this.drawerExpanded,
@@ -335,7 +334,6 @@ class DetailPortraitStageLayout extends StatelessWidget {
   final ({String path, String ownerWorkId, bool isShared})? landscapeBackdrop;
 
   /// 紧凑手机仅有海报时保留完整幅面。
-  final bool showCompletePoster;
 
   /// 是否处于手机形态（开启紧凑胶囊与底部系列抽屉）。
   final bool isPhone;
@@ -433,8 +431,8 @@ class DetailPortraitStageLayout extends StatelessWidget {
                 safeTop: safePad.top,
                 dissolveColor: dissolveColor,
                 showArtwork: displayPreferences.showMainHeroBackdrop,
+                edgeToEdgePortrait: isPhone && viewport.height > viewport.width,
                 landscapeBackdrop: landscapeBackdrop,
-                showCompletePoster: showCompletePoster,
                 info: Padding(
                   padding: horizontalPadding,
                   child: DetailHeroInfo(
@@ -548,8 +546,8 @@ class _PortraitHeroSection extends StatefulWidget {
     required this.safeTop,
     required this.dissolveColor,
     required this.showArtwork,
+    required this.edgeToEdgePortrait,
     required this.landscapeBackdrop,
-    required this.showCompletePoster,
     required this.info,
   });
 
@@ -559,8 +557,8 @@ class _PortraitHeroSection extends StatefulWidget {
   final double safeTop;
   final Color dissolveColor;
   final bool showArtwork;
+  final bool edgeToEdgePortrait;
   final ({String path, String ownerWorkId, bool isShared})? landscapeBackdrop;
-  final bool showCompletePoster;
   final Widget info;
 
   @override
@@ -617,9 +615,7 @@ class _PortraitHeroSectionState extends State<_PortraitHeroSection> {
   void _onFailure(DetailPortraitHeroArtwork artwork, int generation) {
     // 受管图片可能同步回报错误；帧末切换候选，不接受上一作品或上一视口的回调。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted ||
-          generation != _generation ||
-          _failed.contains(artwork)) {
+      if (!mounted || generation != _generation || _failed.contains(artwork)) {
         return;
       }
       setState(() => _failed.add(artwork));
@@ -629,24 +625,35 @@ class _PortraitHeroSectionState extends State<_PortraitHeroSection> {
   @override
   Widget build(BuildContext context) {
     final artwork = _preferredArtwork();
-    final completePoster = widget.showCompletePoster &&
-        artwork?.kind == DetailPortraitHeroKind.poster;
+    final edgeToEdge =
+        widget.edgeToEdgePortrait &&
+        (artwork?.kind == DetailPortraitHeroKind.poster ||
+            artwork?.kind == DetailPortraitHeroKind.portrait);
     final minimumClearance = widget.safeTop + 88.0;
     final heroHeight = switch (artwork?.kind) {
       DetailPortraitHeroKind.landscape => math.max(
         minimumClearance,
         math.min(widget.viewport.width * 9 / 16, widget.viewport.height * 0.58),
       ),
-      DetailPortraitHeroKind.portrait ||
-      DetailPortraitHeroKind.poster => DetailPortraitHeroGeometry.heightFor(
-        widget.viewport.width,
-        widget.viewport.height,
-      ),
+      DetailPortraitHeroKind.portrait || DetailPortraitHeroKind.poster =>
+        edgeToEdge
+            ? math.max(
+                minimumClearance,
+                math.min(
+                  widget.viewport.width * 1.35,
+                  widget.viewport.height * 0.66,
+                ),
+              )
+            : DetailPortraitHeroGeometry.heightFor(
+                widget.viewport.width,
+                widget.viewport.height,
+              ),
       null => minimumClearance,
     };
-    final clearance = completePoster
-        ? heroHeight
-        : math.max(minimumClearance, heroHeight * 0.62);
+    final clearance = math.max(
+      minimumClearance,
+      heroHeight * (edgeToEdge ? 0.88 : 0.62),
+    );
     final generation = _generation;
     return Stack(
       children: [
@@ -655,7 +662,7 @@ class _PortraitHeroSectionState extends State<_PortraitHeroSection> {
           imageLoader: widget.imageLoader,
           dissolveColor: widget.dissolveColor,
           height: heroHeight,
-          completePoster: completePoster,
+          edgeToEdgePortrait: edgeToEdge,
           onArtworkFailed: artwork == null
               ? null
               : () => _onFailure(artwork, generation),

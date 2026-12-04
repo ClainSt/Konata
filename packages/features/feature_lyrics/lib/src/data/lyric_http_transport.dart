@@ -4,7 +4,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 /// 在线歌词检索集中配置（端点、镜像、超时、竞速预算与缓存有效期）。
 abstract final class LyricLookupConfig {
   /// 歌词引擎版本号（版本更新后自动刷新旧缓存，使旧的自动匹配结果重新核对身份）。
-  static const int engineVersion = 5;
+  static const int engineVersion = 6;
 
   /// LRCLIB 精确时长匹配端点。
   static const String lrclibGetEndpoint = 'https://lrclib.net/api/get';

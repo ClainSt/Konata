@@ -855,8 +855,8 @@ class LyricsResolver {
       if (songKey == null) return null;
       final bySong = await repo.findFoundBySongKey(songKey);
       if (bySong == null ||
-          (!bySong.userEdited &&
-              bySong.engineVersion != LyricLookupConfig.engineVersion)) {
+          bySong.userEdited ||
+          bySong.engineVersion != LyricLookupConfig.engineVersion) {
         return null;
       }
       final preservedOffset = byTrack?.userOffsetLocked == true

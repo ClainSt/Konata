@@ -187,24 +187,21 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                         onChanged: store.setAutoEnterPip,
                       ),
                     ),
-                  AdaptiveSettingTile(
-                    title: '画质缩放滤镜档位',
-                    estimatedTrailingWidth: presetWidth,
-                    trailing: SizedBox(
-                      width: presetWidth,
-                      child: KonataDropdown<VideoQualityPreset>(
-                        value: quality.preset,
-                        menuWidth: presetWidth,
-                        options: [
-                          for (final preset in VideoQualityPreset.values)
-                            KonataDropdownOption(
-                              value: preset,
-                              label: preset.label,
-                            ),
-                        ],
-                        onChanged: (next) => store.updateQualityConfig(
-                          (q) => q.copyWith(preset: next),
-                        ),
+                  SingleLineVideoSetting(
+                    title: '画质档位',
+                    controlWidth: presetWidth,
+                    control: KonataDropdown<VideoQualityPreset>(
+                      value: quality.preset,
+                      menuWidth: presetWidth,
+                      options: [
+                        for (final preset in VideoQualityPreset.values)
+                          KonataDropdownOption(
+                            value: preset,
+                            label: preset.label,
+                          ),
+                      ],
+                      onChanged: (next) => store.updateQualityConfig(
+                        (q) => q.copyWith(preset: next),
                       ),
                     ),
                   ),
@@ -257,24 +254,17 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
             ),
             const SizedBox(height: KonataAdaptiveTokens.settingsGap),
             KonataSurfaceCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('高精度音频输出与安全保护', style: KonataTheme.cardTitleStyle(p)),
-                  const SizedBox(height: 12),
-                  VideoAudioRouteControls(
-                    platform: platform,
-                    preferences: prefs,
-                    store: store,
-                    coordinator:
-                        widget.audiophileCoordinator ??
-                        (widget.preferencesStore == null
-                            ? ref
-                                  .watch(featurePlayerVideoDependenciesProvider)
-                                  .audiophileCoordinator
-                            : null),
-                  ),
-                ],
+              child: VideoAudioRouteControls(
+                platform: platform,
+                preferences: prefs,
+                store: store,
+                coordinator:
+                    widget.audiophileCoordinator ??
+                    (widget.preferencesStore == null
+                        ? ref
+                              .watch(featurePlayerVideoDependenciesProvider)
+                              .audiophileCoordinator
+                        : null),
               ),
             ),
             const SizedBox(height: KonataAdaptiveTokens.settingsGap),

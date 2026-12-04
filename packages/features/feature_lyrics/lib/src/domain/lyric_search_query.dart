@@ -57,6 +57,16 @@ class LyricSearchQuery {
     return stripped.isEmpty ? trimmed : stripped;
   }
 
+  /// 自动匹配只接受完整标题与明确提供的别名，搜索用缩写仅用于查找。
+  late final Set<String> _identityTitleKeys = {
+    for (final value in [title, ...extraTitleAliases])
+      WorkMatcherScoring.normalizeKey(value),
+  }..remove('');
+
+  /// 判断来源标题是否匹配本曲目的完整标题或明确别名。
+  bool matchesIdentityTitle(String candidate) =>
+      _identityTitleKeys.contains(WorkMatcherScoring.normalizeKey(candidate));
+
   /// 关键词搜索使用的首选关键词（保留原始假名与汉字，不做规范化）。
   String get keyword =>
       artist.trim().isEmpty ? title : '$title ${artist.trim()}';
@@ -158,7 +168,9 @@ class LyricSearchQuery {
     final t = WorkMatcherScoring.normalizeKey(title);
     if (t.isEmpty) return null;
     final a = WorkMatcherScoring.normalizeKey(artist);
-    return '$t|$a|${(dur / 3).round()}';
+    final albumKey = WorkMatcherScoring.normalizeKey(album);
+    if (a.isEmpty && albumKey.isEmpty) return null;
+    return '$t|$a|$albumKey|${dur.round()}';
   }
 }
 
@@ -188,6 +200,12 @@ abstract final class LyricTextSimilarity {
     final actor = (match.group(2) ?? '').trim();
     if (role.isEmpty && actor.isEmpty) return null;
     return (role: role, actor: actor);
+  }
+
+  /// 自动匹配比较完整规范化标签，保留括注和副标题的身份信息。
+  static bool exactLabelMatch(String a, String b) {
+    final key = WorkMatcherScoring.normalizeKey(a);
+    return key.isNotEmpty && key == WorkMatcherScoring.normalizeKey(b);
   }
 
   /// 去除版本后缀后的曲名比对键。

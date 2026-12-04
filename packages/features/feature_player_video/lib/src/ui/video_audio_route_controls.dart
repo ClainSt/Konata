@@ -42,42 +42,37 @@ class VideoAudioRouteControls extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('输出模式', style: KonataTheme.bodyLabelStyle(context.palette)),
-        const SizedBox(height: 8),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: SizedBox(
-            width: routeWidth,
-            child: KonataDropdown<AudioOutputRouteMode>(
-              key: const ValueKey('video_audio_route_mode'),
-              value: mode,
-              menuWidth: routeWidth,
-              options: [
+        SingleLineVideoSetting(
+          title: '音频输出模式',
+          controlWidth: routeWidth,
+          control: KonataDropdown<AudioOutputRouteMode>(
+            key: const ValueKey('video_audio_route_mode'),
+            value: mode,
+            menuWidth: routeWidth,
+            options: [
+              const KonataDropdownOption(
+                value: AudioOutputRouteMode.sharedResampled,
+                label: '系统共享输出',
+              ),
+              if (windows) ...[
                 const KonataDropdownOption(
-                  value: AudioOutputRouteMode.sharedResampled,
-                  label: '系统共享输出',
+                  value: AudioOutputRouteMode.exclusiveAudioOutput,
+                  label: 'WASAPI 独占',
                 ),
-                if (windows) ...[
-                  const KonataDropdownOption(
-                    value: AudioOutputRouteMode.exclusiveAudioOutput,
-                    label: 'WASAPI 独占',
-                  ),
-                  const KonataDropdownOption(
-                    value: AudioOutputRouteMode.bitstreamPassthrough,
-                    label: 'HDMI / S/PDIF 透传',
-                  ),
-                ] else
-                  const KonataDropdownOption(
-                    value: AudioOutputRouteMode.androidBitPerfectUsb,
-                    label: 'USB DAC 逐位直通',
-                  ),
-              ],
-              onChanged: (mode) =>
-                  store.setAudioOutputRoute(mode, platform: platform),
-            ),
+                const KonataDropdownOption(
+                  value: AudioOutputRouteMode.bitstreamPassthrough,
+                  label: 'HDMI / S/PDIF 透传',
+                ),
+              ] else
+                const KonataDropdownOption(
+                  value: AudioOutputRouteMode.androidBitPerfectUsb,
+                  label: 'USB DAC 逐位直通',
+                ),
+            ],
+            onChanged: (mode) =>
+                store.setAudioOutputRoute(mode, platform: platform),
           ),
         ),
-        const SizedBox(height: 8),
         if (mode == AudioOutputRouteMode.bitstreamPassthrough)
           Text(
             '请求压缩码流透传，与软件 DSP 互斥；需兼容功放及音轨。',
@@ -103,6 +98,48 @@ class VideoAudioRouteControls extends StatelessWidget {
             ),
         ],
       ],
+    );
+  }
+}
+
+/// 短标题与下拉框保持同排，窄列限制控件宽度以给标题留出空间。
+class SingleLineVideoSetting extends StatelessWidget {
+  const SingleLineVideoSetting({
+    super.key,
+    required this.title,
+    required this.controlWidth,
+    required this.control,
+  });
+
+  final String title;
+  final double controlWidth;
+  final Widget control;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: KonataTheme.bodyLabelStyle(context.palette),
+              ),
+            ),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: constraints.maxWidth * 0.57,
+              ),
+              child: SizedBox(width: controlWidth, child: control),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

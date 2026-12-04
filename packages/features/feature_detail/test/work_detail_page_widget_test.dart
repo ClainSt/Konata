@@ -266,15 +266,21 @@ const _surfacePoster = '/k431-full-poster.png';
 final _surfacePngs = <String, ({Size size, Uint8List png})>{
   _surfaceLandscape: (
     size: const Size(160, 90),
-    png: base64Decode('iVBORw0KGgoAAAANSUhEUgAAAKAAAABaCAYAAAA/xl1SAAAAzklEQVR42u3SQREAIAgAQaIYxyDUspsB6IApHD772AI3F3mqYUqIgAExIBgQA4IBMSAYEAOCATEgfBlw7dswxYAYEAOCATEgGBADggExIBgQA4IBMSAYEAOCATEgGBADggExIBgQA4IBMSAYEAOCATEgGBADggExIAYUAQNiQDAgBgQDYkAwIAYEA2JAMCAGBANiQDAgBgQDYkAwIAYEA2JAMCAGBANiQDAgBgQDYkAwINMD5qmGKQbEgBgQDIgBwYAYEAyIAcGAGBC+DPgAgjDMyGErE9wAAAAASUVORK5CYII='),
+    png: base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAKAAAABaCAYAAAA/xl1SAAAAzklEQVR42u3SQREAIAgAQaIYxyDUspsB6IApHD772AI3F3mqYUqIgAExIBgQA4IBMSAYEAOCATEgfBlw7dswxYAYEAOCATEgGBADggExIBgQA4IBMSAYEAOCATEgGBADggExIBgQA4IBMSAYEAOCATEgGBADggExIAYUAQNiQDAgBgQDYkAwIAYEA2JAMCAGBANiQDAgBgQDYkAwIAYEA2JAMCAGBANiQDAgBgQDYkAwINMD5qmGKQbEgBgQDIgBwYAYEAyIAcGAGBC+DPgAgjDMyGErE9wAAAAASUVORK5CYII=',
+    ),
   ),
   _surfacePortrait: (
     size: const Size(126, 180),
-    png: base64Decode('iVBORw0KGgoAAAANSUhEUgAAAH4AAAC0CAYAAABSUJhaAAABT0lEQVR42u3RAQkAQAgEQaMY7dNaS1s8CnOwBW4izMzMzMzMzMzM7PCyXmt/4MGDBw8ePHjw4MGDBw8ePHjwAi/wAi/wAi/wAi/wAi/wAi/wAi/wAg8ePHjw4MGDBw8ePHjw4MGDdyp4gRd4gRd4gRd4gRd4gRd4gRd4gRd48ODBgwcPHjx48ODBgwcPHjx48AIv8AIv8AIv8AIv8AIv8AIv8AIv8AIPHjx48ODBgwcPHjx48ODBg3cseIEXeIEXeIEXeIEXeIEXeIEXeIEXePDgwYMHDx48ePDgwYMHDx48ePACL/ACL/ACL/ACL/ACL/ACL/ACL/ACDx48ePDgwYMHDx48ePDgwYMXeIEXeIEXeIEXeIEXeIEXeIEXeIEXePDgwYMHDx48ePDgwYMHDx48ePACL/ACL/ACL/ACL/ACrz3wZmZmZmZmZmZm9nED6TxkC76z9s8AAAAASUVORK5CYII='),
+    png: base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAH4AAAC0CAYAAABSUJhaAAABT0lEQVR42u3RAQkAQAgEQaMY7dNaS1s8CnOwBW4izMzMzMzMzMzM7PCyXmt/4MGDBw8ePHjw4MGDBw8ePHjwAi/wAi/wAi/wAi/wAi/wAi/wAi/wAg8ePHjw4MGDBw8ePHjw4MGDdyp4gRd4gRd4gRd4gRd4gRd4gRd4gRd48ODBgwcPHjx48ODBgwcPHjx48AIv8AIv8AIv8AIv8AIv8AIv8AIv8AIPHjx48ODBgwcPHjx48ODBg3cseIEXeIEXeIEXeIEXeIEXeIEXeIEXePDgwYMHDx48ePDgwYMHDx48ePACL/ACL/ACL/ACL/ACL/ACL/ACL/ACDx48ePDgwYMHDx48ePDgwYMXeIEXeIEXeIEXeIEXeIEXeIEXeIEXePDgwYMHDx48ePDgwYMHDx48ePACL/ACL/ACL/ACL/ACrz3wZmZmZmZmZmZm9nED6TxkC76z9s8AAAAASUVORK5CYII=',
+    ),
   ),
   _surfacePoster: (
     size: const Size(120, 180),
-    png: base64Decode('iVBORw0KGgoAAAANSUhEUgAAAHgAAAC0CAYAAABfTugdAAABTElEQVR42u3aMQ0AIRREQYxAiQd6Slyc+hNADSp+QmCKZ2Cn3dTGt3RvyQiABViABViABViAAQvw482aQwMMGDBgwIAFGDBgwIABAwYMGDBgwAIswIABAwYMGDBgwIAFWD5ZAizAAizAAgxYgAVYgAVYgAUYsAALsAALsAALMGAjABZgARZgARZgAQYswAIswAIswAIMWIAFWIAFWIAFWIABC7AAC7AAC7AAAxZgARZgARZgAQYswAIswAIswAIswIAFWIAFWIAFWIABC7AAC7AAC7AAAzYEYAEWYAEWYAEWYMACLMACLMACLMCABViABViABViABRiwAAuwAAuwAAswYAEWYAEWYAEWYMACLMACLMACLMCxlb+HBhgwYMCAAQswYMCAAQMGDBgwYMCABViAAQMGDBgwYMCAActlR4AFWIAFWIAFGLAA6/A2rszBoPoWxtQAAAAASUVORK5CYII='),
+    png: base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAHgAAAC0CAYAAABfTugdAAABTElEQVR42u3aMQ0AIRREQYxAiQd6Slyc+hNADSp+QmCKZ2Cn3dTGt3RvyQiABViABViABViAAQvw482aQwMMGDBgwIAFGDBgwIABAwYMGDBgwAIswIABAwYMGDBgwIAFWD5ZAizAAizAAgxYgAVYgAVYgAUYsAALsAALsAALMGAjABZgARZgARZgAQYswAIswAIswAIMWIAFWIAFWIAFWIABC7AAC7AAC7AAAxZgARZgARZgAQYswAIswAIswAIswIAFWIAFWIAFWIABC7AAC7AAC7AAAzYEYAEWYAEWYAEWYMACLMACLMACLMCABViABViABViABRiwAAuwAAuwAAswYAEWYAEWYAEWYMACLMACLMACLMCxlb+HBhgwYMCAAQswYMCAAQMGDBgwYMCABViAAQMGDBgwYMCAActlR4AFWIAFWIAFGLAA6/A2rszBoPoWxtQAAAAASUVORK5CYII=',
+    ),
   ),
 };
 
@@ -300,10 +306,7 @@ Future<({RawImage image, Rect rect, int sample})> _surfaceHero(
     of: area,
     matching: find.byType(DetailManagedImage),
   );
-  final raster = find.descendant(
-    of: artwork,
-    matching: find.byType(RawImage),
-  );
+  final raster = find.descendant(of: artwork, matching: find.byType(RawImage));
   for (var i = 0; i < 45; i++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 16)),
@@ -316,12 +319,15 @@ Future<({RawImage image, Rect rect, int sample})> _surfaceHero(
     final natural = _surfacePngs[source]?.size;
     final image = tester.widget<RawImage>(raster);
     final pixels = image.image;
-    if (natural == null || pixels == null ||
+    if (natural == null ||
+        pixels == null ||
         (pixels.width / pixels.height - natural.aspectRatio).abs() > .025) {
       continue;
     }
     final rgba = (await tester.runAsync(() async {
-      final data = (await pixels.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      final data = (await pixels.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      ))!;
       return data.getUint32(
         (pixels.width * (pixels.height ~/ 2) + pixels.width ~/ 2) * 4,
       );
@@ -331,45 +337,23 @@ Future<({RawImage image, Rect rect, int sample})> _surfaceHero(
   fail('详情真实头图区未解出当前艺术图，不能以请求路径替代绘制');
 }
 
-Future<({bool top, bool bottom})> _surfaceMarkerPixels(
-  WidgetTester tester,
-  Rect drawn,
-) async {
+Future<List<int>> _surfaceEdgePixels(WidgetTester tester, Rect rect) async {
   final painter = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(const ValueKey('portrait_detail_capture')),
   );
   return (await tester.runAsync(() async {
-    final snap = await painter.toImage();
+    final image = await painter.toImage();
     try {
-      final data = (await snap.toByteData(format: ui.ImageByteFormat.rawRgba))!;
-      bool sees(double x, double y, {required bool isRed}) {
-        var hits = 0;
-        final cx = (drawn.left + drawn.width * x).round();
-        final cy = (drawn.top + drawn.height * y).round();
-        for (var dy = -3; dy <= 3; dy++) {
-          for (var dx = -3; dx <= 3; dx++) {
-            if (cx + dx < 0 || cx + dx >= snap.width ||
-                cy + dy < 0 || cy + dy >= snap.height) {
-              continue;
-            }
-            final offset = ((cy + dy) * snap.width + cx + dx) * 4;
-            final r = data.getUint8(offset);
-            final g = data.getUint8(offset + 1);
-            final b = data.getUint8(offset + 2);
-            if (isRed ? r > g + 40 && r > b + 40 : g > r + 40 && g > b + 40) {
-              hits++;
-            }
-          }
-        }
-        return hits >= 18;
-      }
-
-      return (
-        top: sees(.75, .11, isRed: true),
-        bottom: sees(.75, .89, isRed: false),
-      );
+      final pixels = (await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      ))!;
+      final y = (rect.top + rect.height * 0.35).floor();
+      return [
+        for (final x in [rect.left.floor() + 2, rect.right.floor() - 3])
+          pixels.getUint32((y * image.width + x) * 4),
+      ];
     } finally {
-      snap.dispose();
+      image.dispose();
     }
   }))!;
 }
@@ -432,7 +416,10 @@ void _registerK431SurfaceTests() {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1219, 812);
     tester.view.padding = const FakeViewPadding(
-      left: 12, top: 24, right: 12, bottom: 32,
+      left: 12,
+      top: 24,
+      right: 12,
+      bottom: 32,
     );
     final controller = await _mountSurfaceWork(
       tester,
@@ -462,22 +449,29 @@ void _registerK431SurfaceTests() {
       actual.add(hero.sample);
       if (size.width >= 812) {
         final usableWidth = size.width - 24;
-        expect(hero.rect.width, greaterThan(usableWidth * .8),
-          reason: '宽度充足的真实头图不能只是中间手机窄栏：$size');
+        expect(
+          hero.rect.width,
+          greaterThan(usableWidth * .8),
+          reason: '宽度充足的真实头图不能只是中间手机窄栏：$size',
+        );
       }
       expect(tester.state(drawer), same(drawerState));
       expect(cdCard, findsOneWidget);
       expect(controller.bundle?.work.id, 'w_ui_1');
       expect(find.byKey(const Key('series_switcher_capsule')), findsOneWidget);
       expect(tester.takeException(), isNull);
-      debugPrint('详情真绘制 第$step步 视口=$size 头图=${hero.rect} 色签=${hero.sample.toRadixString(16)}');
+      debugPrint(
+        '详情真绘制 第$step步 视口=$size 头图=${hero.rect} 色签=${hero.sample.toRadixString(16)}',
+      );
       await _capturePortraitDetail(tester, 'k431-f08-step-$step');
     }
-    expect(
-      actual,
-      [0x2048E0FF, 0x2048E0FF, 0x20C660FF, 0x2048E0FF, 0x2048E0FF],
-      reason: '平板净宽足够的竖横屏均用真实横图，只有窄分屏回到独立竖图',
-    );
+    expect(actual, [
+      0x2048E0FF,
+      0x2048E0FF,
+      0x20C660FF,
+      0x2048E0FF,
+      0x2048E0FF,
+    ], reason: '平板净宽足够的竖横屏均用真实横图，只有窄分屏回到独立竖图');
   });
 
   testWidgets('K433-F08 横图解码失败时恢复本作品的独立竖图', (tester) async {
@@ -501,41 +495,42 @@ void _registerK431SurfaceTests() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('K431-F14 手机仅有海报时整图上下标记均实际可见', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.padding = const FakeViewPadding(top: 24, bottom: 32);
-    await _mountSurfaceWork(
-      tester,
-      platform: KonataPlatform.androidPhone,
-      posterOnly: true,
-    );
-    final hero = await _surfaceHero(tester);
-    expect(hero.sample, 0x394C63FF, reason: '实际显示图必须仍是海报原资源');
-    final raster = hero.image.image!;
-    final src = Size(raster.width.toDouble(), raster.height.toDouble());
-    final fit = applyBoxFit(hero.image.fit ?? BoxFit.scaleDown, src, hero.rect.size);
-    final alignment = hero.image.alignment.resolve(TextDirection.ltr);
-    final drawn = alignment.inscribe(fit.destination, hero.rect);
-    final title = find.text('完整海报标题');
-    expect(title, findsOneWidget);
-    expect(tester.renderObject<RenderParagraph>(title).didExceedMaxLines, isFalse);
-    expect(tester.getRect(title).left, greaterThanOrEqualTo(0));
-    expect(tester.getRect(title).right, lessThanOrEqualTo(390));
-    await _capturePortraitDetail(tester, 'k431-f14-actual-frame');
-    final markers = await _surfaceMarkerPixels(tester, drawn);
-    expect(
-      (
-        fit.source == src,
-        (drawn.width / drawn.height - src.aspectRatio).abs() < .005,
-        markers.top,
-        markers.bottom,
-      ),
-      (true, true, true, true),
-      reason: '原比例、整幅源框和最终帧的上下角点均须通过，不能以解码图代替',
-    );
-    expect(tester.takeException(), isNull);
-  });
+  for (final posterOnly in [true, false]) {
+    testWidgets('手机竖屏首图实际铺到左右边缘并保留画面比例 $posterOnly', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 32);
+      await _mountSurfaceWork(
+        tester,
+        platform: KonataPlatform.androidPhone,
+        posterOnly: posterOnly,
+      );
+      final hero = await _surfaceHero(tester);
+      final raster = hero.image.image!;
+      final src = Size(raster.width.toDouble(), raster.height.toDouble());
+      final fit = applyBoxFit(hero.image.fit!, src, hero.rect.size);
+      expect(hero.image.fit, BoxFit.cover);
+      expect(
+        fit.source.aspectRatio,
+        closeTo(fit.destination.aspectRatio, .005),
+      );
+      expect(hero.rect.left, closeTo(0, 1));
+      expect(hero.rect.right, closeTo(390, 1));
+      final [left, right] = await _surfaceEdgePixels(tester, hero.rect);
+      expect(left, right);
+      final red = (left >> 24) & 255;
+      final green = (left >> 16) & 255;
+      final blue = (left >> 8) & 255;
+      // 比较遮罩合成后的颜色，边缘像素仍应属于实际绘制的海报或竖图。
+      expect(posterOnly ? blue - red : green - red, greaterThan(32));
+      expect(find.text('完整海报标题'), findsOneWidget);
+      await _capturePortraitDetail(
+        tester,
+        posterOnly ? 'phone-poster-bleed' : 'phone-portrait-bleed',
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
 
 void main() {

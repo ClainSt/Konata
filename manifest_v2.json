@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 2,
+  "snapshotDate": "2026-12-04",
+  "snapshotDateInt": 20261204,
+  "uniqueBangumiCount": 20926,
+  "recordCount": 21164,
+  "binBytes": 338648,
+  "binSha256": "c716b95b014ef442a7c7815205043111ec8e86ec24b8db4efc5d7dabdf90b026",
+  "upstreamSource": "open-ani/bangumi-tmdb (CC BY 4.0) + Wikidata (CC0 1.0) + bangumi-data (MIT) + Fribb/anime-lists (MIT)",
+  "upstreamCommit": "c730e93a33e8c8f41ca1bb3cafa30431c269c1b3",
+  "generatedAt": "2026-12-04T11:23:55Z",
+  "bangumiDataAddedCount": 130,
+  "tvdbLinkedCount": 6743
+}

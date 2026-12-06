@@ -36,10 +36,17 @@ dedicated companion repository https://github.com/ClainSt/Konata-Native
   FFmpeg 9.0.2 with --enable-gpl --enable-version3, GPL-3.0-or-later), plus
   libmediakitandroidhelper.so from media-kit v1.1.7 (MIT) and Android NDK
   libc++_shared.so (Apache-2.0 with LLVM Exception).
-- Complete build scripts, pinned source URLs/checksums, and all Konata patches
-  (dovi-hlg-fallback.patch, android-hdr.patch, windows-*.patch) are maintained
-  in https://github.com/ClainSt/Konata-Native in compliance with
-  GPL-3.0-or-later / LGPL-3.0-or-later.
+- The companion repository https://github.com/ClainSt/Konata-Native contains
+  the base native build recipe. The source-audio-spec build additionally uses
+  native-source-audio-spec-v1-context.patch, identified by the native manifests.
+  A previous release or its source archive is not evidence of corresponding
+  source for this modified build. Before redistribution, provide the exact
+  corresponding source, build scripts, patches and applicable dependency notices
+  for the shipped binaries, and satisfy the applicable GPL/LGPL obligations.
+- The bundled licenses directory includes the GPL-3.0 project license, upstream
+  LGPL-2.1 and LGPL-3.0 texts from the pinned FFmpeg source, this notice, the
+  platform native manifest and dataset notices. These texts do not by themselves
+  establish that the native source and dependency notice obligations are complete.
 
 3. Vendored & Referenced Source Code
 ------------------------------------

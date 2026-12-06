@@ -135,6 +135,61 @@ if (isolatedSafInstrumentation) {
     }
 }
 
+// 许可随每个构建变体自动打包，输入取自当前源码而非本机缓存。
+abstract class PrepareKonataLicenseAssets : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val licenseFiles: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val datasetNotices: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @get:javax.inject.Inject
+    abstract val fileSystemOperations: org.gradle.api.file.FileSystemOperations
+
+    @TaskAction
+    fun prepare() {
+        // 缺失任何约定输入必须失败，不能生成残缺许可包。
+        (licenseFiles.files + datasetNotices.files).forEach {
+            check(it.isFile) { "缺少许可材料：$it" }
+        }
+        fileSystemOperations.sync {
+            into(outputDirectory)
+            from(licenseFiles) { into("licenses") }
+            from(datasetNotices) { into("licenses/datasets") }
+        }
+    }
+}
+
+val konataLicenseRepo = rootProject.projectDir.resolve("../../..").canonicalFile
+val konataLicenseFiles = listOf(
+    "LICENSE",
+    "THIRD_PARTY_NOTICES",
+    "native/licenses/LGPL-2.1.txt",
+    "native/licenses/LGPL-3.0.txt",
+    "native/konata-native/android-manifest.json",
+)
+val konataDatasetNotices = listOf(
+    "filebot-data.txt",
+    "open-ani-bangumi-tmdb-cc-by-4.0.txt",
+    "wikidata-cc0.txt",
+).map { "apps/konata/assets/licenses/$it" }
+androidComponents.onVariants { variant ->
+    val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
+    val prepareLicenses = tasks.register<PrepareKonataLicenseAssets>("prepare${variantName}KonataLicenseAssets") {
+        licenseFiles.from(konataLicenseFiles.map { konataLicenseRepo.resolve(it) })
+        datasetNotices.from(konataDatasetNotices.map { konataLicenseRepo.resolve(it) })
+    }
+    checkNotNull(variant.sources.assets).addGeneratedSourceDirectory(
+        prepareLicenses,
+        PrepareKonataLicenseAssets::outputDirectory,
+    )
+}
+
 // 缺少正式签名凭据时必须直接阻断构建，避免 AGP 意外产出未签名 APK。
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     doFirst {

@@ -1,4 +1,5 @@
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.Base64
 
 plugins {
@@ -145,6 +146,10 @@ abstract class PrepareKonataLicenseAssets : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val datasetNotices: ConfigurableFileCollection
 
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val nativeNotices: DirectoryProperty
+
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
@@ -157,10 +162,33 @@ abstract class PrepareKonataLicenseAssets : DefaultTask() {
         (licenseFiles.files + datasetNotices.files).forEach {
             check(it.isFile) { "缺少许可材料：$it" }
         }
+        val notices = nativeNotices.get().asFile
+        val index = notices.resolve("SHA256SUMS")
+        check(index.isFile && notices.resolve("PROVENANCE.json").isFile) { "缺少原生许可索引" }
+        val entries = index.readLines().filter { it.isNotBlank() }.map { line ->
+            val parts = line.split("  ", limit = 2)
+            check(parts.size == 2 && parts[0].matches(Regex("[0-9a-f]{64}"))) { "原生许可索引无效" }
+            val relative = parts[1]
+            check(relative.isNotBlank() && !relative.contains('\\') &&
+                relative.split('/').none { it.isEmpty() || it == "." || it == ".." }) { "原生许可路径无效" }
+            val file = notices.resolve(relative)
+            check(file.isFile && file.canonicalFile.toPath().startsWith(notices.canonicalFile.toPath())) {
+                "缺少或越界的原生许可：$relative"
+            }
+            val digest = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                .joinToString("") { "%02x".format(it) }
+            check(digest == parts[0]) { "原生许可校验失败：$relative" }
+            relative
+        }
+        check(entries.isNotEmpty() && entries.toSet().size == entries.size) { "原生许可索引为空或重复" }
+        val actual = notices.walkTopDown().filter { it.isFile }
+            .map { it.relativeTo(notices).invariantSeparatorsPath }.toSet()
+        check(actual == entries.toSet() + setOf("SHA256SUMS", "PROVENANCE.json")) { "原生许可文件与索引不符" }
         fileSystemOperations.sync {
             into(outputDirectory)
             from(licenseFiles) { into("licenses") }
             from(datasetNotices) { into("licenses/datasets") }
+            from(nativeNotices) { into("licenses/native/android") }
         }
     }
 }
@@ -183,6 +211,7 @@ androidComponents.onVariants { variant ->
     val prepareLicenses = tasks.register<PrepareKonataLicenseAssets>("prepare${variantName}KonataLicenseAssets") {
         licenseFiles.from(konataLicenseFiles.map { konataLicenseRepo.resolve(it) })
         datasetNotices.from(konataDatasetNotices.map { konataLicenseRepo.resolve(it) })
+        nativeNotices.set(konataLicenseRepo.resolve("native/licenses/android"))
     }
     checkNotNull(variant.sources.assets).addGeneratedSourceDirectory(
         prepareLicenses,

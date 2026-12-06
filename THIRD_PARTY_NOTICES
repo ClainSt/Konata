@@ -47,6 +47,11 @@ dedicated companion repository https://github.com/ClainSt/Konata-Native
   LGPL-2.1 and LGPL-3.0 texts from the pinned FFmpeg source, this notice, the
   platform native manifest and dataset notices. These texts do not by themselves
   establish that the native source and dependency notice obligations are complete.
+- Android additionally includes notices from twelve pinned dependency source
+  archives and the NDK r30 sysroot in licenses/native/android. The SHA256SUMS
+  and PROVENANCE.json identify packaged bytes and original source members.
+  This is a partial notice inventory; the helper source and transitive
+  dependency audit remain necessary before redistribution.
 
 3. Vendored & Referenced Source Code
 ------------------------------------

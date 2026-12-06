@@ -1,0 +1,213 @@
+{
+  "complete_dependency_notice_audit": false,
+  "files": [
+    {
+      "path": "dependencies/curl-8.23.0.tar.gz/curl-8.23.0/COPYING",
+      "sha256": "82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681",
+      "upstream_sha256": "82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681",
+      "archive": "curl-8.23.0.tar.gz",
+      "archive_sha256": "e3de77cfa6367083c776a26647fc9f633b538c06c3baa73d931a252ac8f72b49",
+      "member": "curl-8.23.0/COPYING"
+    },
+    {
+      "path": "dependencies/dav1d-54706fc6.tar.gz/dav1d-54706fc6bc0cdecab7e9593974a4039cc038fca7/COPYING",
+      "sha256": "dd92c3c2247c5651606fc23a5e2d6a1ebc5ace9a3e49cbde0e12f05ad1cb1ee5",
+      "upstream_sha256": "dd92c3c2247c5651606fc23a5e2d6a1ebc5ace9a3e49cbde0e12f05ad1cb1ee5",
+      "archive": "dav1d-54706fc6.tar.gz",
+      "archive_sha256": "9edb11a2108b375cc58370354e705feebc93430bb780130363815c1e1ac0c250",
+      "member": "dav1d-54706fc6bc0cdecab7e9593974a4039cc038fca7/COPYING"
+    },
+    {
+      "path": "dependencies/fontconfig-2.18.3.tar.gz/fontconfig-2.18.3/COPYING",
+      "sha256": "51a51aa9823704fd90bccc616cdd17ebabb5b2b3e9cbde886ca02c7002288067",
+      "upstream_sha256": "51a51aa9823704fd90bccc616cdd17ebabb5b2b3e9cbde886ca02c7002288067",
+      "archive": "fontconfig-2.18.3.tar.gz",
+      "archive_sha256": "9ae01e1d53acdef56010c5451cd34aa41d325b2faccd8606448d8fa01b2496b3",
+      "member": "fontconfig-2.18.3/COPYING"
+    },
+    {
+      "path": "dependencies/freetype-37515cf5.tar.gz/freetype-37515cf56ba3349656049edbed89ffc6f6466f2d/LICENSE.TXT",
+      "sha256": "bd36c8b474855fa294c2ec5c184544478ef3720aad37d65a6296a4f264fd2d3b",
+      "upstream_sha256": "bd36c8b474855fa294c2ec5c184544478ef3720aad37d65a6296a4f264fd2d3b",
+      "archive": "freetype-37515cf5.tar.gz",
+      "archive_sha256": "9efee8b0508e142f38d1c7e2e192d3e5041aa4bbf6c2ab1a901518211f76a914",
+      "member": "freetype-37515cf56ba3349656049edbed89ffc6f6466f2d/LICENSE.TXT"
+    },
+    {
+      "path": "dependencies/freetype-37515cf5.tar.gz/freetype-37515cf56ba3349656049edbed89ffc6f6466f2d/docs/FTL.TXT",
+      "sha256": "5a5ee54c5001bbad1cdc1a57cc3dd4c42199b2da09d39c7ee41fab002d02967f",
+      "upstream_sha256": "5a5ee54c5001bbad1cdc1a57cc3dd4c42199b2da09d39c7ee41fab002d02967f",
+      "archive": "freetype-37515cf5.tar.gz",
+      "archive_sha256": "9efee8b0508e142f38d1c7e2e192d3e5041aa4bbf6c2ab1a901518211f76a914",
+      "member": "freetype-37515cf56ba3349656049edbed89ffc6f6466f2d/docs/FTL.TXT"
+    },
+    {
+      "path": "dependencies/freetype-37515cf5.tar.gz/freetype-37515cf56ba3349656049edbed89ffc6f6466f2d/docs/GPLv2.TXT",
+      "sha256": "c4120c6752c910c299e3bd9cb3a46ff262c268303ca2069b61f92f10a5656c18",
+      "upstream_sha256": "c4120c6752c910c299e3bd9cb3a46ff262c268303ca2069b61f92f10a5656c18",
+      "archive": "freetype-37515cf5.tar.gz",
+      "archive_sha256": "9efee8b0508e142f38d1c7e2e192d3e5041aa4bbf6c2ab1a901518211f76a914",
+      "member": "freetype-37515cf56ba3349656049edbed89ffc6f6466f2d/docs/GPLv2.TXT"
+    },
+    {
+      "path": "dependencies/fribidi-1.0.17.tar.xz/fribidi-1.0.17/COPYING",
+      "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+      "upstream_sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+      "archive": "fribidi-1.0.17.tar.xz",
+      "archive_sha256": "6949dcde27d41cebad1fd741fcafc36d55a1020d2d872d4a6eb3914caabbada2",
+      "member": "fribidi-1.0.17/COPYING"
+    },
+    {
+      "path": "dependencies/harfbuzz-15.0.0.tar.xz/harfbuzz-15.0.0/COPYING",
+      "sha256": "ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64",
+      "upstream_sha256": "ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64",
+      "archive": "harfbuzz-15.0.0.tar.xz",
+      "archive_sha256": "968536e9abd782f07f7954044c0c4020199fcdd39b41d221ec42d2a3be4a44df",
+      "member": "harfbuzz-15.0.0/COPYING"
+    },
+    {
+      "path": "dependencies/harfbuzz-15.0.0.tar.xz/harfbuzz-15.0.0/test/COPYING",
+      "sha256": "9b35b8485f69cd298fccbb3c40a827dc06cf1185553bef827903497d2944a8d7",
+      "upstream_sha256": "9b35b8485f69cd298fccbb3c40a827dc06cf1185553bef827903497d2944a8d7",
+      "archive": "harfbuzz-15.0.0.tar.xz",
+      "archive_sha256": "968536e9abd782f07f7954044c0c4020199fcdd39b41d221ec42d2a3be4a44df",
+      "member": "harfbuzz-15.0.0/test/COPYING"
+    },
+    {
+      "path": "dependencies/libass-4a05d812.tar.gz/libass-4a05d8127f525943ebf45fdc6497c9e665947f0d/COPYING",
+      "sha256": "f7e30699d02798351e7f839e3d3bfeb29ce65e44efa7735c225464c4fd7dfe9c",
+      "upstream_sha256": "f7e30699d02798351e7f839e3d3bfeb29ce65e44efa7735c225464c4fd7dfe9c",
+      "archive": "libass-4a05d812.tar.gz",
+      "archive_sha256": "3546ecc8748c62e100a9dd18e52ea2d17d7facedf89cfcad97000ad60b1bce2b",
+      "member": "libass-4a05d8127f525943ebf45fdc6497c9e665947f0d/COPYING"
+    },
+    {
+      "path": "dependencies/libplacebo-v7.387.0-full.tar.gz/3rdparty/Vulkan-Headers/LICENSE.md",
+      "sha256": "ac24e5ea920e4318e4d02c4086ae51f53cfb03feed06c18df1019e7ada1ec7bc",
+      "upstream_sha256": "ac24e5ea920e4318e4d02c4086ae51f53cfb03feed06c18df1019e7ada1ec7bc",
+      "archive": "libplacebo-v7.387.0-full.tar.gz",
+      "archive_sha256": "b59e2769274a6a71d7dcf221fe232d03df06af01ce15c3e634fea89b7508530f",
+      "member": "./3rdparty/Vulkan-Headers/LICENSE.md"
+    },
+    {
+      "path": "dependencies/libplacebo-v7.387.0-full.tar.gz/3rdparty/fast_float/LICENSE-APACHE",
+      "sha256": "097a889aa954d04e088b790b10a4014d6189561d0a6013935a73ce3d4ddaaf06",
+      "upstream_sha256": "097a889aa954d04e088b790b10a4014d6189561d0a6013935a73ce3d4ddaaf06",
+      "archive": "libplacebo-v7.387.0-full.tar.gz",
+      "archive_sha256": "b59e2769274a6a71d7dcf221fe232d03df06af01ce15c3e634fea89b7508530f",
+      "member": "./3rdparty/fast_float/LICENSE-APACHE"
+    },
+    {
+      "path": "dependencies/libplacebo-v7.387.0-full.tar.gz/3rdparty/fast_float/LICENSE-BOOST",
+      "sha256": "8d8291caf1cee26d23acf3eb67c9f9a2d58f1c681b16a4fbe8cbfb9e3c0b5a9b",
+      "upstream_sha256": "8d8291caf1cee26d23acf3eb67c9f9a2d58f1c681b16a4fbe8cbfb9e3c0b5a9b",
+      "archive": "libplacebo-v7.387.0-full.tar.gz",
+      "archive_sha256": "b59e2769274a6a71d7dcf221fe232d03df06af01ce15c3e634fea89b7508530f",
+      "member": "./3rdparty/fast_float/LICENSE-BOOST"
+    },
+    {
+      "path": "dependencies/libplacebo-v7.387.0-full.tar.gz/3rdparty/fast_float/LICENSE-MIT",
+      "sha256": "e562f3f974ced7e69dd1db77b820b36bcf8f30377f1aa105723fba449c53c4e6",
+      "upstream_sha256": "e562f3f974ced7e69dd1db77b820b36bcf8f30377f1aa105723fba449c53c4e6",
+      "archive": "libplacebo-v7.387.0-full.tar.gz",
+      "archive_sha256": "b59e2769274a6a71d7dcf221fe232d03df06af01ce15c3e634fea89b7508530f",
+      "member": "./3rdparty/fast_float/LICENSE-MIT"
+    },
+    {
+      "path": "dependencies/libplacebo-v7.387.0-full.tar.gz/3rdparty/glad/LICENSE",
+      "sha256": "cbb325cd4ac5bd06717ffa34a322b984f9d285e4c67c8ca1b7380d6ef08c2a77",
+      "upstream_sha256": "cbb325cd4ac5bd06717ffa34a322b984f9d285e4c67c8ca1b7380d6ef08c2a77",
+      "archive": "libplacebo-v7.387.0-full.tar.gz",
+      "archive_sha256": "b59e2769274a6a71d7dcf221fe232d03df06af01ce15c3e634fea89b7508530f",
+      "member": "./3rdparty/glad/LICENSE"
+    },
+    {
+      "path": "dependencies/libplacebo-v7.387.0-full.tar.gz/3rdparty/jinja/LICENSE.txt",
+      "sha256": "3b49dcee4105eb37bac10faf1be260408fe85d252b8e9df2e0979fc1e094437b",
+      "upstream_sha256": "3b49dcee4105eb37bac10faf1be260408fe85d252b8e9df2e0979fc1e094437b",
+      "archive": "libplacebo-v7.387.0-full.tar.gz",
+      "archive_sha256": "b59e2769274a6a71d7dcf221fe232d03df06af01ce15c3e634fea89b7508530f",
+      "member": "./3rdparty/jinja/LICENSE.txt"
+    },
+    {
+      "path": "dependencies/libplacebo-v7.387.0-full.tar.gz/3rdparty/markupsafe/LICENSE.txt",
+      "sha256": "489a8e1108509ed98a37bb983e11e0f7e1d31f0bd8f99a79c8448e7ff37d07ea",
+      "upstream_sha256": "489a8e1108509ed98a37bb983e11e0f7e1d31f0bd8f99a79c8448e7ff37d07ea",
+      "archive": "libplacebo-v7.387.0-full.tar.gz",
+      "archive_sha256": "b59e2769274a6a71d7dcf221fe232d03df06af01ce15c3e634fea89b7508530f",
+      "member": "./3rdparty/markupsafe/LICENSE.txt"
+    },
+    {
+      "path": "dependencies/libplacebo-v7.387.0-full.tar.gz/LICENSE",
+      "sha256": "b3aa400aca6d2ba1f0bd03bd98d03d1fe7489a3bbb26969d72016360af8a5c9d",
+      "upstream_sha256": "b3aa400aca6d2ba1f0bd03bd98d03d1fe7489a3bbb26969d72016360af8a5c9d",
+      "archive": "libplacebo-v7.387.0-full.tar.gz",
+      "archive_sha256": "b59e2769274a6a71d7dcf221fe232d03df06af01ce15c3e634fea89b7508530f",
+      "member": "./LICENSE"
+    },
+    {
+      "path": "dependencies/libplacebo-v7.387.0-full.tar.gz/demos/LICENSE",
+      "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+      "upstream_sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+      "archive": "libplacebo-v7.387.0-full.tar.gz",
+      "archive_sha256": "b59e2769274a6a71d7dcf221fe232d03df06af01ce15c3e634fea89b7508530f",
+      "member": "./demos/LICENSE"
+    },
+    {
+      "path": "dependencies/libunibreak-8.0.tar.gz/libunibreak-8.0/LICENCE",
+      "sha256": "0c57e2ec42ece17791a75d2f9b2f8e0663181be008667a507f765b3ef22522db",
+      "upstream_sha256": "0c57e2ec42ece17791a75d2f9b2f8e0663181be008667a507f765b3ef22522db",
+      "archive": "libunibreak-8.0.tar.gz",
+      "archive_sha256": "9c4fad6e517338a098373acc9f35579ae2c325e6446666fb9ac2666ba15ceba4",
+      "member": "libunibreak-8.0/LICENCE"
+    },
+    {
+      "path": "dependencies/libxml2-v2.15.4.tar.gz/libxml2-v2.15.4/Copyright",
+      "sha256": "5d4873884a890122a4b9b20ad56ac6f7da1d796a5bfcf04a427970ac96217626",
+      "upstream_sha256": "5d4873884a890122a4b9b20ad56ac6f7da1d796a5bfcf04a427970ac96217626",
+      "archive": "libxml2-v2.15.4.tar.gz",
+      "archive_sha256": "a569ee9c59eabb197a0d5047046d757ee14c86fb2d4a734555b633cb5584ad25",
+      "member": "libxml2-v2.15.4/Copyright"
+    },
+    {
+      "path": "dependencies/lua-5.2.4.tar.gz/lua-5.2.4/doc/readme.html",
+      "sha256": "a686d9158c8878ee4c6e1c90d719949c2b70031b74d6e945e6e218a063ebcb20",
+      "upstream_sha256": "a686d9158c8878ee4c6e1c90d719949c2b70031b74d6e945e6e218a063ebcb20",
+      "archive": "lua-5.2.4.tar.gz",
+      "archive_sha256": "b9e2e4aad6789b3b63a056d442f7b39f0ecfca3ae0f1fc0ae4e9614401b69f4b",
+      "member": "lua-5.2.4/doc/readme.html"
+    },
+    {
+      "path": "dependencies/mbedtls-3.6.7.tar.bz2/mbedtls-3.6.7/LICENSE",
+      "sha256": "9b405ef4c89342f5eae1dd828882f931747f71001cfba7d114801039b52ad09b",
+      "upstream_sha256": "9b405ef4c89342f5eae1dd828882f931747f71001cfba7d114801039b52ad09b",
+      "archive": "mbedtls-3.6.7.tar.bz2",
+      "archive_sha256": "a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d11f6",
+      "member": "mbedtls-3.6.7/LICENSE"
+    },
+    {
+      "path": "dependencies/mbedtls-3.6.7.tar.bz2/mbedtls-3.6.7/framework/LICENSE",
+      "sha256": "11402351e38392230bb8934ba1095c0c0049a296c0f8821f76e4672dff54b490",
+      "upstream_sha256": "11402351e38392230bb8934ba1095c0c0049a296c0f8821f76e4672dff54b490",
+      "archive": "mbedtls-3.6.7.tar.bz2",
+      "archive_sha256": "a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d11f6",
+      "member": "mbedtls-3.6.7/framework/LICENSE"
+    },
+    {
+      "path": "ndk/NDK-SYSROOT-NOTICE.txt",
+      "sha256": "0ed879a95b81b7d73beb4bc8ca5d1899ce5e3d65cedecbb9b642fc34d00005e8",
+      "upstream_sha256": "0ed879a95b81b7d73beb4bc8ca5d1899ce5e3d65cedecbb9b642fc34d00005e8",
+      "archive": "android-ndk-r30-linux.zip",
+      "archive_sha256": "753611f410d002cfcd3f3dc2ef49aad532089d3180b436c060a90bf0fcb64df2",
+      "member": "android-ndk-r30/toolchains/llvm/prebuilt/linux-x86_64/sysroot/NOTICE"
+    },
+    {
+      "path": "ndk/NDK-source.properties",
+      "sha256": "e73b7dc557cea2da9212c09ee1795434957d62e63b7550eef69fd1887a355d94",
+      "upstream_sha256": "e73b7dc557cea2da9212c09ee1795434957d62e63b7550eef69fd1887a355d94",
+      "archive": "android-ndk-r30-linux.zip",
+      "archive_sha256": "753611f410d002cfcd3f3dc2ef49aad532089d3180b436c060a90bf0fcb64df2",
+      "member": "android-ndk-r30/source.properties"
+    }
+  ]
+}

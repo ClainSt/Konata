@@ -20,6 +20,8 @@ dev_dependencies:
     sdk: flutter
 
 flutter:
+  shaders:
+    - shaders/navigation_edge_refraction.frag
   assets:
     - assets/konata_mark_mono.png
     - assets/konata_navigation_mark.png

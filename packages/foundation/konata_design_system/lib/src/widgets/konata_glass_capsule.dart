@@ -23,6 +23,7 @@ class KonataGlassCapsule extends StatelessWidget {
     this.showBorder = true,
     this.backdropFilter,
     this.groupBackdrop = true,
+    this.navigationRefraction = false,
   });
 
   /// 子内容。
@@ -54,6 +55,9 @@ class KonataGlassCapsule extends StatelessWidget {
 
   /// 与其他采样区域重叠的浮层应独立采样。
   final bool groupBackdrop;
+
+  /// 主导航受控渲染域的实验折射；普通胶囊继续使用原滤镜。
+  final bool navigationRefraction;
 
   @override
   Widget build(BuildContext context) {
@@ -90,6 +94,7 @@ class KonataGlassCapsule extends StatelessWidget {
             child: KonataAdaptiveBackdropBlur(
               filter: backdropFilter ?? KonataTheme.blurFilterCapsule,
               grouped: groupBackdrop,
+              navigationRefraction: navigationRefraction,
               child: decorated,
             ),
           )

@@ -51,6 +51,7 @@ class CapsuleNavigation extends StatefulWidget {
     required this.onSelected,
     this.items = KonataNavItem.defaults,
     this.alreadySoftBackdrop = false,
+    this.navigationRefraction = false,
   });
 
   /// 是否纵向排布（平板左侧悬浮胶囊为 `true`，手机底部悬浮胶囊为 `false`）。
@@ -67,6 +68,9 @@ class CapsuleNavigation extends StatefulWidget {
 
   /// 由宿主保证导航仅覆盖连续低频光场时开启，独立使用时默认实时采样。
   final bool alreadySoftBackdrop;
+
+  /// 宿主提供受控渲染域时才可申请折射。
+  final bool navigationRefraction;
 
   @override
   State<CapsuleNavigation> createState() => _CapsuleNavigationState();
@@ -154,6 +158,7 @@ class _CapsuleNavigationState extends State<CapsuleNavigation>
       maxScaleFactor: 1.15,
       child: KonataGlassCapsule(
         alreadySoftBackdrop: widget.alreadySoftBackdrop,
+        navigationRefraction: widget.navigationRefraction,
         showShadow: true,
         child: Padding(
           padding: EdgeInsets.all(

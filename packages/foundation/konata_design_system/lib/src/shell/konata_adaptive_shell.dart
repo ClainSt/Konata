@@ -5,6 +5,7 @@ import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_playback_tokens.dart';
 import '../tokens/konata_theme.dart';
+import '../widgets/konata_adaptive_blur.dart';
 import '../widgets/konata_ambient_backdrop.dart';
 import '../widgets/konata_keep_alive_tab_switcher.dart';
 import 'adaptive_capsule_layout.dart';
@@ -32,6 +33,9 @@ class KonataAdaptiveShell extends StatefulWidget {
     this.onSearchChanged,
     this.searchPageIndex = 0,
     this.navigationHidden = false,
+    this.navigationRefractionEnabled = const bool.fromEnvironment(
+      'KONATA_NAV_REFRACTION_PROTOTYPE',
+    ),
     this.desktopAmbientBackdropEnabled = false,
     this.miniKind = FloatingMiniPlayerKind.none,
     this.normalizedMiniAnchor,
@@ -68,6 +72,9 @@ class KonataAdaptiveShell extends StatefulWidget {
 
   /// 移动端是否隐藏主导航胶囊（如进入二级设置页或全屏播放时）。
   final bool navigationHidden;
+
+  /// 默认关闭，独立验收真实主导航折射及性能后再启用。
+  final bool navigationRefractionEnabled;
 
   /// Windows 桌面端是否叠加轻柔流光氛围画布。
   final bool desktopAmbientBackdropEnabled;
@@ -121,6 +128,11 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
     });
   }
 
+  Widget _navigationDomain({required bool enabled, required Widget child}) {
+    if (!widget.navigationRefractionEnabled) return child;
+    return KonataNavigationRefractionScope(enabled: enabled, child: child);
+  }
+
   @override
   Widget build(BuildContext context) {
     final shortcuts = <ShortcutActivator, VoidCallback>{
@@ -145,6 +157,19 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
           : KonataTheme.themePreviewLightCanvas;
       final continuousNavigation = !widget.navigationHidden;
       final navigationInset = MediaQuery.paddingOf(context).bottom;
+      final navigationOptics =
+          widget.navigationRefractionEnabled &&
+          !geometry.verticalNavigation &&
+          !widget.navigationHidden &&
+          widget.navItems.isNotEmpty;
+      final capsule = CapsuleNavigation(
+        vertical: geometry.verticalNavigation,
+        alreadySoftBackdrop: geometry.verticalNavigation,
+        navigationRefraction: navigationOptics,
+        items: widget.navItems,
+        selectedIndex: widget.selectedIndex,
+        onSelected: widget.onSelectedIndexChanged,
+      );
       return KonataSystemBars(
         statusSurface: canvasColor,
         statusTreatment: KonataStatusBarTreatment.continuous,
@@ -158,52 +183,49 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
             bottomClearance: geometry.bottomClearance,
             child: Scaffold(
               backgroundColor: canvasColor,
-              body: Stack(
-                children: <Widget>[
-                  const Positioned.fill(
-                    child: KonataAmbientShellBackdrop(opaqueBase: true),
-                  ),
-                  Positioned.fill(
-                    left: geometry.leftClearance,
-                    child: RepaintBoundary(
-                      child: SafeArea(
-                        bottom: false,
-                        child: KonataKeepAliveTabSwitcher(
-                          activeIndex: widget.selectedIndex,
-                          scrimFadeColor: canvasColor,
-                          idleEvictAfter: KonataPlaybackTokens
-                              .backgroundTabEvictIdleDuration,
-                          children: widget.pages,
-                        ),
-                      ),
+              body: _navigationDomain(
+                enabled: navigationOptics,
+                child: Stack(
+                  children: <Widget>[
+                    const Positioned.fill(
+                      child: KonataAmbientShellBackdrop(opaqueBase: true),
                     ),
-                  ),
-                  if (continuousNavigation && navigationInset > 0)
-                    _ShellNavigationSafetyFade(
-                      inset: navigationInset,
-                      surface: canvasColor,
-                    ),
-                  if (!widget.navigationHidden)
-                    AnimatedPositioned.fromRect(
-                      key: ValueKey(geometry.verticalNavigation),
-                      duration: KonataTheme.motionDuration(
-                        context,
-                        KonataTheme.motionMedium,
-                      ),
-                      curve: KonataTheme.interactionCurve,
-                      rect: geometry.navigationRect,
+                    Positioned.fill(
+                      left: geometry.leftClearance,
                       child: RepaintBoundary(
-                        child: CapsuleNavigation(
-                          vertical: geometry.verticalNavigation,
-                          // 平板左侧工作区已避让导航，底层仅有连续环境光场。
-                          alreadySoftBackdrop: geometry.verticalNavigation,
-                          items: widget.navItems,
-                          selectedIndex: widget.selectedIndex,
-                          onSelected: widget.onSelectedIndexChanged,
+                        child: SafeArea(
+                          bottom: false,
+                          child: KonataKeepAliveTabSwitcher(
+                            activeIndex: widget.selectedIndex,
+                            scrimFadeColor: canvasColor,
+                            idleEvictAfter: KonataPlaybackTokens
+                                .backgroundTabEvictIdleDuration,
+                            children: widget.pages,
+                          ),
                         ),
                       ),
                     ),
-                ],
+                    if (continuousNavigation && navigationInset > 0)
+                      _ShellNavigationSafetyFade(
+                        inset: navigationInset,
+                        surface: canvasColor,
+                      ),
+                    if (!widget.navigationHidden)
+                      AnimatedPositioned.fromRect(
+                        key: ValueKey(geometry.verticalNavigation),
+                        duration: KonataTheme.motionDuration(
+                          context,
+                          KonataTheme.motionMedium,
+                        ),
+                        curve: KonataTheme.interactionCurve,
+                        rect: geometry.navigationRect,
+                        // 独立缓存边界会保留旧采样坐标；实验导航由同一渲染域绘制。
+                        child: navigationOptics
+                            ? capsule
+                            : RepaintBoundary(child: capsule),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),

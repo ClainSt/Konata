@@ -73,39 +73,31 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getRect(nav), before);
       final phone = size.shortestSide < 600;
-      expect(tester.widget<CapsuleNavigation>(nav).navigationRefraction, phone);
+      expect(
+        tester.widget<CapsuleNavigation>(nav).navigationRefraction,
+        isTrue,
+      );
       final body = find.byType(KonataNavigationRefractionScope);
       expect(body, findsOneWidget);
       final pageElement = pageKey.currentContext;
       final navState = tester.state(nav);
-      if (phone) {
-        final blur = find.descendant(
-          of: nav,
-          matching: find.byType(KonataAdaptiveBackdropBlur),
-        );
-        expect(blur, findsOneWidget);
-        expect(
-          tester.widget<KonataAdaptiveBackdropBlur>(blur).navigationRefraction,
-          isTrue,
-        );
-        expect(
-          tester.layers.whereType<BackdropFilterLayer>().any(
-            (layer) =>
-                layer.backdropKey == backdropKey &&
-                layer.filter == KonataTheme.blurFilterCapsule,
-          ),
-          isTrue,
-          reason: '能力不足必须保留原分组高斯模糊',
-        );
-      } else {
-        expect(
-          find.descendant(
-            of: nav,
-            matching: find.byType(KonataAdaptiveBackdropBlur),
-          ),
-          findsNothing,
-        );
-      }
+      final blur = find.descendant(
+        of: nav,
+        matching: find.byType(KonataAdaptiveBackdropBlur),
+      );
+      expect(blur, findsOneWidget);
+      final filter = tester.widget<KonataAdaptiveBackdropBlur>(blur);
+      expect(filter.navigationRefraction, isTrue);
+      expect(filter.navigationFallbackBlur, phone);
+      expect(
+        tester.layers.whereType<BackdropFilterLayer>().any(
+          (layer) =>
+              layer.backdropKey == backdropKey &&
+              layer.filter == KonataTheme.blurFilterCapsule,
+        ),
+        phone,
+        reason: '手机保留原分组模糊；平板低频背景不增加额外模糊',
+      );
       change(() => highContrast = true);
       await tester.pumpAndSettle();
       expect(pageKey.currentContext, same(pageElement));

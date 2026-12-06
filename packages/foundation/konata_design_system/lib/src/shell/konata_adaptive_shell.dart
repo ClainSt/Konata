@@ -159,7 +159,6 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
       final navigationInset = MediaQuery.paddingOf(context).bottom;
       final navigationOptics =
           widget.navigationRefractionEnabled &&
-          !geometry.verticalNavigation &&
           !widget.navigationHidden &&
           widget.navItems.isNotEmpty;
       final capsule = CapsuleNavigation(

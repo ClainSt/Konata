@@ -48,6 +48,7 @@ class KonataAdaptiveBackdropBlur extends StatelessWidget {
     this.enabled = true,
     this.grouped = true,
     this.navigationRefraction = false,
+    this.navigationFallbackBlur = true,
   });
 
   /// 高斯模糊滤镜令牌（须来自 [KonataTheme] 具名常量）。
@@ -64,6 +65,9 @@ class KonataAdaptiveBackdropBlur extends StatelessWidget {
 
   /// 仅主导航的受控渲染域可申请真实背层折射。
   final bool navigationRefraction;
+
+  /// 已经是低频背层的导航区域在光学不可用时无需额外高斯模糊。
+  final bool navigationFallbackBlur;
 
   @override
   Widget build(BuildContext context) {
@@ -98,7 +102,7 @@ class KonataAdaptiveBackdropBlur extends StatelessWidget {
     if (navigationRefraction) {
       return _NavigationRefractionLens(
         enabled: active,
-        fallback: active ? filter : null,
+        fallback: active && navigationFallbackBlur ? filter : null,
         fallbackKey: grouped ? BackdropGroup.of(context)?.backdropKey : null,
         child: targetChild,
       );

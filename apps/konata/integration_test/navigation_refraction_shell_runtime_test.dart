@@ -18,6 +18,147 @@ import 'package:konata_design_system/konata_design_system.dart';
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  testWidgets('实际平板主壳保留工作区避让及低频背景回退', (tester) async {
+    final result = <String, Object?>{
+      'passed': false,
+      'windowsHost': Platform.isWindows,
+      'nativeAndroidVerified': false,
+      'cases': <Object>[],
+    };
+    final key = GlobalKey();
+    var size = const Size(700, 640);
+    var highContrast = false;
+    var selected = 0;
+    var dark = true;
+    late StateSetter update;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(1600, 1600);
+    try {
+      expect(Platform.isWindows, isTrue);
+      expect(ui.ImageFilter.isShaderFilterSupported, isTrue);
+      final program = await ui.FragmentProgram.fromAsset(
+        'packages/konata_design_system/shaders/navigation_edge_refraction.frag',
+      );
+      final shader = program.fragmentShader();
+      final shaderType = ui.ImageFilter.shader(shader).runtimeType;
+      shader.dispose();
+      bool hasShader() => tester.layers.whereType<BackdropFilterLayer>().any(
+        (layer) => layer.filter?.runtimeType == shaderType,
+      );
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            update = setState;
+            return MaterialApp(
+              theme: dark ? KonataTheme.darkTheme() : KonataTheme.lightTheme(),
+              home: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox.fromSize(
+                  size: size,
+                  child: MediaQuery(
+                    data: MediaQueryData(
+                      size: size,
+                      devicePixelRatio: 2,
+                      highContrast: highContrast,
+                    ),
+                    child: BackdropGroup(
+                      child: KonataAdaptiveShell(
+                        navItems: KonataNavItem.defaults,
+                        pages: [
+                          KeyedSubtree(
+                            key: key,
+                            child: const SizedBox.expand(),
+                          ),
+                          const SizedBox.expand(),
+                          const SizedBox.expand(),
+                          const SizedBox.expand(),
+                        ],
+                        selectedIndex: selected,
+                        onSelectedIndexChanged: (i) =>
+                            setState(() => selected = i),
+                        onToggleTheme: () {},
+                        navigationRefractionEnabled: true,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      Future<void> settle(bool on) async {
+        for (var i = 0; i < 40; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (hasShader() == on) break;
+        }
+        await tester.pumpAndSettle();
+        expect(hasShader(), on, reason: '平板光学必须真实生效或明确回退');
+      }
+
+      await settle(true);
+      for (final candidate in [const Size(700, 640), const Size(640, 700)]) {
+        for (final themeDark in [true, false]) {
+          update(() {
+            size = candidate;
+            dark = themeDark;
+            selected = 0;
+          });
+          await settle(true);
+          final nav = find.byType(CapsuleNavigation);
+          final rect = tester.getRect(nav);
+          expect(tester.widget<CapsuleNavigation>(nav).vertical, isTrue);
+          final page = tester.getRect(find.byKey(key));
+          expect(
+            rect.right,
+            lessThanOrEqualTo(page.left),
+            reason: '平板工作区必须继续避让胶囊',
+          );
+          final before = tester.state(nav);
+          final pageElement = key.currentContext;
+          update(() => highContrast = true);
+          await settle(false);
+          expect(
+            tester.layers.whereType<BackdropFilterLayer>().any(
+              (layer) => layer.filter == KonataTheme.blurFilterCapsule,
+            ),
+            isFalse,
+            reason: '平板低频背景回退不得增加高斯模糊',
+          );
+          expect(tester.state(nav), same(before));
+          expect(key.currentContext, same(pageElement));
+          expect(tester.getRect(nav), rect);
+          update(() => highContrast = false);
+          await settle(true);
+          expect(tester.state(nav), same(before));
+          await tester.tap(find.byKey(const ValueKey('capsule_nav_sources')));
+          await settle(true);
+          expect(selected, 1);
+          (result['cases'] as List<Object>).add({
+            'size': [size.width, size.height],
+            'dark': dark,
+            'rect': [rect.left, rect.top, rect.width, rect.height],
+            'pageLeft': page.left,
+            'shaderApplied': true,
+            'fallback': true,
+          });
+          expect(tester.takeException(), isNull);
+        }
+      }
+      result['passed'] = true;
+    } catch (e) {
+      result['error'] = e.toString();
+      rethrow;
+    } finally {
+      debugPrintSynchronously('TABLET_SHELL=${jsonEncode(result)}');
+      await tester.pumpWidget(const SizedBox.shrink());
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   testWidgets('正式手机主壳导航在真实宿主中的背层折射与回退', (tester) async {
     final report = <String, Object?>{
       'actualShell': true,

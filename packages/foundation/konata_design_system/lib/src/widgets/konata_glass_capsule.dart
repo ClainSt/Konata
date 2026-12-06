@@ -88,13 +88,15 @@ class KonataGlassCapsule extends StatelessWidget {
       ),
       child: body,
     );
-    Widget capsule = enableBackdropBlur && !alreadySoftBackdrop
+    Widget capsule =
+        enableBackdropBlur && (!alreadySoftBackdrop || navigationRefraction)
         ? ClipRRect(
             borderRadius: borderRadius,
             child: KonataAdaptiveBackdropBlur(
               filter: backdropFilter ?? KonataTheme.blurFilterCapsule,
               grouped: groupBackdrop,
               navigationRefraction: navigationRefraction,
+              navigationFallbackBlur: !alreadySoftBackdrop,
               child: decorated,
             ),
           )

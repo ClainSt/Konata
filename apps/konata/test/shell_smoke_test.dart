@@ -63,7 +63,8 @@ void main() {
         ),
       ))!;
       addTearDown(() => tester.runAsync(bootstrap.dispose));
-      await tester.pumpWidget(
+      await _mountWithSettledSync(
+        tester,
         KonataBootstrapApp(
           bootstrap: bootstrap,
           platformLabel: android ? 'Android' : 'Windows',
@@ -151,7 +152,8 @@ void main() {
         posterRef: ArtworkRef.localCustom(localPath: poster.path, locked: true),
       ),
     );
-    await tester.pumpWidget(
+    await _mountWithSettledSync(
+      tester,
       KonataBootstrapApp(bootstrap: bootstrap, platformLabel: 'Windows'),
     );
     await _pumpFrames(tester);
@@ -499,57 +501,9 @@ void main() {
         ),
       );
 
-      final mounted = await tester.runAsync(() async {
-        await tester.pumpWidget(
-          KonataBootstrapApp(bootstrap: bootstrap, platformLabel: 'Windows'),
-        );
-
-        // 与首次完整挂载处于同一真实异步域，等待原实例释放配置读取句柄。
-        final scope = ProviderScope.containerOf(
-          tester.element(find.byType(KonataAdaptiveShell)),
-          listen: false,
-        );
-        expect(scope.read(syncBackupControllerProvider.exists), isTrue);
-        final controller = scope.read(syncBackupControllerProvider);
-        final terminal = Completer<void>();
-
-        void observeConfig() {
-          final state = controller.state;
-          final ready = state.webDavConfigAvailable;
-          final failed = state.webDavConfigError != null;
-          if (!terminal.isCompleted && (ready || failed)) {
-            terminal.complete();
-          }
-        }
-
-        controller.addListener(observeConfig);
-        try {
-          observeConfig();
-          await terminal.future.timeout(
-            const Duration(seconds: 5),
-            onTimeout: () => throw TimeoutException('首次挂载的合成 WebDAV 配置读取超时'),
-          );
-          final state = controller.state;
-          expect(state.webDavConfigError, isNull);
-          expect(state.webDavConfigAvailable, isTrue);
-          expect(state.webDavConfig.enabled, isFalse);
-          expect(state.webDavConfig.baseUrl, isEmpty);
-          return (scope: scope, controller: controller);
-        } finally {
-          controller.removeListener(observeConfig);
-        }
-      });
-      expect(mounted, isNotNull);
-      final firstMount = mounted!;
-      final scope = ProviderScope.containerOf(
-        tester.element(find.byType(KonataAdaptiveShell)),
-        listen: false,
-      );
-      expect(scope, same(firstMount.scope));
-      expect(scope.read(syncBackupControllerProvider.exists), isTrue);
-      expect(
-        scope.read(syncBackupControllerProvider),
-        same(firstMount.controller),
+      await _mountWithSettledSync(
+        tester,
+        KonataBootstrapApp(bootstrap: bootstrap, platformLabel: 'Windows'),
       );
       await _pumpFrames(tester);
 
@@ -863,6 +817,58 @@ void main() {
       expect(loaded.windowMaterial, KonataWindowMaterial.mica);
     });
   });
+}
+
+/// 首次真实挂载产生的文件锁读取必须在同一真实异步域完成。
+/// 每个独立测试结束前清空自己的仓储操作，避免静态串行队列跨用例等待。
+Future<void> _mountWithSettledSync(
+  WidgetTester tester,
+  KonataBootstrapApp app,
+) async {
+  final mounted = await tester.runAsync(() async {
+    await tester.pumpWidget(app);
+    final scope = ProviderScope.containerOf(
+      tester.element(find.byType(KonataAdaptiveShell)),
+      listen: false,
+    );
+    expect(scope.read(syncBackupControllerProvider.exists), isTrue);
+    final controller = scope.read(syncBackupControllerProvider);
+    final terminal = Completer<void>();
+
+    void observeConfig() {
+      final state = controller.state;
+      if (!terminal.isCompleted &&
+          (state.webDavConfigAvailable || state.webDavConfigError != null)) {
+        terminal.complete();
+      }
+    }
+
+    controller.addListener(observeConfig);
+    try {
+      observeConfig();
+      await terminal.future.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => throw TimeoutException('首次挂载的合成 WebDAV 配置读取超时'),
+      );
+      final state = controller.state;
+      expect(state.webDavConfigError, isNull);
+      expect(state.webDavConfigAvailable, isTrue);
+      expect(state.webDavConfig.enabled, isFalse);
+      expect(state.webDavConfig.baseUrl, isEmpty);
+      return (scope: scope, controller: controller);
+    } finally {
+      controller.removeListener(observeConfig);
+    }
+  });
+  expect(mounted, isNotNull);
+  final firstMount = mounted!;
+  final scope = ProviderScope.containerOf(
+    tester.element(find.byType(KonataAdaptiveShell)),
+    listen: false,
+  );
+  expect(scope, same(firstMount.scope));
+  expect(scope.read(syncBackupControllerProvider.exists), isTrue);
+  expect(scope.read(syncBackupControllerProvider), same(firstMount.controller));
 }
 
 Future<void> _pumpFrames(WidgetTester tester, {int count = 5}) async {

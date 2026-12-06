@@ -22,5 +22,7 @@ a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499  dependencies/l
 a686d9158c8878ee4c6e1c90d719949c2b70031b74d6e945e6e218a063ebcb20  dependencies/lua-5.2.4.tar.gz/lua-5.2.4/doc/readme.html
 9b405ef4c89342f5eae1dd828882f931747f71001cfba7d114801039b52ad09b  dependencies/mbedtls-3.6.7.tar.bz2/mbedtls-3.6.7/LICENSE
 11402351e38392230bb8934ba1095c0c0049a296c0f8821f76e4672dff54b490  dependencies/mbedtls-3.6.7.tar.bz2/mbedtls-3.6.7/framework/LICENSE
+8f25da1621b9e063833aaae0d4a28c6b83c3e70176aad0fae5e4893e219ae799  helper/libmpv-android-video-build-fe8c3ac1a91c09aa6fb1deccbc833f1bafa54768/LICENSE
+2e3000f38718f050869d57540c288c661a446f64df1ba4ea4764df552b04a331  helper/media-kit-android-helper-42054e5d479f39ccbb0ae604862e2bcaf59b74c2/LICENSE
 0ed879a95b81b7d73beb4bc8ca5d1899ce5e3d65cedecbb9b642fc34d00005e8  ndk/NDK-SYSROOT-NOTICE.txt
 e73b7dc557cea2da9212c09ee1795434957d62e63b7550eef69fd1887a355d94  ndk/NDK-source.properties

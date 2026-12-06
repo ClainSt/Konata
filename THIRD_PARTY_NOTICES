@@ -50,8 +50,16 @@ dedicated companion repository https://github.com/ClainSt/Konata-Native
 - Android additionally includes notices from twelve pinned dependency source
   archives and the NDK r30 sysroot in licenses/native/android. The SHA256SUMS
   and PROVENANCE.json identify packaged bytes and original source members.
-  This is a partial notice inventory; the helper source and transitive
-  dependency audit remain necessary before redistribution.
+  The helper MIT text and its release recipe notice are included; the v1.1.7
+  release recipe (fe8c3ac1a91c09aa6fb1deccbc833f1bafa54768) pins helper source
+  42054e5d479f39ccbb0ae604862e2bcaf59b74c2. An independent binary rebuild
+  has not been established.
+- Windows includes notices from six pinned source archives and the actual
+  pinned OCI build image in licenses/native/windows. The SHA256SUMS and
+  PROVENANCE.json record packaged bytes and their original members. These
+  are partial inventories, not a complete corresponding-source offer;
+  the Windows static/transitive dependency source and notice audit remains
+  necessary before redistribution.
 
 3. Vendored & Referenced Source Code
 ------------------------------------

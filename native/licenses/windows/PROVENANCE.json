@@ -1,0 +1,164 @@
+{
+  "complete_dependency_notice_audit": false,
+  "files": [
+    {
+      "path": "oci/doc/xz/COPYING",
+      "sha256": "1d2d9338d5c0620e34ade2153730eff686d07f02a42f889a33d659a30c41eac1",
+      "upstream_sha256": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8",
+      "oci_digest": "sha256:db4f6475719722fe447c8a11f520ad0f5fc86573516bcd6e3ca329ec9a724836",
+      "member": "/opt/ffbuild/share/doc/xz/COPYING",
+      "normalization": "LF; trailing horizontal whitespace and terminal blank lines only"
+    },
+    {
+      "path": "oci/doc/xz/COPYING.0BSD",
+      "sha256": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
+      "upstream_sha256": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
+      "oci_digest": "sha256:db4f6475719722fe447c8a11f520ad0f5fc86573516bcd6e3ca329ec9a724836",
+      "member": "/opt/ffbuild/share/doc/xz/COPYING.0BSD"
+    },
+    {
+      "path": "oci/doc/xz/COPYING.GPLv2",
+      "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+      "upstream_sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+      "oci_digest": "sha256:db4f6475719722fe447c8a11f520ad0f5fc86573516bcd6e3ca329ec9a724836",
+      "member": "/opt/ffbuild/share/doc/xz/COPYING.GPLv2"
+    },
+    {
+      "path": "oci/doc/zimg/COPYING",
+      "sha256": "96f17857f3eb28a7d93dad930bc099a3cb65a9a2afb37069bfd1ba5ec5964389",
+      "upstream_sha256": "7637386b5f81e8a719ca336233149005e5fa28b5e6054ea7b67de49355b0ad40",
+      "oci_digest": "sha256:db4f6475719722fe447c8a11f520ad0f5fc86573516bcd6e3ca329ec9a724836",
+      "member": "/opt/ffbuild/share/doc/zimg/COPYING",
+      "normalization": "LF; trailing horizontal whitespace and terminal blank lines only"
+    },
+    {
+      "path": "oci/licenses/SDL2/LICENSE.txt",
+      "sha256": "e36997fe492c48e7ed873065cc3a694f38e8189a328d3709099ffdc9a8843f4c",
+      "upstream_sha256": "1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd",
+      "oci_digest": "sha256:db4f6475719722fe447c8a11f520ad0f5fc86573516bcd6e3ca329ec9a724836",
+      "member": "/opt/ffbuild/share/licenses/SDL2/LICENSE.txt",
+      "normalization": "LF; trailing horizontal whitespace and terminal blank lines only"
+    },
+    {
+      "path": "sources/ffmpeg-n9.0.2.tar.gz/FFmpeg-946fcce07b6dcd0331c8cc609192aeff5e1924f8/COPYING.GPLv2",
+      "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+      "upstream_sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+      "archive": "ffmpeg-n9.0.2.tar.gz",
+      "archive_sha256": "0aa2b1de2a5698b20a23e93d539a9a8e82ca0117496c5bdf05d198805f42bb3b",
+      "member": "FFmpeg-946fcce07b6dcd0331c8cc609192aeff5e1924f8/COPYING.GPLv2"
+    },
+    {
+      "path": "sources/ffmpeg-n9.0.2.tar.gz/FFmpeg-946fcce07b6dcd0331c8cc609192aeff5e1924f8/COPYING.GPLv3",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "upstream_sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "archive": "ffmpeg-n9.0.2.tar.gz",
+      "archive_sha256": "0aa2b1de2a5698b20a23e93d539a9a8e82ca0117496c5bdf05d198805f42bb3b",
+      "member": "FFmpeg-946fcce07b6dcd0331c8cc609192aeff5e1924f8/COPYING.GPLv3"
+    },
+    {
+      "path": "sources/ffmpeg-n9.0.2.tar.gz/FFmpeg-946fcce07b6dcd0331c8cc609192aeff5e1924f8/COPYING.LGPLv2.1",
+      "sha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+      "upstream_sha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+      "archive": "ffmpeg-n9.0.2.tar.gz",
+      "archive_sha256": "0aa2b1de2a5698b20a23e93d539a9a8e82ca0117496c5bdf05d198805f42bb3b",
+      "member": "FFmpeg-946fcce07b6dcd0331c8cc609192aeff5e1924f8/COPYING.LGPLv2.1"
+    },
+    {
+      "path": "sources/ffmpeg-n9.0.2.tar.gz/FFmpeg-946fcce07b6dcd0331c8cc609192aeff5e1924f8/COPYING.LGPLv3",
+      "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768",
+      "upstream_sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768",
+      "archive": "ffmpeg-n9.0.2.tar.gz",
+      "archive_sha256": "0aa2b1de2a5698b20a23e93d539a9a8e82ca0117496c5bdf05d198805f42bb3b",
+      "member": "FFmpeg-946fcce07b6dcd0331c8cc609192aeff5e1924f8/COPYING.LGPLv3"
+    },
+    {
+      "path": "sources/ffmpeg-n9.0.2.tar.gz/FFmpeg-946fcce07b6dcd0331c8cc609192aeff5e1924f8/LICENSE.md",
+      "sha256": "2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af",
+      "upstream_sha256": "2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af",
+      "archive": "ffmpeg-n9.0.2.tar.gz",
+      "archive_sha256": "0aa2b1de2a5698b20a23e93d539a9a8e82ca0117496c5bdf05d198805f42bb3b",
+      "member": "FFmpeg-946fcce07b6dcd0331c8cc609192aeff5e1924f8/LICENSE.md"
+    },
+    {
+      "path": "sources/libarchive-03036ffa.tar.gz/libarchive-03036ffa409a2aa1c5bbad35be2202641a040fda/COPYING",
+      "sha256": "30e556b3959e3985d66efefec5eaac51d4995053caa1d3cffe6eb916f146f229",
+      "upstream_sha256": "30e556b3959e3985d66efefec5eaac51d4995053caa1d3cffe6eb916f146f229",
+      "archive": "libarchive-03036ffa.tar.gz",
+      "archive_sha256": "87d05df74305b7f16b784852e49f434e09ce2b3bb29423461f717fc988742a78",
+      "member": "libarchive-03036ffa409a2aa1c5bbad35be2202641a040fda/COPYING"
+    },
+    {
+      "path": "sources/luajit-ea9eb7ed.tar.gz/LuaJIT-ea9eb7edb5eac4a9d175d74523db34fac0fa5180/COPYRIGHT",
+      "sha256": "6cda3076a8c09b31bb1f90da614ea89e7ee194589626eeac613e522849604e47",
+      "upstream_sha256": "6cda3076a8c09b31bb1f90da614ea89e7ee194589626eeac613e522849604e47",
+      "archive": "luajit-ea9eb7ed.tar.gz",
+      "archive_sha256": "338a5640be00b89fd0a2a027a7433fcbbb4d006be840d216d84151386b5bcdf7",
+      "member": "LuaJIT-ea9eb7edb5eac4a9d175d74523db34fac0fa5180/COPYRIGHT"
+    },
+    {
+      "path": "sources/mpv-v0.42.0.tar.gz/mpv-b0841e8c4d156b8403dc1876c4cbd9011eb583f3/Copyright",
+      "sha256": "bfe9ee4cceabcb8ecbfadf208d04156f73d801e6a57369a5606bb8341e204a23",
+      "upstream_sha256": "bfe9ee4cceabcb8ecbfadf208d04156f73d801e6a57369a5606bb8341e204a23",
+      "archive": "mpv-v0.42.0.tar.gz",
+      "archive_sha256": "a4a79fa6ca728762ac407734b0f93dbcbba250c3bb3bf97b77a342042be802e4",
+      "member": "mpv-b0841e8c4d156b8403dc1876c4cbd9011eb583f3/Copyright"
+    },
+    {
+      "path": "sources/mpv-v0.42.0.tar.gz/mpv-b0841e8c4d156b8403dc1876c4cbd9011eb583f3/LICENSE.GPL",
+      "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+      "upstream_sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+      "archive": "mpv-v0.42.0.tar.gz",
+      "archive_sha256": "a4a79fa6ca728762ac407734b0f93dbcbba250c3bb3bf97b77a342042be802e4",
+      "member": "mpv-b0841e8c4d156b8403dc1876c4cbd9011eb583f3/LICENSE.GPL"
+    },
+    {
+      "path": "sources/mpv-v0.42.0.tar.gz/mpv-b0841e8c4d156b8403dc1876c4cbd9011eb583f3/LICENSE.LGPL",
+      "sha256": "72b672113d642cbb8ef5dcc76938db801983c56e50b1400ab930f1a64d6dc8d9",
+      "upstream_sha256": "72b672113d642cbb8ef5dcc76938db801983c56e50b1400ab930f1a64d6dc8d9",
+      "archive": "mpv-v0.42.0.tar.gz",
+      "archive_sha256": "a4a79fa6ca728762ac407734b0f93dbcbba250c3bb3bf97b77a342042be802e4",
+      "member": "mpv-b0841e8c4d156b8403dc1876c4cbd9011eb583f3/LICENSE.LGPL"
+    },
+    {
+      "path": "sources/mujs-1.3.8.tar.gz/mujs-1.3.8/AUTHORS",
+      "sha256": "d24f0cf75bdfe4e003592fb3eabca1ee8db9698b162e241c081462461eb9369f",
+      "upstream_sha256": "d24f0cf75bdfe4e003592fb3eabca1ee8db9698b162e241c081462461eb9369f",
+      "archive": "mujs-1.3.8-closed/mujs-1.3.8.tar.gz",
+      "archive_sha256": "506d34882f2620a2fdeb6db63dbb7a8ffd98f417689d8f3c84f2feac275e39a9",
+      "member": "mujs-1.3.8/AUTHORS"
+    },
+    {
+      "path": "sources/mujs-1.3.8.tar.gz/mujs-1.3.8/COPYING",
+      "sha256": "4da6bd107fc618dc5186dfd53c6f2722da603724a2082174c54a50dff4d93dc8",
+      "upstream_sha256": "0ca9b4fbfbcab8ac7d32475890d866efc02f4cffb6b6da5c0e9a0615cc3d82fe",
+      "archive": "mujs-1.3.8-closed/mujs-1.3.8.tar.gz",
+      "archive_sha256": "506d34882f2620a2fdeb6db63dbb7a8ffd98f417689d8f3c84f2feac275e39a9",
+      "member": "mujs-1.3.8/COPYING",
+      "normalization": "LF; trailing horizontal whitespace and terminal blank lines only"
+    },
+    {
+      "path": "sources/mujs-1.3.8.tar.gz/mujs-1.3.8/docs/license.html",
+      "sha256": "533d750392fdfa8a856732a479f9b267310b4fd31732b21695fa3663444dd344",
+      "upstream_sha256": "533d750392fdfa8a856732a479f9b267310b4fd31732b21695fa3663444dd344",
+      "archive": "mujs-1.3.8-closed/mujs-1.3.8.tar.gz",
+      "archive_sha256": "506d34882f2620a2fdeb6db63dbb7a8ffd98f417689d8f3c84f2feac275e39a9",
+      "member": "mujs-1.3.8/docs/license.html"
+    },
+    {
+      "path": "sources/uchardet-ae6302a0.tar.gz/uchardet-ae6302a016088ad07177f86d417b20010053632b/AUTHORS",
+      "sha256": "36c52690fb39c9c4d2929577577050f486b5be36acb5c0038339b7b83c892536",
+      "upstream_sha256": "36c52690fb39c9c4d2929577577050f486b5be36acb5c0038339b7b83c892536",
+      "archive": "uchardet-ae6302a0.tar.gz",
+      "archive_sha256": "26f7fe5032ce3f481b5a8881bcab54e27c21386c300bf8e737c7391f105ab8b4",
+      "member": "uchardet-ae6302a016088ad07177f86d417b20010053632b/AUTHORS"
+    },
+    {
+      "path": "sources/uchardet-ae6302a0.tar.gz/uchardet-ae6302a016088ad07177f86d417b20010053632b/COPYING",
+      "sha256": "107a29ccdd2d778aa2df5462f85dddfa099059abd22e064e07ec2cc9bafc37cd",
+      "upstream_sha256": "107a29ccdd2d778aa2df5462f85dddfa099059abd22e064e07ec2cc9bafc37cd",
+      "archive": "uchardet-ae6302a0.tar.gz",
+      "archive_sha256": "26f7fe5032ce3f481b5a8881bcab54e27c21386c300bf8e737c7391f105ab8b4",
+      "member": "uchardet-ae6302a016088ad07177f86d417b20010053632b/COPYING"
+    }
+  ]
+}

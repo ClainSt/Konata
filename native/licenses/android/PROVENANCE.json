@@ -194,6 +194,22 @@
       "member": "mbedtls-3.6.7/framework/LICENSE"
     },
     {
+      "path": "helper/libmpv-android-video-build-fe8c3ac1a91c09aa6fb1deccbc833f1bafa54768/LICENSE",
+      "sha256": "8f25da1621b9e063833aaae0d4a28c6b83c3e70176aad0fae5e4893e219ae799",
+      "upstream_sha256": "8f25da1621b9e063833aaae0d4a28c6b83c3e70176aad0fae5e4893e219ae799",
+      "archive": "media-kit-helper-build-fe8c3ac1a91c09aa6fb1deccbc833f1bafa54768.tar.gz",
+      "archive_sha256": "c278bc8789ebaad45a23afd9588bb77e051714892f7f0367356e1cc6ebfe4c62",
+      "member": "libmpv-android-video-build-fe8c3ac1a91c09aa6fb1deccbc833f1bafa54768/LICENSE"
+    },
+    {
+      "path": "helper/media-kit-android-helper-42054e5d479f39ccbb0ae604862e2bcaf59b74c2/LICENSE",
+      "sha256": "2e3000f38718f050869d57540c288c661a446f64df1ba4ea4764df552b04a331",
+      "upstream_sha256": "2e3000f38718f050869d57540c288c661a446f64df1ba4ea4764df552b04a331",
+      "archive": "media-kit-android-helper-42054e5d479f39ccbb0ae604862e2bcaf59b74c2.tar.gz",
+      "archive_sha256": "53ea71476d1cbc9a5d63d4898c6b027af4ccb6525800c7b42e267e6128652423",
+      "member": "media-kit-android-helper-42054e5d479f39ccbb0ae604862e2bcaf59b74c2/LICENSE"
+    },
+    {
       "path": "ndk/NDK-SYSROOT-NOTICE.txt",
       "sha256": "0ed879a95b81b7d73beb4bc8ca5d1899ce5e3d65cedecbb9b642fc34d00005e8",
       "upstream_sha256": "0ed879a95b81b7d73beb4bc8ca5d1899ce5e3d65cedecbb9b642fc34d00005e8",

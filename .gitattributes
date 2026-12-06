@@ -8,3 +8,6 @@
 
 # 保持清单校验的原生运行时、归档及许可证文件逐字节不变。
 native/konata-native/** -text
+
+# 原生 JSON 清单是文本配置，单独统一 LF；二进制与许可证仍逐字节保留。
+native/konata-native/*-manifest.json text eol=lf

@@ -886,7 +886,6 @@ class _TopBar extends StatelessWidget {
 
     final desktopControls = KonataDesktopWindowChromeScope.buildWindowControls(
       context,
-      forceLightIcons: true,
     );
     final btnSize = isTouchPlatform ? 40.0 : 32.0;
     final sharedProbeAction = fullProbeFocusNode != null;

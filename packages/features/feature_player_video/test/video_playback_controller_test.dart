@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_video/feature_player_video.dart';
+import 'package:feature_player_video/src/state/video_watch_clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
@@ -211,63 +212,584 @@ void main() {
       expect(harness.hostWindow.keepScreenOn, isTrue);
     });
 
-    test('高频进度更新仅刷新叶子监听且达完播阈值时落盘并发布一次 EpisodeCompletionChangedEvent', () async {
+    group('ORD-WATCH-TRUTH 自动完播与断点分别落盘', () {
+      for (final (label, lengthSeconds, initial, seekTarget) in [
+        ('长片仅到二十秒再拖到片尾', 1440, 20, 1350),
+        ('九十二秒短片仅到两秒', 92, 2, null),
+      ]) {
+        test(label, () async {
+          final harness = await VideoTestHarness.create();
+          addTearDown(harness.dispose);
+          final seeded = await harness.seedSampleAnime();
+          final controller = harness.createController(
+            enablePeriodicTimers: false,
+          );
+          addTearDown(controller.dispose);
+          final completionWrites = <EpisodeCompletionChangedEvent>[];
+          final subscription = harness.domainEventBus
+              .on<EpisodeCompletionChangedEvent>()
+              .listen(completionWrites.add);
+          addTearDown(subscription.cancel);
+
+          await controller.initialize(
+            VideoLaunchRequest(workId: seeded.work.id),
+          );
+          expect(controller.state.currentEpisode.id, seeded.ep1.id);
+          expect(controller.state.currentVariant.id, seeded.v1.id);
+          controller.handleDurationUpdate(lengthSeconds.toDouble());
+          harness.currentClockMs += initial * 1000;
+          controller.handlePositionUpdate(initial.toDouble());
+          if (seekTarget != null) {
+            await controller.seekToSeconds(seekTarget.toDouble());
+          }
+          await controller.closeSession();
+          await Future<void>.delayed(Duration.zero);
+
+          final stored = harness.databases.userState.playbackRecords
+              .findLatestByEpisode(seeded.ep1.id);
+          expect(stored, isNotNull);
+          expect(stored!.variantId, seeded.v1.id);
+          expect(stored.positionSeconds, seekTarget ?? initial);
+          expect(stored.durationSeconds, lengthSeconds);
+          expect(stored.playedAtMs, harness.currentClockMs);
+          expect(
+            (stored.isCompleted, completionWrites.length),
+            (false, 0),
+            reason: '断点已落盘，但位置不能代替本集观看证据及出站完播事件',
+          );
+        });
+      }
+
+      test('仅恢复片尾旧断点后立即退出', () async {
+        final harness = await VideoTestHarness.create();
+        addTearDown(harness.dispose);
+        final seeded = await harness.seedSampleAnime();
+        final dao = harness.databases.userState.playbackRecords;
+        dao.upsert(
+          PlaybackRecordEntity(
+            id: '${seeded.work.id.value}::${seeded.ep1.id.value}',
+            workId: seeded.work.id,
+            episodeId: seeded.ep1.id,
+            variantId: seeded.v1.id,
+            seasonNumber: 1,
+            episodeNumber: 1,
+            episodeTitle: '第一话',
+            playedAtMs: harness.currentClockMs,
+            positionSeconds: 1340,
+            durationSeconds: 1440,
+            isCompleted: false,
+            updatedAtMs: harness.currentClockMs,
+          ),
+        );
+        final controller = harness.createController(enablePeriodicTimers: false);
+        addTearDown(controller.dispose);
+        final completionWrites = <EpisodeCompletionChangedEvent>[];
+        final subscription = harness.domainEventBus
+            .on<EpisodeCompletionChangedEvent>()
+            .listen(completionWrites.add);
+        addTearDown(subscription.cancel);
+
+        await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+        expect(controller.positionNotifier.value.inSeconds, 1340);
+        expect(controller.state.isCompletedCurrentEpisode, isFalse);
+        await controller.closeSession();
+        await Future<void>.delayed(Duration.zero);
+
+        final stored = dao.findLatestByEpisode(seeded.ep1.id);
+        expect(stored, isNotNull);
+        expect(stored!.variantId, seeded.v1.id);
+        expect(stored.positionSeconds, 1340);
+        expect(stored.durationSeconds, 1440);
+        expect(
+          (stored.isCompleted, completionWrites.length),
+          (false, 0),
+          reason: '未进入播放的新会话不能因历史末段断点创建完播或同步',
+        );
+      });
+    });
+
+    test('ORD-WATCH-TRUTH 高频叶子与隐藏 HUD 的真实连续完播只记一次', () async {
       final harness = await VideoTestHarness.create();
       addTearDown(harness.dispose);
       final seeded = await harness.seedSampleAnime();
+      final clock = _WatchTestClock();
+      final client = FakeLibMpvClient();
 
-      final controller = harness.createController(enablePeriodicTimers: false);
-      addTearDown(controller.dispose);
+      await clock.run(() async {
+        final controller = harness.createController(
+          libMpvClientFactory: () => client,
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+        await _readyWatchFixture(controller, client, 100);
+        expect(client.observedProperties.contains(201), isTrue);
+        expect(clock.active(const Duration(seconds: 1)), hasLength(1));
+        expect(clock.active(const Duration(seconds: 10)), hasLength(1));
 
-      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
-      controller.handleDurationUpdate(1000.0);
+        final completionEvents = <EpisodeCompletionChangedEvent>[];
+        final sub = harness.domainEventBus
+            .on<EpisodeCompletionChangedEvent>()
+            .listen(completionEvents.add);
+        addTearDown(sub.cancel);
 
-      var controllerNotifyCount = 0;
-      controller.addListener(() => controllerNotifyCount++);
+        var controllerNotifyCount = 0;
+        controller.addListener(() => controllerNotifyCount++);
+        controller.handlePositionUpdate(95);
+        expect(controller.positionNotifier.value.inSeconds, 95);
+        expect(controllerNotifyCount, 0);
+        expect(completionEvents, isEmpty);
 
+        final watchTimer = clock.active(const Duration(seconds: 1)).single;
+        controller.setHudVisible(false);
+        expect(client.observedProperties.contains(201), isFalse);
+        expect(clock.active(const Duration(seconds: 1)).single, same(watchTimer));
+
+        for (var position = 0; position < 85; position++) {
+          client.properties['time-pos'] = position.toDouble();
+          clock.second();
+          if (position == 9) {
+            final saved = harness.databases.userState.playbackRecords
+                .findLatestByEpisode(seeded.ep1.id);
+            expect(saved?.positionSeconds, 9);
+            expect(saved?.isCompleted, isFalse);
+          }
+        }
+        expect(controller.positionNotifier.value.inSeconds, 95);
+        expect(controller.state.isCompletedCurrentEpisode, isFalse);
+        expect(completionEvents, isEmpty);
+
+        client.properties['time-pos'] = 85.0;
+        clock.second();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(controller.state.isCompletedCurrentEpisode, isTrue);
+        expect(completionEvents, hasLength(1));
+        expect(completionEvents.single.workId, seeded.work.id);
+        expect(completionEvents.single.episodeId, seeded.ep1.id);
+        expect(completionEvents.single.completed, isTrue);
+        final stored = harness.databases.userState.playbackRecords
+            .findLatestByEpisode(seeded.ep1.id)!;
+        expect(stored.isCompleted, isTrue);
+        expect(stored.positionSeconds, 85);
+        expect(clock.active(const Duration(seconds: 1)), isEmpty);
+
+        await controller.markEpisodeCompleted(seeded.ep1.id, completed: false);
+        client.properties['time-pos'] = 86.0;
+        clock.second();
+        client.properties['time-pos'] = 87.0;
+        clock.second();
+        await Future<void>.delayed(Duration.zero);
+        expect(controller.state.isCompletedCurrentEpisode, isFalse);
+        expect(completionEvents.map((e) => e.completed), [true, false]);
+        expect(
+          harness.databases.userState.playbackRecords
+              .findLatestByEpisode(seeded.ep1.id)!
+              .isCompleted,
+          isFalse,
+        );
+      });
+    });
+
+    test('ORD-WATCH-TRUTH 暂停与时长迟到或收缩、换集旧事件及跳尾 EOF 均不创建完播', () async {
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final clock = _WatchTestClock();
+      final client = FakeLibMpvClient();
+
+      await clock.run(() async {
+        final controller = harness.createController(
+          libMpvClientFactory: () => client,
+        );
+        addTearDown(controller.dispose);
+        final completionEvents = <EpisodeCompletionChangedEvent>[];
+        final sub = harness.domainEventBus
+            .on<EpisodeCompletionChangedEvent>()
+            .listen(completionEvents.add);
+        addTearDown(sub.cancel);
+
+        await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+        await _readyWatchFixture(controller, client, 0);
+        void playSecond(double position) {
+          client.properties['time-pos'] = position;
+          clock.second();
+        }
+
+        for (var position = 0; position <= 88; position++) {
+          playSecond(position.toDouble());
+        }
+        client.properties['duration'] = 100.0;
+        controller.handleDurationUpdate(100);
+        playSecond(89);
+        expect(controller.state.isCompletedCurrentEpisode, isFalse);
+
+        await controller.setPlaying(false);
+        expect(clock.active(const Duration(seconds: 1)), isEmpty);
+        playSecond(0);
+        await controller.setPlaying(true);
+        for (var position = 0; position <= 82; position++) {
+          playSecond(position.toDouble());
+        }
+        expect(controller.state.isCompletedCurrentEpisode, isFalse);
+        client.properties['duration'] = 92.0;
+        controller.handleDurationUpdate(92);
+        playSecond(83);
+        expect(controller.state.isCompletedCurrentEpisode, isFalse);
+
+        client.properties['core-idle'] = true;
+        client.emitEvent(
+          const MpvPropertyChangeEvent(
+            name: 'core-idle',
+            replyUserdata: 204,
+            format: MpvFormat.flag,
+            boolValue: true,
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(controller.state.isBuffering, isTrue);
+        expect(clock.active(const Duration(seconds: 1)), isEmpty);
+        playSecond(84);
+        client.properties['core-idle'] = false;
+        client.emitEvent(
+          const MpvPropertyChangeEvent(
+            name: 'core-idle',
+            replyUserdata: 204,
+            format: MpvFormat.flag,
+            boolValue: false,
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(clock.active(const Duration(seconds: 1)), hasLength(1));
+
+        await controller.switchEpisode(seeded.ep2);
+        expect(clock.active(const Duration(seconds: 1)), isEmpty);
+        client.emitEvent(
+          const MpvEndFileEvent(reason: 0, errorCode: 0, playlistEntryId: 1),
+        );
+        await Future<void>.delayed(Duration.zero);
+        playSecond(92);
+        expect(controller.state.currentEpisode.id, seeded.ep2.id);
+        expect(controller.state.isCompletedCurrentEpisode, isFalse);
+
+        await _readyWatchFixture(controller, client, 100, entryId: 2);
+        playSecond(0);
+        await controller.seekToSeconds(98);
+        client.properties['seeking'] = true;
+        playSecond(98);
+        client.emitEvent(
+          const MpvEndFileEvent(reason: 0, errorCode: 0, playlistEntryId: 2),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(clock.active(const Duration(seconds: 1)), isEmpty);
+        expect(completionEvents, isEmpty);
+        final stored = harness.databases.userState.playbackRecords
+            .findLatestByEpisode(seeded.ep2.id)!;
+        expect(stored.variantId, seeded.v2.id);
+        expect(stored.isCompleted, isFalse);
+        expect(stored.positionSeconds, 100);
+      });
+    });
+
+    test('ORD-WATCH-TRUTH 打开前已导入的完播由普通断点保存保留且不重复上报', () async {
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final dao = harness.databases.userState.playbackRecords;
+      dao.upsert(
+        PlaybackRecordEntity(
+          id: '${seeded.work.id.value}::${seeded.ep1.id.value}',
+          workId: seeded.work.id,
+          episodeId: seeded.ep1.id,
+          variantId: seeded.v1.id,
+          seasonNumber: 1,
+          episodeNumber: 1,
+          episodeTitle: '第一话',
+          playedAtMs: harness.currentClockMs,
+          positionSeconds: 0,
+          durationSeconds: 0,
+          isCompleted: true,
+          updatedAtMs: harness.currentClockMs,
+          sourceDeviceId: 'bangumi_tracker',
+        ),
+      );
       final completionEvents = <EpisodeCompletionChangedEvent>[];
       final sub = harness.domainEventBus
           .on<EpisodeCompletionChangedEvent>()
           .listen(completionEvents.add);
       addTearDown(sub.cancel);
 
-      controller.handlePositionUpdate(100.0);
-      controller.handlePositionUpdate(250.0);
-      controller.handlePositionUpdate(500.0);
-      await Future<void>.delayed(Duration.zero);
-
-      expect(controller.positionNotifier.value.inSeconds, 500);
-      expect(controllerNotifyCount, 0);
-      expect(completionEvents, isEmpty);
-
-      controller.handlePositionUpdate(910.0);
-      controller.handlePositionUpdate(920.0);
-      controller.handlePositionUpdate(950.0);
-      await Future<void>.delayed(Duration.zero);
-
+      final controller = harness.createController(enablePeriodicTimers: false);
+      addTearDown(controller.dispose);
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
       expect(controller.state.isCompletedCurrentEpisode, isTrue);
-      expect(completionEvents, hasLength(1));
-      expect(completionEvents.single.workId, seeded.work.id);
-      expect(completionEvents.single.episodeId, seeded.ep1.id);
-      expect(completionEvents.single.completed, isTrue);
-
-      final stored = harness.databases.userState.playbackRecords
-          .findLatestByEpisode(seeded.ep1.id);
-      expect(stored, isNotNull);
-      expect(stored!.isCompleted, isTrue);
-      expect(stored.positionSeconds, 910);
-
-      await controller.markEpisodeCompleted(seeded.ep1.id, completed: false);
+      controller.handleDurationUpdate(1440);
+      controller.handlePositionUpdate(20);
+      await controller.closeSession();
       await Future<void>.delayed(Duration.zero);
-      expect(controller.state.isCompletedCurrentEpisode, isFalse);
-      expect(completionEvents, hasLength(2));
-      expect(completionEvents.last.completed, isFalse);
-      expect(
-        harness.databases.userState.playbackRecords
-            .findLatestByEpisode(seeded.ep1.id)!
-            .isCompleted,
-        isFalse,
+
+      final stored = dao.findLatestByEpisode(seeded.ep1.id)!;
+      expect((stored.isCompleted, stored.positionSeconds), (true, 20));
+      expect(completionEvents, isEmpty);
+    });
+
+    test('ORD-WATCH-EDGE 热换版本时新 START 前的旧就绪不得取观看样本', () async {
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final alternate = MediaVariantRecord(
+        id: const VariantId.trusted('same_episode_alternate'),
+        workId: seeded.work.id,
+        episodeId: seeded.ep1.id,
+        sourceId: seeded.v1.sourceId,
+        relativePath: '01-alternate.mkv',
+        fileName: '01-alternate.mkv',
+        fileSize: seeded.v1.fileSize,
       );
+      harness.databases.library.mediaVariants.upsert(alternate);
+      final clock = _WatchTestClock();
+      final client = FakeLibMpvClient();
+
+      await clock.run(() async {
+        final controller = harness.createController(
+          libMpvClientFactory: () => client,
+        );
+        addTearDown(controller.dispose);
+        final events = <EpisodeCompletionChangedEvent>[];
+        final sub = harness.domainEventBus
+            .on<EpisodeCompletionChangedEvent>()
+            .listen(events.add);
+        addTearDown(sub.cancel);
+
+        await controller.initialize(
+          VideoLaunchRequest(workId: seeded.work.id, variantId: seeded.v1.id),
+        );
+        await _readyWatchFixture(controller, client, 100, entryId: 41);
+        controller.setHudVisible(false);
+        client.properties['time-pos'] = 19.0;
+        clock.second();
+
+        await controller.switchVariant(alternate);
+        expect(controller.state.currentEpisode.id, seeded.ep1.id);
+        expect(controller.state.currentVariant.id, alternate.id);
+        expect(client.commands.where((args) => args.first == 'loadfile'), hasLength(2));
+        expect(clock.active(const Duration(seconds: 1)), isEmpty);
+
+        // 事件在旧文件产生、在 replace 后才送达，两个事件的原生数据都没有条目 ID。
+        final readsBeforeOldEvents = clock.watchSamples;
+        client.emitEvent(const MpvFileLoadedEvent());
+        client.emitEvent(const MpvPlaybackRestartEvent());
+        await Future<void>.delayed(Duration.zero);
+        final prematureTimers = clock.active(const Duration(seconds: 1)).length;
+        for (var second = 20; second < 23; second++) {
+          client.properties['time-pos'] = second.toDouble();
+          clock.second();
+        }
+        expect(
+          (prematureTimers, clock.watchSamples - readsBeforeOldEvents),
+          (0, 0),
+          reason: '无当前正向 START 的就绪信号不能启钟或消费旧文件的原生位置',
+        );
+        expect(controller.state.isCompletedCurrentEpisode, isFalse);
+        expect(events, isEmpty);
+
+        await _readyWatchFixture(controller, client, 100, entryId: 42);
+        expect(client.observedProperties.contains(201), isFalse);
+        expect(clock.active(const Duration(seconds: 1)), hasLength(1));
+        for (var second = 0; second <= 85; second++) {
+          client.properties['time-pos'] = second.toDouble();
+          clock.second();
+        }
+        await Future<void>.delayed(Duration.zero);
+
+        expect(events, hasLength(1));
+        expect(events.single.episodeId, seeded.ep1.id);
+        final stored = harness.databases.userState.playbackRecords
+            .findLatestByEpisode(seeded.ep1.id)!;
+        expect(stored.variantId, alternate.id);
+        expect((stored.isCompleted, stored.positionSeconds), (true, 85));
+      });
+    });
+
+    test('ORD-WATCH-EDGE 时长通知尚未刷新时只用当前原生样本写完播', () async {
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final clock = _WatchTestClock();
+      final client = FakeLibMpvClient();
+
+      await clock.run(() async {
+        final controller = harness.createController(
+          libMpvClientFactory: () => client,
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+        client.properties['duration'] = 100.0;
+        client.properties['seeking'] = false;
+        client.properties['core-idle'] = false;
+        client.emitEvent(const MpvStartFileEvent(1));
+        client.emitEvent(const MpvFileLoadedEvent());
+        client.emitEvent(const MpvPlaybackRestartEvent());
+        await Future<void>.delayed(Duration.zero);
+        expect(controller.state.hasFirstFrame, isTrue);
+        expect(controller.state.durationSeconds, 0);
+        await controller.setPlaying(true);
+        controller.setHudVisible(false);
+
+        for (var second = 0; second <= 85; second++) {
+          client.properties['time-pos'] = second.toDouble();
+          clock.second();
+        }
+        final stored = harness.databases.userState.playbackRecords
+            .findLatestByEpisode(seeded.ep1.id)!;
+        expect(controller.state.durationSeconds, 0, reason: '采样不能反向刷新 HUD');
+        expect(
+          (stored.isCompleted, stored.positionSeconds, stored.durationSeconds),
+          (true, 85, 100),
+          reason: '完播判断与入库必须使用同一个可信原生位置和时长快照',
+        );
+      });
+    });
+
+    test('ORD-WATCH-SAVE 可信已完播时长不被随后普通存档覆盖', () async {
+      final saved = <String, (bool, int, int)>{};
+      for (final close in [false, true]) {
+        final harness = await VideoTestHarness.create();
+        addTearDown(harness.dispose);
+        final seeded = await harness.seedSampleAnime();
+        final native = FakeLibMpvClient();
+        final clock = _WatchTestClock();
+
+        await clock.run(() async {
+          final controller = harness.createController(
+            libMpvClientFactory: () => native,
+          );
+          addTearDown(controller.dispose);
+          final events = <EpisodeCompletionChangedEvent>[];
+          final sub = harness.domainEventBus
+              .on<EpisodeCompletionChangedEvent>()
+              .listen(events.add);
+          addTearDown(sub.cancel);
+          await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+
+          native.properties['duration'] = 100.0;
+          native.properties['seeking'] = false;
+          native.properties['core-idle'] = false;
+          native.emitEvent(const MpvStartFileEvent(1));
+          native.emitEvent(const MpvFileLoadedEvent());
+          native.emitEvent(const MpvPlaybackRestartEvent());
+          await Future<void>.delayed(Duration.zero);
+          expect(controller.state.hasFirstFrame, isTrue);
+
+          await controller.setPlaying(true);
+          controller.setHudVisible(false);
+          for (var position = 0; position <= 85; position++) {
+            native.properties['time-pos'] = position.toDouble();
+            clock.second();
+          }
+          final dao = harness.databases.userState.playbackRecords;
+          final complete = dao.findLatestByEpisode(seeded.ep1.id)!;
+          expect(
+            (complete.isCompleted, complete.positionSeconds, complete.durationSeconds),
+            (true, 85, 100),
+          );
+          expect(controller.state.durationSeconds, 0);
+          expect(clock.active(const Duration(seconds: 1)), isEmpty);
+
+          if (close) {
+            native.properties['time-pos'] = 86.0;
+            await controller.closeSession();
+          } else {
+            // 完播在第86秒，下一次原10秒周期应在第90秒到达。
+            for (var position = 86; position <= 89; position++) {
+              native.properties['time-pos'] = position.toDouble();
+              clock.second();
+            }
+            expect(controller.state.durationSeconds, 0);
+          }
+          await Future<void>.delayed(Duration.zero);
+          expect(events, hasLength(1));
+          final recent = dao.findLatestByEpisode(seeded.ep1.id)!;
+          saved[close ? '关闭保存' : '十秒周期'] = (
+            recent.isCompleted,
+            recent.positionSeconds,
+            recent.durationSeconds,
+          );
+        });
+      }
+
+      expect(saved, {
+        '十秒周期': (true, 89, 100),
+        '关闭保存': (true, 86, 100),
+      }, reason: '后续允许推进断点，但同代核实的有效时长不能被界面旧值覆盖');
+    });
+
+    test('ORD-WATCH-SAVE 实测时长只属于同物理版且撤销已看不保留', () async {
+      for (final unmark in [false, true]) {
+        final harness = await VideoTestHarness.create();
+        addTearDown(harness.dispose);
+        final seeded = await harness.seedSampleAnime();
+        final alternate = MediaVariantRecord(
+          id: const VariantId.trusted('save_isolation_alternate'),
+          workId: seeded.work.id,
+          episodeId: seeded.ep1.id,
+          sourceId: seeded.v1.sourceId,
+          relativePath: '01-save-alternate.mkv',
+          fileName: '01-save-alternate.mkv',
+          fileSize: seeded.v1.fileSize,
+        );
+        harness.databases.library.mediaVariants.upsert(alternate);
+        final clock = _WatchTestClock();
+        final native = FakeLibMpvClient();
+
+        await clock.run(() async {
+          final controller = harness.createController(
+            libMpvClientFactory: () => native,
+          );
+          addTearDown(controller.dispose);
+          final events = <EpisodeCompletionChangedEvent>[];
+          final sub = harness.domainEventBus
+              .on<EpisodeCompletionChangedEvent>()
+              .listen(events.add);
+          addTearDown(sub.cancel);
+          await controller.initialize(
+            VideoLaunchRequest(workId: seeded.work.id, variantId: seeded.v1.id),
+          );
+          await _readyWatchFixture(controller, native, 100, entryId: 51);
+          controller.setHudVisible(false);
+          for (var position = 0; position <= 85; position++) {
+            native.properties['time-pos'] = position.toDouble();
+            clock.second();
+          }
+          final dao = harness.databases.userState.playbackRecords;
+          final completed = dao.findLatestByEpisode(seeded.ep1.id)!;
+          expect((completed.isCompleted, completed.durationSeconds), (true, 100));
+
+          // 界面也可能滞后为非零值；同代普通写仍须保留实际时长。
+          controller.handleDurationUpdate(48);
+          await controller.persistProgressNow(positionSeconds: 86);
+          expect(controller.state.durationSeconds, 48);
+          expect(dao.findLatestByEpisode(seeded.ep1.id)!.durationSeconds, 100);
+
+          if (unmark) {
+            await controller.markEpisodeCompleted(seeded.ep1.id, completed: false);
+            controller.handleDurationUpdate(0);
+            await controller.persistProgressNow(positionSeconds: 87);
+            final stored = dao.findLatestByEpisode(seeded.ep1.id)!;
+            expect((stored.isCompleted, stored.positionSeconds, stored.durationSeconds), (false, 87, 0));
+            await Future<void>.delayed(Duration.zero);
+            expect(events.map((e) => e.completed), [true, false]);
+          } else {
+            await controller.switchVariant(alternate);
+            await _readyWatchFixture(controller, native, 120, entryId: 52);
+            await controller.persistProgressNow(positionSeconds: 14);
+            final stored = dao.findLatestByEpisode(seeded.ep1.id)!;
+            expect(stored.variantId, alternate.id);
+            expect((stored.isCompleted, stored.positionSeconds, stored.durationSeconds), (true, 14, 120));
+            await Future<void>.delayed(Duration.zero);
+            expect(events.map((e) => e.completed), [true]);
+          }
+        });
+      }
     });
 
     test('识别 Hi10P 高风险流并强制回落软解、支持暂停停表及切换下一集', () async {
@@ -428,7 +950,7 @@ void main() {
       });
     }
 
-    test('全屏与悬浮小窗切换及画中画快照写入恢复与外部播放器接力回写', () async {
+    test('ORD-WATCH-TRUTH 全屏悬浮及外部接力裸位置只更新断点', () async {
       final harness = await VideoTestHarness.create();
       addTearDown(harness.dispose);
       final seeded = await harness.seedSampleAnime();
@@ -489,7 +1011,7 @@ void main() {
           .findLatestByEpisode(seeded.ep1.id);
       expect(recordAfterRelay, isNotNull);
       expect(recordAfterRelay!.positionSeconds, 1180);
-      expect(recordAfterRelay.isCompleted, isTrue);
+      expect(recordAfterRelay.isCompleted, isFalse);
     });
 
     test('系统画中画滑走只暂停已确认进入的会话，旧事件不作用于新会话', () async {
@@ -1065,4 +1587,94 @@ void main() {
       }
     });
   });
+}
+
+/// 使用真实会话事件走过文件加载、首帧和开始播放，时长与时间位置仍来自替身原生属性。
+Future<void> _readyWatchFixture(
+  VideoPlaybackController controller,
+  FakeLibMpvClient client,
+  double duration, {
+  int entryId = 1,
+}) async {
+  client.properties['duration'] = duration;
+  client.properties['seeking'] = false;
+  client.properties['core-idle'] = false;
+  client.emitEvent(MpvStartFileEvent(entryId));
+  client.emitEvent(const MpvFileLoadedEvent());
+  client.emitEvent(const MpvPlaybackRestartEvent());
+  await Future<void>.delayed(Duration.zero);
+  expect(controller.state.hasFirstFrame, isTrue);
+  controller.handleDurationUpdate(duration);
+  await controller.setPlaying(true);
+}
+
+/// 分别推进真实产品注册的观看和落盘定时器，不以系统墙钟或休眠模拟播放。
+final class _WatchTestClock {
+  final _timers = <_WatchTestTimer>[];
+  int _elapsedSeconds = 0;
+  int watchSamples = 0;
+
+  T run<T>(T Function() body) => withVideoWatchClock(
+    () {
+      watchSamples++;
+      return _elapsedSeconds * 1000;
+    },
+    () => runZoned(
+      body,
+      zoneSpecification: ZoneSpecification(
+        createPeriodicTimer: (self, parent, zone, duration, callback) {
+          if (duration.inSeconds != 1 && duration.inSeconds != 10) {
+            return parent.createPeriodicTimer(zone, duration, callback);
+          }
+          final periodSeconds = duration.inSeconds;
+          final timer = _WatchTestTimer(
+            duration,
+            _elapsedSeconds + periodSeconds,
+            zone.bindUnaryCallback(callback),
+          );
+          _timers.add(timer);
+          return timer;
+        },
+      ),
+    ),
+  );
+
+  Iterable<_WatchTestTimer> active(Duration duration) =>
+      _timers.where((timer) => timer.isActive && timer.duration == duration);
+
+  void second() {
+    _elapsedSeconds++;
+    for (final timer in List.of(_timers)) {
+      if (timer.isActive && timer.nextSecond == _elapsedSeconds) {
+        timer.fire();
+      }
+    }
+  }
+}
+
+/// 定时器替身如实维护单次触发计数和取消，不把被取消的回调重新运行。
+final class _WatchTestTimer implements Timer {
+  _WatchTestTimer(this.duration, this.nextSecond, this._callback);
+  final Duration duration;
+  int nextSecond;
+  final void Function(Timer) _callback;
+  int _tick = 0;
+  bool _active = true;
+
+  @override
+  bool get isActive => _active;
+
+  @override
+  int get tick => _tick;
+
+  @override
+  void cancel() {
+    _active = false;
+  }
+
+  void fire() {
+    _tick++;
+    nextSecond += duration.inSeconds;
+    _callback(this);
+  }
 }

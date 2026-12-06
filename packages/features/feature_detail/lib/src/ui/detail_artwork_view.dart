@@ -57,6 +57,8 @@ class DetailManagedImage extends StatelessWidget {
     this.filterQuality,
     this.errorBuilder,
     this.onImageResolved,
+    this.paintedFrameFeed,
+    this.sceneFrameBuilder,
     this.retryEpoch = 0,
   });
 
@@ -109,6 +111,12 @@ class DetailManagedImage extends StatelessWidget {
   final FutureOr<void> Function(ui.Image image, ImageProvider provider)?
   onImageResolved;
 
+  /// 仅显式注入时参与同一宽版详情绘制作用域。
+  final KonataManagedImageFrameFeed? paintedFrameFeed;
+
+  /// 只在宽版原画试验中把实际 Image 背景子节点交回同一舞台。
+  final KonataManagedImageSceneFrameBuilder? sceneFrameBuilder;
+
   @override
   Widget build(BuildContext context) {
     final original =
@@ -148,6 +156,8 @@ class DetailManagedImage extends StatelessWidget {
       devicePixelRatio: devicePixelRatio,
       filterQuality: filterQuality,
       onImageResolved: onImageResolved,
+      paintedFrameFeed: paintedFrameFeed,
+      sceneFrameBuilder: sceneFrameBuilder,
       errorBuilder: errorBuilder ?? artworkFallback,
     );
   }

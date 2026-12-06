@@ -405,6 +405,157 @@ void main() {
       });
     }
 
+    testWidgets('KLG-LIB-FILTER-SPACING Android 实际两行筛选胶囊紧凑但不缩触区', (
+      tester,
+    ) async {
+      prepare(KonataPlatform.androidPhone);
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.view.physicalSize = const Size(320, 680);
+      tester.view.devicePixelRatio = 1;
+      await tester.runAsync(() async {
+        await (FontLoader('KonataNotoCJK')..addFont(
+              File(
+                '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
+              ).readAsBytes().then(ByteData.sublistView),
+            ))
+            .load();
+        await repository.upsertMediaSource(
+          const MediaSource(
+            id: 'filter-src',
+            kind: MediaSourceKind.local,
+            label: '测试盘',
+            location: 'D:/Fixture',
+          ),
+        );
+        await repository.upsertWork(
+          const Work(
+            id: 'filter-work',
+            title: 'Filter Fixture',
+            year: 2024,
+            scrapeStatus: ScrapeStatus.matched,
+          ),
+        );
+        await repository.upsertEpisode(
+          const Episode(
+            id: 'filter-ep',
+            workId: 'filter-work',
+            seasonNumber: 1,
+            episodeNumber: 1,
+          ),
+        );
+        for (final group in ['VCB-Studio', 'SweetSub']) {
+          final name = '[$group] Filter Fixture - 01.mkv';
+          await repository.upsertMediaVariant(
+            MediaVariant(
+              id: group,
+              workId: 'filter-work',
+              episodeId: 'filter-ep',
+              sourceId: 'filter-src',
+              relativePath: 'Fixture/$name',
+              fileName: name,
+              fileSize: 1234,
+              releaseGroup: group,
+            ),
+          );
+        }
+      });
+      await openLibrary(tester);
+      expect(find.byType(KonataFilterPill), findsNothing);
+      await tester.tap(find.byIcon(Icons.tune_rounded));
+      await tester.pumpAndSettle();
+
+      final controller = container.read(libraryControllerProvider);
+      Finder pill(String label) => find.byWidgetPredicate(
+        (widget) => widget is KonataFilterPill && widget.label == label,
+      );
+      Rect hit(String label) => tester.getRect(
+        find
+            .descendant(of: pill(label), matching: find.byType(GestureDetector))
+            .first,
+      );
+      Rect paint(String label) => tester.getRect(
+        find
+            .descendant(
+              of: pill(label),
+              matching: find.byType(AnimatedContainer),
+            )
+            .first,
+      );
+      const first = ['排序：默认顺序', '升序', '年份'];
+      const second = ['压制/字幕组', '仅多版本'];
+      const labels = [...first, ...second];
+      void checkTargets(double width) {
+        expect(find.byType(KonataFilterPill), findsNWidgets(5));
+        final rects = labels.map(hit).toList();
+        for (var index = 0; index < rects.length; index++) {
+          final rect = rects[index];
+          expect(rect.width, greaterThanOrEqualTo(48));
+          expect(rect.height, greaterThanOrEqualTo(48));
+          expect(rect.left, greaterThanOrEqualTo(0));
+          expect(rect.right, lessThanOrEqualTo(width));
+          expect(pill(labels[index]).hitTestable(), findsOneWidget);
+          for (final other in rects.skip(index + 1)) {
+            expect(rect.overlaps(other), isFalse);
+          }
+        }
+        expect(tester.takeException(), isNull);
+      }
+
+      checkTargets(320);
+      final top = hit(first.first);
+      final bottom = hit(second.first);
+      for (final label in first) {
+        expect(hit(label).center.dy, closeTo(top.center.dy, 0.01));
+      }
+      for (final label in second) {
+        expect(hit(label).center.dy, closeTo(bottom.center.dy, 0.01));
+      }
+      expect(bottom.top, greaterThan(top.bottom));
+      final topPaint = paint(first.first);
+      final bottomPaint = paint(second.first);
+      final hitGap = bottom.top - top.bottom;
+      final paintGap = bottomPaint.top - topPaint.bottom;
+      debugPrint(
+        '筛选胶囊 320dp：触区间距=$hitGap、绘制间距=$paintGap、热区=${top.height}/${bottom.height}',
+      );
+
+      final sort = hit('升序');
+      await tester.tapAt(Offset(sort.center.dx, sort.top + 1));
+      await tester.pumpAndSettle();
+      expect(controller.prefs.sortOrder, LibrarySortOrder.descending);
+      final multiple = hit('仅多版本');
+      await tester.tapAt(Offset(multiple.center.dx, multiple.bottom - 1));
+      await tester.pumpAndSettle();
+      expect(controller.prefs.onlyMultiSource, isTrue);
+      expect(controller.displayedItems.single.maxEpisodeVariantCount, 2);
+      controller.resetFilters();
+      await tester.pumpAndSettle();
+
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      await tester.pumpAndSettle();
+      checkTargets(320);
+
+      tester.view.physicalSize = const Size(800, 680);
+      await tester.pumpAndSettle();
+      checkTargets(800);
+      final wrap = find
+          .ancestor(of: pill(first.first), matching: find.byType(Wrap))
+          .first;
+      expect(tester.widget<Wrap>(wrap).runSpacing, 8);
+
+      expect(hitGap, closeTo(2, 0.01));
+      expect(
+        paintGap,
+        closeTo(
+          2 + top.bottom - topPaint.bottom + bottomPaint.top - bottom.top,
+          0.01,
+        ),
+      );
+    });
+
     testWidgets('刷新查询失败保留海报、搜索、筛选和滚动位置', (tester) async {
       prepare(KonataPlatform.windows);
       for (var index = 0; index < 30; index++) {

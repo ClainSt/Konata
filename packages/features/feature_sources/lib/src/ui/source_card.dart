@@ -201,6 +201,7 @@ class MediaSourceCard extends ConsumerWidget {
                   KonataPillButton.secondary(
                     label: testing ? '测试中...' : '测试连通',
                     compact: true,
+                    alignCompactCjkLabelInk: KonataAdaptiveTokens.isWindows,
                     onPressed: testing ? null : onTest,
                   ),
                   KonataCapsuleIconButton(

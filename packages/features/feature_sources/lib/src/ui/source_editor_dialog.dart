@@ -354,6 +354,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
         KonataPillButton.secondary(
           label: _testing && !_authorizing ? '测试中...' : '测试连通',
           compact: true,
+          alignCompactCjkLabelInk: KonataAdaptiveTokens.isWindows,
           onPressed: (_saving || _testing) ? null : _runTestConnection,
         ),
         KonataPillButton.ghost(

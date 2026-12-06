@@ -161,6 +161,7 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
           currentIndex: index,
           playOrderPos: playOrderPos >= 0 ? playOrderPos : snap.playOrderPos,
           audioTrackEndActionPending: false,
+          clearVerifiedSourceBitDepth: true,
           clearErrorMessage: true,
         ),
       );
@@ -231,11 +232,14 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
         }
 
         activeClient.setPropertyFlag('pause', false);
-        final rc = activeClient.command(<String>[
-          'loadfile',
-          targetUri,
-          'replace',
-        ]);
+        final loadArgs = <String>['loadfile', targetUri, 'replace'];
+        final rc = activeClient is LibMpvSourceAudioPrecision
+            ? (activeClient as LibMpvSourceAudioPrecision)
+                  .loadFileReplaceTracked(
+                    physicalEpoch: epoch,
+                    args: loadArgs,
+                  )
+            : activeClient.command(loadArgs);
         if (rc < 0) {
           throw StateError(
             '音频文件装载命令返回异常 ($rc: ${activeClient.errorString(rc)})',
@@ -778,6 +782,7 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
         playOrderPos: playOrderPos >= 0 ? playOrderPos : snap.playOrderPos,
         isBuffering: true,
         audioTrackEndActionPending: false,
+        clearVerifiedSourceBitDepth: true,
         clearErrorMessage: true,
       ),
     );

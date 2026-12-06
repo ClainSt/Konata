@@ -5,10 +5,16 @@ import 'dart:ui' as ui;
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_sources/feature_sources.dart';
+import 'package:feature_sources/src/ui/source_card.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart'
-    show RenderParagraph, RenderRepaintBoundary;
+    show
+        OffsetLayer,
+        PaintingContext,
+        RenderBox,
+        RenderParagraph,
+        RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -416,6 +422,7 @@ Future<void> _captureScanResult(WidgetTester tester, String name) async {
 }
 
 void main() {
+  _registerRealSourcePillInkRegression();
   for (final (size, rootCount) in [
     (const Size(710, 103.5), 1),
     (const Size(310, 130), 12),
@@ -1377,5 +1384,401 @@ void main() {
 Future<void> _pumpFrames(WidgetTester tester, {int count = 6}) async {
   for (var i = 0; i < count; i++) {
     await tester.pump(const Duration(milliseconds: 60));
+  }
+}
+
+class _SourcePillRecordingContext extends PaintingContext {
+  _SourcePillRecordingContext(super.layer, super.bounds);
+
+  void finish() => stopRecordingIfNeeded();
+}
+
+class _SourcePillFontManifest extends CachingAssetBundle {
+  _SourcePillFontManifest(this.canonical);
+
+  final bool canonical;
+
+  @override
+  Future<ByteData> load(String key) async {
+    if (key != 'FontManifest.json') return rootBundle.load(key);
+    return ByteData.sublistView(
+      Uint8List.fromList(
+        utf8.encode(
+          jsonEncode([
+            if (canonical)
+              {
+                'family': KonataTheme.uiFontFamily,
+                'fonts': [
+                  {'asset': 'assets/fonts/KonataNotoCJK-VF.ttf'},
+                ],
+              },
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _PillConnectionGateway extends _FakeGateway
+    implements MediaSourceGatewayFactoryPort {
+  final requests = <Completer<String?>>[];
+
+  @override
+  Future<MediaSourceGateway> create(
+    MediaSourceView source, {
+    String? passwordOverride,
+    bool clearPassword = false,
+  }) async => this;
+
+  @override
+  Future<String?> testConnection() {
+    final request = Completer<String?>();
+    requests.add(request);
+    return request.future;
+  }
+}
+
+typedef _SourcePillInk = ({
+  double box,
+  double highBox,
+  double centroid,
+  List<Object?> geometry,
+});
+
+Future<_SourcePillInk> _captureSourcePillInk(
+  WidgetTester tester,
+  Finder label,
+  double dpr,
+) async {
+  expect(label, findsOneWidget);
+  final pill = find.ancestor(
+    of: label,
+    matching: find.byType(KonataPillButton),
+  );
+  final fill = find.descendant(
+    of: pill,
+    matching: find.byType(AnimatedContainer),
+  );
+  final outer = tester.getRect(fill);
+  final labelRect = tester.getRect(label);
+  final paragraph = tester.renderObject<RenderParagraph>(label);
+  final parent = paragraph.parent! as RenderBox;
+  final origin = Offset(
+    (labelRect.left * dpr).floorToDouble() / dpr,
+    (labelRect.top * dpr).floorToDouble() / dpr,
+  );
+  final bounds = Rect.fromLTWH(
+    0,
+    0,
+    labelRect.right - origin.dx + 1,
+    labelRect.bottom - origin.dy + 1,
+  );
+  final layer = OffsetLayer();
+  final paint = _SourcePillRecordingContext(layer, bounds);
+  // 画真实按钮文字的父渲染对象，不在夹具中手动模拟字形位移。
+  parent.paint(paint, labelRect.topLeft - origin);
+  paint.finish();
+  final centers = (await tester.runAsync(() async {
+    final image = await layer.toImage(bounds, pixelRatio: dpr);
+    try {
+      final rgba = (await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      ))!;
+      var lowTop = image.height;
+      var lowBottom = -1;
+      var highTop = image.height;
+      var highBottom = -1;
+      var mass = 0;
+      var weightedY = 0.0;
+      for (var y = 0; y < image.height; y++) {
+        for (var x = 0; x < image.width; x++) {
+          final alpha = rgba.getUint8((image.width * y + x) * 4 + 3);
+          if (alpha > 2) {
+            mass += alpha;
+            weightedY += alpha * (y + 0.5);
+          }
+          if (alpha > 12) {
+            if (y < lowTop) lowTop = y;
+            if (y > lowBottom) lowBottom = y;
+          }
+          if (alpha > 32) {
+            if (y < highTop) highTop = y;
+            if (y > highBottom) highBottom = y;
+          }
+        }
+      }
+      expect(mass, greaterThan(0));
+      expect(lowBottom, greaterThan(lowTop));
+      expect(highBottom, greaterThan(highTop));
+      final correction = origin.dy - outer.center.dy;
+      return (
+        low: correction + (lowTop + lowBottom + 1) / (2 * dpr),
+        high: correction + (highTop + highBottom + 1) / (2 * dpr),
+        mass: correction + weightedY / mass / dpr,
+      );
+    } finally {
+      image.dispose();
+    }
+  }))!;
+  final node = tester.getSemantics(label);
+  final semantics = node.getSemanticsData();
+  final button = tester.renderObject<RenderBox>(pill);
+  final hit = tester.hitTestOnBinding(tester.getCenter(pill)).path;
+  return (
+    box: centers.low,
+    highBox: centers.high,
+    centroid: centers.mass,
+    geometry: [
+      outer,
+      labelRect,
+      paragraph.size,
+      paragraph.didExceedMaxLines,
+      semantics.label,
+      node.rect,
+      semantics.hasAction(ui.SemanticsAction.tap),
+      hit.any((entry) => identical(entry.target, button)),
+      FocusManager.instance.primaryFocus?.debugLabel,
+    ],
+  );
+}
+
+Future<void>? _confirmedSourcePillFont;
+
+void _registerRealSourcePillInkRegression() {
+  for (final (dpr, systemScale) in const [
+    (1.0, 1.0),
+    (1.25, 1.25),
+    (2.0, 2.0),
+  ]) {
+    for (final dark in [false, true]) {
+      testWidgets('真实媒体源卡与编辑器的连通按钮文字光学对齐 $dpr/$dark', (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        tester.view.devicePixelRatio = dpr;
+        tester.view.physicalSize = Size(1100 * dpr, 850 * dpr);
+        tester.platformDispatcher.textScaleFactorTestValue = systemScale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.runAsync(
+          () => _confirmedSourcePillFont ??= () async {
+            final path = File(
+              '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
+            );
+            await (FontLoader(
+              KonataTheme.uiFontFamily,
+            )..addFont(path.readAsBytes().then(ByteData.sublistView))).load();
+          }(),
+        );
+        final semantics = tester.ensureSemantics();
+        final directory = Directory.systemTemp.createTempSync(
+          'source-pill-ink-',
+        );
+        addTearDown(() => directory.deleteSync(recursive: true));
+        final storage = TestStorageRoot(directory.path);
+        final db = KonataDatabaseBundle.openInMemory();
+        addTearDown(db.close);
+        final bus = InMemoryDomainEventBus();
+        addTearDown(bus.dispose);
+        final toast = KonataToastController();
+        addTearDown(toast.dispose);
+        final gateway = _PillConnectionGateway();
+        const source = MediaSource(
+          id: 'source-pill-ink-fixture',
+          kind: MediaSourceKind.webdav,
+          label: '隔离测试目录',
+          location: 'https://fixture.invalid/dav',
+          username: 'fixture-user',
+        );
+        await StorageScrapeRepository(db).upsertMediaSource(source);
+        final deps = FeatureSourcesDependencies(
+          databases: db,
+          storageRoot: storage,
+          secureStorage: _SourceFaultVault()..unreadable = false,
+          diagnosticLog: _FakeDiagnosticLog(),
+          scopedPrefs: ScopedPrefsStore(db.userState),
+          domainEventBus: bus,
+          navigator: _FakeNavigator(),
+          filePicker: _FakeFilePicker(null),
+          httpClient: _FakeHttpClient(),
+          gatewayFactory: gateway,
+          photosStorage: PhotosStorage(storageRoot: storage),
+          platform: KonataPlatform.windows,
+        );
+        final theme = dark ? KonataTheme.darkTheme() : KonataTheme.lightTheme();
+        const caption = '测试连通';
+        const ordinaryCaption = '测试写入';
+        const openCaption = '打开隔离编辑器';
+        Future<List<_SourcePillInk>> scenario(
+          bool canonical, {
+          bool exerciseCard = false,
+        }) async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+          var cardActivations = 0;
+          final busy = ValueNotifier(false);
+          addTearDown(busy.dispose);
+          final focus = FocusNode(debugLabel: 'source-pill-ink-test-anchor');
+          addTearDown(focus.dispose);
+          await tester.pumpWidget(
+            DefaultAssetBundle(
+              bundle: _SourcePillFontManifest(canonical),
+              child: await _wrapTestApp(
+                deps: deps,
+                toastCtrl: toast,
+                theme: theme,
+                child: Focus(
+                  focusNode: focus,
+                  child: Column(
+                    children: [
+                      ValueListenableBuilder<bool>(
+                        valueListenable: busy,
+                        builder: (context, testing, child) => MediaSourceCard(
+                          source: source,
+                          stats: const SourceLibraryStats(),
+                          testing: testing,
+                          scanning: false,
+                          anyScanning: false,
+                          onScan: () {},
+                          onInspectPendingReview: () {},
+                          onTest: () {
+                            cardActivations++;
+                            busy.value = true;
+                          },
+                          onPickFolders: () {},
+                          onEdit: () {},
+                          onDelete: () {},
+                        ),
+                      ),
+                      Builder(
+                        builder: (context) {
+                          return KonataPillButton.primary(
+                            label: openCaption,
+                            onPressed: () {
+                              unawaited(
+                                showSourceEditorDialog(
+                                  context,
+                                  existingSource: source,
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      ),
+                      KonataPillButton.secondary(
+                        label: ordinaryCaption,
+                        compact: true,
+                        onPressed: () {},
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          focus.requestFocus();
+          await tester.pump();
+          final card = find.descendant(
+            of: find.byType(MediaSourceCard),
+            matching: find.text(caption),
+          );
+          final ordinary = find.text(ordinaryCaption);
+          final cardInk = await _captureSourcePillInk(tester, card, dpr);
+          final ordinaryInk = await _captureSourcePillInk(
+            tester,
+            ordinary,
+            dpr,
+          );
+          if (exerciseCard) {
+            await tester.tap(card);
+            await tester.pumpAndSettle();
+            final progress = find.descendant(
+              of: find.byType(MediaSourceCard),
+              matching: find.text('测试中...'),
+            );
+            expect(progress, findsOneWidget);
+            await tester.tap(progress);
+            await tester.pump();
+            expect(cardActivations, 1);
+            busy.value = false;
+            await tester.pumpAndSettle();
+            await tester.tap(card);
+            await tester.pumpAndSettle();
+            expect(cardActivations, 2);
+          }
+          return [cardInk, ordinaryInk];
+        }
+
+        Future<_SourcePillInk> editor(bool canonical) async {
+          await scenario(canonical);
+          final open = find.text(openCaption);
+          expect(open, findsOneWidget);
+          await tester.tap(open);
+          await tester.pumpAndSettle();
+          final dialog = find.byType(KonataGlassDialog);
+          final button = find.descendant(
+            of: dialog,
+            matching: find.text(caption),
+          );
+          final idle = await _captureSourcePillInk(tester, button, dpr);
+          if (canonical) {
+            await tester.tap(button);
+            await tester.pump();
+            expect(gateway.requests, hasLength(1));
+            final running = find.descendant(
+              of: dialog,
+              matching: find.text('测试中...'),
+            );
+            expect(running, findsOneWidget);
+            await tester.tap(running);
+            await tester.pump();
+            expect(gateway.requests, hasLength(1));
+            gateway.requests.single.complete('独立软件测试失败');
+            await tester.pumpAndSettle();
+            expect(find.textContaining('独立软件测试失败'), findsOneWidget);
+            await tester.tap(button);
+            await tester.pump();
+            expect(gateway.requests, hasLength(2));
+            gateway.requests.last.complete(null);
+            await tester.pumpAndSettle();
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+          return idle;
+        }
+
+        void improved(_SourcePillInk before, _SourcePillInk after) {
+          expect(after.geometry, before.geometry);
+          for (final (oldCenter, newCenter) in [
+            (before.box, after.box),
+            (before.highBox, after.highBox),
+          ]) {
+            expect(
+              oldCenter.abs() - newCenter.abs(),
+              greaterThanOrEqualTo(0.499999),
+            );
+            expect(newCenter, greaterThanOrEqualTo(-0.250001));
+          }
+          expect(after.centroid.abs(), lessThan(before.centroid.abs()));
+          expect(after.centroid, greaterThanOrEqualTo(-0.250001));
+        }
+
+        try {
+          final before = await scenario(false);
+          final after = await scenario(true, exerciseCard: true);
+          improved(before[0], after[0]);
+          expect(after[1].geometry, before[1].geometry);
+          expect(
+            (after[1].box, after[1].highBox, after[1].centroid),
+            (before[1].box, before[1].highBox, before[1].centroid),
+          );
+          improved(await editor(false), await editor(true));
+          expect(tester.takeException(), isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          semantics.dispose();
+        }
+      });
+    }
   }
 }

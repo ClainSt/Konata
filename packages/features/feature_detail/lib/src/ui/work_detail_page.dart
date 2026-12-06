@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:flutter/gestures.dart';
@@ -12,6 +13,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 import '../data/artwork_dominant_color.dart';
 import '../data/detail_display_preferences.dart';
 import '../data/detail_edit_models.dart';
+import '../data/media_display_formatter.dart';
 import '../providers.dart';
 import '../state/detail_supplementary_view_data.dart';
 import '../state/work_detail_controller.dart';
@@ -22,6 +24,8 @@ import 'manual_match_dialog.dart';
 import 'series_manage_dialog.dart';
 import 'source_files_review_dialog.dart';
 import 'variant_picker_dialog.dart';
+import 'wide_detail_material_provider.dart';
+import 'wide_hero_scroll_controller.dart';
 import 'work_artwork_picker_dialog.dart';
 import 'work_detail_stage_layouts.dart';
 import 'work_detail_sub_views.dart';
@@ -59,7 +63,8 @@ class WorkDetailPage extends ConsumerStatefulWidget {
 class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
   final GlobalKey _drawerKey = GlobalKey();
   final ScrollController _portraitScrollCtrl = ScrollController();
-  final ScrollController _wideHeroScrollCtrl = ScrollController();
+  late final bool _wideMaterialStructure;
+  late final ScrollController _wideHeroScrollCtrl;
   bool _rematching = false;
   late bool _drawerExpanded;
   String? _sampledDissolveKey;
@@ -69,6 +74,16 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
   void initState() {
     super.initState();
     _drawerExpanded = widget.initialTabId?.trim().isNotEmpty ?? false;
+    // 页面只选择一次结构和滚动控制器；材质就绪或撤回不重装抽屉。
+    _wideMaterialStructure =
+        KonataAdaptiveTokens.isWindows &&
+        ref.read(wideDetailMaterialOptInProvider) &&
+        (widget.controllerOverride?.platform ??
+                ref.read(featureDetailDependenciesProvider).platform) ==
+            KonataPlatform.windows;
+    _wideHeroScrollCtrl = _wideMaterialStructure
+        ? WideHeroScrollController()
+        : ScrollController();
   }
 
   @override
@@ -165,6 +180,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
           episodeTitle: episodeTitle,
           variants: variants,
           sourcesById: bundle.sourcesById,
+          isDiscMenu: MediaDisplayFormatter.isDiscMenu(ep, variants),
           onSelectVariant: (variant) {
             unawaited(
               controller.playEpisode(
@@ -223,6 +239,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
         episodeTitle: ep.title ?? '选择分集',
         variants: variants,
         sourcesById: bundle.sourcesById,
+        isDiscMenu: MediaDisplayFormatter.isDiscMenu(ep, variants),
         onSelectVariant: (variant) => unawaited(launch(variant)),
       ),
     );
@@ -839,13 +856,18 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
                     );
                   }
 
-                  return ColoredBox(
+                  final cdCoverLoader = widget.controllerOverride == null
+                      ? ref.watch(detailCdCoverLoaderProvider)
+                      : null;
+                  Widget buildWideStage(
+                    ui.FragmentProgram? program,
+                  ) => ColoredBox(
                     color: KonataTheme.cinemaObsidian,
                     child: DetailWideOverlayStageLayout(
                       drawerKey: _drawerKey,
-                      cdCoverLoader: widget.controllerOverride == null
-                          ? ref.watch(detailCdCoverLoaderProvider)
-                          : null,
+                      cdCoverLoader: cdCoverLoader,
+                      wideOwnedMaterialEnabled: _wideMaterialStructure,
+                      wideOwnedMaterialProgram: program,
                       bundle: bundle,
                       displayPreferences: prefs,
                       rescrapeState: controller.rescrapeState,
@@ -910,6 +932,30 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
                         ),
                       ),
                     ),
+                  );
+
+                  if (!_wideMaterialStructure) return buildWideStage(null);
+                  return Consumer(
+                    builder: (context, materialRef, _) {
+                      final backdrop = bundle.effectiveHeroBackdrop;
+                      final mayLoad =
+                          platform == KonataPlatform.windows &&
+                          prefs.showMainHeroBackdrop &&
+                          backdrop?.path.trim().isNotEmpty == true &&
+                          ModalRoute.isCurrentOf(context) == true &&
+                          TickerMode.valuesOf(context).enabled &&
+                          MediaQuery.maybeHighContrastOf(context) == false &&
+                          MediaQuery.maybeDisableAnimationsOf(context) ==
+                              false &&
+                          materialRef.watch(wideDetailMaterialOptInProvider);
+                      final program = mayLoad
+                          ? materialRef
+                                .watch(wideDetailMaterialProgramProvider)
+                                .asData
+                                ?.value
+                          : null;
+                      return buildWideStage(program);
+                    },
                   );
                 },
               );

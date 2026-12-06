@@ -66,11 +66,12 @@ abstract final class LyricCandidateScorer {
         (local - remote).abs() > 2.5) {
       return LyricIdentityEvidence.manualOnly;
     }
-    final localArtists = LyricTextSimilarity.splitArtists(query.artist);
-    final remoteArtists = LyricTextSimilarity.splitArtists(candidate.artist);
-    if (localArtists.isNotEmpty && remoteArtists.isNotEmpty) {
-      return localArtists.length == remoteArtists.length &&
-              localArtists.containsAll(remoteArtists)
+    final artistMatches = LyricTextSimilarity.compareArtistIdentity(
+      query.artist,
+      candidate.artist,
+    );
+    if (artistMatches != null) {
+      return artistMatches
           ? LyricIdentityEvidence.confirmed
           : LyricIdentityEvidence.manualOnly;
     }

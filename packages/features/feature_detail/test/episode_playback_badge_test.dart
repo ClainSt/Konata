@@ -80,6 +80,53 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+  testWidgets('KLG1 只有明确的特典菜单改用文件数，普通标题与其他特典不误判', (tester) async {
+    for (final (category, kind, filename, badge) in [
+      (EpisodeCategory.extra, ExtraKind.menu, 'Untitled.mkv', '光盘菜单 · 2 个文件'),
+      (EpisodeCategory.extra, null, 'MENU01.mkv', '光盘菜单 · 2 个文件'),
+      (EpisodeCategory.extra, null, 'The Menu Tour.mkv', '2 版本'),
+      (EpisodeCategory.extra, ExtraKind.pv, 'MENU01.mkv', '2 版本'),
+      (EpisodeCategory.main, null, 'MENU01.mkv', '2 版本'),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KonataTheme.darkTheme(),
+          home: Center(
+            child: EpisodeDrawerCard(
+              episode: Episode(
+                id: 'ep',
+                workId: 'work',
+                seasonNumber: 1,
+                episodeNumber: 1,
+                category: category,
+                extraType: kind,
+                title: '菜单或普通标题对照',
+              ),
+              variants: [
+                for (final index in [1, 2])
+                  MediaVariant(
+                    id: 'v$index',
+                    workId: 'work',
+                    episodeId: 'ep',
+                    sourceId: 'source',
+                    relativePath: 'library/container$index/$filename',
+                    fileName: filename,
+                    fileSize: 100,
+                  ),
+              ],
+              imageLoader: createStubImageLoader(),
+              onTap: () {},
+              showStillThumbnail: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(badge), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('选集卡右上播放状态与底边进度在三种状态正确显示', (tester) async {
     for (final complete in [null, false, true]) {
       final record = complete == null

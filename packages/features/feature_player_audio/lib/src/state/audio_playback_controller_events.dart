@@ -48,6 +48,9 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
       await _releaseCurrentClient();
       throw StateError('音频内核初始化失败 ($initRc: ${client.errorString(initRc)})');
     }
+    if (client is LibMpvSourceAudioPrecision) {
+      (client as LibMpvSourceAudioPrecision).enableSourceAudioPrecision();
+    }
 
     _attachClientListeners(client);
     await refreshAudioDevices();
@@ -151,6 +154,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
           status: AudioPlaybackStatus.paused,
           isActive: false,
           isBuffering: false,
+          clearVerifiedSourceBitDepth: true,
         ),
       );
       _clearLyrics();
@@ -161,6 +165,11 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
     if (_disposed) return;
     switch (event) {
       case MpvStartFileEvent(:final playlistEntryId):
+        if (_snapshotNotifier.value.verifiedSourceBitDepth != null) {
+          _updateSnapshot(
+            _snapshotNotifier.value.copyWith(clearVerifiedSourceBitDepth: true),
+          );
+        }
         if (_expectedAppendPlaylistEntryId != null &&
             playlistEntryId == _expectedAppendPlaylistEntryId) {
           _promotePrefetchedTrack(playlistEntryId: playlistEntryId);
@@ -170,9 +179,17 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
       case MpvFileLoadedEvent():
         _engine.recordFileLoaded();
         _updateSnapshot(_snapshotNotifier.value.copyWith(isBuffering: false));
+        _syncVerifiedSourceBitDepthFromClient();
         unawaited(_prefetchNextTrackIfPossible());
       case MpvAudioReconfigEvent():
         _refreshAudioStreamMetadataFromClient();
+        _syncVerifiedSourceBitDepthFromClient();
+      case MpvQueueOverflowEvent():
+        if (_snapshotNotifier.value.verifiedSourceBitDepth != null) {
+          _updateSnapshot(
+            _snapshotNotifier.value.copyWith(clearVerifiedSourceBitDepth: true),
+          );
+        }
       case MpvEndFileEvent(
         :final reason,
         :final errorCode,
@@ -182,6 +199,13 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
           physicalMediaEpoch: _engine.physicalMediaEpoch,
           playlistEntryId: playlistEntryId,
         )) {
+          if (_snapshotNotifier.value.verifiedSourceBitDepth != null) {
+            _updateSnapshot(
+              _snapshotNotifier.value.copyWith(
+                clearVerifiedSourceBitDepth: true,
+              ),
+            );
+          }
           _onMpvEndFile(reason: reason, errorCode: errorCode);
         }
       case MpvPropertyChangeEvent():
@@ -357,6 +381,35 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
         return;
       }
       unawaited(_handleNaturalTrackCompletion(fromCueBoundary: false));
+    }
+  }
+
+  /// 二次核验原生源位深回执的当前活动句柄、物理代数与条目归属，不符即清空。
+  void _syncVerifiedSourceBitDepthFromClient() {
+    final client = _client;
+    int? verifiedBits;
+    if (client != null &&
+        !client.isDisposed &&
+        identical(_engine.activeNativeClient, client) &&
+        client is LibMpvSourceAudioPrecision) {
+      final receipt =
+          (client as LibMpvSourceAudioPrecision).currentSourceAudioReceipt;
+      if (receipt != null &&
+          receipt.physicalEpoch == _engine.physicalMediaEpoch &&
+          _engine.matchesPhysicalEvent(
+            physicalMediaEpoch: receipt.physicalEpoch,
+            playlistEntryId: receipt.playlistEntryId,
+          )) {
+        verifiedBits = receipt.sourceBits;
+      }
+    }
+    if (_snapshotNotifier.value.verifiedSourceBitDepth != verifiedBits) {
+      _updateSnapshot(
+        _snapshotNotifier.value.copyWith(
+          verifiedSourceBitDepth: verifiedBits,
+          clearVerifiedSourceBitDepth: verifiedBits == null,
+        ),
+      );
     }
   }
 }

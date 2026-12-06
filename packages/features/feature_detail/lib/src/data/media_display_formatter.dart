@@ -89,6 +89,52 @@ abstract final class MediaDisplayFormatter {
     return parts.join(' · ');
   }
 
+  static const _menuToken =
+      r'(?:(?:bd|dvd)[\s._-]*)?menu(?:[\s._-]*ex)?(?:[\s._-]*\d{1,3})?';
+  static final _legacyMenuFile = RegExp(
+    '^(?:\\[[^\\[\\]]+\\][\\s._-]*)*'
+    '$_menuToken(?:[\\s._-]*\\[[^\\[\\]]+\\])*\$',
+    caseSensitive: false,
+  );
+  static final _legacyMenuTag = RegExp(
+    '[\\[（(【]\\s*$_menuToken\\s*[\\]）)】]',
+    caseSensitive: false,
+  );
+  static final _boxDirectory = RegExp(r'^BOX[ _-]?\d+$', caseSensitive: false);
+
+  /// 旧数据必须已有特典槽位及明确菜单标记，不能用正片标题反推类型。
+  static bool isDiscMenu(Episode episode, List<MediaVariant> variants) {
+    if (episode.category != EpisodeCategory.extra) return false;
+    final kind = episode.extraType;
+    if (kind != null) return kind == ExtraKind.menu;
+    final videos = variants.where(
+      (variant) => variant.assetKind == AssetKind.video,
+    );
+    return videos.isNotEmpty &&
+        videos.every((variant) {
+          final stem = variant.fileName
+              .replaceFirst(RegExp(r'\.[^.]+$'), '')
+              .trim();
+          return (_legacyMenuFile.hasMatch(stem) ||
+                  _legacyMenuTag.hasMatch(stem)) &&
+              SupplementarySubclassifier.classifyExtraVideo(
+                    fileName: variant.fileName,
+                    relativePath: variant.relativePath,
+                  ) ==
+                  ExtraKind.menu;
+        });
+  }
+
+  /// 只显示确切的盒装目录段，不把文件名或相似路径当作盒号。
+  static String? discMenuBoxLabel(MediaVariant variant) {
+    final parts = variant.relativePath.split(RegExp(r'[/\\]+'));
+    for (final part in parts.reversed.skip(1)) {
+      final directory = part.trim();
+      if (_boxDirectory.hasMatch(directory)) return directory;
+    }
+    return null;
+  }
+
   /// 将媒体源协议类型映射为简短中文标签。
   static String formatSourceKindShort(MediaSourceKind kind) {
     return switch (kind) {

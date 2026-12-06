@@ -219,7 +219,7 @@ class LibraryFilterSortStrip extends StatelessWidget {
 
     return Wrap(
       spacing: 8,
-      runSpacing: 8,
+      runSpacing: compact && KonataAdaptiveTokens.isAndroid ? 2 : 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
         Builder(

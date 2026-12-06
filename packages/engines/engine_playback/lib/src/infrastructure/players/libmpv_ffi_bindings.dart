@@ -58,6 +58,7 @@ abstract final class MpvEventId {
   static const int logMessage = 2;
   static const int getPropertyReply = 3;
   static const int setPropertyReply = 4;
+  static const int commandReply = 5;
   static const int startFile = 6;
   static const int endFile = 7;
   static const int fileLoaded = 8;
@@ -66,6 +67,7 @@ abstract final class MpvEventId {
   static const int seek = 20;
   static const int playbackRestart = 21;
   static const int propertyChange = 22;
+  static const int queueOverflow = 24;
 }
 
 /// libmpv `mpv_end_file_reason` 枚举常量。
@@ -164,6 +166,11 @@ class MpvPlaybackRestartEvent extends MpvClientEvent {
 /// 客户端退出事件（`MPV_EVENT_SHUTDOWN`）。
 class MpvShutdownEvent extends MpvClientEvent {
   const MpvShutdownEvent();
+}
+
+/// 事件队列溢出通知（`MPV_EVENT_QUEUE_OVERFLOW`）。
+class MpvQueueOverflowEvent extends MpvClientEvent {
+  const MpvQueueOverflowEvent();
 }
 
 /// `demuxer-cache-state` 中的单个已缓存可零等待 Seek 时间区间（秒）。
@@ -273,6 +280,22 @@ abstract interface class LibMpvClient {
 abstract interface class LibMpvUnobservable {
   /// 取消指定 `replyUserdata` 对应的属性订阅（底层调用 `mpv_unobserve_property`）。
   int unobserveProperty(int registeredReplyUserdata);
+}
+
+/// 原生 FLAC 源位深只读精确通道（必须在全新 core 首次装载前 opt-in 启用）。
+abstract interface class LibMpvSourceAudioPrecision {
+  /// 当前已核验的源位深回执（未核验、换轨、溢出、旧库或停止时为 null）。
+  SourceAudioReceipt? get currentSourceAudioReceipt;
+
+  /// 在全新 core 首次装载前启用源位深追踪（订阅选轨变化与队列溢出事件）。
+  bool enableSourceAudioPrecision();
+
+  /// 携带物理租约 epoch 执行一次 `loadfile <target> replace` 并记录原生返回 entryId；
+  /// 命令仅发送一次，绝不重发。
+  int loadFileReplaceTracked({
+    required int physicalEpoch,
+    required List<String> args,
+  });
 }
 
 /// 支持无窗口软件渲染抽帧的 `libmpv` 扩展能力接口（供后台缩略图会话使用）。
@@ -486,6 +509,19 @@ typedef _MpvCommandNative =
 typedef _MpvCommandDart =
     int Function(Pointer<Void> ctx, Pointer<Pointer<Utf8>> args);
 
+typedef _MpvCommandRetNative =
+    Int32 Function(
+      Pointer<Void> ctx,
+      Pointer<Pointer<Utf8>> args,
+      Pointer<_MpvNodeNative> result,
+    );
+typedef _MpvCommandRetDart =
+    int Function(
+      Pointer<Void> ctx,
+      Pointer<Pointer<Utf8>> args,
+      Pointer<_MpvNodeNative> result,
+    );
+
 typedef _MpvCommandAsyncNative =
     Int32 Function(
       Pointer<Void> ctx,
@@ -498,6 +534,11 @@ typedef _MpvCommandAsyncDart =
       int replyUserdata,
       Pointer<Pointer<Utf8>> args,
     );
+
+typedef _MpvRequestEventNative =
+    Int32 Function(Pointer<Void> ctx, Int32 event, Int32 enable);
+typedef _MpvRequestEventDart =
+    int Function(Pointer<Void> ctx, int event, int enable);
 
 typedef _MpvRequestLogMessagesNative =
     Int32 Function(Pointer<Void> ctx, Pointer<Utf8> minLevel);

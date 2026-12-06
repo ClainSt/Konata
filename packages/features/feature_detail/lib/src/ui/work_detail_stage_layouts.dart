@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:flutter/widgets.dart';
@@ -14,6 +15,13 @@ import 'detail_gear_menu.dart';
 import 'detail_hero_info.dart';
 import 'inline_expandable_synopsis.dart';
 import 'work_detail_sub_views.dart';
+
+/// 同一构建交给宽版前景的原画代次，不持有或借出像素资源。
+typedef DetailWideArtworkSceneEpoch = ({
+  Object generation,
+  int frameIndex,
+  double scale,
+});
 
 /// 桌面与平板横屏全幅 16:9 原画沉浸舞台布局。
 class DetailWideOverlayStageLayout extends StatelessWidget {
@@ -48,6 +56,11 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
     required this.reviewBanner,
     this.initialTabId,
     this.drawerKey,
+    this.wideHeroPaintWitness,
+    this.wideSceneWitness,
+    this.wideInnerSurfaceWitness,
+    this.wideOwnedMaterialEnabled = false,
+    this.wideOwnedMaterialProgram,
   });
 
   /// 作品详情聚合包。
@@ -83,6 +96,21 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
 
   /// 跨舞台迁移时保留抽屉内的分类、筛选与滚动状态。
   final Key? drawerKey;
+
+  /// 仅显式注入的主按钮同场绘制见证，不改变按钮外观。
+  final DetailWideHeroPaintWitness? wideHeroPaintWitness;
+
+  /// 显式启用原画与前景同构建的试验；只观察代次，不在构建中修改状态。
+  final ValueChanged<DetailWideArtworkSceneEpoch?>? wideSceneWitness;
+
+  /// 默认关闭；仅见证主播放按钮的真实内层合成色和失败回退。
+  final ValueChanged<DetailWideInnerPaintObservation>? wideInnerSurfaceWitness;
+
+  /// 仅请求 Windows 宽舞台的一枚主视频按钮使用自有局部材质，默认关闭。
+  final bool wideOwnedMaterialEnabled;
+
+  /// 由宿主预载；未就绪时以原按钮材料绘制，不在绘制中触发加载。
+  final ui.FragmentProgram? wideOwnedMaterialProgram;
 
   /// 待复核横幅组件（无须显示时传 `null`）。
   final Widget? reviewBanner;
@@ -135,6 +163,13 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final work = bundle.work;
+    final witness = wideHeroPaintWitness;
+    final sceneWitness = witness == null ? wideSceneWitness : null;
+    final innerWitness = witness == null ? wideInnerSurfaceWitness : null;
+    final materialEnabled =
+        witness == null &&
+        wideOwnedMaterialEnabled &&
+        KonataAdaptiveTokens.isWindows;
     final effectiveBackdrop = bundle.effectiveHeroBackdrop;
     final hasBackdrop = effectiveBackdrop != null;
     final fallbackPoster = (work.posterPath?.trim().isNotEmpty ?? false)
@@ -145,8 +180,25 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
     final padRight = math.max(36.0, safePad.right + 12);
     final padBottom = math.max(12.0, math.max(bottomClearance, safePad.bottom));
 
-    final stage = KonataTheme.artworkOverlayScope(
+    Widget observeHero(Widget hero, DetailWideArtworkSceneEpoch? epoch) =>
+        sceneWitness == null
+        ? hero
+        : Builder(
+            builder: (_) {
+              sceneWitness(epoch);
+              return hero;
+            },
+          );
+
+    Widget buildStage(
+      Key? shellKey,
+      Widget? sceneArtwork,
+      DetailWideArtworkSceneEpoch? epoch,
+      DetailWideInnerScene? innerScene,
+      DetailWideScrimPlan? scrimPlan,
+    ) => KonataTheme.artworkOverlayScope(
       child: Stack(
+        key: shellKey,
         fit: StackFit.expand,
         children: [
           Positioned.fill(
@@ -166,6 +218,9 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
                 showHeroBackdrop: displayPreferences.showMainHeroBackdrop,
                 isDrawerExpanded: drawerExpanded,
                 imageLoader: imageLoader,
+                paintedFrameFeed: witness?.feed,
+                sceneArtwork: sceneArtwork,
+                scrimPlan: scrimPlan,
               ),
             ),
           ),
@@ -178,6 +233,7 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
                   child: Align(
                     alignment: Alignment.bottomLeft,
                     child: SingleChildScrollView(
+                      key: innerScene?.scrollHost,
                       controller: heroScrollController,
                       hitTestBehavior: HitTestBehavior.deferToChild,
                       padding: EdgeInsets.fromLTRB(padLeft, 8, padRight, 14),
@@ -185,19 +241,24 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          DetailHeroInfo(
-                            bundle: bundle,
-                            imageLoader: imageLoader,
-                            rescrapeState: rescrapeState,
-                            displayPreferences: displayPreferences,
-                            compact: false,
-                            showOverview: true,
-                            onDarkBackdrop: true,
-                            useSeriesBottomSheet: false,
-                            onPlayPrimary: onPlayPrimary,
-                            onSelectSeriesWork: onSelectSeriesWork,
-                            onDismissRescrape: onDismissRescrape,
-                            onBuiltInAction: onBuiltInAction,
+                          observeHero(
+                            DetailHeroInfo(
+                              bundle: bundle,
+                              imageLoader: imageLoader,
+                              rescrapeState: rescrapeState,
+                              displayPreferences: displayPreferences,
+                              compact: false,
+                              showOverview: true,
+                              onDarkBackdrop: true,
+                              useSeriesBottomSheet: false,
+                              wideHeroPaintWitness: witness,
+                              wideInnerScene: innerScene,
+                              onPlayPrimary: onPlayPrimary,
+                              onSelectSeriesWork: onSelectSeriesWork,
+                              onDismissRescrape: onDismissRescrape,
+                              onBuiltInAction: onBuiltInAction,
+                            ),
+                            epoch,
                           ),
                           if (reviewBanner != null) ...[
                             const SizedBox(height: 12),
@@ -250,12 +311,292 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
         ],
       ),
     );
+    Widget buildScene(DetailWideScrimPlan? scrimPlan) =>
+        sceneWitness == null && innerWitness == null && !materialEnabled
+        ? buildStage(null, null, null, null, null)
+        : _WideBuiltScene(
+            buildStage: (key, artwork, epoch, inner) =>
+                buildStage(key, artwork, epoch, inner, scrimPlan),
+            scroll: heroScrollController,
+            observeInner: innerWitness,
+            materialEnabled: materialEnabled,
+            program: materialEnabled ? wideOwnedMaterialProgram : null,
+            scrimPlan: scrimPlan,
+            buildArtwork:
+                effectiveBackdrop != null &&
+                    displayPreferences.showMainHeroBackdrop &&
+                    bgPath.trim().isNotEmpty
+                ? (sceneFrameBuilder) =>
+                      DetailWideBackdropStage.originalArtwork(
+                        workId: work.id,
+                        backdropOwnerWorkId: effectiveBackdrop.ownerWorkId,
+                        bgPath: bgPath,
+                        fallbackPosterPath: fallbackPoster,
+                        imageLoader: imageLoader,
+                        sceneFrameBuilder: sceneFrameBuilder,
+                      )
+                : null,
+          );
+    final stage = materialEnabled
+        ? _WideOwnedDrawerPlan(
+            target: detailWideDrawerScrim(drawerExpanded),
+            duration: KonataTheme.motionDuration(
+              context,
+              KonataTheme.motionNormal,
+            ),
+            builder: buildScene,
+          )
+        : buildScene(null);
     return KonataSystemBars(
       statusSurface: KonataTheme.cinemaObsidian,
       statusTreatment: KonataStatusBarTreatment.artworkScrim,
       navigationSurface: KonataTheme.cinemaObsidian,
-      child: stage,
+      child: witness == null
+          ? stage
+          : KonataManagedImagePaintPass(feed: witness.feed, child: stage),
     );
+  }
+}
+
+final class _WideOwnedDrawerPlan extends ImplicitlyAnimatedWidget {
+  const _WideOwnedDrawerPlan({
+    required this.target,
+    required this.builder,
+    required super.duration,
+  }) : super(curve: KonataTheme.interactionCurve);
+
+  final BoxDecoration target;
+  final Widget Function(DetailWideScrimPlan) builder;
+
+  @override
+  _WideOwnedDrawerPlanState createState() => _WideOwnedDrawerPlanState();
+}
+
+final class _WideOwnedDrawerPlanState
+    extends AnimatedWidgetBaseState<_WideOwnedDrawerPlan> {
+  DecorationTween? _drawer;
+  Object _targetEpoch = Object();
+
+  @override
+  void didUpdateWidget(covariant _WideOwnedDrawerPlan oldWidget) {
+    if (oldWidget.target != widget.target) _targetEpoch = Object();
+    super.didUpdateWidget(oldWidget);
+  }
+
+  @override
+  void forEachTween(TweenVisitor<dynamic> visitor) {
+    _drawer = visitor(
+      _drawer,
+      widget.target,
+      (value) => DecorationTween(begin: value as Decoration),
+    ) as DecorationTween?;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final value = _drawer?.evaluate(animation);
+    final drawer = value is BoxDecoration ? value : widget.target;
+    final epoch = _targetEpoch;
+    bool isCurrent() =>
+        mounted &&
+        identical(epoch, _targetEpoch) &&
+        value is BoxDecoration &&
+        !controller.isAnimating &&
+        drawer == widget.target;
+    return widget.builder((
+      corner: detailWideCornerScrim(),
+      drawer: drawer,
+      settled: isCurrent(),
+      isCurrent: isCurrent,
+    ));
+  }
+}
+
+final class _WideBuiltScene extends StatefulWidget {
+  const _WideBuiltScene({
+    required this.buildStage,
+    required this.buildArtwork,
+    required this.scroll,
+    required this.observeInner,
+    required this.materialEnabled,
+    required this.program,
+    required this.scrimPlan,
+  });
+
+  final Widget Function(
+    Key?,
+    Widget?,
+    DetailWideArtworkSceneEpoch?,
+    DetailWideInnerScene?,
+  )
+  buildStage;
+  final Widget Function(KonataManagedImageSceneFrameBuilder)? buildArtwork;
+  final ScrollController scroll;
+  final ValueChanged<DetailWideInnerPaintObservation>? observeInner;
+  final bool materialEnabled;
+  final ui.FragmentProgram? program;
+  final DetailWideScrimPlan? scrimPlan;
+
+  @override
+  State<_WideBuiltScene> createState() => _WideBuiltSceneState();
+}
+
+final class _WideBuiltSceneState extends State<_WideBuiltScene> {
+  // 保留真实 Stack 下的视口、抽屉和主按钮；没有原画时不挂载 Image。
+  final GlobalKey _shell = GlobalKey();
+  final GlobalKey _scrollHost = GlobalKey();
+  final DetailWideSurfaceSignal _signal = DetailWideSurfaceSignal();
+  final GlobalKey _artworkSlot = GlobalKey();
+  ({Object ticket, Object generation, int frameIndex, ui.Image image})? _owned;
+
+  void _revokeArtwork() {
+    final outgoing = _owned;
+    _owned = null;
+    outgoing?.image.dispose();
+  }
+
+  void _keepArtwork(RawImage? raw, KonataManagedImageSceneFrame? frame) {
+    if (widget.program == null ||
+        frame == null ||
+        raw == null ||
+        raw.image == null ||
+        raw.fit != BoxFit.cover ||
+        raw.alignment != Alignment.center ||
+        raw.repeat != ImageRepeat.noRepeat ||
+        raw.centerSlice != null ||
+        raw.color != null ||
+        raw.opacity != null ||
+        raw.matchTextDirection ||
+        raw.invertColors ||
+        raw.blendMode != ui.BlendMode.srcOver ||
+        raw.scale != frame.scale) {
+      _revokeArtwork();
+      return;
+    }
+    final held = _owned;
+    if (held != null &&
+        identical(held.generation, frame.sourceGeneration) &&
+        held.frameIndex == frame.frameIndex) {
+      return;
+    }
+    _revokeArtwork();
+    try {
+      final clone = frame.cloneImage();
+      if (clone != null) {
+        _owned = (
+          ticket: Object(),
+          generation: frame.sourceGeneration,
+          frameIndex: frame.frameIndex,
+          image: clone,
+        );
+      }
+    } on StateError {
+      // 不能在当前构建借到已验证帧时，不复用前一个句柄。
+    }
+  }
+
+  @override
+  void deactivate() {
+    _revokeArtwork();
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    _revokeArtwork();
+    _signal.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final buildArtwork = widget.buildArtwork;
+    final observe = widget.observeInner;
+    final view = View.of(context);
+
+    DetailWideInnerScene? inner(
+      RawImage? raw,
+      DetailWideArtworkSceneEpoch? epoch,
+    ) {
+      if (observe == null && !widget.materialEnabled) return null;
+      final image = raw?.image;
+      final held = _owned;
+      final program = widget.program;
+      final scrim = widget.scrimPlan;
+      final corner = scrim?.corner.gradient;
+      final drawer = scrim?.drawer.gradient;
+      DetailWideOwnedSurface? material;
+      if (program != null &&
+          raw != null &&
+          held != null &&
+          epoch != null &&
+          identical(held.generation, epoch.generation) &&
+          held.frameIndex == epoch.frameIndex &&
+          scrim != null &&
+          scrim.settled &&
+          corner is LinearGradient &&
+          drawer is LinearGradient) {
+        final ticket = held.ticket;
+        material = (
+          program: program,
+          artwork: _artworkSlot,
+          borrowImage: () {
+            final current = _owned;
+            return current != null && identical(current.ticket, ticket)
+                ? current.image
+                : null;
+          },
+          isCurrentScrim: scrim.isCurrent,
+          filterQuality: raw.filterQuality,
+          corner: corner,
+          drawer: drawer,
+        );
+      }
+      return (
+        shell: _shell,
+        scrollHost: _scrollHost,
+        view: view,
+        dpr: view.devicePixelRatio,
+        scroll: widget.scroll,
+        signal: _signal,
+        source: epoch != null && image != null
+            ? (
+                generation: epoch.generation,
+                scale: epoch.scale,
+                pixels: Size(image.width.toDouble(), image.height.toDouble()),
+              )
+            : null,
+        observe: observe,
+        material: material,
+        allowSyntheticFill: !widget.materialEnabled,
+      );
+    }
+
+    if (buildArtwork == null) {
+      _revokeArtwork();
+      return widget.buildStage(_shell, null, null, inner(null, null));
+    }
+    return buildArtwork((_, artwork, frame) {
+      final child = artwork is Semantics ? artwork.child : artwork;
+      final raw = child is RawImage ? child : null;
+      _keepArtwork(raw, frame);
+      final epoch = frame == null
+          ? null
+          : (
+              generation: frame.sourceGeneration,
+              frameIndex: frame.frameIndex,
+              scale: frame.scale,
+            );
+      final visibleArtwork = raw != null && widget.materialEnabled
+          ? KeyedSubtree(key: _artworkSlot, child: artwork)
+          : artwork;
+      return widget.buildStage(
+        _shell,
+        visibleArtwork,
+        epoch,
+        inner(raw, epoch),
+      );
+    });
   }
 }
 

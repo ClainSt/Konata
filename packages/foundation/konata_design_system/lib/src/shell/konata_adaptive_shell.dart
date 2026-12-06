@@ -143,10 +143,15 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
       final canvasColor = context.palette.isDark
           ? KonataTheme.cinemaObsidian
           : KonataTheme.themePreviewLightCanvas;
+      final continuousNavigation = !widget.navigationHidden;
+      final navigationInset = MediaQuery.paddingOf(context).bottom;
       return KonataSystemBars(
         statusSurface: canvasColor,
         statusTreatment: KonataStatusBarTreatment.continuous,
         navigationSurface: canvasColor,
+        navigationTreatment: continuousNavigation
+            ? KonataNavigationBarTreatment.continuous
+            : KonataNavigationBarTreatment.solid,
         child: CallbackShortcuts(
           bindings: shortcuts,
           child: KonataBottomClearanceScope(
@@ -173,6 +178,11 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
                       ),
                     ),
                   ),
+                  if (continuousNavigation && navigationInset > 0)
+                    _ShellNavigationSafetyFade(
+                      inset: navigationInset,
+                      surface: canvasColor,
+                    ),
                   if (!widget.navigationHidden)
                     AnimatedPositioned.fromRect(
                       key: ValueKey(geometry.verticalNavigation),
@@ -251,6 +261,41 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
                 ],
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 在内容与浮动导航之间只铺近底部的过渡，手势区内仍为可计算前景对比的实底。
+class _ShellNavigationSafetyFade extends StatelessWidget {
+  const _ShellNavigationSafetyFade({
+    required this.inset,
+    required this.surface,
+  });
+
+  final double inset;
+  final Color surface;
+
+  @override
+  Widget build(BuildContext context) {
+    final blendHeight = inset.clamp(0.0, 16.0);
+    final total = inset + blendHeight;
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: total,
+      child: IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [surface.withValues(alpha: 0), surface, surface],
+              stops: [0, blendHeight / total, 1],
+            ),
           ),
         ),
       ),

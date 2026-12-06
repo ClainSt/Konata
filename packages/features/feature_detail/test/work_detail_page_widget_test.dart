@@ -2029,6 +2029,109 @@ void main() {
       await ctrl.load();
     });
 
+    testWidgets('KLG1 MENU01 与 MENU02 分别保留三个可选原始光盘菜单', (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.runAsync(() async {
+        for (final n in [1, 2]) {
+          final episodeId = 'ep_ui_menu$n';
+          final name = 'MENU0$n.mkv';
+          await harness.repository.upsertEpisode(
+            Episode(
+              id: episodeId,
+              workId: 'w_ui_1',
+              seasonNumber: 0,
+              episodeNumber: 10 + n,
+              category: EpisodeCategory.extra,
+              extraType: n == 1 ? ExtraKind.menu : null,
+              title: 'MENU0$n',
+            ),
+          );
+          for (final box in [1, 2, 3]) {
+            await harness.repository.upsertMediaVariant(
+              MediaVariant(
+                id: 'var_menu${n}_box$box',
+                workId: 'w_ui_1',
+                episodeId: episodeId,
+                sourceId: 'src_ui',
+                relativePath: 'BD/BOX$box/SPs/$name',
+                fileName: name,
+                fileSize: (40 + box) * 1024 * 1024,
+              ),
+            );
+          }
+        }
+        await ctrl.load();
+      });
+      await tester.pumpWidget(
+        wrapDetailTestApp(
+          dependencies: harness.buildDependencies(),
+          child: WorkDetailPage(
+            workId: const WorkId.trusted('w_ui_1'),
+            controllerOverride: ctrl,
+            imageLoaderOverride: createStubImageLoader(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('detail_tab_extras')));
+      await tester.pumpAndSettle();
+      final dialog = find.byType(VariantPickerDialog);
+      for (final n in [1, 2]) {
+        final card = find.byKey(ValueKey('episode_card_ep_ui_menu$n'));
+        expect(card.hitTestable(), findsOneWidget);
+        expect(
+          find.descendant(of: card, matching: find.text('3 版本')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: card, matching: find.text('光盘菜单 · 3 个文件')),
+          findsOneWidget,
+        );
+        for (final box in [1, 2, 3]) {
+          await tester.tap(card);
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(
+              of: dialog,
+              matching: find.textContaining('选择光盘菜单'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: dialog, matching: find.text('MENU0$n.mkv')),
+            findsNWidgets(3),
+          );
+          for (final row in [1, 2, 3]) {
+            expect(
+              find.descendant(of: dialog, matching: find.text('BOX$row')),
+              findsOneWidget,
+            );
+            expect(
+              find.descendant(
+                of: dialog,
+                matching: find.text('${40 + row}.0 MB'),
+              ),
+              findsOneWidget,
+            );
+          }
+          final pick = find.descendant(
+            of: dialog,
+            matching: find.text('BOX$box'),
+          );
+          await tester.tap(pick);
+          await tester.pumpAndSettle();
+          expect(dialog, findsNothing);
+          final call = harness.navigator.videoPlayerCalls.last;
+          expect(call.episodeId?.value, 'ep_ui_menu$n');
+          expect(call.variantId?.value, 'var_menu${n}_box$box');
+        }
+      }
+      expect(harness.navigator.videoPlayerCalls.length, 6);
+      expect(tester.takeException(), isNull);
+    });
     testWidgets('扩展扫图轨道继承详情实际舞台明暗属性', (tester) async {
       final values = <Object?>[];
       final probe = DetailTabContribution(

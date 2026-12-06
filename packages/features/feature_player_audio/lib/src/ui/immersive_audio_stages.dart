@@ -389,7 +389,7 @@ class AudioTrackHeading extends StatelessWidget {
                   softWrap: false,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: .96),
+                    color: context.palette.textPrimary,
                     fontSize: 19.5,
                     fontWeight: FontWeight.w700,
                     height: 1.2,
@@ -408,7 +408,6 @@ class AudioTrackHeading extends StatelessWidget {
                   key: const ValueKey('audio_portrait_format_badge'),
                   label: spec,
                   highlighted: snapshot.audiophilePlan.safetyLimiterEngaged,
-                  darkOverlay: true,
                 ),
               ),
             ),

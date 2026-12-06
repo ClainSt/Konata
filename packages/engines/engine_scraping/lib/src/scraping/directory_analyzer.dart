@@ -367,6 +367,9 @@ abstract final class DirectoryAnalyzer {
       final titleTokens = _pervasiveTitleTokens([
         for (final v in videoEntries) p.posix.basename(v.path),
       ]);
+      final provenCompanions = specialCollectionTitle == null
+          ? _provenCompanionSpPaths(videoEntries)
+          : const <String>{};
       final suppDirCache = <String, bool>{};
       for (final entry in videoEntries) {
         final path = entry.path;
@@ -385,6 +388,10 @@ abstract final class DirectoryAnalyzer {
           continue;
         }
         final file = slash >= 0 ? path.substring(slash + 1) : path;
+        if (provenCompanions.contains(path)) {
+          extras.add(path);
+          continue;
+        }
         // 片名自带的特典词（如 `Shomin Sample`、`Special A`）不能作为特典判据，判定前先遮蔽。
         final maskedFile = titleTokens.isEmpty
             ? file
@@ -1056,6 +1063,82 @@ abstract final class DirectoryAnalyzer {
 
     return (baseTitle: trimmed, season: null);
   }
+
+  /// 同作品下已明确归入特别篇的同名短篇序列，可用于辨认平放在正片旁的漏标文件。
+  /// 仅在原文件保留前导加号、带明确井号序数，且存在对应正常正片时生效；
+  /// 正片和特别篇需归属同一物理目录：明确特别篇目录仅为其直接父目录作证，
+  /// 不向相邻季度或独立子目录传递。不得在标题去标点后判断或以文件体积推断。
+  static Set<String> _provenCompanionSpPaths(
+    List<({String path, int? size})> videos,
+  ) {
+    final candidates =
+        <({String path, String owner, String title, int episode})>[];
+    final provenTitles = <(String, String)>{};
+    for (final entry in videos) {
+      final name = p.posix.basename(entry.path);
+      if (!name.startsWith('+') && !name.startsWith('＋')) continue;
+      final stem = PersonalFilenameParser.baseNameWithoutExtension(name);
+      final match = _plusCompanionNumberedName.firstMatch(stem);
+      if (match == null) continue;
+      final title = TitleNormalizer.foldForMatching(match.group(1)!).trim();
+      final episode = int.parse(match.group(2)!);
+      if (title.length < 2 || episode <= 0) continue;
+      final dir = p.posix.dirname(entry.path);
+      if (_companionSpDirectory.hasMatch(p.posix.basename(dir))) {
+        provenTitles.add((p.posix.dirname(dir), title));
+      } else if (!CloudMediaFileClassifier.isSupplementarySubdirectory(dir)) {
+        candidates.add((
+          path: entry.path,
+          owner: dir,
+          title: title,
+          episode: episode,
+        ));
+      }
+    }
+    final proven = candidates
+        .where((f) => provenTitles.contains((f.owner, f.title)))
+        .toList(growable: false);
+    final unresolved = {for (final f in proven) (f.owner, f.title, f.episode)};
+    if (unresolved.isEmpty) return const <String>{};
+
+    final mainKeys = <(String, String, int)>{};
+    for (final entry in videos) {
+      final file = p.posix.basename(entry.path);
+      if (file.startsWith('+') || file.startsWith('＋')) continue;
+      final dir = p.posix.dirname(entry.path);
+      if (CloudMediaFileClassifier.isClearlySupplementary(dir, file)) continue;
+      final span = CloudMediaFileClassifier.episodeSpanFromNameInDirectory(
+        dir,
+        file,
+      );
+      final episode = span.start;
+      if (episode == null || span.end != null) continue;
+      final baseTitle = seriesTitle(
+        PersonalFilenameParser.extractAnimeSearchKeyword(file),
+        episode,
+        rawFile: file,
+      );
+      final qualifier = PersonalFilenameParser.bracketSeriesQualifier(file);
+      final title = TitleNormalizer.foldForMatching(
+        '$baseTitle $qualifier',
+      ).trim();
+      final key = (dir, title, episode);
+      if (unresolved.contains(key)) mainKeys.add(key);
+    }
+    return {
+      for (final f in proven)
+        if (mainKeys.contains((f.owner, f.title, f.episode))) f.path,
+    };
+  }
+
+  static final _plusCompanionNumberedName = RegExp(
+    r'^[+＋](?![+＋])\s*([^#+＃＋]+?)\s*[#＃]\s*(\d{1,3})(?:v\d+)?\s*$',
+    caseSensitive: false,
+  );
+  static final _companionSpDirectory = RegExp(
+    r'^(?:sps?|specials?|番外|特别篇|特別編)$',
+    caseSensitive: false,
+  );
 
   /// 路径或文件名是否显式携带 OVA / OAD / OAV / TVSP / 括号 `[SP]` 标记。
   static bool isOvaText(String text) => _ovaMarker.hasMatch(text);

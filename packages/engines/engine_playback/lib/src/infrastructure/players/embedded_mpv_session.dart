@@ -936,6 +936,7 @@ class EmbeddedMpvSession {
           _seekStarted = true;
         }
       case MpvShutdownEvent():
+      case MpvQueueOverflowEvent():
         break;
     }
   }

@@ -35,11 +35,11 @@
       "bytes": 9589
     },
     "windows/libmpv-2.dll": {
-      "sha256": "7cff31269ec7277543529034ac5136b01f33d01cead1d0b945ae39263b93ac51",
-      "bytes": 68162048
+      "sha256": "88148bf12f577055c722d8dd738634b32a18a83fb5b2431728e8ed13097d0e69",
+      "bytes": 68358144
     },
     "windows/libmpv.dll.a": {
-      "sha256": "02b74427162f01168a7d87ea5b6c403da00a4ee19467634ad5c432155ec6622b",
+      "sha256": "5de39a290fc925591d717cabf64c744ab902d4c42e60c8f3cca7d68bcb67553d",
       "bytes": 61322
     }
   },
@@ -48,6 +48,7 @@
     "windows-dovi-base-metadata.patch": "d2f4fb273d612ce4a6d11db25ea6eae65b00592512099dfe2e796f3ee016da0a",
     "windows-d3d11-strict-float.patch": "c443f1ea2a2d363e4001d8b1a4d0d9d3725fde04bd7333bc5ee3e640548c9f0e",
     "windows-d3d11-low10-upload.patch": "61ff0b9b81658ae0f6d52481b517affdb7c643b282811251de8a71fdccd79bb0",
-    "windows-p010-repack.patch": "b02f9696f62d5f8003cf3fc7d8a4cf86c5e8e7b995c3e6f8c2639fc7bdac1f50"
+    "windows-p010-repack.patch": "b02f9696f62d5f8003cf3fc7d8a4cf86c5e8e7b995c3e6f8c2639fc7bdac1f50",
+    "native-source-audio-spec-v1-context.patch": "9748c7eb0dbcf228974b94d76a9439eb3e8b24b2951e467c59692e7beec2c0bf"
   }
 }

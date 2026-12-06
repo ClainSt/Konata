@@ -71,7 +71,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     if (completed) {
       _emittedCompletedEpisodes.add(episode.id.value);
     }
-    _watchedTracker = WatchedTracker();
+    _resetWatchMedia();
     _skipPlan = null;
     _autoSkippedOpeningForEpisode = false;
     _autoSkippedEndingForEpisode = false;
@@ -143,6 +143,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
       variant,
     );
 
+    _resetWatchMedia();
     _setState(
       _state.copyWith(
         currentVariant: variant,

@@ -4,10 +4,177 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart'
+    show PaintingContext, PipelineOwner, RenderObject, RenderProxyBox;
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+
+/// 正在绘制的受管图像帧。图像句柄只借用；异步持有时须自行克隆并释放。
+typedef KonataManagedImagePaintedFrame = ({
+  ui.Image image,
+  double scale,
+  Object sourceGeneration,
+  int frameIndex,
+  Duration paintFrame,
+});
+
+/// 单个受管图像的可选画帧出口，不监听、获取或拥有第二张图。
+final class KonataManagedImageFrameFeed {
+  final _attachedOwners = HashSet<RenderObject>.identity();
+  final _attachedPasses = HashSet<RenderObject>.identity();
+  KonataManagedImagePaintedFrame? _current;
+  _KonataManagedImagePaintTransaction? _active;
+
+  /// 最近实际绘制且尚未失效的帧；需要同帧的消费者必须核对时戳。
+  KonataManagedImagePaintedFrame? get current => _current;
+
+  /// 只在消费者自己的同步绘制中读取同一祖先本次实际绘制的帧。
+  /// 参数必须是正在绘制的消费者自身；不应跨绘制调用持有借用帧。
+  KonataManagedImagePaintedFrame? frameForActivePaint(RenderObject consumer) {
+    final pass = _active;
+    if (pass == null || !_inside(consumer, pass.wrapper)) return null;
+    return pass.frame;
+  }
+
+  bool _inside(RenderObject node, RenderObject wrapper) {
+    if (!node.attached || !wrapper.attached || node.owner != wrapper.owner) {
+      return false;
+    }
+    // 只沿直接祖先路径核对，不搜索整个渲染树。
+    for (
+      var ancestor = node.parent;
+      ancestor != null && ancestor.depth >= wrapper.depth;
+      ancestor = ancestor.parent
+    ) {
+      if (identical(ancestor, wrapper)) return true;
+    }
+    return false;
+  }
+
+  void _registerPass(RenderObject wrapper) {
+    if (_attachedPasses.add(wrapper)) _active = null;
+  }
+
+  void _unregisterPass(RenderObject wrapper) {
+    if (_attachedPasses.remove(wrapper)) _active = null;
+  }
+
+  _KonataManagedImagePaintTransaction? _beginPass(RenderObject wrapper) {
+    if (_active != null ||
+        _attachedPasses.length != 1 ||
+        !_attachedPasses.contains(wrapper)) {
+      return null;
+    }
+    final pass = _KonataManagedImagePaintTransaction(wrapper);
+    _active = pass;
+    return pass;
+  }
+
+  void _endPass(_KonataManagedImagePaintTransaction? pass) {
+    if (identical(_active, pass)) _active = null;
+  }
+
+  void _clearFrames() {
+    _current = null;
+    _active?.frame = null;
+  }
+
+  // 任何挂载关系变化都使已发布帧失效，包括退回一个拥有者。
+  void _register(RenderObject owner) {
+    if (_attachedOwners.add(owner)) _clearFrames();
+  }
+
+  void _unregister(RenderObject owner) {
+    if (_attachedOwners.remove(owner)) _clearFrames();
+  }
+
+  bool _isOnlyOwner(RenderObject owner) =>
+      _attachedOwners.length == 1 && _attachedOwners.contains(owner);
+
+  void _publish(RenderObject owner, KonataManagedImagePaintedFrame frame) {
+    if (!_isOnlyOwner(owner)) return;
+    _current = frame;
+    final pass = _active;
+    if (pass != null && _inside(owner, pass.wrapper)) pass.frame = frame;
+  }
+
+  void _clear(RenderObject owner) {
+    if (_isOnlyOwner(owner)) _clearFrames();
+  }
+}
+
+/// 可选的同祖先绘制作用域，不改变布局、命中或重绘边界。
+final class KonataManagedImagePaintPass extends SingleChildRenderObjectWidget {
+  /// 同一个帧出口只可挂载一个作用域；误挂多个时均拒绝借用。
+  const KonataManagedImagePaintPass({
+    super.key,
+    required this.feed,
+    required super.child,
+  });
+
+  /// 此局部作用域与图像使用的同一帧出口。
+  final KonataManagedImageFrameFeed feed;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _KonataManagedImagePaintPassBox(feed);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) =>
+      (renderObject as _KonataManagedImagePaintPassBox).updateFeed(feed);
+}
+
+/// 每次真绘制均用新的事务标识，旧画面和别处绘制不能填充本事务。
+final class _KonataManagedImagePaintTransaction {
+  _KonataManagedImagePaintTransaction(this.wrapper);
+
+  final RenderObject wrapper;
+  KonataManagedImagePaintedFrame? frame;
+}
+
+final class _KonataManagedImagePaintPassBox extends RenderProxyBox {
+  _KonataManagedImagePaintPassBox(this._feed);
+
+  KonataManagedImageFrameFeed _feed;
+
+  void updateFeed(KonataManagedImageFrameFeed value) {
+    if (identical(_feed, value)) return;
+    if (attached) _feed._unregisterPass(this);
+    _feed = value;
+    if (attached) _feed._registerPass(this);
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _feed._registerPass(this);
+  }
+
+  @override
+  void detach() {
+    _feed._unregisterPass(this);
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _feed._unregisterPass(this);
+    super.dispose();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final pass = _feed._beginPass(this);
+    try {
+      super.paint(context, offset);
+    } finally {
+      _feed._endPass(pass);
+    }
+  }
+}
 
 /// 通用受管图片字节加载回调（仅透传地址、物理目标宽度与可选分桶键，严守 0 业务依赖）。
 typedef KonataManagedImageLoader =
@@ -223,18 +390,17 @@ class KonataManagedImageProvider extends ImageProvider<KonataManagedImageKey> {
   /// 可选热点字节 LRU（用于高速滚动列表免闪烁复用）。
   final KonataThumbnailByteLru? byteLru;
 
+  KonataManagedImageKey get _cacheKey => KonataManagedImageKey(
+    url: url,
+    targetWidth: targetWidth,
+    applyDecodeWidthCap: applyDecodeWidthCap,
+    variantKey: variantKey,
+    loaderToken: loaderToken,
+  );
+
   @override
-  Future<KonataManagedImageKey> obtainKey(ImageConfiguration configuration) {
-    return SynchronousFuture<KonataManagedImageKey>(
-      KonataManagedImageKey(
-        url: url,
-        targetWidth: targetWidth,
-        applyDecodeWidthCap: applyDecodeWidthCap,
-        variantKey: variantKey,
-        loaderToken: loaderToken,
-      ),
-    );
-  }
+  Future<KonataManagedImageKey> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture<KonataManagedImageKey>(_cacheKey);
 
   @override
   ImageStreamCompleter loadImage(
@@ -335,6 +501,49 @@ class KonataManagedImageProvider extends ImageProvider<KonataManagedImageKey> {
   );
 }
 
+/// 同一受管图片构建背景和前景时，使用该次 Image 的实际背景子节点。
+///
+/// 帧凭借仅在同步构建回调内有效；包括加载、错误或无法验证来源时都保留
+/// 原背景或其占位，并传递空帧。
+typedef KonataManagedImageSceneFrameBuilder =
+    Widget Function(
+      BuildContext context,
+      Widget artworkChild,
+      KonataManagedImageSceneFrame? frame,
+    );
+
+/// 构建当前图片场景时提供的同步帧凭借，不持有额外的图像资源。
+final class KonataManagedImageSceneFrame {
+  KonataManagedImageSceneFrame._(
+    this._image, {
+    required this.sourceGeneration,
+    required this.frameIndex,
+    required this.scale,
+  });
+
+  ui.Image? _image;
+  bool _cloned = false;
+
+  /// 标识同一受管图片已验证的来源代次。
+  final Object sourceGeneration;
+
+  /// Flutter 当前图片流的帧序号。
+  final int frameIndex;
+
+  /// 实际 RawImage 的图片比例。
+  final double scale;
+
+  /// 回调内至多克隆一次；返回的图像必须由调用者释放。
+  ///
+  /// 回调结束后或再次调用时返回空。不能保留借用的原句柄。
+  ui.Image? cloneImage() {
+    final image = _image;
+    if (image == null || _cloned) return null;
+    _cloned = true;
+    return image.clone();
+  }
+}
+
 /// Konata 三端统一通用受管图片组件（严格 0 Riverpod、0 业务依赖）。
 ///
 /// 统一替代海报墙与详情页重复图片加载器，支持：
@@ -362,6 +571,8 @@ class KonataManagedImage extends StatefulWidget {
     this.placeholder,
     this.errorBuilder,
     this.onImageResolved,
+    this.paintedFrameFeed,
+    this.sceneFrameBuilder,
     this.useThumbnailByteLru = false,
     this.byteLru,
   });
@@ -419,6 +630,12 @@ class KonataManagedImage extends StatefulWidget {
   final FutureOr<void> Function(ui.Image image, ImageProvider provider)?
   onImageResolved;
 
+  /// 只由实际画帧填充的可选出口；每个显示实例使用自己的出口。
+  final KonataManagedImageFrameFeed? paintedFrameFeed;
+
+  /// 从原图子节点同步构建场景。与另一帧出口或解码观察器并用时不启用。
+  final KonataManagedImageSceneFrameBuilder? sceneFrameBuilder;
+
   /// 是否启用默认热点缩略图内存字节 LRU。
   final bool useThumbnailByteLru;
 
@@ -430,14 +647,109 @@ class KonataManagedImage extends StatefulWidget {
 }
 
 class _KonataManagedImageState extends State<KonataManagedImage> {
+  ImageProvider? _frameProvider;
+  Object? _sourceGeneration;
+
+  ImageProvider? _sceneProvider;
+  KonataManagedImageKey? _sceneKey;
+  Object? _sceneGeneration;
+
+  void _trackSceneSource(
+    ImageProvider? provider,
+    KonataManagedImageKey? key,
+  ) {
+    if (provider == null || key == null) {
+      _sceneProvider = null;
+      _sceneKey = null;
+      _sceneGeneration = null;
+      return;
+    }
+    if (_sceneKey != key) {
+      _sceneGeneration = Object();
+    } else if (_sceneProvider != provider) {
+      // 不同 provider 可能命中相同缓存流，Image 不会重置其旧帧序号。
+      _sceneGeneration = null;
+    }
+    _sceneProvider = provider;
+    _sceneKey = key;
+  }
+
+  Widget _buildScene(
+    BuildContext context,
+    KonataManagedImageSceneFrameBuilder builder,
+    Widget child, {
+    int? frame,
+    Object? generation,
+  }) {
+    final raw = child is Semantics ? child.child : child;
+    final image = raw is RawImage ? raw.image : null;
+    final borrowed =
+        raw is RawImage &&
+            image != null &&
+            raw.scale.isFinite &&
+            raw.scale > 0 &&
+            frame != null &&
+            generation != null &&
+            identical(generation, _sceneGeneration)
+        ? KonataManagedImageSceneFrame._(
+            image,
+            sourceGeneration: generation,
+            frameIndex: frame,
+            scale: raw.scale,
+          )
+        : null;
+    try {
+      return builder(context, child, borrowed);
+    } finally {
+      borrowed?._image = null;
+    }
+  }
+
+  Widget _paintMarker(
+    Widget child,
+    KonataManagedImageFrameFeed feed, {
+    int? frame,
+    Object? generation,
+  }) {
+    // 锁版原生 Image 在 frameBuilder 交出同一 RawImage（外有语义包装）。
+    // 不解析其它子树；未收到新帧时即使旧画面仍可见也不借出。
+    final raw = child is Semantics ? child.child : child;
+    final image = raw is RawImage ? raw.image : null;
+    return _KonataManagedImagePaintMarker(
+      feed: feed,
+      source:
+          raw is RawImage &&
+              image != null &&
+              frame != null &&
+              generation != null
+          ? (
+              image: image,
+              scale: raw.scale,
+              generation: generation,
+              index: frame,
+            )
+          : null,
+      child: child,
+    );
+  }
+
   Widget _buildForLogicalWidth(BuildContext context, double logicalWidth) {
     final cleanUrl = widget.url?.trim() ?? '';
+    final feed = widget.paintedFrameFeed;
+    final scene = feed == null && widget.onImageResolved == null
+        ? widget.sceneFrameBuilder
+        : null;
     if (cleanUrl.isEmpty) {
-      return _buildError(
+      _trackSceneSource(null, null);
+      _frameProvider = null;
+      _sourceGeneration = null;
+      final fallback = _buildError(
         context,
         KonataManagedImageFailure(KonataManagedImageFailureKind.emptyAddress),
         null,
       );
+      if (scene != null) return _buildScene(context, scene, fallback);
+      return feed == null ? fallback : _paintMarker(fallback, feed);
     }
 
     final int target;
@@ -471,7 +783,7 @@ class _KonataManagedImageState extends State<KonataManagedImage> {
         widget.byteLru ??
         (widget.useThumbnailByteLru ? konataSharedThumbnailByteLru : null);
 
-    final ImageProvider baseProvider = KonataManagedImageProvider(
+    final baseProvider = KonataManagedImageProvider(
       cleanUrl,
       loader: widget.loader,
       targetWidth: target,
@@ -487,6 +799,20 @@ class _KonataManagedImageState extends State<KonataManagedImage> {
         widget.filterQuality ??
         (widget.keepFullResolution ? FilterQuality.high : FilterQuality.medium);
 
+    if (feed == null) {
+      _frameProvider = null;
+      _sourceGeneration = null;
+    } else if (_frameProvider != effectiveProvider) {
+      _frameProvider = effectiveProvider;
+      _sourceGeneration = Object();
+    }
+    final generation = _sourceGeneration;
+    _trackSceneSource(
+      scene == null ? null : effectiveProvider,
+      // 只接受原图直连路径；不猜 ResizeImage 的实际流键。
+      scene != null && widget.keepFullResolution ? baseProvider._cacheKey : null,
+    );
+    final sceneGeneration = _sceneGeneration;
     final imageWidget = Image(
       image: effectiveProvider,
       width: widget.width,
@@ -495,15 +821,37 @@ class _KonataManagedImageState extends State<KonataManagedImage> {
       alignment: widget.alignment,
       filterQuality: filterQuality,
       gaplessPlayback: true,
-      frameBuilder: widget.placeholder == null
+      frameBuilder: widget.placeholder == null && feed == null && scene == null
           ? null
           : (context, child, frame, wasSynchronouslyLoaded) {
-              if (wasSynchronouslyLoaded || frame != null) {
-                return child;
+              final effective = wasSynchronouslyLoaded || frame != null
+                  ? child
+                  : (widget.placeholder ?? child);
+              if (scene != null) {
+                return _buildScene(
+                  context,
+                  scene,
+                  effective,
+                  frame: frame,
+                  generation: sceneGeneration,
+                );
               }
-              return widget.placeholder!;
+              return feed == null
+                  ? effective
+                  : _paintMarker(
+                      effective,
+                      feed,
+                      frame: frame,
+                      generation: generation,
+                    );
             },
-      errorBuilder: _buildError,
+      errorBuilder: scene != null
+          ? (context, error, stack) =>
+                _buildScene(context, scene, _buildError(context, error, stack))
+          : feed == null
+          ? _buildError
+          : (context, error, stack) =>
+                _paintMarker(_buildError(context, error, stack), feed),
     );
 
     final observer = widget.onImageResolved;
@@ -556,6 +904,92 @@ class _KonataManagedImageState extends State<KonataManagedImage> {
         return _buildForLogicalWidth(context, logicalWidth);
       },
     );
+  }
+}
+
+typedef _KonataManagedImageSource = ({
+  ui.Image image,
+  double scale,
+  Object generation,
+  int index,
+});
+
+class _KonataManagedImagePaintMarker extends SingleChildRenderObjectWidget {
+  const _KonataManagedImagePaintMarker({
+    required this.feed,
+    required this.source,
+    required super.child,
+  });
+
+  final KonataManagedImageFrameFeed feed;
+  final _KonataManagedImageSource? source;
+
+  @override
+  _KonataManagedImagePaintRenderBox createRenderObject(BuildContext context) =>
+      _KonataManagedImagePaintRenderBox(feed, source);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _KonataManagedImagePaintRenderBox renderObject,
+  ) => renderObject.updateSource(feed, source);
+}
+
+class _KonataManagedImagePaintRenderBox extends RenderProxyBox {
+  _KonataManagedImagePaintRenderBox(this._feed, this._source);
+
+  KonataManagedImageFrameFeed _feed;
+  _KonataManagedImageSource? _source;
+
+  void updateSource(
+    KonataManagedImageFrameFeed feed,
+    _KonataManagedImageSource? source,
+  ) {
+    if (identical(feed, _feed)) {
+      if (source == _source) return;
+      _feed._clear(this);
+    } else {
+      if (attached) _feed._unregister(this);
+      _feed = feed;
+      if (attached) _feed._register(this);
+    }
+    _source = source;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    final source = _source;
+    if (source == null || child == null || size.isEmpty) {
+      _feed._clear(this);
+      return;
+    }
+    _feed._publish(this, (
+      image: source.image,
+      scale: source.scale,
+      sourceGeneration: source.generation,
+      frameIndex: source.index,
+      paintFrame: WidgetsBinding.instance.currentFrameTimeStamp,
+    ));
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _feed._register(this);
+  }
+
+  @override
+  void detach() {
+    _feed._unregister(this);
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _feed._unregister(this);
+    super.dispose();
   }
 }
 

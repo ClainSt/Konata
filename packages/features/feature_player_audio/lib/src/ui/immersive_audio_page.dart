@@ -19,7 +19,7 @@ import 'mini_audio_bar.dart';
 /// Salt 风格全屏流光音频舞台主页面。
 ///
 /// 按可用视口在横屏双栏和竖屏单栏之间自适应切换；
-/// 全舞台恒定锁定深邃暗光域与纯白发光排版，绝不随外部浅色主题漂白；
+/// 封面、歌词及流光舞台固定在暗光域；底部播控采用宿主主题；
 /// 仅依赖 `konata_contracts` 动态拼装外挂歌词视口与 `PlayerMediaMode.audio` 面板。
 class ImmersiveAudioPage extends StatefulWidget {
   /// 创建全屏沉浸式音频舞台。
@@ -252,6 +252,7 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
 
   @override
   Widget build(BuildContext context) {
+    final controlTheme = Theme.of(context);
     return Focus(
       focusNode: _keyboardFocusNode,
       autofocus: true,
@@ -368,11 +369,18 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                                           widget.lyricsViewportBuilder,
                                     ),
                             ),
-                            // 底部区：宽屏为超轻烟熏玻璃隐形胶囊，手机竖屏为纯白通透播控区。
+                            // 仅恢复底部播控的宿主主题，不改变封面、歌词或顶栏。
                             isVertical
-                                ? _buildPortraitBottomControls(
-                                    snap: snap,
-                                    isTabletPortrait: isTabletPortrait,
+                                ? Theme(
+                                    data: controlTheme,
+                                    child: Builder(
+                                      builder: (context) =>
+                                          _buildPortraitBottomControls(
+                                            context: context,
+                                            snap: snap,
+                                            isTabletPortrait: isTabletPortrait,
+                                          ),
+                                    ),
                                   )
                                 : Padding(
                                     padding: const EdgeInsets.fromLTRB(
@@ -389,21 +397,25 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                                                   .capsuleAudioMaxWidth +
                                               240 * (scale - 1).clamp(0, 1),
                                         ),
-                                        child: AudioPlaybackCapsule(
-                                          controller: widget.controller,
-                                          snapshot: snap,
-                                          platform: widget.platform,
-                                          sidePanels: const [],
-                                          compact: false,
-                                          isQueueOpen:
-                                              _rightTab ==
-                                              AudioStageRightTab.queue,
-                                          activeSidePanelId:
-                                              _activeSidePanel?.id,
-                                          onToggleQueue: () =>
-                                              _handleToggleQueue(),
+                                        child: Theme(
+                                          data: controlTheme,
+                                          child: AudioPlaybackCapsule(
+                                            controller: widget.controller,
+                                            snapshot: snap,
+                                            platform: widget.platform,
+                                            sidePanels: const [],
+                                            compact: false,
+                                            isQueueOpen:
+                                                _rightTab ==
+                                                AudioStageRightTab.queue,
+                                            activeSidePanelId:
+                                                _activeSidePanel?.id,
+                                            onToggleQueue: () =>
+                                                _handleToggleQueue(),
 
-                                          onOpenSidePanel: _handleSidePanelTap,
+                                            onOpenSidePanel:
+                                                _handleSidePanelTap,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -713,9 +725,11 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
   }
 
   Widget _buildPortraitBottomControls({
+    required BuildContext context,
     required AudioPlaybackSnapshot snap,
     required bool isTabletPortrait,
   }) {
+    final p = context.palette;
     final loopIcon = switch (snap.loopMode) {
       AudioLoopMode.sequence => Icons.trending_flat_rounded,
       AudioLoopMode.loopAll => Icons.repeat_rounded,
@@ -740,79 +754,104 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: isTabletPortrait ? 640 : 520),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: Stack(
+          clipBehavior: Clip.none,
           children: [
-            AudioTrackHeading(snapshot: snap),
-            const SizedBox(height: 6),
-            AudioLeafDurationScrubber(
-              positionListenable: widget.controller.positionListenable,
-              durationListenable: widget.controller.durationListenable,
-              onSeekTo: widget.controller.seekToTrackPosition,
-              compact: true,
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                KonataCapsuleIconButton(
-                  icon: loopIcon,
-                  tooltip: loopTooltip,
-                  color: Colors.white.withValues(
-                    alpha: loopActive ? 0.96 : 0.66,
+            // 浅色前景不直接叠在恒暗的流光上；背层只绘制，不参与测量或命中。
+            if (!p.isDark)
+              Positioned.fill(
+                left: -10,
+                top: -6,
+                right: -10,
+                bottom: -3,
+                child: IgnorePointer(
+                  child: KonataGlassCapsule(
+                    radius: KonataTheme.radiusSm,
+                    alreadySoftBackdrop: true,
+                    showBorder: false,
+                    child: ColoredBox(
+                      color: p.elevatedSurface.withValues(alpha: .22),
+                      child: const SizedBox.expand(),
+                    ),
                   ),
-                  onTap: widget.controller.cycleLoopMode,
-                  showHoverBackground: false,
-                  size: isTabletPortrait ? 25 : 21,
-                  fixedSize: isTabletPortrait ? 56 : 44,
                 ),
-                KonataCapsuleIconButton(
-                  icon: Icons.skip_previous_rounded,
-                  tooltip: '上一曲',
-                  color: Colors.white.withValues(alpha: 0.94),
-                  onTap: () => unawaited(widget.controller.previous()),
-                  size: isTabletPortrait ? 36 : 30,
-                  fixedSize: isTabletPortrait ? 60 : 48,
+              ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AudioTrackHeading(snapshot: snap),
+                const SizedBox(height: 6),
+                AudioLeafDurationScrubber(
+                  positionListenable: widget.controller.positionListenable,
+                  durationListenable: widget.controller.durationListenable,
+                  onSeekTo: widget.controller.seekToTrackPosition,
+                  compact: true,
                 ),
-                ValueListenableBuilder<bool>(
-                  valueListenable: widget.controller.playingListenable,
-                  builder: (context, isPlaying, _) {
-                    return KonataCapsuleIconButton(
-                      key: const ValueKey('audio_portrait_play_pause_button'),
-                      icon: isPlaying
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      tooltip: isPlaying ? '暂停' : '继续播放',
-                      color: Colors.white,
-                      fixedSize: isTabletPortrait ? 72 : 60,
-                      size: isTabletPortrait ? 42 : 34,
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    KonataCapsuleIconButton(
+                      icon: loopIcon,
+                      tooltip: loopTooltip,
+                      color: loopActive ? p.textPrimary : p.textMuted,
+                      onTap: widget.controller.cycleLoopMode,
                       showHoverBackground: false,
+                      size: isTabletPortrait ? 25 : 21,
+                      fixedSize: isTabletPortrait ? 56 : 44,
+                    ),
+                    KonataCapsuleIconButton(
+                      icon: Icons.skip_previous_rounded,
+                      tooltip: '上一曲',
+                      color: p.textSecondary,
+                      onTap: () => unawaited(widget.controller.previous()),
+                      size: isTabletPortrait ? 36 : 30,
+                      fixedSize: isTabletPortrait ? 60 : 48,
+                    ),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: widget.controller.playingListenable,
+                      builder: (context, isPlaying, _) {
+                        return KonataCapsuleIconButton(
+                          key: const ValueKey(
+                            'audio_portrait_play_pause_button',
+                          ),
+                          icon: isPlaying
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          tooltip: isPlaying ? '暂停' : '继续播放',
+                          color: p.textPrimary,
+                          fixedSize: isTabletPortrait ? 72 : 60,
+                          size: isTabletPortrait ? 42 : 34,
+                          showHoverBackground: false,
+                          onTap: () =>
+                              unawaited(widget.controller.togglePlayPause()),
+                        );
+                      },
+                    ),
+                    KonataCapsuleIconButton(
+                      icon: Icons.skip_next_rounded,
+                      tooltip: '下一曲',
+                      color: p.textSecondary,
                       onTap: () =>
-                          unawaited(widget.controller.togglePlayPause()),
-                    );
-                  },
-                ),
-                KonataCapsuleIconButton(
-                  icon: Icons.skip_next_rounded,
-                  tooltip: '下一曲',
-                  color: Colors.white.withValues(alpha: 0.94),
-                  onTap: () => unawaited(widget.controller.next(manual: true)),
-                  size: isTabletPortrait ? 36 : 30,
-                  fixedSize: isTabletPortrait ? 60 : 48,
-                ),
-                KonataCapsuleIconButton(
-                  key: const ValueKey('audio_portrait_queue_button'),
-                  icon: (_rightTab == AudioStageRightTab.queue)
-                      ? Icons.lyrics_outlined
-                      : Icons.queue_music_rounded,
-                  tooltip: (_rightTab == AudioStageRightTab.queue)
-                      ? '歌词'
-                      : '播放队列',
-                  color: Colors.white.withValues(alpha: 0.84),
-                  onTap: _handleToggleQueue,
-                  showHoverBackground: false,
-                  size: isTabletPortrait ? 25 : 21,
-                  fixedSize: isTabletPortrait ? 56 : 44,
+                          unawaited(widget.controller.next(manual: true)),
+                      size: isTabletPortrait ? 36 : 30,
+                      fixedSize: isTabletPortrait ? 60 : 48,
+                    ),
+                    KonataCapsuleIconButton(
+                      key: const ValueKey('audio_portrait_queue_button'),
+                      icon: (_rightTab == AudioStageRightTab.queue)
+                          ? Icons.lyrics_outlined
+                          : Icons.queue_music_rounded,
+                      tooltip: (_rightTab == AudioStageRightTab.queue)
+                          ? '歌词'
+                          : '播放队列',
+                      color: p.textSecondary,
+                      onTap: _handleToggleQueue,
+                      showHoverBackground: false,
+                      size: isTabletPortrait ? 25 : 21,
+                      fixedSize: isTabletPortrait ? 56 : 44,
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -840,7 +879,7 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
     };
     final detailSpec = [
       if (snap.audioSpecDescription.isNotEmpty) snap.audioSpecDescription,
-      '输出模式：$routeLabel',
+      '输出模式：$routeLabel（当前策略）',
     ].join(' · ');
 
     final menuBody = SingleChildScrollView(

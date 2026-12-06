@@ -15,6 +15,15 @@ enum KonataStatusBarTreatment {
   artworkScrim,
 }
 
+/// 底部系统手势区的背景由系统栏容器或其宿主绘制。
+enum KonataNavigationBarTreatment {
+  /// 独立路由保证手势标记始终盖在已知实色上。
+  solid,
+
+  /// 宿主已将自己的底色连续延伸过手势区，避免覆盖为另一条色带。
+  continuous,
+}
+
 /// Android 系统栏前景跟随页面实际安全区底色，不依赖系统主题或播放器全屏状态。
 class KonataSystemBars extends StatelessWidget {
   const KonataSystemBars({
@@ -24,6 +33,7 @@ class KonataSystemBars extends StatelessWidget {
     required this.child,
     this.paintSafeArea = true,
     this.statusTreatment = KonataStatusBarTreatment.solid,
+    this.navigationTreatment = KonataNavigationBarTreatment.solid,
   });
 
   /// 状态栏下方的实色对比基准。
@@ -37,6 +47,9 @@ class KonataSystemBars extends StatelessWidget {
 
   /// 顶部背景处理；不改变内容安全区及底部导航栏。
   final KonataStatusBarTreatment statusTreatment;
+
+  /// 底部背景处理；两种方式均使用 [navigationSurface] 决定手势前景。
+  final KonataNavigationBarTreatment navigationTreatment;
 
   final Widget child;
 
@@ -72,7 +85,8 @@ class KonataSystemBars extends StatelessWidget {
               if (padding.top > 0 &&
                   statusTreatment == KonataStatusBarTreatment.artworkScrim)
                 _ArtworkStatusScrim(inset: padding.top, foreground: status),
-              if (padding.bottom > 0)
+              if (padding.bottom > 0 &&
+                  navigationTreatment == KonataNavigationBarTreatment.solid)
                 Positioned(
                   left: 0,
                   right: 0,

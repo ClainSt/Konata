@@ -186,6 +186,7 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
       mainEpisodeCount: widget.mainEpisodeCount,
       showSeasonPrefix: widget.showSeasonPrefix,
     );
+    final isDiscMenu = MediaDisplayFormatter.isDiscMenu(ep, widget.variants);
     final primaryVariant = widget.variants.isNotEmpty
         ? widget.variants.first
         : null;
@@ -256,10 +257,15 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
                               top: 6,
                               left: 6,
                               child: _CardMiniBadge(
-                                label: widget.variants.length > 1
+                                label: isDiscMenu
+                                    ? widget.variants.length > 1
+                                          ? '光盘菜单 · ${widget.variants.length} 个文件'
+                                          : '光盘菜单'
+                                    : widget.variants.length > 1
                                     ? '${widget.variants.length} 版本'
                                     : '特典',
-                                accentColor: widget.variants.length > 1
+                                accentColor:
+                                    !isDiscMenu && widget.variants.length > 1
                                     ? p.accent
                                     : KonataTheme.specVideoPurple,
                               ),

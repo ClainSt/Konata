@@ -157,6 +157,43 @@ class MissingWorkFallbackView extends StatelessWidget {
   }
 }
 
+/// 宽舞台的真实暗幕快照；未稳定时前景不能借这份渐变。
+typedef DetailWideScrimPlan = ({
+  BoxDecoration corner,
+  BoxDecoration drawer,
+  bool settled,
+  bool Function() isCurrent,
+});
+
+/// 宽舞台原有定向角暗幕，供背景和已确认的单按钮材质共享。
+BoxDecoration detailWideCornerScrim() => BoxDecoration(
+  gradient: LinearGradient(
+    begin: Alignment.bottomLeft,
+    end: const Alignment(-0.08, 0.14),
+    stops: const [0.0, 0.42, 0.78, 1.0],
+    colors: [
+      KonataTheme.cinemaObsidian.withValues(alpha: 0.70),
+      KonataTheme.cinemaObsidian.withValues(alpha: 0.38),
+      KonataTheme.cinemaObsidian.withValues(alpha: 0.08),
+      Colors.transparent,
+    ],
+  ),
+);
+
+/// 宽舞台抽屉展开或收起时的原有下方暗幕目标。
+BoxDecoration detailWideDrawerScrim(bool expanded) => BoxDecoration(
+  gradient: LinearGradient(
+    begin: Alignment.bottomCenter,
+    end: Alignment.topCenter,
+    stops: expanded ? const [0.0, 0.24, 0.52] : const [0.0, 0.18, 0.42],
+    colors: [
+      KonataTheme.cinemaObsidian.withValues(alpha: expanded ? 0.82 : 0.44),
+      KonataTheme.cinemaObsidian.withValues(alpha: expanded ? 0.36 : 0.14),
+      Colors.transparent,
+    ],
+  ),
+);
+
 /// 桌面与平板宽屏详情页全幅背景原画与定向暗幕层。
 class DetailWideBackdropStage extends StatelessWidget {
   /// 创建宽屏背景原画舞台。
@@ -170,6 +207,9 @@ class DetailWideBackdropStage extends StatelessWidget {
     this.fallbackPosterPath = '',
     this.showHeroBackdrop = true,
     this.isDrawerExpanded = true,
+    this.paintedFrameFeed,
+    this.sceneArtwork,
+    this.scrimPlan,
   });
 
   /// 作品唯一主键。
@@ -196,39 +236,76 @@ class DetailWideBackdropStage extends StatelessWidget {
   /// 横版原画解码失败时的海报模糊兜底路径。
   final String fallbackPosterPath;
 
-  @override
-  Widget build(BuildContext context) {
+  /// 同场见证开启时使用现有横版原画作为唯一发布者。
+  final KonataManagedImageFrameFeed? paintedFrameFeed;
+
+  /// 仅由宽版试验父层提供同一个 Image 构建出的原背景子节点。
+  final Widget? sceneArtwork;
+
+  /// 只有预载材质的宽舞台才共享插值结果，普通背景保留原动画。
+  final DetailWideScrimPlan? scrimPlan;
+
+  /// 常规路径和宽版组合路径共用原画加载、裁切及失败回退。
+  static Widget originalArtwork({
+    required String workId,
+    required String? backdropOwnerWorkId,
+    required String bgPath,
+    required String fallbackPosterPath,
+    required ManagedImageLoader imageLoader,
+    KonataManagedImageFrameFeed? paintedFrameFeed,
+    KonataManagedImageSceneFrameBuilder? sceneFrameBuilder,
+  }) {
     final trimmedFallback = fallbackPosterPath.trim();
-    final primaryOwner =
-        hasBackdrop && (backdropOwnerWorkId?.trim().isNotEmpty ?? false)
+    final primaryOwner = (backdropOwnerWorkId?.trim().isNotEmpty ?? false)
         ? backdropOwnerWorkId!.trim()
         : workId;
+    return DetailManagedImage(
+      bgPath,
+      loader: imageLoader,
+      owner: primaryOwner,
+      artwork: ManagedArtwork.backdrop,
+      isHeroBackdrop: true,
+      paintedFrameFeed: paintedFrameFeed,
+      sceneFrameBuilder: sceneFrameBuilder,
+      imageSize: TmdbImageSize.original,
+      fit: BoxFit.cover,
+      alignment: Alignment.center,
+      errorBuilder: (_, _, _) =>
+          trimmedFallback.isNotEmpty && trimmedFallback != bgPath
+          ? _BlurredPosterBackdrop(
+              posterPath: trimmedFallback,
+              workId: workId,
+              imageLoader: imageLoader,
+              blurFilter: KonataTheme.blurFilterCapsule,
+              scrimColor: KonataTheme.scrimBlackMedium,
+            )
+          : const ColoredBox(color: KonataTheme.cinemaObsidian),
+    );
+  }
 
-    return RepaintBoundary(
-      child: Stack(
+  @override
+  Widget build(BuildContext context) {
+
+    // 只有见证路径不能保留独立背景栅格，默认布局仍保原边界。
+    Widget retainWhenUnobserved(Widget child) => paintedFrameFeed == null
+        ? RepaintBoundary(child: child)
+        : child;
+
+    return retainWhenUnobserved(
+      Stack(
         fit: StackFit.expand,
         children: [
           const ColoredBox(color: KonataTheme.cinemaObsidian),
-          if (showHeroBackdrop && bgPath.isNotEmpty && hasBackdrop)
-            DetailManagedImage(
-              bgPath,
-              loader: imageLoader,
-              owner: primaryOwner,
-              artwork: ManagedArtwork.backdrop,
-              isHeroBackdrop: true,
-              imageSize: TmdbImageSize.original,
-              fit: BoxFit.cover,
-              alignment: Alignment.center,
-              errorBuilder: (_, _, _) =>
-                  trimmedFallback.isNotEmpty && trimmedFallback != bgPath
-                  ? _BlurredPosterBackdrop(
-                      posterPath: trimmedFallback,
-                      workId: workId,
-                      imageLoader: imageLoader,
-                      blurFilter: KonataTheme.blurFilterCapsule,
-                      scrimColor: KonataTheme.scrimBlackMedium,
-                    )
-                  : const ColoredBox(color: KonataTheme.cinemaObsidian),
+          if (sceneArtwork != null)
+            sceneArtwork!
+          else if (showHeroBackdrop && bgPath.isNotEmpty && hasBackdrop)
+            originalArtwork(
+              workId: workId,
+              backdropOwnerWorkId: backdropOwnerWorkId,
+              bgPath: bgPath,
+              fallbackPosterPath: fallbackPosterPath,
+              imageLoader: imageLoader,
+              paintedFrameFeed: paintedFrameFeed,
             )
           else if (showHeroBackdrop && bgPath.isNotEmpty)
             _BlurredPosterBackdrop(
@@ -241,47 +318,23 @@ class DetailWideBackdropStage extends StatelessWidget {
           IgnorePointer(
             child: DecoratedBox(
               key: const ValueKey<String>('detail_wide_corner_scrim'),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.bottomLeft,
-                  end: const Alignment(-0.08, 0.14),
-                  stops: const [0.0, 0.42, 0.78, 1.0],
-                  colors: [
-                    KonataTheme.cinemaObsidian.withValues(alpha: 0.70),
-                    KonataTheme.cinemaObsidian.withValues(alpha: 0.38),
-                    KonataTheme.cinemaObsidian.withValues(alpha: 0.08),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
+              decoration: scrimPlan?.corner ?? detailWideCornerScrim(),
             ),
           ),
           IgnorePointer(
-            child: AnimatedContainer(
-              duration: KonataTheme.motionDuration(
-                context,
-                KonataTheme.motionNormal,
-              ),
-              curve: KonataTheme.interactionCurve,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.bottomCenter,
-                  end: Alignment.topCenter,
-                  stops: isDrawerExpanded
-                      ? const [0.0, 0.24, 0.52]
-                      : const [0.0, 0.18, 0.42],
-                  colors: [
-                    KonataTheme.cinemaObsidian.withValues(
-                      alpha: isDrawerExpanded ? 0.82 : 0.44,
+            child: scrimPlan == null
+                ? AnimatedContainer(
+                    duration: KonataTheme.motionDuration(
+                      context,
+                      KonataTheme.motionNormal,
                     ),
-                    KonataTheme.cinemaObsidian.withValues(
-                      alpha: isDrawerExpanded ? 0.36 : 0.14,
-                    ),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-            ),
+                    curve: KonataTheme.interactionCurve,
+                    decoration: detailWideDrawerScrim(isDrawerExpanded),
+                  )
+                : DecoratedBox(
+                    key: const ValueKey<String>('detail_wide_drawer_scrim'),
+                    decoration: scrimPlan!.drawer,
+                  ),
           ),
         ],
       ),

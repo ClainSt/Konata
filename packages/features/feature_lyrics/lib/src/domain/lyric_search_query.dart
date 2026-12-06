@@ -192,6 +192,77 @@ abstract final class LyricTextSimilarity {
   );
   static final RegExp _quotedPattern = RegExp(r'[「『]([^「」『』]{2,})[」』]');
 
+  // 括注完整匹配版本说明时才排除；真实歌手名含 Live 等字样不受影响。
+  static final RegExp _artistVersionNote = RegExp(
+    r'^(?:(?:live|concert|acoustic|unplugged|full|short|tv|radio|studio|album|'
+    r'original|piano|remix|remaster(?:ed)?|instrumental|karaoke|demo)'
+    r'[\s._-]+(?:version|ver\.?|edition|edit|size)|'
+    r'(?:现场|現場|演唱会|演唱會|录音室|錄音室|伴奏|混音|完整|短|ライブ|'
+    r'アコースティック|リミックス)(?:版|版本))$',
+    caseSensitive: false,
+  );
+
+  static final RegExp _eastAsianName = RegExp(
+    r'^[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]+(?:[ \u3000・·-][\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]+)*$',
+  );
+  static final RegExp _latinName = RegExp(
+    r"^[A-Za-zÀ-ÖØ-öø-ÿĀ-ſ]+(?:[ '\u2019-][A-Za-zÀ-ÖØ-öø-ÿĀ-ſ]+)+$",
+  );
+
+  /// 比较完整演唱者名单；任一方未知时返回空，仅本地字段明确并列的原名和转写互为别名。
+  static bool? compareArtistIdentity(String local, String remote) {
+    final localArtists = splitArtists(local);
+    final remoteArtists = splitArtists(remote);
+    if (localArtists.isEmpty || remoteArtists.isEmpty) return null;
+    if (localArtists.length == remoteArtists.length &&
+        localArtists.containsAll(remoteArtists)) {
+      return true;
+    }
+
+    final localLabels = local.split(_artistSplit).map((label) => label.trim());
+    final groups = <Set<String>>[];
+    var hasLocalAlias = false;
+    for (final label in localLabels) {
+      final key = WorkMatcherScoring.normalizeKey(label);
+      if (key.isEmpty) continue;
+      final group = {key};
+      final note = _parenNotePattern.firstMatch(label);
+      if (note != null) {
+        final base = note.group(1)!.trim();
+        final alias = note.group(2)!.trim();
+        if (!_artistVersionNote.hasMatch(alias) &&
+            ((_eastAsianName.hasMatch(base) && _latinName.hasMatch(alias)) ||
+                (_latinName.hasMatch(base) && _eastAsianName.hasMatch(alias)))) {
+          group
+            ..add(WorkMatcherScoring.normalizeKey(base))
+            ..add(WorkMatcherScoring.normalizeKey(alias));
+          hasLocalAlias = true;
+        }
+      }
+      groups.add(group);
+    }
+    if (!hasLocalAlias) return false;
+
+    // 候选只能匹配每位演唱者的一个完整可信名称；罗马括注不是额外的合唱成员。
+    final sourceKeys = remote
+        .split(_artistSplit)
+        .map(WorkMatcherScoring.normalizeKey)
+        .where((key) => key.isNotEmpty)
+        .toList(growable: false);
+    if (sourceKeys.length != groups.length) return false;
+    final matched = <int>{};
+    for (final key in sourceKeys) {
+      var index = -1;
+      for (var i = 0; i < groups.length; i++) {
+        if (!groups[i].contains(key)) continue;
+        if (index != -1) return false;
+        index = i;
+      }
+      if (index == -1 || !matched.add(index)) return false;
+    }
+    return true;
+  }
+
   /// 从角色与声优括注中提取角色名与声优名。
   static ({String role, String actor})? extractCvParts(String raw) {
     final match = _cvPattern.firstMatch(raw.trim());

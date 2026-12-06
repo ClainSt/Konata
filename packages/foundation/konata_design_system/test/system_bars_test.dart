@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -117,6 +120,114 @@ void main() {
     }
   });
 
+  for (final (viewport, dark) in [
+    (const Size(360, 680), false),
+    (const Size(360, 680), true),
+    (const Size(840, 700), false),
+    (const Size(840, 700), true),
+  ]) {
+    testWidgets('安卓主壳手势区底色交界连续且手势仍可辨：$viewport / $dark', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view
+        ..physicalSize = viewport
+        ..devicePixelRatio = 1
+        ..padding = const FakeViewPadding(top: 24, bottom: 20)
+        ..viewPadding = const FakeViewPadding(top: 24, bottom: 20);
+      addTearDown(tester.view.reset);
+      const scene = ValueKey<String>('主壳手势区像素');
+      const page = ValueKey<String>('延展到下方的内容');
+      final pageColor = dark
+          ? const Color(0xFF59687B)
+          : const Color(0xFFC9DCF0);
+      var pageTaps = 0;
+      Widget host({bool hidden = false}) => MaterialApp(
+        theme: dark ? KonataTheme.darkTheme() : KonataTheme.lightTheme(),
+        home: RepaintBoundary(
+          key: scene,
+          child: KonataAdaptiveShell(
+            navItems: KonataNavItem.defaults,
+            pages: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => pageTaps++,
+                child: ColoredBox(key: page, color: pageColor),
+              ),
+              const SizedBox.expand(),
+              const SizedBox.expand(),
+              const SizedBox.expand(),
+            ],
+            selectedIndex: 0,
+            onSelectedIndexChanged: (_) {},
+            onToggleTheme: () {},
+            navigationHidden: hidden,
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(host());
+      await tester.pumpAndSettle();
+      final navbar = find.byType(CapsuleNavigation);
+      final navRect = tester.getRect(navbar);
+      final content = tester.getRect(find.byKey(page));
+      final boundaryY = viewport.height.toInt() - 20;
+      final probeX = viewport.width.toInt() - 28;
+      final vertical = viewport.shortestSide >= 600;
+      expect(tester.widget<CapsuleNavigation>(navbar).vertical, vertical);
+      expect(navRect.bottom, lessThanOrEqualTo(boundaryY));
+      expect(content.bottom, viewport.height);
+      if (vertical) expect(content.left, greaterThan(navRect.right));
+      final region = find.byType(AnnotatedRegion<SystemUiOverlayStyle>);
+      final style = tester
+          .widget<AnnotatedRegion<SystemUiOverlayStyle>>(region)
+          .value;
+      expect(style.systemNavigationBarColor, const Color(0x00000000));
+      expect(style.systemNavigationBarDividerColor, const Color(0x00000000));
+      expect(style.systemNavigationBarContrastEnforced, isFalse);
+      expect(
+        style.systemNavigationBarIconBrightness,
+        dark ? Brightness.light : Brightness.dark,
+      );
+      final colors = await _gesturePixels(tester, scene, probeX, [
+        boundaryY - 18,
+        boundaryY - 2,
+        boundaryY + 1,
+        boundaryY + 14,
+      ]);
+      expect(colors[0], pageColor);
+      final navigation = tester.widget<KonataSystemBars>(
+        find.byType(KonataSystemBars),
+      );
+      expect(colors[3], navigation.navigationSurface);
+      final luminance = colors[3].computeLuminance();
+      final contrast = dark
+          ? 1.05 / (luminance + .05)
+          : (luminance + .05) / .05;
+      expect(contrast, greaterThanOrEqualTo(4.5));
+      await tester.tapAt(Offset(probeX.toDouble(), boundaryY - 3.0));
+      expect(pageTaps, 1);
+      var crossing = 0;
+      for (final shift in [0, 8, 16]) {
+        crossing +=
+            (((colors[1].toARGB32() >> shift) & 255) -
+                    ((colors[2].toARGB32() >> shift) & 255))
+                .abs();
+      }
+      debugPrint('主壳手势区跨界色差：$viewport 暗色 $dark，RGB 总差 $crossing');
+      expect(crossing, lessThanOrEqualTo(28), reason: '上下相邻像素未被另画一条纯色硬切色带');
+      final solidBand = find.byKey(
+        const ValueKey('konata_navigation_bar_surface'),
+      );
+      expect(solidBand, findsNothing);
+
+      await tester.pumpWidget(host(hidden: true));
+      await tester.pumpAndSettle();
+      expect(navbar, findsNothing);
+      expect(solidBand, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('原画状态栏保护层保持最坏背景对比度并渐隐，不改变内容布局', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -197,4 +308,29 @@ void main() {
     expect(find.byType(AnnotatedRegion<SystemUiOverlayStyle>), findsNothing);
     expect(tester.takeException(), isNull);
   });
+}
+
+Future<List<Color>> _gesturePixels(
+  WidgetTester tester,
+  Key key,
+  int sampleX,
+  List<int> sampleY,
+) async {
+  final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(key));
+  return (await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 1);
+    try {
+      final bytes = (await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      ))!;
+      return [
+        for (final y in sampleY)
+          Color(
+            bytes.getUint32((y * image.width + sampleX) * 4) >> 8 | 0xFF000000,
+          ),
+      ];
+    } finally {
+      image.dispose();
+    }
+  }))!;
 }

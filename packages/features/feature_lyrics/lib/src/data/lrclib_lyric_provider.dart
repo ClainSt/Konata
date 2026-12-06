@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import '../domain/lyric_candidate.dart';
+import '../domain/lyric_candidate_scorer.dart';
 import '../domain/lyric_cleaner.dart';
 import '../domain/lyric_search_query.dart';
 import 'lyric_http_transport.dart';
@@ -12,25 +14,34 @@ class LrclibLyricProvider {
 
   final LyricHttpTransport _transport;
 
-  /// 先尝试精确匹配（需具备歌手与时长）；未命中或无同步歌词时自动回退关键词搜索。
+  /// 先尝试精确接口；只有身份相符的同步候选才能省略后续关键词搜索。
   Future<List<LyricCandidate>> fetchCandidates(LyricSearchQuery query) async {
-    LyricCandidate? plainFromGet;
     final hasExactArgs =
         query.artist.trim().isNotEmpty &&
         query.durationSeconds != null &&
         query.durationSeconds! > 0;
-
-    if (hasExactArgs) {
-      final exact = await getExact(query);
-      if (exact != null) {
-        if (exact.isSynced) return [exact];
-        plainFromGet = exact;
-      }
+    final exact = hasExactArgs ? await getExact(query) : null;
+    if (exact != null &&
+        exact.isSynced &&
+        LyricCandidateScorer.identityEvidence(query, exact) ==
+            LyricIdentityEvidence.confirmed) {
+      return [exact];
     }
 
-    final searched = await search(query);
-    if (searched.isNotEmpty) return searched;
-    return plainFromGet == null ? const [] : [plainFromGet];
+    if (exact == null) return search(query);
+    final List<LyricCandidate> searched;
+    try {
+      searched = await _search(query, allowMalformedFallback: true);
+    } on TimeoutException {
+      // 补充搜索超时不丢弃已取得的精确候选，后续仍按原身份规则采用。
+      return [exact];
+    }
+    if (searched.isEmpty) return [exact];
+    if (!exact.isSynced ||
+        searched.any((hit) => hit.sourceId == exact.sourceId)) {
+      return searched;
+    }
+    return [...searched, exact];
   }
 
   /// 按曲名、歌手与整秒时长精确获取单曲歌词；未命中或非成功状态返回 `null`。
@@ -74,6 +85,17 @@ class LrclibLyricProvider {
     LyricSearchQuery query, {
     String? titleOverride,
     String? artistOverride,
+  }) => _search(
+    query,
+    titleOverride: titleOverride,
+    artistOverride: artistOverride,
+  );
+
+  Future<List<LyricCandidate>> _search(
+    LyricSearchQuery query, {
+    String? titleOverride,
+    String? artistOverride,
+    bool allowMalformedFallback = false,
   }) async {
     final trackName = (titleOverride ?? query.title).trim();
     final artistName = (artistOverride ?? query.artist).trim();
@@ -91,9 +113,14 @@ class LrclibLyricProvider {
       timeout: LyricLookupConfig.requestTimeout,
     );
     if (resp.statusCode != 200) return const [];
-    final decoded = jsonDecode(
-      utf8.decode(resp.bodyBytes, allowMalformed: true),
-    );
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true));
+    } on FormatException {
+      if (!allowMalformedFallback) rethrow;
+      // 仅在保留已有精确候选的补充搜索中忽略无效的响应正文。
+      return const [];
+    }
     if (decoded is! List) return const [];
 
     final out = <LyricCandidate>[];

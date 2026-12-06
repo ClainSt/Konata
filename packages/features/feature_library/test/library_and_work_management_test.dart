@@ -112,7 +112,7 @@ void main() {
     }
   });
 
-  test('LibraryController 多维筛选、排序持久化与跨源角标识别', () async {
+  test('KLG1 LibraryController 多维筛选、排序持久化与跨源角标识别', () async {
     final repo = StorageScrapeRepository(db);
     await repo.upsertMediaSource(
       const MediaSource(
@@ -214,6 +214,19 @@ void main() {
       isTrue,
     );
     expect(controller.reviewWorks.map((w) => w.id), ['w_review']);
+    controller.setOnlyMultiSource(true);
+    expect(controller.displayedItems, isEmpty);
+    expect(
+      controller.allVisibleItems
+          .where((e) => e.work.id != 'w_hidden')
+          .every((e) => e.crossSourceBadgeLabel != null),
+      isTrue,
+    );
+    controller.setOnlyMultiSource(false);
+    controller.setSourceIdFilter('src_dav');
+    expect(controller.displayedItems.single.work.id, 'w_frieren_dav');
+    expect(controller.displayedItems.single.crossSourceBadgeLabel, '云盘');
+    controller.setSourceIdFilter(null);
 
     controller.setReleaseGroupFilter('VCB-Studio');
     expect(controller.displayedItems.map((e) => e.work.id), [
@@ -240,7 +253,7 @@ void main() {
     expect(restored.shouldEnableDesktopKeepAlive, isFalse);
   });
 
-  test('海报版本角标仅统计同一正片的明确物理版本', () async {
+  test('KLG1 海报版本角标只由正片可比较压制组或字幕组证明', () async {
     final repo = StorageScrapeRepository(db);
     for (final sourceId in ['src_a', 'src_b']) {
       await repo.upsertMediaSource(
@@ -257,9 +270,15 @@ void main() {
       String workId,
       List<MediaVariant> variants, {
       bool hasMain = true,
+      String? title,
+      ExtraKind? extraType,
     }) async {
       await repo.upsertWork(
-        Work(id: workId, title: workId, scrapeStatus: ScrapeStatus.matched),
+        Work(
+          id: workId,
+          title: title ?? workId,
+          scrapeStatus: ScrapeStatus.matched,
+        ),
       );
       if (hasMain) {
         await repo.upsertEpisode(
@@ -278,6 +297,7 @@ void main() {
           seasonNumber: 0,
           episodeNumber: 1,
           category: EpisodeCategory.extra,
+          extraType: extraType,
         ),
       );
       await repo.upsertMediaVariantsBatch(variants);
@@ -293,17 +313,21 @@ void main() {
       AssetKind kind = AssetKind.video,
       String? resolution,
       List<String> subtitles = const [],
+      String? releaseGroup = 'VCB-Studio',
+      String? subtitleGroup,
+      String fileName = '[VCB-Studio] Fixture - 01.mkv',
     }) => MediaVariant(
       id: '${workId}_$id',
       workId: workId,
       episodeId: slot == null ? null : '${workId}_$slot',
       sourceId: sourceId,
       relativePath: path,
-      fileName: '[VCB-Studio] Fixture - 01.mkv',
+      fileName: fileName,
       fileSize: 100,
       remoteFileId: remoteId,
       assetKind: kind,
-      releaseGroup: 'VCB-Studio',
+      releaseGroup: releaseGroup,
+      subtitleGroup: subtitleGroup,
       resolution: resolution,
       audioCodec: 'FLAC+Aac',
       externalSubtitles: subtitles,
@@ -351,6 +375,107 @@ void main() {
       variant('partial_identity', 'known', 'BD/01.mkv', remoteId: 'known-id'),
       variant('partial_identity', 'unknown', 'BD/01.mkv'),
     ]);
+    await seed('unlabeled', [
+      variant('unlabeled', 'a', 'BOX1/01.mkv', releaseGroup: null),
+      variant('unlabeled', 'b', 'BOX2/01.mkv', releaseGroup: null),
+    ]);
+    await seed('spellings', [
+      variant('spellings', 'a', 'BOX1/01.mkv'),
+      variant(
+        'spellings',
+        'b',
+        'BOX2/01.mkv',
+        releaseGroup: ' vcb _ studio [v2] ',
+      ),
+    ]);
+    await seed('known_release', [
+      variant('known_release', 'a', 'BOX1/01.mkv'),
+      variant(
+        'known_release',
+        'b',
+        'BOX2/01.mkv',
+        sourceId: 'src_b',
+        releaseGroup: 'UHA-WINGS',
+      ),
+    ]);
+    await seed('known_subtitle', [
+      variant('known_subtitle', 'a', 'BOX1/01.mkv', subtitleGroup: 'Sakura'),
+      variant('known_subtitle', 'b', 'BOX2/01.mkv', subtitleGroup: 'Orchid'),
+    ]);
+    await seed('one_known', [
+      variant('one_known', 'a', 'BOX1/01.mkv', subtitleGroup: 'Sakura'),
+      variant(
+        'one_known',
+        'b',
+        'BOX2/01.mkv',
+        releaseGroup: null,
+        subtitleGroup: '未知',
+      ),
+    ]);
+    await seed('conflicting_alias', [
+      variant('conflicting_alias', 'a', 'BOX1/01.mkv', remoteId: 'same'),
+      variant(
+        'conflicting_alias',
+        'alias',
+        'BOX2/01.mkv',
+        remoteId: 'same',
+        releaseGroup: 'UHA-WINGS',
+      ),
+      variant(
+        'conflicting_alias',
+        'b',
+        'BOX3/01.mkv',
+        releaseGroup: 'UHA-WINGS',
+      ),
+    ]);
+    await seed('cross_field', [
+      variant('cross_field', 'a', 'BOX1/01.mkv'),
+      variant(
+        'cross_field',
+        'b',
+        'BOX2/01.mkv',
+        releaseGroup: null,
+        subtitleGroup: 'Sakura',
+      ),
+    ]);
+    await seed('three_proven', [
+      variant('three_proven', 'a', 'BOX1/01.mkv', subtitleGroup: 'Sakura'),
+      variant('three_proven', 'b', 'BOX2/01.mkv', subtitleGroup: 'Orchid'),
+      variant('three_proven', 'c', 'BOX3/01.mkv', releaseGroup: 'UHA-WINGS'),
+    ]);
+    for (final suffix in ['a', 'b']) {
+      final mirror = 'mirror_$suffix';
+      await seed(mirror, [
+        variant(
+          mirror,
+          'episode',
+          'BD/Main/01.mkv',
+          sourceId: 'src_$suffix',
+          remoteId: 'copied-entry',
+          releaseGroup: null,
+          fileName: '01.mkv',
+        ),
+      ], title: '跨来源的无组正片');
+      final menu = 'menu_only_$suffix';
+      await seed(
+        menu,
+        [
+          for (final box in [1, 2, 3])
+            variant(
+              menu,
+              'box$box',
+              'BOX$box/SPs/MENU01.mkv',
+              sourceId: 'src_$suffix',
+              slot: 'extra',
+              releaseGroup: null,
+              fileName: 'MENU01.mkv',
+            ),
+        ],
+        hasMain: false,
+        title: '跨来源的盒装菜单',
+        extraType: ExtraKind.menu,
+      );
+    }
     await seed('only_extra', [
       variant('only_extra', 'x1', 'Extras/1.mkv', slot: 'extra'),
       variant('only_extra', 'x2', 'Extras/2.mkv', slot: 'extra'),
@@ -374,10 +499,22 @@ void main() {
       'single': 1,
       'stable_alias': 1,
       'same_path': 1,
-      'cross_source': 2,
-      'real_versions': 2,
-      'unknown_identity': 2,
-      'partial_identity': 2,
+      'cross_source': 1,
+      'real_versions': 1,
+      'unknown_identity': 1,
+      'partial_identity': 1,
+      'unlabeled': 1,
+      'spellings': 1,
+      'known_release': 2,
+      'known_subtitle': 2,
+      'one_known': 1,
+      'conflicting_alias': 1,
+      'cross_field': 1,
+      'three_proven': 3,
+      'mirror_a': 1,
+      'mirror_b': 1,
+      'menu_only_a': 1,
+      'menu_only_b': 1,
       'only_extra': 1,
     };
     final persisted = await repo.getAllVariants();
@@ -395,12 +532,20 @@ void main() {
     );
     expect(byId['single']!.releaseGroups, ['VCB-Studio']);
     expect(byId['single']!.sourceIds, ['src_a']);
+    expect(byId['cross_source']!.sourceIds, ['src_a', 'src_b']);
     expect(byId['single']!.episodeCount, 1);
     expect(byId['only_extra']!.episodeCount, 3);
     expect({
       for (final entry in byId.entries)
         entry.key: entry.value.maxEpisodeVariantCount,
     }, expected);
+
+    const sourceBadged = ['mirror_a', 'mirror_b', 'menu_only_a', 'menu_only_b'];
+    for (final id in sourceBadged) {
+      expect(byId[id]!.crossSourceBadgeLabel, isNotNull, reason: id);
+    }
+    expect(byId['known_release']!.maxEpisodeVariantCount, 2);
+    expect(byId['known_subtitle']!.maxEpisodeVariantCount, 2);
 
     controller.setOnlyMultiSource(true);
     expect(
@@ -410,6 +555,27 @@ void main() {
             .where((entry) => entry.value > 1)
             .map((entry) => entry.key),
       ),
+    );
+    controller.setOnlyMultiSource(false);
+    expect(
+      controller.displayedItems.map((item) => item.work.id),
+      containsAll(sourceBadged),
+    );
+    controller.setSourceIdFilter('src_b');
+    final sourceMatches = {
+      for (final item in controller.displayedItems) item.work.id: item,
+    };
+    expect(sourceMatches['mirror_b']!.crossSourceBadgeLabel, 'src_b');
+    expect(sourceMatches['menu_only_b']!.crossSourceBadgeLabel, 'src_b');
+    expect(sourceMatches, isNot(contains('mirror_a')));
+    expect(sourceMatches, isNot(contains('menu_only_a')));
+    expect(
+      sourceMatches['menu_only_b']!.variants.map((variant) => variant.id),
+      unorderedEquals([
+        'menu_only_b_box1',
+        'menu_only_b_box2',
+        'menu_only_b_box3',
+      ]),
     );
   });
 

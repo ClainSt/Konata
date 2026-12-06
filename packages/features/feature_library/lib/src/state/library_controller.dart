@@ -413,9 +413,7 @@ class LibraryController extends ChangeNotifier {
         !item.sourceIds.contains(targetSource)) {
       return false;
     }
-    if (_prefs.onlyMultiSource &&
-        item.crossSourceBadgeLabel == null &&
-        item.maxEpisodeVariantCount <= 1) {
+    if (_prefs.onlyMultiSource && item.maxEpisodeVariantCount <= 1) {
       return false;
     }
     return true;
@@ -484,7 +482,8 @@ class LibraryController extends ChangeNotifier {
       for (final episode in episodes)
         if (episode.category == EpisodeCategory.main) episode.id,
     };
-    final mainEpisodeVersions = <String, Set<(String, String, String)>>{};
+    final mainEpisodeVersions =
+        <String, Map<(String, String, String), _EditionGroupEvidence>>{};
     var videoCount = 0;
 
     for (final v in variants) {
@@ -503,7 +502,9 @@ class LibraryController extends ChangeNotifier {
             : v.relativePath.trim().isNotEmpty
             ? (v.sourceId, 'path', v.relativePath)
             : (v.sourceId, 'variant', v.id);
-        (mainEpisodeVersions[epId] ??= {}).add(identity);
+        (mainEpisodeVersions[epId] ??= {})
+            .putIfAbsent(identity, _EditionGroupEvidence.new)
+            .add(v);
       }
       final parsed = BdripParser.parseFileName(
         v.fileName,
@@ -525,7 +526,8 @@ class LibraryController extends ChangeNotifier {
         : mainEpisodeIds.length;
     var maxEpVariants = 1;
     for (final versions in mainEpisodeVersions.values) {
-      if (versions.length > maxEpVariants) maxEpVariants = versions.length;
+      final provenCount = _minimumDistinctEditions(versions.values);
+      if (provenCount > maxEpVariants) maxEpVariants = provenCount;
     }
 
     final primarySource = sourceIds.isNotEmpty
@@ -542,6 +544,35 @@ class LibraryController extends ChangeNotifier {
       primarySourceKind: primarySource?.kind,
       primarySourceLabel: primarySource?.label,
     );
+  }
+
+  static int _minimumDistinctEditions(
+    Iterable<_EditionGroupEvidence> editions,
+  ) {
+    final both = <(String, String)>{};
+    final releaseOnly = <String>{};
+    final subtitleOnly = <String>{};
+    for (final edition in editions) {
+      final release = edition.releases.singleOrNull;
+      final subtitle = edition.subtitles.singleOrNull;
+      if (release != null && subtitle != null) {
+        both.add((release, subtitle));
+      } else if (release != null) {
+        releaseOnly.add(release);
+      } else if (subtitle != null) {
+        subtitleOnly.add(subtitle);
+      }
+    }
+
+    // 单字段记录可与已知组合相容；余下两类也无法直接互证为不同版。
+    for (final (release, subtitle) in both) {
+      releaseOnly.remove(release);
+      subtitleOnly.remove(subtitle);
+    }
+    return both.length +
+        (releaseOnly.length > subtitleOnly.length
+            ? releaseOnly.length
+            : subtitleOnly.length);
   }
 
   List<Work> _sortWorksByTitle(Iterable<Work> works) {
@@ -561,5 +592,74 @@ class LibraryController extends ChangeNotifier {
     unawaited(_workEventSub?.cancel());
     unawaited(_sourceEventSub?.cancel());
     super.dispose();
+  }
+}
+
+final class _EditionGroupEvidence {
+  static final _revisionSuffix = RegExp(
+    r'\s*(?:\[(?:v\d+|rev|remux|repack)\]|[\s_-]v\d+)$',
+  );
+  static final _separators = RegExp(r'[\s._\-‐‑‒–—·]+');
+  static final _wrapped = RegExp(r'^\[([^\[\]]+)\]$');
+  static const _unknown = {
+    '',
+    'unknown',
+    'na',
+    'n/a',
+    'null',
+    'none',
+    '未知',
+    '未识别',
+    '无',
+  };
+  static const _languageOnly = {
+    'chs',
+    'cht',
+    'sc',
+    'tc',
+    'jpsc',
+    'jptc',
+    'zho',
+    'chi',
+    'zh',
+    'zhcn',
+    'zhtw',
+    'zhhans',
+    'zhhant',
+    'cjk',
+    'jpn',
+    'eng',
+    '简',
+    '繁',
+    '简体',
+    '繁体',
+    '简中',
+    '繁中',
+    '中文字幕',
+  };
+
+  final releases = <String>{};
+  final subtitles = <String>{};
+
+  void add(MediaVariant variant) {
+    final release = _normalizedGroup(variant.releaseGroup);
+    final subtitle = _normalizedGroup(variant.subtitleGroup);
+    if (release != null) releases.add(release);
+    if (subtitle != null && !_languageOnly.contains(subtitle)) {
+      subtitles.add(subtitle);
+    }
+  }
+
+  static String? _normalizedGroup(String? raw) {
+    if (raw == null) return null;
+    final folded = String.fromCharCodes(
+      raw.runes.map(
+        (rune) => rune >= 0xff01 && rune <= 0xff5e ? rune - 0xfee0 : rune,
+      ),
+    ).trim().toLowerCase();
+    final stripped = folded.replaceFirst(_revisionSuffix, '').trim();
+    final group = (_wrapped.firstMatch(stripped)?.group(1) ?? stripped)
+        .replaceAll(_separators, '');
+    return _unknown.contains(group) ? null : group;
   }
 }

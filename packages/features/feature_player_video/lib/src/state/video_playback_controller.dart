@@ -13,10 +13,28 @@ import '../data/pip_recovery_store.dart';
 import '../data/video_playback_preferences.dart';
 import '../data/video_session_models.dart';
 import 'video_playback_state.dart';
+import 'video_watch_clock.dart';
 
 part 'video_playback_controller_episodes.dart';
 part 'video_playback_controller_subtitles.dart';
 part 'video_playback_controller_window.dart';
+
+typedef _WatchMedia = ({
+  EmbeddedMpvSession session,
+  int generation,
+  int physicalEpoch,
+  int? previousPlaylistEntryId,
+  String workId,
+  String episodeId,
+  String variantId,
+});
+
+typedef _WatchCompletion = ({
+  _WatchMedia media,
+  LibMpvClient client,
+  int playlistEntryId,
+  double durationSeconds,
+});
 
 /// 内置全屏视频播放核心状态控制器（零状态管理框架耦合，直连叶子进度监听器）。
 ///
@@ -92,6 +110,13 @@ class VideoPlaybackController extends ChangeNotifier {
   SubtitleMemoryEngine? _subtitleMemoryEngine;
   SubtitleFontPoolManager? _ownedFontPoolManager;
   WatchedTracker? _watchedTracker;
+  _WatchMedia? _watchMedia;
+  _WatchCompletion? _watchCompletion;
+  int? _watchStartedPlaylistEntryId;
+  LibMpvClient? _watchLoadedClient;
+  bool _watchFirstFrame = false;
+  double? _watchDurationSeconds;
+  Timer? _watchTimer;
 
   Timer? _persistTimer;
   Timer? _probeTimer;
@@ -315,7 +340,7 @@ class VideoPlaybackController extends ChangeNotifier {
     final safetyDecision = _evaluateVariantHwdecSafety(variant);
     final volume100 = (prefs.volume.clamp(0.0, 1.0)) * 100.0;
 
-    _watchedTracker = WatchedTracker();
+    _resetWatchMedia();
     _skipPlan = null;
     _autoSkippedOpeningForEpisode = false;
     _autoSkippedEndingForEpisode = false;
@@ -429,7 +454,7 @@ class VideoPlaybackController extends ChangeNotifier {
 
     if (existingSession != null) {
       _ensureSubtitleMemoryEngine().resetForPhysicalMediaEpoch();
-      env.playbackEngine.beginPhysicalMedia(stage: PlaybackStageKind.video);
+      _beginWatchMedia(existingSession, episode, variant);
       await existingSession.loadMediaVariant(
         loadReq,
         trackMemory: _state.trackMemory,
@@ -473,7 +498,7 @@ class VideoPlaybackController extends ChangeNotifier {
     _session = session;
     _bindSessionCallbacks(session);
 
-    env.playbackEngine.beginPhysicalMedia(stage: PlaybackStageKind.video);
+    _beginWatchMedia(session, episode, variant);
 
     await session.initializeAndLoad(
       request: loadReq,
@@ -496,6 +521,164 @@ class VideoPlaybackController extends ChangeNotifier {
             : null,
       ),
     );
+  }
+
+  void _resetWatchMedia() {
+    _resetWatchTimeline();
+    _watchMedia = null;
+    _watchStartedPlaylistEntryId = null;
+    _watchLoadedClient = null;
+    _watchFirstFrame = false;
+    _watchTimer?.cancel();
+    _watchTimer = null;
+  }
+
+  void _resetWatchTimeline() {
+    _watchCompletion = null;
+    _watchedTracker = newVideoWatchedTracker();
+    _watchDurationSeconds = null;
+  }
+
+  void _beginWatchMedia(
+    EmbeddedMpvSession session,
+    EpisodeRecord episode,
+    MediaVariantRecord variant,
+  ) {
+    final nativeClient = session.activeClient;
+    final previousEntry = nativeClient != null &&
+            identical(env.playbackEngine.activeNativeClient, nativeClient)
+        ? env.playbackEngine.currentPlaylistEntryId
+        : null;
+    env.playbackEngine.beginPhysicalMedia(stage: PlaybackStageKind.video);
+    _watchMedia = (
+      session: session,
+      generation: session.loadGeneration + 1,
+      physicalEpoch: env.playbackEngine.physicalMediaEpoch,
+      previousPlaylistEntryId: previousEntry,
+      workId: episode.workId.value,
+      episodeId: episode.id.value,
+      variantId: variant.id.value,
+    );
+  }
+
+  bool _matchesWatchMedia(_WatchMedia media) =>
+      !_disposed &&
+      !_closing &&
+      identical(_session, media.session) &&
+      media.session.loadGeneration == media.generation &&
+      env.playbackEngine.physicalMediaEpoch == media.physicalEpoch &&
+      _state.currentWork?.id.value == media.workId &&
+      _state.currentEpisode.id.value == media.episodeId &&
+      _state.currentVariant.id.value == media.variantId;
+
+  bool _hasStartedWatchMedia(_WatchMedia media) =>
+      _matchesWatchMedia(media) &&
+      _watchStartedPlaylistEntryId != null &&
+      env.playbackEngine.currentPlaylistEntryId == _watchStartedPlaylistEntryId;
+
+  _WatchCompletion? _verifiedWatchCompletion() {
+    final completion = _watchCompletion;
+    if (completion == null) return null;
+    if (!_hasCompletedCurrentEpisode ||
+        !_hasStartedWatchMedia(completion.media) ||
+        _watchStartedPlaylistEntryId != completion.playlistEntryId ||
+        !identical(_watchLoadedClient, completion.client) ||
+        !identical(completion.media.session.activeClient, completion.client) ||
+        !identical(env.playbackEngine.activeNativeClient, completion.client)) {
+      _watchCompletion = null;
+      return null;
+    }
+    return completion;
+  }
+
+  void _syncWatchTimer() {
+    final media = _watchMedia;
+    if (!env.enablePeriodicTimers ||
+        media == null ||
+        !_hasStartedWatchMedia(media) ||
+        !_watchFirstFrame ||
+        _watchLoadedClient == null ||
+        !_state.isPlaying ||
+        _state.isBuffering ||
+        _hasCompletedCurrentEpisode) {
+      _watchTimer?.cancel();
+      _watchTimer = null;
+      _watchedTracker?.notifySeek();
+      return;
+    }
+
+    // 只保留一个低频原生观看采样，不要求 HUD 订阅位置，也不刷新界面或加快断点落盘。
+    _watchTimer ??= Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _sampleNativeWatch(),
+    );
+  }
+
+  void _sampleNativeWatch() {
+    final media = _watchMedia;
+    final client = _watchLoadedClient;
+    final playlistEntryId = _watchStartedPlaylistEntryId;
+    if (media == null ||
+        client == null ||
+        playlistEntryId == null ||
+        !_hasStartedWatchMedia(media) ||
+        !identical(media.session.activeClient, client) ||
+        !identical(env.playbackEngine.activeNativeClient, client) ||
+        !_watchFirstFrame ||
+        !_state.isPlaying ||
+        _state.isBuffering ||
+        _hasCompletedCurrentEpisode) {
+      _watchTimer?.cancel();
+      _watchTimer = null;
+      _watchedTracker?.notifySeek();
+      return;
+    }
+
+    // 暂停、跳转及未稳定结尾都没有可计入的自然播放区间。
+    if (client.getPropertyFlag('pause') != false ||
+        client.getPropertyFlag('core-idle') == true) {
+      _watchedTracker?.notifySeek();
+      return;
+    }
+    final position = media.session.readPositionForPersistence();
+    final duration = client.getPropertyDouble('duration');
+    if (duration == null || !duration.isFinite || duration <= 0) {
+      if (_watchDurationSeconds != null) {
+        _resetWatchTimeline();
+      } else {
+        _watchedTracker?.notifySeek();
+      }
+      return;
+    }
+    final previousDuration = _watchDurationSeconds;
+    if (previousDuration != null && (duration - previousDuration).abs() > 0.2) {
+      _resetWatchTimeline();
+    }
+    _watchDurationSeconds ??= duration;
+    if (position == null ||
+        position > duration ||
+        !_hasStartedWatchMedia(media) ||
+        _watchStartedPlaylistEntryId != playlistEntryId ||
+        !identical(media.session.activeClient, client) ||
+        !identical(env.playbackEngine.activeNativeClient, client)) {
+      _watchedTracker?.notifySeek();
+      return;
+    }
+
+    _watchedTracker?.sample(
+      positionSeconds: position,
+      durationSeconds: duration,
+      speed: _state.speed,
+      isPlaying: true,
+    );
+    if (_watchedTracker?.isCompleted(duration) ?? false) {
+      _recordWatchedCompletion(position, (
+        media: media,
+        client: client,
+        playlistEntryId: playlistEntryId,
+        durationSeconds: duration,
+      ));
+    }
   }
 
   void _bindSessionCallbacks(EmbeddedMpvSession session) {
@@ -541,6 +724,19 @@ class VideoPlaybackController extends ChangeNotifier {
         env.playbackEngine.bindMainStreamLease(token);
     session.onPlaylistEntryStarted = (entryId) {
       env.playbackEngine.bindPlaylistEntryId(entryId);
+      final media = _watchMedia;
+      if (media == null ||
+          !identical(media.session, session) ||
+          !_matchesWatchMedia(media)) {
+        return;
+      }
+      final startedEntry = _watchStartedPlaylistEntryId;
+      if (startedEntry != null && startedEntry != entryId) {
+        // 单次装载不接受第二个不明条目接管已经开始的计时。
+        _resetWatchMedia();
+      } else if (entryId > 0 && entryId != media.previousPlaylistEntryId) {
+        _watchStartedPlaylistEntryId = entryId;
+      }
     };
     session.onValidatePhysicalEvent = ({playlistEntryId}) =>
         env.playbackEngine.matchesPhysicalEvent(
@@ -549,6 +745,13 @@ class VideoPlaybackController extends ChangeNotifier {
         );
     session.onFileLoaded = () {
       env.playbackEngine.recordFileLoaded();
+      final media = _watchMedia;
+      if (media != null &&
+          identical(media.session, session) &&
+          _hasStartedWatchMedia(media)) {
+        // 无条目标识的旧载入回调不得替代本次明确的开始事件。
+        _watchLoadedClient = session.activeClient;
+      }
     };
     session.onApplyAudiophileSafetyChain = (client) {
       env.audiophileCoordinator.applyToClient(
@@ -572,6 +775,7 @@ class VideoPlaybackController extends ChangeNotifier {
     session.onBufferingChanged = (buffering) {
       if (!_disposed && !_closing && _state.isBuffering != buffering) {
         _setState(_state.copyWith(isBuffering: buffering));
+        _syncWatchTimer();
       }
     };
     session.onSpeedChanged = (spd) {
@@ -583,6 +787,15 @@ class VideoPlaybackController extends ChangeNotifier {
       env.playbackEngine.recordEffectiveProgress();
       if (!_disposed && !_closing && !_state.hasFirstFrame) {
         _setState(_state.copyWith(hasFirstFrame: true, isBuffering: false));
+      }
+      final media = _watchMedia;
+      if (media != null &&
+          identical(media.session, session) &&
+          _hasStartedWatchMedia(media) &&
+          _watchLoadedClient != null &&
+          identical(_watchLoadedClient, session.activeClient)) {
+        _watchFirstFrame = true;
+        _syncWatchTimer();
       }
       refreshProbeOnce();
     };
@@ -617,14 +830,6 @@ class VideoPlaybackController extends ChangeNotifier {
       positionNotifier.value = nextDuration;
     }
 
-    _watchedTracker?.sample(
-      positionSeconds: posSeconds,
-      durationSeconds: _state.durationSeconds,
-      speed: _state.speed,
-      isPlaying: _state.isPlaying,
-    );
-
-    _checkCompletionTransition(posSeconds);
     _updateSkipWindowForPosition(posSeconds);
   }
 
@@ -679,6 +884,7 @@ class VideoPlaybackController extends ChangeNotifier {
       _cancelPeriodicTimers();
       return;
     }
+    _syncWatchTimer();
     final activePlaying = _state.isPlaying;
     if (!activePlaying) {
       _persistTimer?.cancel();
@@ -804,8 +1010,10 @@ class VideoPlaybackController extends ChangeNotifier {
       return;
     }
     if (reason == 0 && _state.durationSeconds > 0) {
+      _watchFirstFrame = false;
+      _syncWatchTimer();
       handlePositionUpdate(_state.durationSeconds);
-      unawaited(persistProgressNow(forceCompleted: true));
+      unawaited(persistProgressNow());
       final autoNext = env.preferencesStore.read().autoPlayNextEpisode;
       if (autoNext && hasNextEpisode) {
         showTransientNotice('本集播放结束，即将自动播放下一集');
@@ -846,6 +1054,9 @@ class VideoPlaybackController extends ChangeNotifier {
   }
 
   void _cancelPeriodicTimers() {
+    _watchTimer?.cancel();
+    _watchTimer = null;
+    _watchedTracker?.notifySeek();
     _persistTimer?.cancel();
     _persistTimer = null;
     _probeTimer?.cancel();

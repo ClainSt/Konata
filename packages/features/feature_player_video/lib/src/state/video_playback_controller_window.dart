@@ -3,23 +3,14 @@ part of 'video_playback_controller.dart';
 /// 视频控制器进度落盘、完播事件发布、宿主窗口与外置播放器接力扩展。
 extension VideoPlaybackControllerWindowAndPersistence
     on VideoPlaybackController {
-  void _checkCompletionTransition(double posSeconds) {
-    if (_hasCompletedCurrentEpisode) return;
-    final durSeconds = _state.durationSeconds;
-    if (durSeconds <= 0) return;
-
-    final trackedCompleted = _watchedTracker?.isCompleted(durSeconds) ?? false;
-    final helperCompleted = PlaybackRecordHelper.computeCompleted(
-      positionSeconds: posSeconds.round(),
-      durationSeconds: durSeconds.round(),
-    );
-    if (!trackedCompleted && !helperCompleted) {
-      return;
-    }
-
+  void _recordWatchedCompletion(
+    double position,
+    _WatchCompletion completion,
+  ) {
+    _watchCompletion = completion;
     _hasCompletedCurrentEpisode = true;
-    _setState(_state.copyWith(isCompletedCurrentEpisode: true));
-    unawaited(persistProgressNow(forceCompleted: true));
+    _syncWatchTimer();
+    unawaited(persistProgressNow(positionSeconds: position));
   }
 
   double _positionForPersistence() =>
@@ -27,9 +18,12 @@ extension VideoPlaybackControllerWindowAndPersistence
       positionNotifier.value.inMilliseconds / 1000.0;
 
   /// 持久化当前播放位置与完播状态，仅在完播状态首次达成时发布领域事件。
-  Future<void> persistProgressNow({
-    bool forceCompleted = false,
-    double? positionSeconds,
+  Future<void> persistProgressNow({double? positionSeconds}) =>
+      _persistProgressSnapshot(positionSeconds: positionSeconds);
+
+  Future<void> _persistProgressSnapshot({
+    required double? positionSeconds,
+    _WatchCompletion? closingCompletion,
   }) async {
     final work = _state.currentWork;
     if (work == null || !_state.hasPlayableMedia) return;
@@ -41,18 +35,15 @@ extension VideoPlaybackControllerWindowAndPersistence
     final posInt =
         (positionSeconds ?? positionNotifier.value.inMilliseconds / 1000.0)
             .round();
-    final durInt = _state.durationSeconds.round();
-    final computedCompleted =
-        forceCompleted ||
-        _hasCompletedCurrentEpisode ||
-        PlaybackRecordHelper.computeCompleted(
-          positionSeconds: posInt,
-          durationSeconds: durInt,
-        );
-
-    if (!forceCompleted &&
-        !computedCompleted &&
-        (_lastSavedPosSeconds - posInt).abs() < 1.0) {
+    final computedCompleted = _hasCompletedCurrentEpisode;
+    // 同一物理媒体已有实测完播时长时，未知或旧界面时长不能覆盖它。
+    final completion = _closing ? closingCompletion : _verifiedWatchCompletion();
+    final durInt =
+        (computedCompleted && completion != null && completion == _watchCompletion
+                ? completion.durationSeconds
+                : _state.durationSeconds)
+            .round();
+    if (!computedCompleted && (_lastSavedPosSeconds - posInt).abs() < 1.0) {
       return;
     }
     _lastSavedPosSeconds = posInt.toDouble();
@@ -160,6 +151,8 @@ extension VideoPlaybackControllerWindowAndPersistence
 
     if (episodeId == _state.currentEpisode.id) {
       _hasCompletedCurrentEpisode = completed;
+      if (!completed) _resetWatchTimeline();
+      _syncWatchTimer();
       _setState(_state.copyWith(isCompletedCurrentEpisode: completed));
     }
 
@@ -666,6 +659,7 @@ extension VideoPlaybackControllerWindowAndPersistence
       }
     }
     final closingPosition = _positionForPersistence();
+    final closingCompletion = _verifiedWatchCompletion();
     _closing = true;
     ++_initEpoch;
     env.cloudSubsetCoordinator?.cancelAllCloudSubsetTasks();
@@ -679,7 +673,10 @@ extension VideoPlaybackControllerWindowAndPersistence
     env.audiophileCoordinator.detachSession(this);
     try {
       await Future.wait([
-        persistProgressNow(positionSeconds: closingPosition),
+        _persistProgressSnapshot(
+          positionSeconds: closingPosition,
+          closingCompletion: closingCompletion,
+        ),
         thumbnailService.release(),
         if (session != null) session.dispose(),
       ]);

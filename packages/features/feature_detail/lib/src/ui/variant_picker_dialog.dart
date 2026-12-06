@@ -13,6 +13,7 @@ class VariantPickerDialog extends StatelessWidget {
     required this.variants,
     required this.sourcesById,
     required this.onSelectVariant,
+    this.isDiscMenu = false,
   });
 
   /// 剧集标题。
@@ -27,13 +28,16 @@ class VariantPickerDialog extends StatelessWidget {
   /// 选中特定版本后触发播放的回调。
   final ValueChanged<MediaVariant> onSelectVariant;
 
+  /// 是否选取已经分类为光盘菜单的物理文件。
+  final bool isDiscMenu;
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     return KonataGlassDialog(
       width: 520,
       maxHeight: 480,
-      title: '选择播放版本 · $episodeTitle',
+      title: isDiscMenu ? '选择光盘菜单 · $episodeTitle' : '选择播放版本 · $episodeTitle',
       onClose: () => Navigator.of(context).pop(),
       actions: [
         KonataPillButton.ghost(
@@ -51,11 +55,17 @@ class VariantPickerDialog extends StatelessWidget {
           itemBuilder: (_, index) {
             final variant = variants[index];
             final source = sourcesById[variant.sourceId];
-            final title = MediaDisplayFormatter.formatVariantDisplayLabel(
-              variant,
-              source: source,
-            );
-            final tags = MediaDisplayFormatter.buildVariantTechTags(variant);
+            final title = isDiscMenu
+                ? MediaDisplayFormatter.discMenuBoxLabel(variant) ?? '菜单文件'
+                : MediaDisplayFormatter.formatVariantDisplayLabel(
+                    variant,
+                    source: source,
+                  );
+            final tags = [
+              if (isDiscMenu && source != null)
+                MediaDisplayFormatter.formatSourceKindShort(source.kind),
+              ...MediaDisplayFormatter.buildVariantTechTags(variant),
+            ];
             final sizeLabel = variant.fileSize > 0
                 ? MediaDisplayFormatter.formatBytes(variant.fileSize)
                 : '';

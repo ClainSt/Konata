@@ -1350,40 +1350,120 @@ void main() {
       controller.handleDurationUpdate(1200.0);
 
       bool? capturedForceLightIcons;
+      bool? capturedGlassPill;
       var dragWrapCalled = false;
-
-      await tester.pumpWidget(
-        KonataDesktopWindowChromeScope(
-          windowControlsBuilder:
-              ({bool forceLightIcons = false, bool showGlassPill = false}) {
-                capturedForceLightIcons = forceLightIcons;
-                return const SizedBox(
-                  key: ValueKey('mock_desktop_window_controls'),
-                  width: 96,
-                  height: 30,
-                );
-              },
-          dragToMoveBuilder: ({required Widget child}) {
-            dragWrapCalled = true;
-            return child;
-          },
-          child: wrapVideoTestApp(
-            child: EmbeddedVideoPage(
-              request: VideoLaunchRequest(workId: seeded.work.id),
-              controller: controller,
-              autoHideDelay: const Duration(seconds: 3),
-            ),
+      final windowEvents = <String>[];
+      final page = EmbeddedVideoPage(
+        request: VideoLaunchRequest(workId: seeded.work.id),
+        controller: controller,
+        autoHideDelay: const Duration(seconds: 3),
+      );
+      const mockKey = ValueKey('mock_desktop_window_controls');
+      final mockControls = find.byKey(mockKey);
+      final back = find.byKey(const ValueKey('video_back_button'));
+      Rect? firstRect;
+      for (final dark in [false, true]) {
+        await tester.pumpWidget(
+          KonataDesktopWindowChromeScope(
+            windowControlsBuilder:
+                ({bool forceLightIcons = false, bool showGlassPill = false}) {
+                  capturedForceLightIcons = forceLightIcons;
+                  capturedGlassPill = showGlassPill;
+                  return Builder(
+                    builder: (context) {
+                      final color = forceLightIcons
+                          ? KonataTheme.pureWhite
+                          : (showGlassPill
+                                ? context.palette.textPrimary
+                                : context.palette.textSecondary);
+                      return Row(
+                        key: mockKey,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final (name, icon) in const [
+                            ('最小化', Icons.remove_rounded),
+                            ('最大化', Icons.crop_square_rounded),
+                            ('关闭', Icons.close_rounded),
+                          ])
+                            GestureDetector(
+                              key: ValueKey(name),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => windowEvents.add(name),
+                              child: SizedBox(
+                                width: 32,
+                                height: 30,
+                                child: Icon(icon, size: 16, color: color),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  );
+                },
+            dragToMoveBuilder: ({required Widget child}) {
+              dragWrapCalled = true;
+              return child;
+            },
+            child: wrapVideoTestApp(dark: dark, child: page),
           ),
-        ),
-      );
-      await tester.pump();
+        );
+        await tester.pump(const Duration(milliseconds: 250));
 
-      expect(capturedForceLightIcons, isTrue);
+        final palette = dark ? KonataPalette.dark : KonataPalette.light;
+        final left = tester
+            .widget<Icon>(
+              find.descendant(of: back, matching: find.byType(Icon)).first,
+            )
+            .color!;
+        final rightIcons = tester.widgetList<Icon>(
+          find.descendant(of: mockControls, matching: find.byType(Icon)),
+        );
+        expect(rightIcons, hasLength(3));
+        expect(capturedForceLightIcons, isFalse);
+        expect(capturedGlassPill, isFalse);
+        final topSurface = find
+            .ancestor(
+              of: mockControls,
+              matching: find.byType(KonataGlassCapsule),
+            )
+            .first;
+        final decorated = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(
+                of: topSurface,
+                matching: find.byType(DecoratedBox),
+              ),
+            )
+            .map((box) => box.decoration)
+            .whereType<BoxDecoration>()
+            .firstWhere((d) => d.gradient is LinearGradient);
+        final glass = (decorated.gradient! as LinearGradient).colors[1];
+        final background = Color.alphaBlend(glass, const Color(0xFF000000));
+        double contrast(Color ink) {
+          final fg = Color.alphaBlend(ink, background).computeLuminance();
+          final bg = background.computeLuminance();
+          return fg > bg ? (fg + .05) / (bg + .05) : (bg + .05) / (fg + .05);
+        }
+
+        expect(left.r, closeTo(palette.textPrimary.r, .001));
+        expect(contrast(left), greaterThan(3));
+        for (final right in rightIcons) {
+          expect(right.color, palette.textSecondary);
+          expect(contrast(right.color!), greaterThan(3));
+        }
+        final mockRect = tester.getRect(mockControls);
+        firstRect ??= mockRect;
+        expect(mockRect, firstRect);
+        final backRect = tester.getRect(back);
+        expect(mockRect.center.dy, closeTo(backRect.center.dy, .5));
+        expect(mockRect.left, greaterThan(backRect.right));
+        for (final name in ['最小化', '最大化', '关闭']) {
+          await tester.tap(find.byKey(ValueKey(name)));
+          await tester.pump();
+        }
+      }
       expect(dragWrapCalled, isTrue);
-      expect(
-        find.byKey(const ValueKey('mock_desktop_window_controls')),
-        findsOneWidget,
-      );
+      expect(windowEvents, ['最小化', '最大化', '关闭', '最小化', '最大化', '关闭']);
       expect(
         find.byKey(const ValueKey('video_audio_only_button')),
         findsOneWidget,

@@ -1831,6 +1831,174 @@ FILE "album.flac" WAVE
     });
   }
 
+  for (final (label, size, platform, wide) in const [
+    ('桌面宽窗', Size(1440, 900), KonataPlatform.windows, true),
+    ('桌面窄窗', Size(560, 720), KonataPlatform.windows, false),
+    ('手机竖屏', Size(390, 780), KonataPlatform.androidPhone, false),
+  ]) {
+    testWidgets('底部播控随明暗主题切换而舞台不变：$label', (tester) async {
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final h = createHarness();
+      addTearDown(() async {
+        h.controller.dispose();
+        await h.db.close();
+      });
+      await h.controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [
+          makeTestCdVariant(id: 'v1', relativePath: 'CD/01. First Song.flac'),
+        ],
+        sources: [makeTestSource()],
+      );
+      final mpv = h.clients.single;
+      mpv.emitDuration(240.0);
+      mpv.emitTimePos(65.0);
+      await tester.pump();
+      final track = h.controller.snapshot.currentItem;
+      final loadCount = mpv.commands.where((c) => c.first == 'loadfile').length;
+      final stage = ImmersiveAudioPage(
+        controller: h.controller,
+        paletteCache: ArtworkPaletteCache(),
+        alignmentCache: SmartCoverAlignmentCache(),
+        platform: platform,
+        lyricsViewportBuilder: (_, viewport) => const SizedBox.expand(),
+      );
+      const captureKey = ValueKey('audio_theme_switch_raster');
+      final play = find.byKey(
+        ValueKey(
+          wide
+              ? 'audio_desktop_play_pause_button'
+              : 'audio_portrait_play_pause_button',
+        ),
+      );
+      final progress = find.byKey(
+        ValueKey(
+          wide ? 'salt_smoke_top_progress_line' : 'audio_leaf_scrubber_track',
+        ),
+      );
+      final queue = find.byKey(
+        ValueKey(
+          wide ? 'audio_desktop_queue_button' : 'audio_portrait_queue_button',
+        ),
+      );
+      final stageBackdrop = find.byKey(
+        const ValueKey('salt_audio_aurora_backdrop'),
+      );
+      Rect? previousPlay;
+      Color? initialBackdrop;
+      for (final dark in [false, true, false]) {
+        await tester.pumpWidget(
+          _wrapWithApp(
+            RepaintBoundary(key: captureKey, child: stage),
+            theme: dark ? KonataTheme.darkTheme() : KonataTheme.lightTheme(),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        final palette = dark ? KonataPalette.dark : KonataPalette.light;
+        final backdrop = tester.widget<ColoredBox>(stageBackdrop).color;
+        initialBackdrop ??= backdrop;
+        expect(backdrop, initialBackdrop);
+        expect(backdrop.computeLuminance(), lessThan(.04));
+        final playRect = tester.getRect(play);
+        previousPlay ??= playRect;
+        expect(playRect, previousPlay);
+        expect(playRect.width, wide ? 40 : 60);
+        expect(play.hitTestable(), findsOneWidget);
+        final ink = tester
+            .widget<Icon>(
+              find.descendant(of: play, matching: find.byType(Icon)),
+            )
+            .color!;
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(captureKey),
+        );
+        final sample = boundary.globalToLocal(
+          Offset(playRect.center.dx, playRect.bottom - 5),
+        );
+        final painted = await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          try {
+            final bytes = (await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            ))!;
+            final index =
+                (sample.dy.floor() * image.width + sample.dx.floor()) * 4;
+            return Color.fromARGB(
+              bytes.getUint8(index + 3),
+              bytes.getUint8(index),
+              bytes.getUint8(index + 1),
+              bytes.getUint8(index + 2),
+            );
+          } finally {
+            image.dispose();
+          }
+        });
+        expect(painted, isNotNull);
+        expect(
+          painted!.computeLuminance(),
+          dark ? lessThan(.15) : greaterThan(.48),
+        );
+        expect(ink.r, closeTo(palette.textPrimary.r, .001));
+        final heading = tester
+            .widget<Text>(
+              find.byKey(const ValueKey('audio_track_heading_title')),
+            )
+            .style!
+            .color!;
+        expect(_contrast(ink, painted), greaterThan(3));
+        expect(_contrast(heading, painted), greaterThan(4.5));
+        expect(tester.widget<GestureDetector>(progress).onTapDown, isNotNull);
+        expect(h.controller.snapshot.currentItem, same(track));
+        expect(h.controller.currentTrackPositionSeconds, closeTo(65, .1));
+      }
+      expect(
+        Focus.of(tester.element(find.byType(AudioAuroraBackdrop))).hasFocus,
+        isTrue,
+      );
+      final wasPlaying = h.controller.playingListenable.value;
+      await tester.tap(play);
+      await tester.pump();
+      expect(h.controller.playingListenable.value, isNot(wasPlaying));
+      final queueState = find.byKey(
+        ValueKey(
+          wide ? 'audio_desktop_queue_stage' : 'audio_portrait_queue_stage',
+        ),
+      );
+      await tester.tap(queue);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(queueState, findsOneWidget);
+      expect(tester.widget<KonataCapsuleIconButton>(queue).tooltip, '歌词');
+      await tester.tap(queue);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(queueState, findsNothing);
+      final progressRect = tester.getRect(progress);
+      await tester.tapAt(
+        Offset(
+          progressRect.left + progressRect.width / 2,
+          progressRect.center.dy,
+        ),
+      );
+      await tester.pump();
+      expect(h.controller.currentTrackPositionSeconds, closeTo(120.0, 2));
+      expect(mpv.commands.lastWhere((c) => c.first == 'seek'), [
+        'seek',
+        '120.000',
+        'absolute',
+      ]);
+      expect(h.controller.snapshot.currentItem, same(track));
+      expect(
+        mpv.commands.where((c) => c.first == 'loadfile').length,
+        loadCount,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('Salt 级舞台在浅色系统主题下保持恒定深邃暗底、纯白发光排版、无白边倒影与烟熏顶边胶囊', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -2078,10 +2246,21 @@ FILE "album.flac" WAVE
         name: 'audio-params/format',
         replyUserdata: 13,
         format: MpvFormat.string,
-        stringValue: 's24',
+        stringValue: 's32',
+      ),
+    );
+    mpv.emitEvent(
+      const MpvPropertyChangeEvent(
+        name: 'audio-bitrate',
+        replyUserdata: 16,
+        format: MpvFormat.int64,
+        intValue: 726000,
       ),
     );
     await tester.pump();
+
+    expect(h.controller.snapshot.bitrateKbps, 726);
+    expect(h.controller.snapshot.bitDepth, 32);
 
     final extraPanels = <PlayerSidePanelContribution>[
       PlayerSidePanelContribution(
@@ -2150,10 +2329,25 @@ FILE "album.flac" WAVE
     );
     expect(find.textContaining('作品详情'), findsNothing);
     final titleRect = tester.getRect(find.text('First Song'));
+    void expectOrdinarySpec(Finder badge) {
+      expect(
+        tester.widget<KonataSpecBadge>(badge).label,
+        'FLAC · 96 kHz',
+      );
+      final tooltip = find
+          .ancestor(of: badge, matching: find.byType(KonataTooltip))
+          .first;
+      expect(
+        tester.widget<KonataTooltip>(tooltip).message,
+        '源编码：FLAC · 解码采样率：96 kHz',
+      );
+    }
+
     final badgeFinder = find.byKey(
       const ValueKey('audio_portrait_format_badge'),
     );
     expect(badgeFinder, findsOneWidget);
+    expectOrdinarySpec(badgeFinder);
     final badgeRect = tester.getRect(badgeFinder);
     expect(
       tester.getRect(find.byKey(const ValueKey('audio_track_heading'))).bottom,
@@ -2216,8 +2410,13 @@ FILE "album.flac" WAVE
       findsOneWidget,
     );
     expect(find.textContaining('源编码：FLAC'), findsOneWidget);
-    expect(find.textContaining('解码：24bit/96kHz'), findsOneWidget);
+    expect(
+      find.textContaining('解码采样率：96 kHz'),
+      findsOneWidget,
+    );
     expect(find.textContaining('输出模式：'), findsOneWidget);
+    expect(find.textContaining('726 kbps'), findsNothing);
+    expect(find.textContaining('32 bit'), findsNothing);
     expect(
       find.byKey(const ValueKey('embedded_lyrics_menu_slot')),
       findsOneWidget,
@@ -2279,6 +2478,11 @@ FILE "album.flac" WAVE
         ),
         findsOneWidget,
       );
+      final mountedBadge = find.byKey(ValueKey(
+        wide ? 'audio_format_badge' : 'audio_portrait_format_badge',
+      ));
+      expect(mountedBadge, findsOneWidget);
+      expectOrdinarySpec(mountedBadge);
       expect(h.controller.snapshot.currentItem!.itemId, rotationTrack);
       expect(h.clients.single, same(mpv));
       expect(h.controller.currentTrackPositionSeconds, closeTo(65, .1));

@@ -1,9 +1,17 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
-import 'package:flutter/services.dart' show FontLoader, LogicalKeyboardKey;
+import 'package:flutter/rendering.dart'
+    show OffsetLayer, PaintingContext, RenderBox, RenderParagraph;
+import 'package:flutter/services.dart'
+    show
+        ByteData,
+        CachingAssetBundle,
+        FontLoader,
+        LogicalKeyboardKey,
+        Uint8List;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
@@ -18,6 +26,7 @@ Widget _wrapApp(Widget child, {bool dark = true}) {
 }
 
 void main() {
+  _registerCjkPillInkContract();
   _registerDropdownGeometryRegression();
 
   testWidgets('切页三端逻辑像素一致，快速中断保持最终页面与元素身份', (tester) async {
@@ -1501,5 +1510,284 @@ void _registerDropdownGeometryRegression() {
       expect(backgroundTaps, 0);
       expect(tester.widget<KonataDropdown<int>>(trigger).value, 11);
     });
+  });
+}
+
+class _CjkPillRecordingContext extends PaintingContext {
+  _CjkPillRecordingContext(super.layer, super.bounds);
+
+  void finish() => stopRecordingIfNeeded();
+}
+
+class _CjkPillFontManifest extends CachingAssetBundle {
+  _CjkPillFontManifest(this.canonical);
+
+  final bool canonical;
+  int reads = 0;
+
+  @override
+  Future<ByteData> load(String key) async {
+    expect(key, 'FontManifest.json');
+    reads++;
+    final path = canonical
+        ? 'assets/fonts/KonataNotoCJK-VF.ttf'
+        : 'assets/fonts/other.ttf';
+    final manifest = '[{"family":"KonataNotoCJK","fonts":[{"asset":"$path"}]}]';
+    return ByteData.sublistView(Uint8List.fromList(manifest.codeUnits));
+  }
+}
+
+void _registerCjkPillInkContract() {
+  testWidgets('紧凑次级按钮仅按需修正有随包字形的绘制，不改布局和点击', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1100, 800);
+    addTearDown(tester.view.reset);
+    await tester.runAsync(
+      () => _dropdownGeometryFont ??= () async {
+        final font = File(
+          '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
+        );
+        await (FontLoader(
+          KonataTheme.uiFontFamily,
+        )..addFont(font.readAsBytes().then(ByteData.sublistView))).load();
+      }(),
+    );
+    final semantics = tester.ensureSemantics();
+    final canonical = _CjkPillFontManifest(true);
+    final altered = _CjkPillFontManifest(false);
+    const key = ValueKey('cjk-pill-ink');
+    const label = '测试连通';
+    var clicks = 0;
+
+    Future<({double ink, Rect rect, Rect text, Rect semantic, bool tap})> show({
+      required _CjkPillFontManifest manifest,
+      required bool optIn,
+      String text = label,
+      bool enabled = true,
+      bool icon = false,
+      bool trailing = false,
+      bool compact = true,
+      double width = 320,
+      double scale = 1,
+      String family = KonataTheme.uiFontFamily,
+    }) async {
+      await tester.pumpWidget(
+        _wrapApp(
+          Builder(
+            builder: (context) {
+              return MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: DefaultAssetBundle(
+                  bundle: manifest,
+                  child: DefaultTextStyle.merge(
+                    style: TextStyle(
+                      fontFamily: family,
+                      fontFamilyFallback: const [KonataTheme.uiFontFamily],
+                    ),
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: width),
+                        child: KonataPillButton.secondary(
+                          key: key,
+                          label: text,
+                          compact: compact,
+                          alignCompactCjkLabelInk: optIn,
+                          icon: icon ? Icons.star : null,
+                          trailing: trailing ? const SizedBox(width: 2) : null,
+                          onPressed: enabled ? () => clicks++ : null,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final labelFinder = find.text(text);
+      final paragraph = tester.renderObject<RenderParagraph>(labelFinder);
+      final target = paragraph.parent! as RenderBox;
+      final bounds = Offset.zero & target.size;
+      final layer = OffsetLayer();
+      final paint = _CjkPillRecordingContext(layer, bounds);
+      target.paint(paint, Offset.zero);
+      paint.finish();
+      final center = (await tester.runAsync(() async {
+        final image = await layer.toImage(bounds);
+        try {
+          final rgba = (await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!;
+          var sum = 0;
+          var weighted = 0.0;
+          for (var y = 0; y < image.height; y++) {
+            for (var x = 0; x < image.width; x++) {
+              final alpha = rgba.getUint8((image.width * y + x) * 4 + 3);
+              if (alpha > 2) {
+                sum += alpha;
+                weighted += alpha * (y + 0.5);
+              }
+            }
+          }
+          expect(sum, greaterThan(0));
+          return weighted / sum;
+        } finally {
+          image.dispose();
+        }
+      }))!;
+      final node = tester.getSemantics(labelFinder);
+      final data = node.getSemanticsData();
+      expect(data.label, contains(text));
+      return (
+        ink: center,
+        rect: tester.getRect(find.byKey(key)),
+        text: tester.getRect(labelFinder),
+        semantic: node.rect,
+        tap: data.hasAction(ui.SemanticsAction.tap),
+      );
+    }
+
+    try {
+      final original = await show(manifest: canonical, optIn: false);
+      expect(canonical.reads, 0);
+      final opted = await show(manifest: canonical, optIn: true);
+      expect(opted.ink, closeTo(original.ink - 1, 0.02));
+      expect(
+        (opted.rect, opted.text, opted.semantic, opted.tap),
+        (original.rect, original.text, original.semantic, original.tap),
+      );
+      await tester.tapAt(original.rect.topLeft + const Offset(5, 4));
+      await tester.pump();
+      await tester.tapAt(original.rect.center);
+      await tester.pump();
+      expect(clicks, 2);
+      expect((await show(manifest: altered, optIn: true)).ink, original.ink);
+      for (final (text, enabled, icon, trailing, compact, width, scale, family)
+          in const [
+            (
+              'gyp Latin',
+              true,
+              false,
+              false,
+              true,
+              320.0,
+              1.0,
+              KonataTheme.uiFontFamily,
+            ),
+            (
+              '网络 Test',
+              true,
+              false,
+              false,
+              true,
+              320.0,
+              1.0,
+              KonataTheme.uiFontFamily,
+            ),
+            (
+              '丂',
+              true,
+              false,
+              false,
+              true,
+              320.0,
+              1.0,
+              KonataTheme.uiFontFamily,
+            ),
+            (
+              label,
+              false,
+              false,
+              false,
+              true,
+              320.0,
+              1.0,
+              KonataTheme.uiFontFamily,
+            ),
+            (
+              label,
+              true,
+              true,
+              false,
+              true,
+              320.0,
+              1.0,
+              KonataTheme.uiFontFamily,
+            ),
+            (
+              label,
+              true,
+              false,
+              true,
+              true,
+              320.0,
+              1.0,
+              KonataTheme.uiFontFamily,
+            ),
+            (
+              label,
+              true,
+              false,
+              false,
+              false,
+              320.0,
+              1.0,
+              KonataTheme.uiFontFamily,
+            ),
+            (
+              '网络目录测试连接网络目录',
+              true,
+              false,
+              false,
+              true,
+              105.0,
+              1.0,
+              KonataTheme.uiFontFamily,
+            ),
+            (
+              label,
+              true,
+              false,
+              false,
+              true,
+              320.0,
+              0.9,
+              KonataTheme.uiFontFamily,
+            ),
+            (label, true, false, false, true, 320.0, 1.0, 'AbsentPrimaryFont'),
+          ]) {
+        Future<({double ink, Rect rect, Rect text, Rect semantic, bool tap})>
+        take(bool optIn) => show(
+          manifest: canonical,
+          optIn: optIn,
+          text: text,
+          enabled: enabled,
+          icon: icon,
+          trailing: trailing,
+          compact: compact,
+          width: width,
+          scale: scale,
+          family: family,
+        );
+        expect(await take(true), await take(false), reason: text);
+      }
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      expect(
+        await show(manifest: canonical, optIn: true),
+        await show(manifest: canonical, optIn: false),
+      );
+      expect(canonical.reads, 1);
+      expect(altered.reads, 1);
+      expect(clicks, 2);
+    } finally {
+      semantics.dispose();
+    }
   });
 }

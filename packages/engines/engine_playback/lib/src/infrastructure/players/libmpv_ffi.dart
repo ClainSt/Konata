@@ -11,6 +11,9 @@ import 'package:path/path.dart' as p;
 
 import '../../domain/playback/playback_probe_stats.dart';
 import '../../domain/playback/track_preferences.dart';
+import 'mpv_source_audio_precision.dart';
+
+export 'mpv_source_audio_precision.dart' show SourceAudioReceipt;
 
 part 'libmpv_ffi_bindings.dart';
 
@@ -20,7 +23,8 @@ class FfiLibMpvClient
         LibMpvClient,
         LibMpvSoftwareFrameSource,
         LibMpvUnobservable,
-        LibMpvAsyncProperties {
+        LibMpvAsyncProperties,
+        LibMpvSourceAudioPrecision {
   FfiLibMpvClient._({
     required this._libraryPath,
     required this._library,
@@ -159,12 +163,29 @@ class FfiLibMpvClient
     );
   }
 
+  static const String konataSourceAudioSpecProperty =
+      'konata-source-audio-spec-v1';
+  static const int _sourceAudioTrackObserveId = 0x4B534150;
+  static const Set<String> _playbackLifecycleCommands = {
+    'loadfile',
+    'loadlist',
+    'stop',
+    'playlist-play-index',
+    'playlist-next',
+    'playlist-prev',
+    'playlist-clear',
+    'playlist-remove',
+  };
+
   final String _libraryPath;
   final DynamicLibrary _library;
   Pointer<Void> _handle;
   bool _initialized = false;
   bool _disposed = false;
   bool _nativeShutdown = false;
+  bool _hasIssuedPlaybackCommand = false;
+  bool _hasSeenPlaybackLifecycleEvent = false;
+  SourceAudioPrecisionOwner? _sourceAudioOwner;
   int _nextAsyncPropertyId = 0;
   final _pendingStringWrites = <int, Completer<int>>{};
   final _pendingStringReads = <int, Completer<String?>>{};
@@ -175,6 +196,14 @@ class FfiLibMpvClient
   late final _MpvGetPropertyAsyncDart _mpvGetPropertyAsync = _library
       .lookupFunction<_MpvGetPropertyAsyncNative, _MpvGetPropertyAsyncDart>(
         'mpv_get_property_async',
+      );
+  late final _MpvCommandRetDart _mpvCommandRet = _library
+      .lookupFunction<_MpvCommandRetNative, _MpvCommandRetDart>(
+        'mpv_command_ret',
+      );
+  late final _MpvRequestEventDart _mpvRequestEvent = _library
+      .lookupFunction<_MpvRequestEventNative, _MpvRequestEventDart>(
+        'mpv_request_event',
       );
 
   final StreamController<MpvClientEvent> _eventsController =
@@ -220,6 +249,105 @@ class FfiLibMpvClient
 
   @override
   Stream<MpvClientEvent> get events => _eventsController.stream;
+
+  @override
+  SourceAudioReceipt? get currentSourceAudioReceipt =>
+      _sourceAudioOwner?.current;
+
+  @override
+  bool enableSourceAudioPrecision() {
+    if (_disposed ||
+        _nativeShutdown ||
+        _handle == nullptr ||
+        _sourceAudioOwner != null) {
+      return false;
+    }
+    final fresh = !_hasIssuedPlaybackCommand && !_hasSeenPlaybackLifecycleEvent;
+    if (!fresh) {
+      _sourceAudioOwner = SourceAudioPrecisionOwner(freshAndObserved: false);
+      return false;
+    }
+    final rStart = _mpvRequestEvent(_handle, MpvEventId.startFile, 1);
+    final rEnd = _mpvRequestEvent(_handle, MpvEventId.endFile, 1);
+    final rLoaded = _mpvRequestEvent(_handle, MpvEventId.fileLoaded, 1);
+    final rOverflow = _mpvRequestEvent(_handle, MpvEventId.queueOverflow, 1);
+    final rTrack = observeProperty(
+      _sourceAudioTrackObserveId,
+      'current-tracks/audio/id',
+      MpvFormat.int64,
+    );
+    final observed =
+        rStart >= 0 &&
+        rEnd >= 0 &&
+        rLoaded >= 0 &&
+        rOverflow >= 0 &&
+        rTrack >= 0;
+    _sourceAudioOwner = SourceAudioPrecisionOwner(freshAndObserved: observed);
+    return observed;
+  }
+
+  @override
+  int loadFileReplaceTracked({
+    required int physicalEpoch,
+    required List<String> args,
+  }) {
+    if (_disposed ||
+        !_initialized ||
+        _nativeShutdown ||
+        args.length < 3 ||
+        args[0] != 'loadfile' ||
+        args[2] != 'replace') {
+      return -1;
+    }
+    _hasIssuedPlaybackCommand = true;
+    final owner = _sourceAudioOwner;
+    if (owner == null) {
+      return command(args);
+    }
+    return owner.replace(physicalEpoch, () => _executeCommandRetEntryId(args));
+  }
+
+  SourceAudioLoadReply _executeCommandRetEntryId(List<String> args) {
+    return using((arena) {
+      final argv = arena<Pointer<Utf8>>(args.length + 1);
+      for (var i = 0; i < args.length; i++) {
+        argv[i] = args[i].toNativeUtf8(allocator: arena);
+      }
+      argv[args.length] = nullptr;
+      final nodePtr = arena<_MpvNodeNative>();
+      final rc = _mpvCommandRet(_handle, argv, nodePtr);
+      if (rc < 0) {
+        return (status: rc, entryId: null);
+      }
+      try {
+        final fields = _extractRawWireFields(nodePtr.ref);
+        final entryId = fields == null
+            ? null
+            : extractPlaylistEntryIdFromWireFields(fields);
+        return (status: rc, entryId: entryId);
+      } finally {
+        _mpvFreeNodeContents(nodePtr);
+      }
+    });
+  }
+
+  /// 从原始节点字段列表严格提取正整数 `playlist_entry_id`，拒绝重复键或错类型。
+  static int? extractPlaylistEntryIdFromWireFields(
+    List<SourceAudioWireField> fields,
+  ) {
+    int? found;
+    for (final field in fields) {
+      if (field.key != 'playlist_entry_id') continue;
+      if (found != null) return null;
+      if (field.format != MpvFormat.int64 || field.value is! int) {
+        return null;
+      }
+      final id = field.value! as int;
+      if (id <= 0) return null;
+      found = id;
+    }
+    return found;
+  }
 
   /// 解析当前可用 `libmpv` 动态库路径（Windows 优先可执行文件同目录，支持测试工作区回退）。
   static ({String path, DynamicLibrary library}) _openLibMpv({
@@ -312,6 +440,7 @@ class FfiLibMpvClient
       if (evPtr == nullptr) break;
       final ev = evPtr.ref;
       if (ev.eventId == MpvEventId.none) {
+        _sourceAudioOwner?.onQueueEmpty();
         break;
       }
       final parsed = _parseEvent(ev);
@@ -328,8 +457,13 @@ class FfiLibMpvClient
     switch (ev.eventId) {
       case MpvEventId.shutdown:
         _nativeShutdown = true;
+        _sourceAudioOwner?.invalidateCore();
         _completePendingProperties();
         return const MpvShutdownEvent();
+      case MpvEventId.queueOverflow:
+        _hasSeenPlaybackLifecycleEvent = true;
+        _sourceAudioOwner?.invalidateCore();
+        return const MpvQueueOverflowEvent();
       case MpvEventId.setPropertyReply:
         _pendingStringWrites.remove(ev.replyUserdata)?.complete(ev.error);
         return null;
@@ -347,6 +481,8 @@ class FfiLibMpvClient
         pending.complete(value);
         return null;
       case MpvEventId.fileLoaded:
+        _hasSeenPlaybackLifecycleEvent = true;
+        _sourceAudioOwner?.onLoaded(_readSourceAudioReadbackOnce);
         return const MpvFileLoadedEvent();
       case MpvEventId.videoReconfig:
         return const MpvVideoReconfigEvent();
@@ -357,11 +493,18 @@ class FfiLibMpvClient
       case MpvEventId.playbackRestart:
         return const MpvPlaybackRestartEvent();
       case MpvEventId.startFile:
-        if (ev.data == nullptr) return const MpvStartFileEvent(0);
+        _hasSeenPlaybackLifecycleEvent = true;
+        if (ev.data == nullptr) {
+          _sourceAudioOwner?.onStart(null);
+          return const MpvStartFileEvent(0);
+        }
         final sf = ev.data.cast<_MpvEventStartFileNative>().ref;
+        _sourceAudioOwner?.onStart(sf.playlistEntryId);
         return MpvStartFileEvent(sf.playlistEntryId);
       case MpvEventId.endFile:
+        _hasSeenPlaybackLifecycleEvent = true;
         if (ev.data == nullptr) {
+          _sourceAudioOwner?.onEnd(null);
           return const MpvEndFileEvent(
             reason: MpvEndFileReason.stop,
             errorCode: 0,
@@ -369,6 +512,7 @@ class FfiLibMpvClient
           );
         }
         final ef = ev.data.cast<_MpvEventEndFileNative>().ref;
+        _sourceAudioOwner?.onEnd(ef.playlistEntryId);
         return MpvEndFileEvent(
           reason: ef.reason,
           errorCode: ef.error,
@@ -385,6 +529,14 @@ class FfiLibMpvClient
       case MpvEventId.propertyChange:
         if (ev.data == nullptr) return null;
         final prop = ev.data.cast<_MpvEventPropertyNative>().ref;
+        if (ev.replyUserdata == _sourceAudioTrackObserveId) {
+          final trackId =
+              prop.format == MpvFormat.int64 && prop.data != nullptr
+              ? prop.data.cast<Int64>().value
+              : null;
+          _sourceAudioOwner?.onSelectedTrack(trackId);
+          return null;
+        }
         final name = _safeReadUtf8(prop.name);
         String? strVal;
         bool? boolVal;
@@ -418,6 +570,54 @@ class FfiLibMpvClient
     }
   }
 
+  SourceAudioReadback _readSourceAudioReadbackOnce() {
+    if (_disposed || _handle == nullptr) {
+      return (selectedTrackId: null, fields: null);
+    }
+    if (getPropertyFlag('current-tracks/audio/external') == true) {
+      return (selectedTrackId: null, fields: null);
+    }
+    final selectedTrackId = getPropertyInt64('current-tracks/audio/id');
+    if (selectedTrackId == null || selectedTrackId <= 0) {
+      return (selectedTrackId: null, fields: null);
+    }
+    final fields = _withNodeProperty(
+      konataSourceAudioSpecProperty,
+      _extractRawWireFields,
+    );
+    return (selectedTrackId: selectedTrackId, fields: fields);
+  }
+
+  List<SourceAudioWireField>? _extractRawWireFields(_MpvNodeNative node) {
+    if (node.format != MpvFormat.nodeMap || node.u.list == nullptr) {
+      return null;
+    }
+    final list = node.u.list.ref;
+    if (list.num < 0 ||
+        (list.num > 0 && (list.keys == nullptr || list.values == nullptr))) {
+      return null;
+    }
+    final fields = <SourceAudioWireField>[];
+    for (var i = 0; i < list.num; i++) {
+      final keyPtr = list.keys[i];
+      if (keyPtr == nullptr) return null;
+      final key = _safeReadUtf8(keyPtr);
+      final valueNode = list.values[i];
+      final Object? value = switch (valueNode.format) {
+        MpvFormat.string =>
+          valueNode.u.string == nullptr
+              ? null
+              : _safeReadUtf8(valueNode.u.string),
+        MpvFormat.flag => valueNode.u.flag != 0,
+        MpvFormat.int64 => valueNode.u.int64,
+        MpvFormat.double_ => valueNode.u.double_,
+        _ => null,
+      };
+      fields.add((key: key, format: valueNode.format, value: value));
+    }
+    return fields;
+  }
+
   void _completePendingProperties() {
     for (final pending in _pendingStringWrites.values) {
       pending.complete(-1);
@@ -432,6 +632,9 @@ class FfiLibMpvClient
   @override
   Future<int> setPropertyStringAsync(String name, String value) async {
     if (_disposed || !_initialized || _nativeShutdown) return -1;
+    if (name == 'aid') {
+      _sourceAudioOwner?.invalidateTrack();
+    }
     final id = ++_nextAsyncPropertyId;
     final pending = Completer<int>();
     _pendingStringWrites[id] = pending;
@@ -487,6 +690,9 @@ class FfiLibMpvClient
   @override
   int setPropertyString(String name, String value) {
     if (_disposed) return -1;
+    if (name == 'aid') {
+      _sourceAudioOwner?.invalidateTrack();
+    }
     return using((arena) {
       return _mpvSetPropertyString(
         _handle,
@@ -499,6 +705,9 @@ class FfiLibMpvClient
   @override
   int setPropertyFlag(String name, bool value) {
     if (_disposed) return -1;
+    if (name == 'aid') {
+      _sourceAudioOwner?.invalidateTrack();
+    }
     return using((arena) {
       final flagPtr = arena<Int32>();
       flagPtr.value = value ? 1 : 0;
@@ -514,6 +723,9 @@ class FfiLibMpvClient
   @override
   int setPropertyInt64(String name, int value) {
     if (_disposed) return -1;
+    if (name == 'aid') {
+      _sourceAudioOwner?.invalidateTrack();
+    }
     return using((arena) {
       final intPtr = arena<Int64>();
       intPtr.value = value;
@@ -818,6 +1030,9 @@ class FfiLibMpvClient
   @override
   int unobserveProperty(int registeredReplyUserdata) {
     if (_disposed) return -1;
+    if (registeredReplyUserdata == _sourceAudioTrackObserveId) {
+      _sourceAudioOwner?.invalidateCore();
+    }
     return _mpvUnobserveProperty(_handle, registeredReplyUserdata);
   }
 
@@ -832,9 +1047,24 @@ class FfiLibMpvClient
     });
   }
 
+  static bool _isUntrackedCurrentTrackReset(List<String> args) {
+    if (args.isEmpty) return false;
+    final cmd = args.first;
+    if (cmd == 'loadfile' && args.length >= 3 && args[2] == 'append') {
+      return false;
+    }
+    return _playbackLifecycleCommands.contains(cmd);
+  }
+
   @override
   int command(List<String> args) {
     if (_disposed || args.isEmpty) return -1;
+    if (_playbackLifecycleCommands.contains(args.first)) {
+      _hasIssuedPlaybackCommand = true;
+      if (_isUntrackedCurrentTrackReset(args)) {
+        _sourceAudioOwner?.untrackedLoadOrStop();
+      }
+    }
     return using((arena) {
       final argv = arena<Pointer<Utf8>>(args.length + 1);
       for (var i = 0; i < args.length; i++) {
@@ -848,6 +1078,12 @@ class FfiLibMpvClient
   @override
   int commandAsync(int replyUserdata, List<String> args) {
     if (_disposed || args.isEmpty) return -1;
+    if (_playbackLifecycleCommands.contains(args.first)) {
+      _hasIssuedPlaybackCommand = true;
+      if (_isUntrackedCurrentTrackReset(args)) {
+        _sourceAudioOwner?.untrackedLoadOrStop();
+      }
+    }
     return using((arena) {
       final argv = arena<Pointer<Utf8>>(args.length + 1);
       for (var i = 0; i < args.length; i++) {
@@ -1051,6 +1287,7 @@ class FfiLibMpvClient
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _sourceAudioOwner?.invalidateCore();
     _completePendingProperties();
 
     // 必须先释放 mpv_render_context 再销毁 mpv_handle，遵循 render.h 生命周期约束

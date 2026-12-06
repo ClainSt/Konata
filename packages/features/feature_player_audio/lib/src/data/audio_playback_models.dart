@@ -316,6 +316,7 @@ class AudioPlaybackSnapshot {
     this.errorMessage,
     this.sampleRateHz = 0,
     this.bitDepth = 0,
+    this.verifiedSourceBitDepth,
     this.channelCount = 0,
     this.audioCodecName = '',
     this.bitrateKbps = 0,
@@ -381,6 +382,9 @@ class AudioPlaybackSnapshot {
   /// 播放后端报告的解码样本位宽。
   final int bitDepth;
 
+  /// 经原生 FLAC STREAMINFO 与当前会话身份双重核验的可信源位深（4 ~ 32）；未知时为 `null`。
+  final int? verifiedSourceBitDepth;
+
   /// 探测到的当前声道数。
   final int channelCount;
 
@@ -422,28 +426,33 @@ class AudioPlaybackSnapshot {
     return queue[currentIndex];
   }
 
-  String get _decodedSampleSpec => [
-    if (bitDepth > 0) '${bitDepth}bit',
-    if (sampleRateHz > 0)
-      sampleRateHz % 1000 == 0
-          ? '${sampleRateHz ~/ 1000}kHz'
-          : '${(sampleRateHz / 1000.0).toStringAsFixed(1)}kHz',
-  ].join('/');
+  String get _codecLabel => audioCodecName.trim().toUpperCase();
 
-  /// 紧凑徽标保留源编码和解码规格的简写。
+  String get _sampleRateLabel {
+    if (sampleRateHz <= 0) return '';
+    final rate = (sampleRateHz / 1000).toStringAsFixed(3);
+    return '${rate.replaceFirst(RegExp(r'\.?0+$'), '')} kHz';
+  }
+
+  String get _verifiedSourceBitDepthLabel {
+    final bits = verifiedSourceBitDepth;
+    if (bits == null || bits < 4 || bits > 32) return '';
+    return '$bits-bit';
+  }
+
+  /// 播放界面只显示有依据的字段；解码样本位宽不能证明当前源位深。
   String get formattedAudioSpec => [
-    if (audioCodecName.trim().isNotEmpty) audioCodecName.trim().toUpperCase(),
-    if (_decodedSampleSpec.isNotEmpty) _decodedSampleSpec,
-    if (bitrateKbps > 0 && bitDepth <= 0) '${bitrateKbps}kbps',
+    if (_codecLabel.isNotEmpty) _codecLabel,
+    if (_verifiedSourceBitDepthLabel.isNotEmpty) _verifiedSourceBitDepthLabel,
+    if (_sampleRateLabel.isNotEmpty) _sampleRateLabel,
   ].join(' · ');
 
-  /// 区分源编码与解码样本，避免将软件探测值误作物理输出规格。
+  /// 保留采样率的解码语义，仅在存在可信源位深回执时展示源位深，不推断设备输出。
   String get audioSpecDescription => [
-    if (audioCodecName.trim().isNotEmpty)
-      '源编码：${audioCodecName.trim().toUpperCase()}',
-    if (bitrateKbps > 0) '源码率：${bitrateKbps}kbps',
-    if (_decodedSampleSpec.isNotEmpty) '解码：$_decodedSampleSpec',
-    if (channelCount > 0) '解码声道：$channelCount',
+    if (_codecLabel.isNotEmpty) '源编码：$_codecLabel',
+    if (_verifiedSourceBitDepthLabel.isNotEmpty)
+      '源位深：$_verifiedSourceBitDepthLabel',
+    if (_sampleRateLabel.isNotEmpty) '解码采样率：$_sampleRateLabel',
   ].join(' · ');
 
   /// 复制并局部更新状态快照。
@@ -465,6 +474,8 @@ class AudioPlaybackSnapshot {
     bool clearErrorMessage = false,
     int? sampleRateHz,
     int? bitDepth,
+    int? verifiedSourceBitDepth,
+    bool clearVerifiedSourceBitDepth = false,
     int? channelCount,
     String? audioCodecName,
     int? bitrateKbps,
@@ -496,6 +507,9 @@ class AudioPlaybackSnapshot {
           : (errorMessage ?? this.errorMessage),
       sampleRateHz: sampleRateHz ?? this.sampleRateHz,
       bitDepth: bitDepth ?? this.bitDepth,
+      verifiedSourceBitDepth: clearVerifiedSourceBitDepth
+          ? null
+          : (verifiedSourceBitDepth ?? this.verifiedSourceBitDepth),
       channelCount: channelCount ?? this.channelCount,
       audioCodecName: audioCodecName ?? this.audioCodecName,
       bitrateKbps: bitrateKbps ?? this.bitrateKbps,

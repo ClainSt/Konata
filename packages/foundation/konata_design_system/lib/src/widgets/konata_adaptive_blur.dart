@@ -49,7 +49,12 @@ class KonataAdaptiveBackdropBlur extends StatelessWidget {
     this.grouped = true,
     this.navigationRefraction = false,
     this.navigationFallbackBlur = true,
+    this.cornerRadius = 0.0,
+    this.highlightDir = defaultHighlightDir,
   });
+
+  /// 默认左上方光学高光入射向量。
+  static const Offset defaultHighlightDir = Offset(-0.45, -0.893);
 
   /// 高斯模糊滤镜令牌（须来自 [KonataTheme] 具名常量）。
   final ui.ImageFilter filter;
@@ -63,11 +68,17 @@ class KonataAdaptiveBackdropBlur extends StatelessWidget {
   /// 祖先存在 [BackdropGroup] 时是否复用同组共享背景采样。
   final bool grouped;
 
-  /// 仅主导航的受控渲染域可申请真实背层折射。
+  /// 仅受控渲染域可申请真实背层折射。
   final bool navigationRefraction;
 
   /// 已经是低频背层的导航区域在光学不可用时无需额外高斯模糊。
   final bool navigationFallbackBlur;
+
+  /// 光学边缘折射使用的圆角半径（逻辑像素；`<= 0` 表示完整胶囊半短边半径）。
+  final double cornerRadius;
+
+  /// 动态高光归一化方向向量。
+  final Offset highlightDir;
 
   @override
   Widget build(BuildContext context) {
@@ -100,10 +111,12 @@ class KonataAdaptiveBackdropBlur extends StatelessWidget {
   }) {
     final targetChild = overrideChild ?? child;
     if (navigationRefraction) {
-      return _NavigationRefractionLens(
+      return _DynamicHighlightLens(
         enabled: active,
         fallback: active && navigationFallbackBlur ? filter : null,
         fallbackKey: grouped ? BackdropGroup.of(context)?.backdropKey : null,
+        cornerRadius: cornerRadius,
+        baseHighlightDir: highlightDir,
         child: targetChild,
       );
     }
@@ -118,17 +131,34 @@ class KonataAdaptiveBackdropBlur extends StatelessWidget {
   }
 }
 
-/// 主导航实验渲染域；关闭、能力不足或辅助功能要求时保留原背景滤镜。
-/// 必须同时包含真实页面背层与导航，不采集屏幕或每帧读回图像。
+/// 受控液态玻璃折射渲染域；关闭、能力不足或辅助功能要求时保留原背景滤镜。
+/// 必须同时包含真实页面背层与玻璃表面，不采集屏幕或每帧读回图像。
 class KonataNavigationRefractionScope extends StatelessWidget {
   const KonataNavigationRefractionScope({
     super.key,
     required this.enabled,
     required this.child,
   });
+
+  /// 编译期默认实验开关，独立光学与性能验收完成前保持关闭。
+  static const bool prototypeEnabled = bool.fromEnvironment(
+    'KONATA_NAV_REFRACTION_PROTOTYPE',
+  );
+
   final bool enabled;
   final Widget child;
   static Future<ui.FragmentProgram?>? _program;
+
+  /// 查询祖先渲染域是否允许当前子树启用实时背层折射（无障碍/高对比/降动画/着色器不可用时返回 `false`）。
+  static bool isOptedIn(BuildContext context) {
+    return context
+            .dependOnInheritedWidgetOfExactType<
+              _NavigationRefractionPolicyScope
+            >()
+            ?.allowed ??
+        false;
+  }
+
   static Future<ui.FragmentProgram?> _load() async {
     try {
       return await ui.FragmentProgram.fromAsset(
@@ -149,17 +179,33 @@ class KonataNavigationRefractionScope extends StatelessWidget {
         !(MediaQuery.maybeAccessibleNavigationOf(context) ?? false) &&
         !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
     final ratio = MediaQuery.devicePixelRatioOf(context);
-    return FutureBuilder<ui.FragmentProgram?>(
-      future: allowed ? (_program ??= _load()) : null,
-      builder: (context, snapshot) => _NavigationOpticsDomain(
-        program: allowed && snapshot.connectionState == ConnectionState.done
-            ? snapshot.data
-            : null,
-        pixelRatio: ratio,
-        child: child,
+    return _NavigationRefractionPolicyScope(
+      allowed: allowed,
+      child: FutureBuilder<ui.FragmentProgram?>(
+        future: allowed ? (_program ??= _load()) : null,
+        builder: (context, snapshot) => _NavigationOpticsDomain(
+          program: allowed && snapshot.connectionState == ConnectionState.done
+              ? snapshot.data
+              : null,
+          pixelRatio: ratio,
+          child: child,
+        ),
       ),
     );
   }
+}
+
+class _NavigationRefractionPolicyScope extends InheritedWidget {
+  const _NavigationRefractionPolicyScope({
+    required this.allowed,
+    required super.child,
+  });
+
+  final bool allowed;
+
+  @override
+  bool updateShouldNotify(_NavigationRefractionPolicyScope oldWidget) =>
+      allowed != oldWidget.allowed;
 }
 
 class _NavigationOpticsDomain extends SingleChildRenderObjectWidget {
@@ -235,34 +281,57 @@ class _NavigationRefractionLens extends SingleChildRenderObjectWidget {
     required this.enabled,
     required this.fallback,
     required this.fallbackKey,
+    required this.cornerRadius,
+    required this.highlightDir,
     required super.child,
   });
   final bool enabled;
   final ui.ImageFilter? fallback;
   final BackdropKey? fallbackKey;
+  final double cornerRadius;
+  final Offset highlightDir;
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderNavigationRefractionLens(enabled, fallback, fallbackKey);
+      _RenderNavigationRefractionLens(
+        enabled,
+        fallback,
+        fallbackKey,
+        cornerRadius,
+        highlightDir,
+      );
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) =>
       (renderObject as _RenderNavigationRefractionLens).update(
         enabled,
         fallback,
         fallbackKey,
+        cornerRadius,
+        highlightDir,
       );
 }
 
-typedef _NavigationOpticsGeometry = (ui.FragmentProgram, Size, Rect, double);
+typedef _NavigationOpticsGeometry = (
+  ui.FragmentProgram,
+  Size,
+  Rect,
+  double,
+  double,
+  Offset,
+);
 
 class _RenderNavigationRefractionLens extends RenderProxyBox {
   _RenderNavigationRefractionLens(
     this._enabled,
     this._fallback,
     this._fallbackKey,
+    this._cornerRadius,
+    this._highlightDir,
   );
   bool _enabled;
   ui.ImageFilter? _fallback;
   BackdropKey? _fallbackKey;
+  double _cornerRadius;
+  Offset _highlightDir;
   ui.FragmentShader? _shader;
   ui.ImageFilter? _filter;
   _NavigationOpticsGeometry? _cached;
@@ -271,15 +340,21 @@ class _RenderNavigationRefractionLens extends RenderProxyBox {
     bool enabled,
     ui.ImageFilter? fallback,
     BackdropKey? fallbackKey,
+    double cornerRadius,
+    Offset highlightDir,
   ) {
     if (_enabled == enabled &&
         _fallback == fallback &&
-        _fallbackKey == fallbackKey) {
+        _fallbackKey == fallbackKey &&
+        _cornerRadius == cornerRadius &&
+        _highlightDir == highlightDir) {
       return;
     }
     _enabled = enabled;
     _fallback = fallback;
     _fallbackKey = fallbackKey;
+    _cornerRadius = cornerRadius;
+    _highlightDir = highlightDir;
     markNeedsPaint();
   }
 
@@ -304,7 +379,8 @@ class _RenderNavigationRefractionLens extends RenderProxyBox {
           kind == RenderIgnorePointer ||
           kind == RenderSemanticsAnnotations ||
           kind == RenderFlex ||
-          kind == RenderDecoratedBox;
+          kind == RenderDecoratedBox ||
+          ancestor is RenderConstrainedLayoutBuilder;
       final safeClip =
           (kind == RenderClipRect &&
               (ancestor as RenderClipRect).clipBehavior !=
@@ -328,7 +404,14 @@ class _RenderNavigationRefractionLens extends RenderProxyBox {
         rect.bottom > ancestor.size.height) {
       return null;
     }
-    return (ancestor.program!, ancestor.size, rect, ancestor.dpr);
+    return (
+      ancestor.program!,
+      ancestor.size,
+      rect,
+      ancestor.dpr,
+      _cornerRadius,
+      _highlightDir,
+    );
   }
 
   void _retire() {
@@ -348,7 +431,8 @@ class _RenderNavigationRefractionLens extends RenderProxyBox {
     }
     if (_cached == geometry) return _filter;
     _retire();
-    final (program, scopeSize, rect, dpr) = geometry;
+    final (program, scopeSize, rect, dpr, cornerRadius, highlightDir) =
+        geometry;
     ui.FragmentShader? shader;
     try {
       shader = program.fragmentShader();
@@ -361,6 +445,9 @@ class _RenderNavigationRefractionLens extends RenderProxyBox {
         rect.height * dpr,
         dpr,
         1.0,
+        cornerRadius > 0 ? cornerRadius * dpr : 0.0,
+        highlightDir.dx,
+        highlightDir.dy,
       ];
       for (var i = 0; i < values.length; i++) {
         shader.setFloat(i + 2, values[i]);
@@ -396,5 +483,86 @@ class _RenderNavigationRefractionLens extends RenderProxyBox {
   void dispose() {
     _retire();
     super.dispose();
+  }
+}
+
+/// 在不破坏折射渲染域祖先白名单的前提下，根据指针悬停微调边缘高光入射角。
+class _DynamicHighlightLens extends StatefulWidget {
+  const _DynamicHighlightLens({
+    required this.enabled,
+    required this.fallback,
+    required this.fallbackKey,
+    required this.cornerRadius,
+    required this.baseHighlightDir,
+    required this.child,
+  });
+
+  final bool enabled;
+  final ui.ImageFilter? fallback;
+  final BackdropKey? fallbackKey;
+  final double cornerRadius;
+  final Offset baseHighlightDir;
+  final Widget child;
+
+  @override
+  State<_DynamicHighlightLens> createState() => _DynamicHighlightLensState();
+}
+
+class _DynamicHighlightLensState extends State<_DynamicHighlightLens> {
+  Offset? _hoverHighlightDir;
+
+  Offset _computeHighlightDir(Offset localPosition, Size size) {
+    if (size.width <= 0 || size.height <= 0) {
+      return widget.baseHighlightDir;
+    }
+    final nx = ((localPosition.dx / size.width) - 0.5) * 1.4;
+    final ny = ((localPosition.dy / size.height) - 0.5) * 1.4;
+    final blended = Offset(
+      widget.baseHighlightDir.dx * 0.65 + nx * 0.35,
+      widget.baseHighlightDir.dy * 0.65 + ny * 0.35,
+    );
+    final len = blended.distance;
+    if (len < 0.001) return widget.baseHighlightDir;
+    return Offset(blended.dx / len, blended.dy / len);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final disableMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final activeTracking = widget.enabled && !disableMotion;
+    final effectiveDir = activeTracking
+        ? (_hoverHighlightDir ?? widget.baseHighlightDir)
+        : widget.baseHighlightDir;
+
+    return _NavigationRefractionLens(
+      enabled: widget.enabled,
+      fallback: widget.fallback,
+      fallbackKey: widget.fallbackKey,
+      cornerRadius: widget.cornerRadius,
+      highlightDir: effectiveDir,
+      child: activeTracking
+          ? MouseRegion(
+              opaque: false,
+              onHover: (event) {
+                final box = context.findRenderObject() as RenderBox?;
+                if (box == null || !box.hasSize) return;
+                final nextDir = _computeHighlightDir(
+                  event.localPosition,
+                  box.size,
+                );
+                final prev = _hoverHighlightDir;
+                if (prev == null || (nextDir - prev).distanceSquared >= 0.002) {
+                  setState(() => _hoverHighlightDir = nextDir);
+                }
+              },
+              onExit: (_) {
+                if (_hoverHighlightDir != null) {
+                  setState(() => _hoverHighlightDir = null);
+                }
+              },
+              child: widget.child,
+            )
+          : widget.child,
+    );
   }
 }

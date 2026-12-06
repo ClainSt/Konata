@@ -598,8 +598,10 @@ final class _KonataBootstrapRootState
                           windowDragBackground: windowHost?.buildDragToMoveArea(
                             child: const SizedBox.expand(),
                           ),
-                          trailingWindowControls: windowHost
-                              ?.buildWindowControls(),
+                          trailingWindowControls: windowHost?.buildWindowControls(
+                            showGlassPill:
+                                KonataNavigationRefractionScope.prototypeEnabled,
+                          ),
                           pages: <Widget>[
                             for (final entry in navEntries)
                               if (entry.contribution != null)

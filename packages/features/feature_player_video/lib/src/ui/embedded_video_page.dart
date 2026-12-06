@@ -227,8 +227,12 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
                   }
                 }
               },
-              child: Stack(
-                fit: StackFit.expand,
+              child: KonataNavigationRefractionScope(
+                enabled:
+                    KonataNavigationRefractionScope.prototypeEnabled &&
+                    (!isTouchPlatform || state.audioOnlyMode),
+                child: Stack(
+                  fit: StackFit.expand,
                 children: [
                   Padding(
                     padding: compactSystemSurface
@@ -321,6 +325,7 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
                       ),
                     ),
                 ],
+              ),
               ),
             ),
           );

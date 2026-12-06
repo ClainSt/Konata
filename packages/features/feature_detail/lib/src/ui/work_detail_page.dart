@@ -719,7 +719,9 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
               );
               final prefs = controller.displayPreferences;
 
-              return LayoutBuilder(
+              return KonataNavigationRefractionScope(
+                enabled: KonataNavigationRefractionScope.prototypeEnabled,
+                child: LayoutBuilder(
                 builder: (_, constraints) {
                   final size = Size(
                     constraints.maxWidth.isFinite
@@ -958,6 +960,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
                     },
                   );
                 },
+              ),
               );
             },
           ),

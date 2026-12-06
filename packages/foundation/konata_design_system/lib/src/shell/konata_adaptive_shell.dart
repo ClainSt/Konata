@@ -12,6 +12,7 @@ import 'adaptive_capsule_layout.dart';
 import 'capsule_navigation.dart';
 import 'konata_bottom_clearance_scope.dart';
 import 'konata_system_bars.dart';
+import 'konata_top_clearance_scope.dart';
 import 'konata_top_nav_bar.dart';
 
 /// Konata v3 三端同源自适应主壳层（严格 0 Riverpod、0 业务依赖）。
@@ -232,56 +233,72 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
       );
     }
 
+    final desktopOptics =
+        widget.navigationRefractionEnabled && widget.navItems.isNotEmpty;
+    final topBar = KonataTopNavBar(
+      items: widget.navItems,
+      selectedIndex: widget.selectedIndex,
+      onSelectedIndexChanged: widget.onSelectedIndexChanged,
+      showSearch:
+          widget.onSearchChanged != null &&
+          widget.selectedIndex == widget.searchPageIndex,
+      searchQuery: widget.searchQuery,
+      onSearchChanged: widget.onSearchChanged ?? (_) {},
+      searchFocusNode: _searchFocusNode,
+      searchExpanded: _searchExpanded,
+      onSearchExpandedChanged: (expanded) {
+        setState(() => _searchExpanded = expanded);
+      },
+      onToggleTheme: widget.onToggleTheme,
+      windowDragBackground: widget.windowDragBackground,
+      trailingWindowControls: widget.trailingWindowControls,
+      navigationRefraction: desktopOptics,
+    );
+    final tabSwitcher = KonataKeepAliveTabSwitcher(
+      activeIndex: widget.selectedIndex,
+      idleEvictAfter: KonataPlaybackTokens.backgroundTabEvictIdleDuration,
+      children: widget.pages,
+    );
+
     return CallbackShortcuts(
       bindings: shortcuts,
       child: KonataBottomClearanceScope(
         bottomClearance: widget.desktopBottomClearance,
         child: Scaffold(
           backgroundColor: context.palette.desktopShellCanvas,
-          body: Stack(
-            children: <Widget>[
-              if (widget.desktopAmbientBackdropEnabled)
-                const Positioned.fill(
-                  child: KonataAmbientShellBackdrop(
-                    opaqueBase: false,
-                    intensity: 0.62,
-                  ),
-                ),
-              Column(
-                children: <Widget>[
-                  RepaintBoundary(
-                    child: KonataTopNavBar(
-                      items: widget.navItems,
-                      selectedIndex: widget.selectedIndex,
-                      onSelectedIndexChanged: widget.onSelectedIndexChanged,
-                      showSearch:
-                          widget.onSearchChanged != null &&
-                          widget.selectedIndex == widget.searchPageIndex,
-                      searchQuery: widget.searchQuery,
-                      onSearchChanged: widget.onSearchChanged ?? (_) {},
-                      searchFocusNode: _searchFocusNode,
-                      searchExpanded: _searchExpanded,
-                      onSearchExpandedChanged: (expanded) {
-                        setState(() => _searchExpanded = expanded);
-                      },
-                      onToggleTheme: widget.onToggleTheme,
-                      windowDragBackground: widget.windowDragBackground,
-                      trailingWindowControls: widget.trailingWindowControls,
+          body: _navigationDomain(
+            enabled: desktopOptics,
+            child: Stack(
+              children: <Widget>[
+                if (widget.desktopAmbientBackdropEnabled)
+                  const Positioned.fill(
+                    child: KonataAmbientShellBackdrop(
+                      opaqueBase: false,
+                      intensity: 0.62,
                     ),
                   ),
-                  Expanded(
-                    child: ClipRect(
-                      child: KonataKeepAliveTabSwitcher(
-                        activeIndex: widget.selectedIndex,
-                        idleEvictAfter:
-                            KonataPlaybackTokens.backgroundTabEvictIdleDuration,
-                        children: widget.pages,
-                      ),
+                if (desktopOptics) ...<Widget>[
+                  Positioned.fill(
+                    child: KonataTopClearanceScope(
+                      topClearance: KonataTheme.topNavHeight,
+                      child: tabSwitcher,
                     ),
                   ),
-                ],
-              ),
-            ],
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: topBar,
+                  ),
+                ] else
+                  Column(
+                    children: <Widget>[
+                      RepaintBoundary(child: topBar),
+                      Expanded(child: ClipRect(child: tabSwitcher)),
+                    ],
+                  ),
+              ],
+            ),
           ),
         ),
       ),

@@ -18,6 +18,372 @@ import 'package:konata_design_system/konata_design_system.dart';
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  testWidgets('Windows 顶栏实际背层折射、拖拽控制交互与回退', (tester) async {
+    final result = <String, Object?>{
+      'passed': false,
+      'windowsHost': Platform.isWindows,
+      'cases': <Object>[],
+    };
+    final boundaryKey = GlobalKey();
+    final headerKey = GlobalKey();
+    var selected = 0;
+    var dark = true;
+    var highContrast = false;
+    var refraction = true;
+    var dragHits = 0;
+    var controlHits = 0;
+    var themeToggles = 0;
+    var searchQuery = '';
+    late StateSetter update;
+    final timings = <ui.FrameTiming>[];
+    void onTimings(List<ui.FrameTiming> batch) => timings.addAll(batch);
+    binding.addTimingsCallback(onTimings);
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1280, 720);
+    try {
+      expect(Platform.isWindows, isTrue);
+      expect(ui.ImageFilter.isShaderFilterSupported, isTrue);
+      final program = await ui.FragmentProgram.fromAsset(
+        'packages/konata_design_system/shaders/navigation_edge_refraction.frag',
+      );
+      final shader = program.fragmentShader();
+      final shaderType = ui.ImageFilter.shader(shader).runtimeType;
+      shader.dispose();
+      bool hasShader() => tester.layers.whereType<BackdropFilterLayer>().any(
+        (layer) => layer.filter?.runtimeType == shaderType,
+      );
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            update = setState;
+            return RepaintBoundary(
+              key: boundaryKey,
+              child: MaterialApp(
+                theme: dark
+                    ? KonataTheme.darkTheme()
+                    : KonataTheme.lightTheme(),
+                home: MediaQuery(
+                  data: MediaQueryData(
+                    size: const Size(1280, 720),
+                    devicePixelRatio: 1.0,
+                    highContrast: highContrast,
+                  ),
+                  child: KonataAdaptiveShell(
+                    navItems: KonataNavItem.defaults,
+                    selectedIndex: selected,
+                    onSelectedIndexChanged: (i) => setState(() => selected = i),
+                    searchQuery: searchQuery,
+                    onSearchChanged: (q) => setState(() => searchQuery = q),
+                    onToggleTheme: () => setState(() => themeToggles++),
+                    navigationRefractionEnabled: refraction,
+                    windowDragBackground: GestureDetector(
+                      key: const ValueKey('win_topbar_drag_area'),
+                      behavior: HitTestBehavior.translucent,
+                      onTap: () => dragHits++,
+                      child: const SizedBox.expand(),
+                    ),
+                    trailingWindowControls: KonataGlassCapsule(
+                      key: const ValueKey('win_controls_pill'),
+                      radius: KonataTheme.radiusPill,
+                      showShadow: true,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 3,
+                      ),
+                      child: GestureDetector(
+                        key: const ValueKey('win_controls_btn'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => controlHits++,
+                        child: const SizedBox(
+                          width: 32,
+                          height: 32,
+                          child: Icon(Icons.close_rounded, size: 16),
+                        ),
+                      ),
+                    ),
+                    pages: <Widget>[
+                      Stack(
+                        fit: StackFit.expand,
+                        children: <Widget>[
+                          const Positioned.fill(
+                            child: CustomPaint(
+                              painter: _StripePainter(Offset.zero),
+                            ),
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              KeyedSubtree(
+                                key: headerKey,
+                                child: const KonataPageHeader(title: '全部作品'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox.expand(),
+                      const SizedBox.expand(),
+                      const SizedBox.expand(),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+
+      Future<void> settle(bool expectShader) async {
+        for (var i = 0; i < 40; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (hasShader() == expectShader) break;
+        }
+        await tester.pumpAndSettle();
+        expect(
+          hasShader(),
+          expectShader,
+          reason: 'Windows 顶栏着色器状态与预期不符 ($expectShader)',
+        );
+      }
+
+      for (final isDark in [true, false]) {
+        update(() {
+          dark = isDark;
+          highContrast = false;
+          refraction = true;
+          selected = 0;
+        });
+        await settle(true);
+
+        // 验证至少 3 枚顶栏玻璃胶囊均已挂载且页面标题正确避让顶栏。
+        final navCapsule = find.byKey(const ValueKey('top_nav_glass_capsule'));
+        final utilCapsule = find.byKey(
+          const ValueKey('top_nav_utility_glass_capsule'),
+        );
+        final winCapsule = find.byKey(const ValueKey('win_controls_pill'));
+        expect(navCapsule, findsOneWidget);
+        expect(utilCapsule, findsOneWidget);
+        expect(winCapsule, findsOneWidget);
+
+        final navRect = tester.getRect(navCapsule);
+        final utilRect = tester.getRect(utilCapsule);
+        final headerRect = tester.getRect(find.byKey(headerKey));
+        expect(
+          headerRect.top,
+          greaterThanOrEqualTo(0),
+        );
+        final titleRect = tester.getRect(find.text('全部作品'));
+        expect(
+          titleRect.top,
+          greaterThanOrEqualTo(KonataTheme.topNavHeight),
+          reason: '悬浮玻璃顶栏不得遮挡页面标题',
+        );
+
+        // 真实 GPU 像素采样：折射开启 vs 关闭时的胶囊边缘像素差异与中心稳定验证。
+        Future<Uint8List> snap() async {
+          final boundary =
+              boundaryKey.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          final img = await boundary.toImage(pixelRatio: 1.0);
+          try {
+            final bytes = await img.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            );
+            return bytes!.buffer.asUint8List();
+          } finally {
+            img.dispose();
+          }
+        }
+
+        final onRgba = await snap();
+        update(() => highContrast = true);
+        await settle(false);
+        final fallbackRgba = await snap();
+        update(() => highContrast = false);
+        await settle(true);
+
+        var edgeDiff = 0;
+        for (var y = navRect.top.round(); y < navRect.bottom.round(); y++) {
+          for (var x = navRect.left.round(); x < navRect.right.round(); x++) {
+            final idx = (y * 1280 + x) * 4;
+            final dr = (onRgba[idx] - fallbackRgba[idx]).abs();
+            final dg = (onRgba[idx + 1] - fallbackRgba[idx + 1]).abs();
+            final db = (onRgba[idx + 2] - fallbackRgba[idx + 2]).abs();
+            if (dr + dg + db > 12) edgeDiff++;
+          }
+        }
+        expect(edgeDiff, greaterThan(40), reason: 'Windows 顶栏玻璃边缘必须产生真实像素折射');
+
+        // 空白区拖拽、三键按钮、搜索、主题、切页交互均保持可点。
+        final emptyDragPoint = Offset(
+          (navRect.right + utilRect.left) * 0.5,
+          navRect.center.dy,
+        );
+        final beforeDrag = dragHits;
+        await tester.tapAt(emptyDragPoint);
+        await tester.pump();
+        expect(dragHits, beforeDrag + 1);
+
+        final beforeCtrl = controlHits;
+        await tester.tap(find.byKey(const ValueKey('win_controls_btn')));
+        await tester.pump();
+        expect(controlHits, beforeCtrl + 1);
+
+        final beforeTheme = themeToggles;
+        await tester.tap(find.byTooltip(isDark ? '浅色模式' : '深色模式'));
+        await tester.pump();
+        expect(themeToggles, beforeTheme + 1);
+
+        await tester.tap(find.byTooltip('搜索媒体库'));
+        await settle(true);
+        expect(find.byKey(const ValueKey('top_nav_search_text_field')), findsOneWidget);
+        await tester.tap(find.byTooltip('清空并收起'));
+        await settle(true);
+
+        await tester.tap(find.byKey(const ValueKey('desktop_nav_settings')));
+        await settle(true);
+        expect(selected, 3);
+
+        (result['cases'] as List<Object>).add({
+          'dark': isDark,
+          'navRect': [navRect.left, navRect.top, navRect.width, navRect.height],
+          'titleTop': titleRect.top,
+          'edgeDiffPixels': edgeDiff,
+        });
+      }
+
+      // 独立高刷动画帧时间探测（不掺杂截图像素回读耗时）：切换页签 + 展开/收起搜索 + 悬停高光扫掠。
+      timings.clear();
+      final rssBefore = ProcessInfo.currentRss;
+      final testGesture = await tester.createGesture(
+        kind: ui.PointerDeviceKind.mouse,
+      );
+      await testGesture.addPointer(
+        location: tester.getCenter(
+          find.byKey(const ValueKey('top_nav_glass_capsule')),
+        ),
+      );
+      await tester.pump();
+      final rect = tester.getRect(
+        find.byKey(const ValueKey('top_nav_glass_capsule')),
+      );
+      for (var step = 0; step < 6; step++) {
+        await testGesture.moveTo(
+          Offset(
+            rect.left + rect.width * (0.15 + step * 0.14),
+            rect.center.dy,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 8));
+      }
+      await testGesture.removePointer();
+      await tester.tap(find.byKey(const ValueKey('desktop_nav_library')));
+      for (var f = 0; f < 30; f++) {
+        await tester.pump(const Duration(milliseconds: 8));
+      }
+      await tester.pumpAndSettle();
+      final rssAfter = ProcessInfo.currentRss;
+      if (timings.isNotEmpty) {
+        final totals = timings
+            .map((t) => t.totalSpan.inMicroseconds / 1000.0)
+            .toList()
+          ..sort();
+        final builds = timings
+            .map((t) => t.buildDuration.inMicroseconds / 1000.0)
+            .toList()
+          ..sort();
+        final rasters = timings
+            .map((t) => t.rasterDuration.inMicroseconds / 1000.0)
+            .toList()
+          ..sort();
+        result['pureMotionFrameCount'] = totals.length;
+        result['pureMotionP95TotalMs'] =
+            totals[(totals.length * 0.95).floor().clamp(0, totals.length - 1)];
+        result['pureMotionP95BuildMs'] =
+            builds[(builds.length * 0.95).floor().clamp(0, builds.length - 1)];
+        result['pureMotionP95RasterMs'] =
+            rasters[(rasters.length * 0.95).floor().clamp(0, rasters.length - 1)];
+        result['rssDeltaMb'] = ((rssAfter - rssBefore) / (1024 * 1024));
+      }
+
+      // 补充验证详情/浮层圆角玻璃容器 (KonataGlassPanel + KonataGlassCapsule rounded SDF)
+      // 在同一受控域下也可触发真实圆角边缘折射及高对比安全回退。
+      update(() {});
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KonataTheme.darkTheme(),
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(900, 620),
+              devicePixelRatio: 1.0,
+            ),
+            child: KonataNavigationRefractionScope(
+              enabled: true,
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  const Positioned.fill(
+                    child: CustomPaint(painter: _StripePainter(Offset.zero)),
+                  ),
+                  Center(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          const KonataGlassCapsule(
+                            key: ValueKey('probe_detail_capsule'),
+                            radius: 24,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 10,
+                            ),
+                            child: Text('正片 12'),
+                          ),
+                          const SizedBox(height: 16),
+                          KonataGlassPanel(
+                            key: const ValueKey('probe_glass_panel'),
+                            corners: BorderRadius.circular(18),
+                            width: 240,
+                            height: 64,
+                            child: const Center(child: Text('液态玻璃浮层')),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await settle(true);
+      final shaderCount = tester.layers
+          .whereType<BackdropFilterLayer>()
+          .where((l) => l.filter?.runtimeType == shaderType)
+          .length;
+      expect(
+        shaderCount,
+        2,
+        reason: 'LayoutBuilder 下详情胶囊与 KonataGlassPanel 均应接入统一圆角 SDF 折射',
+      );
+      result['unifiedGlassSurfaces'] = shaderCount;
+      result['passed'] = true;
+    } catch (e) {
+      result['error'] = e.toString();
+      rethrow;
+    } finally {
+      binding.removeTimingsCallback(onTimings);
+      debugPrintSynchronously('WINDOWS_TOPBAR_OPTICS=${jsonEncode(result)}');
+      await tester.pumpWidget(const SizedBox.shrink());
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   testWidgets('实际平板主壳保留工作区避让及低频背景回退', (tester) async {
     final result = <String, Object?>{
       'passed': false,

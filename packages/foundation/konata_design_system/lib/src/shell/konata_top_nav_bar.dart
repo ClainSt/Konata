@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+import '../widgets/konata_adaptive_blur.dart';
+import '../widgets/konata_glass_capsule.dart';
 import '../widgets/konata_tooltip.dart';
 import 'capsule_navigation.dart';
 import 'konata_desktop_navigation.dart';
@@ -30,6 +32,7 @@ class KonataTopNavBar extends StatefulWidget {
     this.showSearch = true,
     this.windowDragBackground,
     this.trailingWindowControls,
+    this.navigationRefraction = false,
   });
 
   /// 顶栏导航条目集合（默认四主页）。
@@ -67,6 +70,9 @@ class KonataTopNavBar extends StatefulWidget {
 
   /// 可选最右侧窗口控制三键（Windows 桌面宿主传入 `WindowControls`）。
   final Widget? trailingWindowControls;
+
+  /// 是否在受控折射域中将顶栏升级为真实背层折射液态玻璃胶囊。
+  final bool navigationRefraction;
 
   @override
   State<KonataTopNavBar> createState() => _KonataTopNavBarState();
@@ -170,6 +176,132 @@ class _KonataTopNavBarState extends State<KonataTopNavBar> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final useOpticsBar =
+        widget.navigationRefraction ||
+        KonataNavigationRefractionScope.isOptedIn(context);
+
+    Widget buildSearchBox(double searchExpandedWidth) => _ExpandableSearchBox(
+      expanded: widget.searchExpanded,
+      expandedWidth: searchExpandedWidth,
+      controller: _controller,
+      focusNode: widget.searchFocusNode,
+      escapeFocusNode: _searchEscapeFocusNode,
+      onExpand: () {
+        widget.onSearchExpandedChanged(true);
+        widget.searchFocusNode.requestFocus();
+      },
+      onSubmitted: _flushSearchImmediately,
+      onCollapse: _collapseSearch,
+    );
+
+    Widget buildThemeButton() => _TopNavIconButton(
+      tooltip: p.isDark ? '浅色模式' : '深色模式',
+      icon: p.isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+      color: p.textSecondary,
+      hoverBg: p.secondaryButtonBg,
+      hoverColor: p.textPrimary,
+      onPressed: widget.onToggleTheme,
+    );
+
+    if (useOpticsBar) {
+      final viewportWidth = MediaQuery.sizeOf(context).width;
+      final compactOuter = viewportWidth < 360;
+      final outerPad = compactOuter
+          ? 8.0
+          : KonataTheme.topNavOuterHorizontalPadding;
+      final innerWidth = (viewportWidth - outerPad * 2).clamp(
+        0.0,
+        double.infinity,
+      );
+      final controlsReserve = widget.trailingWindowControls != null
+          ? 124.0
+          : 0.0;
+      final rightFixedWidth =
+          48.0 + controlsReserve + (innerWidth >= 240 ? 8.0 : 0.0);
+      final searchExpandedWidth = (innerWidth - rightFixedWidth).clamp(
+        32.0,
+        236.0,
+      );
+      final navMaxWidth = (innerWidth -
+              (widget.showSearch && widget.searchExpanded
+                  ? searchExpandedWidth + 68.0
+                  : 88.0) -
+              controlsReserve)
+          .clamp(120.0, double.infinity);
+
+      final desktopNav = KonataDesktopNavigation(
+        items: widget.items,
+        selectedIndex: widget.selectedIndex,
+        onSelectedIndexChanged: widget.onSelectedIndexChanged,
+      );
+
+      final utilityRow = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (widget.showSearch) ...[
+            buildSearchBox(searchExpandedWidth),
+            const SizedBox(width: 4),
+          ],
+          buildThemeButton(),
+        ],
+      );
+
+      return SizedBox(
+        height: KonataTheme.topNavHeight,
+        child: Stack(
+          children: <Widget>[
+            if (widget.windowDragBackground != null)
+              Positioned.fill(child: widget.windowDragBackground!),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: outerPad),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: KonataGlassCapsule(
+                        key: const ValueKey('top_nav_glass_capsule'),
+                        navigationRefraction: true,
+                        radius: KonataTheme.radiusPill,
+                        showShadow: true,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 3,
+                        ),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: navMaxWidth),
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            physics: const ClampingScrollPhysics(),
+                            child: desktopNav,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (innerWidth >= 240) const SizedBox(width: 8),
+                  KonataGlassCapsule(
+                    key: const ValueKey('top_nav_utility_glass_capsule'),
+                    navigationRefraction: true,
+                    radius: KonataTheme.radiusPill,
+                    showShadow: true,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 3,
+                    ),
+                    child: utilityRow,
+                  ),
+                  if (widget.trailingWindowControls != null) ...[
+                    const SizedBox(width: 8),
+                    widget.trailingWindowControls!,
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return ClipRect(
       child: SizedBox(
@@ -216,31 +348,10 @@ class _KonataTopNavBarState extends State<KonataTopNavBar> {
                       ),
                       if (innerWidth >= 240) const SizedBox(width: 8),
                       if (widget.showSearch) ...[
-                        _ExpandableSearchBox(
-                          expanded: widget.searchExpanded,
-                          expandedWidth: searchExpandedWidth,
-                          controller: _controller,
-                          focusNode: widget.searchFocusNode,
-                          escapeFocusNode: _searchEscapeFocusNode,
-                          onExpand: () {
-                            widget.onSearchExpandedChanged(true);
-                            widget.searchFocusNode.requestFocus();
-                          },
-                          onSubmitted: _flushSearchImmediately,
-                          onCollapse: _collapseSearch,
-                        ),
+                        buildSearchBox(searchExpandedWidth),
                         const SizedBox(width: 4),
                       ],
-                      _TopNavIconButton(
-                        tooltip: p.isDark ? '浅色模式' : '深色模式',
-                        icon: p.isDark
-                            ? Icons.light_mode_outlined
-                            : Icons.dark_mode_outlined,
-                        color: p.textSecondary,
-                        hoverBg: p.secondaryButtonBg,
-                        hoverColor: p.textPrimary,
-                        onPressed: widget.onToggleTheme,
-                      ),
+                      buildThemeButton(),
                       if (widget.trailingWindowControls != null) ...[
                         const SizedBox(width: 8),
                         widget.trailingWindowControls!,

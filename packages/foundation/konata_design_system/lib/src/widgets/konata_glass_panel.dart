@@ -25,6 +25,7 @@ class KonataGlassPanel extends StatelessWidget {
     this.height,
     this.constraints,
     this.padding,
+    this.navigationRefraction,
   });
 
   final Widget child;
@@ -41,8 +42,13 @@ class KonataGlassPanel extends StatelessWidget {
   final BoxConstraints? constraints;
   final EdgeInsetsGeometry? padding;
 
+  /// 是否启用受控液态玻璃边缘折射；为空时自动继承作用域开关。
+  final bool? navigationRefraction;
+
   @override
   Widget build(BuildContext context) {
+    final effectiveRefraction =
+        navigationRefraction ?? KonataNavigationRefractionScope.isOptedIn(context);
     final decoration = KonataOverlayStyle.panel(
       context.palette,
       corners: corners,
@@ -58,6 +64,9 @@ class KonataGlassPanel extends StatelessWidget {
       child: KonataAdaptiveBackdropBlur(
         grouped: false,
         filter: backdropFilter ?? KonataTheme.blurFilterOverlay,
+        navigationRefraction: effectiveRefraction,
+        navigationFallbackBlur: true,
+        cornerRadius: corners.topLeft.x,
         child: Container(
           width: width,
           height: height,

@@ -126,15 +126,15 @@ class DetailSecondaryFilterBar extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Flexible(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                child: Theme(
-                  data: capsuleTheme,
-                  child: KonataGlassCapsule(
-                    radius: 999,
-                    groupBackdrop: false,
-                    backdropFilter: KonataTheme.blurFilterControl,
+              child: Theme(
+                data: capsuleTheme,
+                child: KonataGlassCapsule(
+                  radius: 999,
+                  groupBackdrop: false,
+                  backdropFilter: KonataTheme.blurFilterControl,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
                     child: Padding(
                       key: const Key('detail_category_capsule'),
                       padding: const EdgeInsets.all(5),

@@ -454,12 +454,19 @@ class WindowControlsState extends State<WindowControls>
       return controlsRow;
     }
 
-    final pillBg = widget.forceLightIcons
-        ? KonataTheme.scrimBlackSubtle
-        : p.surface;
-    final pillBorder = widget.forceLightIcons
-        ? KonataTheme.overlayWhiteBorderStrong
-        : p.hairline;
+    if (!widget.forceLightIcons) {
+      return KonataGlassCapsule(
+        key: const ValueKey('window_controls_glass_capsule'),
+        radius: KonataTheme.radiusPill,
+        showShadow: true,
+        backdropFilter: KonataTheme.blurFilterMedium,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        child: controlsRow,
+      );
+    }
+
+    const pillBg = KonataTheme.scrimBlackSubtle;
+    const pillBorder = KonataTheme.overlayWhiteBorderStrong;
 
     return DecoratedBox(
       decoration: BoxDecoration(

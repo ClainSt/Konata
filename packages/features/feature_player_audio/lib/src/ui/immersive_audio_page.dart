@@ -277,7 +277,9 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
           // 沉浸舞台保持独立暗光域，桌面小窗继承宿主实际主题。
           final stage = Theme(
             data: KonataTheme.darkTheme(),
-            child: AudioAuroraBackdrop(
+            child: KonataNavigationRefractionScope(
+              enabled: KonataNavigationRefractionScope.prototypeEnabled,
+              child: AudioAuroraBackdrop(
               cover: snap.cover,
               coverVariantTag: snap.coverVariantTag,
               paletteCache: widget.paletteCache,
@@ -454,6 +456,7 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                   },
                 ),
               ),
+            ),
             ),
           );
           return KonataSystemBars(
@@ -767,6 +770,7 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                 child: IgnorePointer(
                   child: KonataGlassCapsule(
                     radius: KonataTheme.radiusSm,
+                    enableBackdropBlur: false,
                     alreadySoftBackdrop: true,
                     showBorder: false,
                     child: ColoredBox(

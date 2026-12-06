@@ -7,6 +7,8 @@ uniform vec2 uExpectedInputSize;
 uniform vec4 uLensRectPx;
 uniform float uPixelRatio;
 uniform float uStrength;
+uniform float uCornerRadiusPx;
+uniform vec2 uHighlightDir;
 uniform sampler2D uBackdrop;
 out vec4 fragColor;
 
@@ -37,7 +39,8 @@ void main() {
       !inRect(origin + extent, vec2(0.0), uInputSize) ||
       !inRect(p, origin, origin + extent))) {
     vec2 q = p - origin - extent * 0.5;
-    float radius = min(extent.x, extent.y) * 0.5;
+    float maxRadius = min(extent.x, extent.y) * 0.5;
+    float radius = uCornerRadiusPx > 0.0 ? min(maxRadius, uCornerRadiusPx) : maxRadius;
     vec2 axis = max(vec2(0.0), extent * 0.5 - vec2(radius));
     vec2 radial = q - clamp(q, -axis, axis);
     float distance = length(radial);
@@ -56,8 +59,10 @@ void main() {
       if (inRect(bent, texelLo, texelHi) && inRect(bent, origin, origin + extent)) {
         vec4 color = sampleBackdrop(bent);
         float contrast = abs(dot(color.rgb - direct.rgb, vec3(0.2126, 0.7152, 0.0722)));
-        float incidence = dot(normal, vec2(-0.45, -0.893));
-        float light = max(0.0, incidence) * min(0.065, contrast * 0.24) * rim;
+        float dirLen = length(uHighlightDir);
+        vec2 lightDir = dirLen > 0.001 ? uHighlightDir / dirLen : vec2(-0.45, -0.893);
+        float incidence = dot(normal, lightDir);
+        float light = max(0.0, incidence) * min(0.075, contrast * 0.24 + 0.014) * rim;
         float shade = max(0.0, -incidence) * min(0.035, contrast * 0.15) * rim;
         fragColor = vec4(mix(color.rgb, vec3(color.a), light) * (1.0 - shade), color.a);
       }

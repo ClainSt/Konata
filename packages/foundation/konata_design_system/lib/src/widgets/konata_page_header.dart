@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../shell/konata_top_clearance_scope.dart';
 import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
@@ -40,9 +41,9 @@ class KonataPageHeader extends StatelessWidget {
         final horizontal = wide
             ? KonataTheme.pageHorizontalPadding
             : KonataAdaptiveTokens.horizontalInset;
-        final top = wide
-            ? KonataTheme.pageHeaderTopSpacing
-            : KonataAdaptiveTokens.safeGap;
+        final top =
+            (wide ? KonataTheme.pageHeaderTopSpacing : KonataAdaptiveTokens.safeGap) +
+            KonataTopClearanceScope.of(context);
         final bottom = wide
             ? KonataTheme.pageHeaderBottomSpacing
             : KonataAdaptiveTokens.safeGap;

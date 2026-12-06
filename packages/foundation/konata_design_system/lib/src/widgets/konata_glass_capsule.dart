@@ -62,7 +62,10 @@ class KonataGlassCapsule extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final effectiveRefraction =
+        navigationRefraction || KonataNavigationRefractionScope.isOptedIn(context);
     final effectiveRadius = radius ?? KonataAdaptiveTokens.capsuleRadius;
+    final cornerRadiusPx = effectiveRadius >= 900 ? 0.0 : effectiveRadius;
     final borderRadius = BorderRadius.circular(effectiveRadius);
     final body = padding != null
         ? Padding(padding: padding!, child: child)
@@ -89,14 +92,15 @@ class KonataGlassCapsule extends StatelessWidget {
       child: body,
     );
     Widget capsule =
-        enableBackdropBlur && (!alreadySoftBackdrop || navigationRefraction)
+        enableBackdropBlur && (!alreadySoftBackdrop || effectiveRefraction)
         ? ClipRRect(
             borderRadius: borderRadius,
             child: KonataAdaptiveBackdropBlur(
               filter: backdropFilter ?? KonataTheme.blurFilterCapsule,
               grouped: groupBackdrop,
-              navigationRefraction: navigationRefraction,
+              navigationRefraction: effectiveRefraction,
               navigationFallbackBlur: !alreadySoftBackdrop,
+              cornerRadius: cornerRadiusPx,
               child: decorated,
             ),
           )

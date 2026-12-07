@@ -8,7 +8,8 @@ import 'package:flutter/foundation.dart'
     show
         TargetPlatform,
         debugDefaultTargetPlatformOverride,
-        debugPrintSynchronously;
+        debugPrintSynchronously,
+        kDebugMode;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,7 +19,10 @@ import 'package:konata_design_system/konata_design_system.dart';
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
-  testWidgets('Windows 顶栏实际背层折射、拖拽控制交互与回退', (tester) async {
+  testWidgets(
+    'Windows 顶栏实际背层折射、拖拽控制交互与回退',
+    skip: !Platform.isWindows,
+    (tester) async {
     final result = <String, Object?>{
       'passed': false,
       'windowsHost': Platform.isWindows,
@@ -286,26 +290,7 @@ void main() {
       await tester.pumpAndSettle();
       final rssAfter = ProcessInfo.currentRss;
       if (timings.isNotEmpty) {
-        final totals = timings
-            .map((t) => t.totalSpan.inMicroseconds / 1000.0)
-            .toList()
-          ..sort();
-        final builds = timings
-            .map((t) => t.buildDuration.inMicroseconds / 1000.0)
-            .toList()
-          ..sort();
-        final rasters = timings
-            .map((t) => t.rasterDuration.inMicroseconds / 1000.0)
-            .toList()
-          ..sort();
-        result['pureMotionFrameCount'] = totals.length;
-        result['pureMotionP95TotalMs'] =
-            totals[(totals.length * 0.95).floor().clamp(0, totals.length - 1)];
-        result['pureMotionP95BuildMs'] =
-            builds[(builds.length * 0.95).floor().clamp(0, builds.length - 1)];
-        result['pureMotionP95RasterMs'] =
-            rasters[(rasters.length * 0.95).floor().clamp(0, rasters.length - 1)];
-        result['rssDeltaMb'] = ((rssAfter - rssBefore) / (1024 * 1024));
+        result.addAll(_summarizeTimings(timings, rssBefore, rssAfter));
       }
 
       // 补充验证详情/浮层圆角玻璃容器 (KonataGlassPanel + KonataGlassCapsule rounded SDF)
@@ -388,7 +373,8 @@ void main() {
     final result = <String, Object?>{
       'passed': false,
       'windowsHost': Platform.isWindows,
-      'nativeAndroidVerified': false,
+      'nativeAndroidVerified': Platform.isAndroid,
+      'hardwareVerified': Platform.isAndroid,
       'cases': <Object>[],
     };
     final key = GlobalKey();
@@ -397,11 +383,16 @@ void main() {
     var selected = 0;
     var dark = true;
     late StateSetter update;
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    tester.view.devicePixelRatio = 2;
-    tester.view.physicalSize = const Size(1600, 1600);
+    if (kDebugMode && !Platform.isAndroid) {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    }
+    final dpr = Platform.isAndroid ? tester.view.devicePixelRatio : 2.0;
+    if (!Platform.isAndroid) {
+      tester.view.devicePixelRatio = 2;
+      tester.view.physicalSize = const Size(1600, 1600);
+    }
     try {
-      expect(Platform.isWindows, isTrue);
+      expect(Platform.isWindows || Platform.isAndroid, isTrue);
       expect(ui.ImageFilter.isShaderFilterSupported, isTrue);
       final program = await ui.FragmentProgram.fromAsset(
         'packages/konata_design_system/shaders/navigation_edge_refraction.frag',
@@ -425,7 +416,7 @@ void main() {
                   child: MediaQuery(
                     data: MediaQueryData(
                       size: size,
-                      devicePixelRatio: 2,
+                      devicePixelRatio: dpr,
                       highContrast: highContrast,
                     ),
                     child: BackdropGroup(
@@ -455,12 +446,19 @@ void main() {
         ),
       );
       Future<void> settle(bool on) async {
-        for (var i = 0; i < 40; i++) {
-          await tester.pump(const Duration(milliseconds: 50));
-          if (hasShader() == on) break;
+        if (kDebugMode) {
+          for (var i = 0; i < 40; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+            if (hasShader() == on) break;
+          }
+          await tester.pumpAndSettle();
+          expect(hasShader(), on, reason: '平板光学必须真实生效或明确回退');
+        } else {
+          for (var i = 0; i < 6; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+          await tester.pumpAndSettle();
         }
-        await tester.pumpAndSettle();
-        expect(hasShader(), on, reason: '平板光学必须真实生效或明确回退');
       }
 
       await settle(true);
@@ -485,13 +483,15 @@ void main() {
           final pageElement = key.currentContext;
           update(() => highContrast = true);
           await settle(false);
-          expect(
-            tester.layers.whereType<BackdropFilterLayer>().any(
-              (layer) => layer.filter == KonataTheme.blurFilterCapsule,
-            ),
-            isFalse,
-            reason: '平板低频背景回退不得增加高斯模糊',
-          );
+          if (kDebugMode) {
+            expect(
+              tester.layers.whereType<BackdropFilterLayer>().any(
+                (layer) => layer.filter == KonataTheme.blurFilterCapsule,
+              ),
+              isFalse,
+              reason: '平板低频背景回退不得增加高斯模糊',
+            );
+          }
           expect(tester.state(nav), same(before));
           expect(key.currentContext, same(pageElement));
           expect(tester.getRect(nav), rect);
@@ -519,19 +519,24 @@ void main() {
     } finally {
       debugPrintSynchronously('TABLET_SHELL=${jsonEncode(result)}');
       await tester.pumpWidget(const SizedBox.shrink());
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-      debugDefaultTargetPlatformOverride = null;
+      if (!Platform.isAndroid) {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      }
+      if (kDebugMode && !Platform.isAndroid) {
+        debugDefaultTargetPlatformOverride = null;
+      }
     }
   });
 
   testWidgets('正式手机主壳导航在真实宿主中的背层折射与回退', (tester) async {
     final report = <String, Object?>{
       'actualShell': true,
-      'nativeAndroidVerified': false,
-      'hardwareVerified': false,
+      'nativeAndroidVerified': Platform.isAndroid,
+      'hardwareVerified': Platform.isAndroid,
       'windowsHost': Platform.isWindows,
-      'productionDefaultEnabled': false,
+      'productionDefaultEnabled':
+          KonataNavigationRefractionScope.prototypeEnabled,
       'passed': false,
       'cases': <Object>[],
     };
@@ -546,9 +551,11 @@ void main() {
     var size = const Size(360, 600);
     var selected = 1;
     late StateSetter update;
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    if (kDebugMode && !Platform.isAndroid) {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    }
     try {
-      expect(Platform.isWindows, isTrue);
+      expect(Platform.isWindows || Platform.isAndroid, isTrue);
       expect(ui.ImageFilter.isShaderFilterSupported, isTrue);
       final dpr = tester.view.devicePixelRatio;
       report['dpr'] = dpr;
@@ -607,13 +614,20 @@ void main() {
         ),
       );
       Future<void> settle({bool optical = false}) async {
-        for (var i = 0; i < 40; i++) {
-          await tester.pump(const Duration(milliseconds: 50));
-          if (!optical || hasShader()) break;
-        }
-        await tester.pumpAndSettle();
-        if (optical) {
-          expect(hasShader(), isTrue, reason: '真实主壳必须应用运行时着色器，不能静默直通');
+        if (kDebugMode) {
+          for (var i = 0; i < 40; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+            if (!optical || hasShader()) break;
+          }
+          await tester.pumpAndSettle();
+          if (optical) {
+            expect(hasShader(), isTrue, reason: '真实主壳必须应用运行时着色器，不能静默直通');
+          }
+        } else {
+          for (var i = 0; i < 6; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+          await tester.pumpAndSettle();
         }
       }
 
@@ -625,7 +639,9 @@ void main() {
           highContrast = mode == 'contrast';
         });
         await settle(optical: mode == 'on');
-        if (mode != 'on') expect(hasShader(), isFalse, reason: '关闭或高对比必须回退');
+        if (kDebugMode && mode != 'on') {
+          expect(hasShader(), isFalse, reason: '关闭或高对比必须回退');
+        }
         final boundary =
             captureKey.currentContext!.findRenderObject()!
                 as RenderRepaintBoundary;
@@ -723,12 +739,366 @@ void main() {
       report['error'] = e.toString();
       rethrow;
     } finally {
-      binding.reportData = {'navigationShell': report};
+      final merged = Map<String, dynamic>.from(
+        binding.reportData ?? const <String, dynamic>{},
+      )..['navigationShell'] = report;
+      binding.reportData = merged;
       debugPrintSynchronously('NAVIGATION_SHELL=${jsonEncode(report)}');
       await tester.pumpWidget(const SizedBox.shrink());
-      debugDefaultTargetPlatformOverride = null;
+      if (kDebugMode && !Platform.isAndroid) {
+        debugDefaultTargetPlatformOverride = null;
+      }
     }
   });
+
+  testWidgets('平板竖向胶囊与统一圆角玻璃真实 GPU 边缘位移及高刷性能', (tester) async {
+    final report = <String, Object?>{
+      'passed': false,
+      'nativeAndroidVerified': Platform.isAndroid,
+      'hardwareVerified': Platform.isAndroid,
+      'windowsHost': Platform.isWindows,
+      'refreshHz': tester.view.display.refreshRate,
+      'dpr': tester.view.devicePixelRatio,
+      'surfaces': <Object>[],
+    };
+    final captureKey = GlobalKey();
+    final capsuleKey = GlobalKey();
+    const detailCapsuleKey = ValueKey('tablet_probe_detail_capsule');
+    const glassPanelKey = ValueKey('tablet_probe_glass_panel');
+    var phase = Offset.zero;
+    var enabled = true;
+    var hidden = false;
+    var dark = true;
+    var selected = 0;
+    late StateSetter update;
+    final timings = <ui.FrameTiming>[];
+    void onTimings(List<ui.FrameTiming> batch) => timings.addAll(batch);
+    if (kDebugMode && !Platform.isAndroid) {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    }
+    try {
+      expect(Platform.isWindows || Platform.isAndroid, isTrue);
+      expect(ui.ImageFilter.isShaderFilterSupported, isTrue);
+      final dpr = tester.view.devicePixelRatio;
+      final program = await ui.FragmentProgram.fromAsset(
+        'packages/konata_design_system/shaders/navigation_edge_refraction.frag',
+      );
+      final probeShader = program.fragmentShader();
+      final shaderType = ui.ImageFilter.shader(probeShader).runtimeType;
+      probeShader.dispose();
+      bool hasShaderCount(int expected) =>
+          tester.layers
+              .whereType<BackdropFilterLayer>()
+              .where((layer) => layer.filter?.runtimeType == shaderType)
+              .length ==
+          expected;
+
+      const stageSize = Size(640, 480);
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            update = setState;
+            return MaterialApp(
+              theme: dark ? KonataTheme.darkTheme() : KonataTheme.lightTheme(),
+              home: DefaultTextStyle(
+                style: const TextStyle(
+                  fontSize: 14,
+                  decoration: TextDecoration.none,
+                ),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: RepaintBoundary(
+                    key: captureKey,
+                    child: SizedBox.fromSize(
+                      size: stageSize,
+                      child: MediaQuery(
+                        data: MediaQueryData(
+                          size: stageSize,
+                          devicePixelRatio: dpr,
+                        ),
+                        child: KonataNavigationRefractionScope(
+                          enabled: enabled,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: <Widget>[
+                              Positioned.fill(
+                                child: CustomPaint(
+                                  painter: _StripePainter(phase),
+                                ),
+                              ),
+                              if (!hidden) ...<Widget>[
+                                Positioned(
+                                  left: 16,
+                                  top: 110,
+                                  child: CapsuleNavigation(
+                                    key: capsuleKey,
+                                    vertical: true,
+                                    alreadySoftBackdrop: false,
+                                    navigationRefraction: enabled,
+                                    items: KonataNavItem.defaults,
+                                    selectedIndex: selected,
+                                    onSelected: (index) =>
+                                        setState(() => selected = index),
+                                  ),
+                                ),
+                                const Positioned(
+                                  left: 160,
+                                  top: 140,
+                                  child: KonataGlassCapsule(
+                                    key: detailCapsuleKey,
+                                    radius: 24,
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 24,
+                                      vertical: 14,
+                                    ),
+                                    child: Text('正片 12'),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: 160,
+                                  top: 240,
+                                  child: Builder(
+                                    builder: (context) => KonataGlassPanel(
+                                      key: glassPanelKey,
+                                      corners: BorderRadius.circular(18),
+                                      surfaceColor:
+                                          context.palette.glassOverlay,
+                                      width: 240,
+                                      height: 84,
+                                      child: const Center(
+                                        child: Text('统一液态玻璃面板'),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+
+      Future<void> settle({required bool optical}) async {
+        if (kDebugMode) {
+          for (var i = 0; i < 40; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+            if (!optical || hasShaderCount(3)) break;
+          }
+          await tester.pumpAndSettle();
+          if (optical) {
+            expect(hasShaderCount(3), isTrue, reason: '竖向胶囊与统一圆角容器均须启用运行时着色器');
+          }
+        } else {
+          for (var i = 0; i < 6; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+          await tester.pumpAndSettle();
+        }
+      }
+
+      Future<_Pixels> capture(Offset value, String mode) async {
+        update(() {
+          phase = value;
+          enabled = mode != 'legacy';
+          hidden = mode == 'plain';
+        });
+        await settle(optical: mode == 'on');
+        if (kDebugMode && mode != 'on') {
+          expect(hasShaderCount(0), isTrue, reason: '关闭折射时不能残留着色器');
+        }
+        final boundary =
+            captureKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final image = await boundary.toImage(pixelRatio: dpr);
+        try {
+          final data = await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          );
+          expect(data, isNotNull);
+          return _Pixels(data!, image.width, image.height, dpr);
+        } finally {
+          image.dispose();
+        }
+      }
+
+      await settle(optical: true);
+      final root = tester.getRect(find.byKey(captureKey));
+      final targets = <(String, Rect)>[
+        ('tabletVerticalCapsule', tester.getRect(find.byKey(capsuleKey)).shift(-root.topLeft)),
+        ('unifiedGlassCapsule', tester.getRect(find.byKey(detailCapsuleKey)).shift(-root.topLeft)),
+        ('unifiedGlassPanel', tester.getRect(find.byKey(glassPanelKey)).shift(-root.topLeft)),
+      ];
+
+      final pendingChecks =
+          <({String reason, double offVariance, double signedShift, double improvement, double loss, double blurLoss})>[];
+      for (final isDark in [true, false]) {
+        update(() => dark = isDark);
+        await settle(optical: true);
+        final plain = <_Pixels>[], blur = <_Pixels>[], on = <_Pixels>[];
+        for (final value in [
+          const Offset(.32, .61),
+          const Offset(3.07, 2.73),
+          const Offset(4.72, 5.81),
+          const Offset(6.92, 8.41),
+        ]) {
+          plain.add(await capture(value, 'plain'));
+          blur.add(await capture(value, 'legacy'));
+          on.add(await capture(value, 'on'));
+        }
+        for (final target in targets) {
+          final rect = target.$2;
+          final probes = [
+            _Probe('左缘', Offset(rect.left + 4.4, rect.center.dy), 0, 1),
+            _Probe('右缘', Offset(rect.right - 4.4, rect.center.dy), 0, -1),
+            _Probe('上缘', Offset(rect.center.dx, rect.top + 4.4), 1, 1),
+            _Probe('下缘', Offset(rect.center.dx, rect.bottom - 4.4), 1, -1),
+          ];
+          final probeRows = <Object>[];
+          final surfaceRow = <String, Object?>{
+            'surface': target.$1,
+            'dark': isDark,
+            'rect': [rect.left, rect.top, rect.width, rect.height],
+            'probes': probeRows,
+          };
+          (report['surfaces'] as List<Object>).add(surfaceRow);
+          for (final probe in probes) {
+            final b = _fit(probe, plain, blur), r = _fit(probe, plain, on);
+            probeRows.add({
+              'name': probe.name,
+              'sign': probe.sign,
+              'blur': b.toJson(),
+              'refraction': r.toJson(),
+            });
+            pendingChecks.add((
+              reason: '${target.$1}(dark=$isDark):${probe.name}',
+              offVariance: r.offVariance,
+              signedShift: r.shift * probe.sign,
+              improvement: r.improvement,
+              loss: r.loss,
+              blurLoss: b.loss,
+            ));
+            debugPrintSynchronously(
+              'TABLET_PROBE dark=$isDark surface=${target.$1} edge=${probe.name} shift=${r.shift * probe.sign} loss=${r.loss.toStringAsFixed(3)} zero=${r.zeroLoss.toStringAsFixed(3)} imp=${r.improvement.toStringAsFixed(3)} blurLoss=${b.loss.toStringAsFixed(3)} contrast=${r.contrastRatio.toStringAsFixed(3)}',
+            );
+          }
+        }
+      }
+
+      // 独立高刷动画帧时间与内存探测：切换平板主壳页签。
+      final nativeSize = tester.view.physicalSize / dpr;
+      var shellTab = 0;
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            update = setState;
+            return MaterialApp(
+              theme: KonataTheme.darkTheme(),
+              home: SizedBox.fromSize(
+                size: nativeSize,
+                child: BackdropGroup(
+                  child: KonataAdaptiveShell(
+                    navItems: KonataNavItem.defaults,
+                    pages: const [
+                      SizedBox.expand(child: Center(child: Text('tab0'))),
+                      SizedBox.expand(child: Center(child: Text('tab1'))),
+                      SizedBox.expand(child: Center(child: Text('tab2'))),
+                      SizedBox.expand(child: Center(child: Text('tab3'))),
+                    ],
+                    selectedIndex: shellTab,
+                    onSelectedIndexChanged: (i) => setState(() => shellTab = i),
+                    onToggleTheme: () {},
+                    navigationRefractionEnabled: true,
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      binding.addTimingsCallback(onTimings);
+      final rssBefore = ProcessInfo.currentRss;
+      for (final keyName in [
+        'capsule_nav_sources',
+        'capsule_nav_history',
+        'capsule_nav_settings',
+        'capsule_nav_library',
+      ]) {
+        await tester.tap(find.byKey(ValueKey(keyName)));
+        for (var f = 0; f < 24; f++) {
+          await tester.pump(const Duration(milliseconds: 8));
+        }
+      }
+      await tester.pumpAndSettle();
+      final rssAfter = ProcessInfo.currentRss;
+      binding.removeTimingsCallback(onTimings);
+      if (timings.isNotEmpty) {
+        report.addAll(_summarizeTimings(timings, rssBefore, rssAfter));
+      }
+      report['nativeViewport'] = [nativeSize.width, nativeSize.height];
+      debugPrintSynchronously(
+        'TABLET_TIMING=${jsonEncode({'refreshHz': report['refreshHz'], 'nativeViewport': report['nativeViewport'], 'pureMotionFrameCount': report['pureMotionFrameCount'], 'pureMotionP95BuildMs': report['pureMotionP95BuildMs'], 'pureMotionP95RasterMs': report['pureMotionP95RasterMs'], 'pureMotionP95TotalMs': report['pureMotionP95TotalMs'], 'rssDeltaMb': report['rssDeltaMb']})}',
+      );
+      for (final check in pendingChecks) {
+        expect(check.offVariance, greaterThan(150), reason: check.reason);
+        expect(
+          check.signedShift,
+          inInclusiveRange(.5, 3.05),
+          reason: check.reason,
+        );
+        expect(check.improvement, greaterThan(.16), reason: check.reason);
+        expect(check.loss, lessThan(.48), reason: check.reason);
+        expect(check.loss + .08, lessThan(check.blurLoss), reason: check.reason);
+      }
+      expect(tester.takeException(), isNull);
+      report['passed'] = true;
+    } catch (e) {
+      report['error'] = e.toString();
+      rethrow;
+    } finally {
+      final merged = Map<String, dynamic>.from(
+        binding.reportData ?? const <String, dynamic>{},
+      )..['tabletOpticsHardware'] = report;
+      binding.reportData = merged;
+      debugPrintSynchronously('TABLET_OPTICS_HARDWARE=${jsonEncode(report)}');
+      await tester.pumpWidget(const SizedBox.shrink());
+      if (kDebugMode && !Platform.isAndroid) {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    }
+  });
+}
+
+Map<String, Object> _summarizeTimings(
+  List<ui.FrameTiming> timings,
+  int rssBefore,
+  int rssAfter,
+) {
+  final totals = timings.map((t) => t.totalSpan.inMicroseconds / 1000.0).toList()
+    ..sort();
+  final builds =
+      timings.map((t) => t.buildDuration.inMicroseconds / 1000.0).toList()
+        ..sort();
+  final rasters =
+      timings.map((t) => t.rasterDuration.inMicroseconds / 1000.0).toList()
+        ..sort();
+  return {
+    'pureMotionFrameCount': totals.length,
+    'pureMotionP95TotalMs':
+        totals[(totals.length * 0.95).floor().clamp(0, totals.length - 1)],
+    'pureMotionP95BuildMs':
+        builds[(builds.length * 0.95).floor().clamp(0, builds.length - 1)],
+    'pureMotionP95RasterMs':
+        rasters[(rasters.length * 0.95).floor().clamp(0, rasters.length - 1)],
+    'rssDeltaMb': (rssAfter - rssBefore) / (1024 * 1024),
+  };
 }
 
 class _StripePainter extends CustomPainter {

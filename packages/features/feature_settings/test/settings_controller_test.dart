@@ -324,7 +324,7 @@ void main() {
     expect(persisted.ambientBackdropEnabled, isFalse);
   });
 
-  test('Windows 窗口材质切换持久落盘并触发宿主变更回调且不覆盖其余外观字段', () async {
+  test('Windows 窗口材质统一收口至透明亚克力且旧云母配置兼容回落', () async {
     final materials = <KonataWindowMaterial>[];
 
     final controller = SettingsController(
@@ -347,18 +347,20 @@ void main() {
     controller.setWindowMaterial(KonataWindowMaterial.mica);
     controller.setWindowMaterial(KonataWindowMaterial.tabbed);
 
-    expect(
-      materials,
-      equals(<KonataWindowMaterial>[
-        KonataWindowMaterial.mica,
-        KonataWindowMaterial.tabbed,
-      ]),
-    );
+    expect(materials, isEmpty);
+    expect(controller.windowMaterial, equals(KonataWindowMaterial.acrylic));
+
+    final decodedLegacy = SettingsAppearancePrefs.fromJson(const {
+      'themeMode': 'dark',
+      'ambientBackdropEnabled': true,
+      'windowMaterial': 'mica',
+    });
+    expect(decodedLegacy.windowMaterial, equals(KonataWindowMaterial.acrylic));
 
     final persisted = SettingsAppearanceRepository(scopedPrefs).read();
     expect(persisted.themeMode, equals(ThemeMode.light));
     expect(persisted.ambientBackdropEnabled, isFalse);
-    expect(persisted.windowMaterial, equals(KonataWindowMaterial.tabbed));
+    expect(persisted.windowMaterial, equals(KonataWindowMaterial.acrylic));
   });
 
   test('单项网络凭据不可读时仍加载健康设置，留空不覆盖且可重新授权', () async {

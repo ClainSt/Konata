@@ -140,9 +140,10 @@ class KonataNavigationRefractionScope extends StatelessWidget {
     required this.child,
   });
 
-  /// 编译期默认实验开关，独立光学与性能验收完成前保持关闭。
+  /// 编译期折射全局开关，已完成多端验收并默认启用（仍保留 `--dart-define=KONATA_NAV_REFRACTION_PROTOTYPE=false` 回退）。
   static const bool prototypeEnabled = bool.fromEnvironment(
     'KONATA_NAV_REFRACTION_PROTOTYPE',
+    defaultValue: true,
   );
 
   final bool enabled;

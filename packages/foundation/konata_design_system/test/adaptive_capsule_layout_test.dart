@@ -238,12 +238,13 @@ void main() {
             matching: find.byType(KonataAdaptiveBackdropBlur),
           );
           expect(capsule.alreadySoftBackdrop, expectVertical);
-          expect(blur, expectVertical ? findsNothing : findsOneWidget);
+          expect(capsule.navigationRefraction, isTrue);
+          expect(blur, findsOneWidget);
+          final blurWidget = tester.widget<KonataAdaptiveBackdropBlur>(blur);
+          expect(blurWidget.navigationRefraction, isTrue);
+          expect(blurWidget.navigationFallbackBlur, !expectVertical);
           if (!expectVertical) {
-            expect(
-              tester.widget<KonataAdaptiveBackdropBlur>(blur).filter,
-              KonataTheme.blurFilterCapsule,
-            );
+            expect(blurWidget.filter, KonataTheme.blurFilterCapsule);
           }
 
           for (final item in capsule.items) {

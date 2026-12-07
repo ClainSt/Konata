@@ -4,10 +4,10 @@
   "platform": "windows-x64",
   "release": {
     "repository": "https://github.com/ClainSt/Konata-Native",
-    "tag": "r1-mpv0.42.0-ff9.0.2",
-    "archive": "konata-native-windows-x64-r1.zip",
-    "sha256": "ccddc4bc2f445bfb0fd8f3f5f9ce881170f3857948daa02b03bd888774b06e96",
-    "bytes": 29016042
+    "tag": "r2-mpv0.42.0-ff9.0.2",
+    "archive": "konata-native-windows-x64-r2.zip",
+    "sha256": "6b94ea741f6978df16c477bbdeb2549b3ee1a43d121b8a2ce7232bb659a1592f",
+    "bytes": 29290253
   },
   "files": {
     "windows/LICENSE.LGPL": {

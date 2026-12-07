@@ -75,26 +75,22 @@ final class WindowMaterialController {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) {
       return;
     }
+    const normalizedMaterial = KonataWindowMaterial.acrylic;
     final isDark = resolveIsDark(themeMode, platformBrightness);
-    if (!force && _lastIsDark == isDark && _lastMaterial == material) {
+    if (!force &&
+        _lastIsDark == isDark &&
+        _lastMaterial == normalizedMaterial) {
       return;
     }
     _lastIsDark = isDark;
-    _lastMaterial = material;
+    _lastMaterial = normalizedMaterial;
     if (audioMiniActive.value) return;
     try {
-      switch (material) {
-        case KonataWindowMaterial.acrylic:
-          await Window.setEffect(
-            effect: WindowEffect.acrylic,
-            color: isDark ? darkAcrylicTint : lightAcrylicTint,
-            dark: isDark,
-          );
-        case KonataWindowMaterial.mica:
-          await Window.setEffect(effect: WindowEffect.mica, dark: isDark);
-        case KonataWindowMaterial.tabbed:
-          await Window.setEffect(effect: WindowEffect.tabbed, dark: isDark);
-      }
+      await Window.setEffect(
+        effect: WindowEffect.acrylic,
+        color: isDark ? darkAcrylicTint : lightAcrylicTint,
+        dark: isDark,
+      );
       // 每次应用或切换 DWM 材质后重新隐藏 Win32 原生标题栏控制按钮，防止与 Flutter 控制键重叠。
       await Window.hideWindowControls();
     } catch (error) {

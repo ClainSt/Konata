@@ -4,10 +4,10 @@
   "platform": "android-arm64",
   "release": {
     "repository": "https://github.com/ClainSt/Konata-Native",
-    "tag": "r1-mpv0.42.0-ff9.0.2",
-    "archive": "konata-native-android-arm64-r1.zip",
-    "sha256": "578506f1007050485780f4729bdbc41722d05e86045899585adce43d96a27da2",
-    "bytes": 14599121
+    "tag": "r2-mpv0.42.0-ff9.0.2",
+    "archive": "konata-native-android-arm64-r2.zip",
+    "sha256": "0d805747ea99c7bcccdf30772b45d2a67d912b781b06f5dd81cb0b53ba590726",
+    "bytes": 14698934
   },
   "files": {
     "android/arm64-v8a/libavcodec.so": {

@@ -51,11 +51,8 @@ final class SettingsAppearancePrefs {
     final ambient = json['ambientBackdropEnabled'] is bool
         ? json['ambientBackdropEnabled']! as bool
         : false;
-    final materialRaw = (json['windowMaterial'] ?? '').toString().trim();
-    final material = KonataWindowMaterial.values.firstWhere(
-      (candidate) => candidate.name == materialRaw,
-      orElse: () => KonataWindowMaterial.acrylic,
-    );
+    // 桌面统一收口为透明亚克力底衬以承载液态玻璃折射，旧云母配置兼容回落至亚克力。
+    const material = KonataWindowMaterial.acrylic;
     return SettingsAppearancePrefs(
       themeMode: mode,
       ambientBackdropEnabled: ambient,

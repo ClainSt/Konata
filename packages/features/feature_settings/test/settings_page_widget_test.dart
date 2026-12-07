@@ -570,31 +570,15 @@ void main() {
     expect(networkTop, lessThan(desktopExtTop));
     expect(desktopExtTop, lessThan(syncExtTop));
 
-    // 默认选中外观面板：三张主题预览卡片与 Windows 桌面材质控制均完整呈现。
+    // 默认选中外观面板：三张主题预览卡片与流光氛围开关完整呈现，无云母切换。
     expect(find.text('影院黑曜石'), findsOneWidget);
     expect(find.text('画册米白'), findsOneWidget);
     expect(find.text('自动适配系统'), findsOneWidget);
-    expect(find.text('窗口材质'), findsOneWidget);
+    expect(find.text('窗口材质'), findsNothing);
+    expect(find.text('云母'), findsNothing);
+    expect(find.text('云母变体'), findsNothing);
     expect(find.text('流光氛围画布'), findsOneWidget);
-
-    await tester.tap(find.text('云母'));
-    await tester.pumpAndSettle();
-    expect(
-      materials,
-      equals(<KonataWindowMaterial>[KonataWindowMaterial.mica]),
-    );
-    expect(find.text(KonataWindowMaterial.mica.subtitle), findsOneWidget);
-
-    await tester.tap(find.text('云母变体'));
-    await tester.pumpAndSettle();
-    expect(
-      materials,
-      equals(<KonataWindowMaterial>[
-        KonataWindowMaterial.mica,
-        KonataWindowMaterial.tabbed,
-      ]),
-    );
-    expect(find.text(KonataWindowMaterial.tabbed.subtitle), findsOneWidget);
+    expect(materials, isEmpty);
 
     await tester.tap(
       find.byKey(const ValueKey('settings_ambient_canvas_switch')),

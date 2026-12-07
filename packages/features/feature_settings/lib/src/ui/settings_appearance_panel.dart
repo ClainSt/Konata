@@ -6,7 +6,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 import '../providers.dart';
 import '../state/settings_controller.dart';
 
-/// 外观设置面板（管理 暗色 / 亮色 / 跟随系统 主题预览卡、Windows 窗口材质与流光氛围画布）。
+/// 外观设置面板（管理 暗色 / 亮色 / 跟随系统 主题预览卡与桌面流光氛围画布）。
 class SettingsAppearancePanel extends ConsumerWidget {
   /// 创建外观设置面板。
   const SettingsAppearancePanel({
@@ -38,9 +38,6 @@ class SettingsAppearancePanel extends ConsumerWidget {
       animation: effectiveController,
       builder: (context, _) {
         final currentMode = effectiveController.themeMode;
-        final currentMaterial = showWindowsOptions
-            ? effectiveController.windowMaterial
-            : KonataWindowMaterial.acrylic;
         final ambientCanvasEnabled = showWindowsOptions
             ? effectiveController.ambientBackdropEnabled
             : true;
@@ -126,47 +123,17 @@ class SettingsAppearancePanel extends ConsumerWidget {
               const SizedBox(height: 16),
               KonataSurfaceCard(
                 key: const ValueKey('settings_windows_material_card'),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    AdaptiveSettingTile(
-                      padding: EdgeInsets.zero,
-                      title: '窗口材质',
-                      subtitle: currentMaterial.subtitle,
-                      estimatedTrailingWidth: 220,
-                      trailing: KonataSegmentedCapsule<KonataWindowMaterial>(
-                        selected: currentMaterial,
-                        options: const [
-                          KonataSegmentOption(
-                            value: KonataWindowMaterial.acrylic,
-                            label: '亚克力',
-                          ),
-                          KonataSegmentOption(
-                            value: KonataWindowMaterial.mica,
-                            label: '云母',
-                          ),
-                          KonataSegmentOption(
-                            value: KonataWindowMaterial.tabbed,
-                            label: '云母变体',
-                          ),
-                        ],
-                        onChanged: effectiveController.setWindowMaterial,
-                      ),
-                    ),
-                    Divider(height: 28, color: p.hairline),
-                    AdaptiveSettingTile(
-                      padding: EdgeInsets.zero,
-                      title: '流光氛围画布',
-                      subtitle: '在桌面窗口底层叠加柔焦极光氛围层（关闭时保持原生桌面透光材质）',
-                      estimatedTrailingWidth: 64,
-                      trailing: KonataSwitch(
-                        key: const ValueKey('settings_ambient_canvas_switch'),
-                        value: ambientCanvasEnabled,
-                        onChanged:
-                            effectiveController.setAmbientBackdropEnabled,
-                      ),
-                    ),
-                  ],
+                child: AdaptiveSettingTile(
+                  padding: EdgeInsets.zero,
+                  title: '流光氛围画布',
+                  subtitle: '在桌面窗口底层叠加柔焦极光氛围层（关闭时保持原生桌面透光材质）',
+                  estimatedTrailingWidth: 64,
+                  trailing: KonataSwitch(
+                    key: const ValueKey('settings_ambient_canvas_switch'),
+                    value: ambientCanvasEnabled,
+                    onChanged:
+                        effectiveController.setAmbientBackdropEnabled,
+                  ),
                 ),
               ),
             ],

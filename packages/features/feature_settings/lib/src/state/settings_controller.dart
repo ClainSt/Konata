@@ -230,14 +230,15 @@ final class SettingsController extends ChangeNotifier {
     _safeNotify();
   }
 
-  /// 切换并持久化 Windows 桌面原生窗口材质，同时通知宿主 DWM 控制器生效。
+  /// 保持并持久化统一的 Windows 桌面透明亚克力底衬（忽略旧云母等切换变体）。
   void setWindowMaterial(KonataWindowMaterial next) {
-    if (_appearance.windowMaterial == next) {
+    const normalized = KonataWindowMaterial.acrylic;
+    if (_appearance.windowMaterial == normalized) {
       return;
     }
-    _appearance = _appearance.copyWith(windowMaterial: next);
+    _appearance = _appearance.copyWith(windowMaterial: normalized);
     _appearanceRepo.save(_appearance);
-    _onWindowMaterialChanged?.call(next);
+    _onWindowMaterialChanged?.call(normalized);
     _safeNotify();
   }
 

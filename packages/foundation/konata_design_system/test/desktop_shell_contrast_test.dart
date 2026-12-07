@@ -58,26 +58,28 @@ void main() {
             .backgroundColor!;
         expect(canvas.a, lessThan(1), reason: '必须保留原生材质透光');
         expect(palette.canvas, Colors.transparent, reason: '不改变全局视频挖空与透明路由');
-        final navigation = find.byKey(
-          const ValueKey('desktop_navigation_integrated'),
+        final topNav = find.byType(KonataTopNavBar);
+        expect(topNav, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('top_nav_glass_capsule')),
+          findsOneWidget,
         );
-        expect(navigation, findsOneWidget);
         expect(
           find.descendant(
-            of: navigation,
+            of: topNav,
             matching: find.byType(KonataGlassCapsule),
           ),
-          findsNothing,
+          findsNWidgets(2),
         );
         expect(
           find.descendant(
-            of: navigation,
+            of: topNav,
             matching: find.byType(KonataAdaptiveBackdropBlur),
           ),
-          findsNothing,
+          findsNWidgets(2),
         );
         expect(
-          tester.getSize(navigation).height,
+          tester.getSize(topNav).height,
           lessThanOrEqualTo(KonataTheme.topNavHeight),
         );
         expect(

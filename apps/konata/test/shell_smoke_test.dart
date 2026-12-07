@@ -802,7 +802,7 @@ void main() {
         'fanart-startup-key-test',
       );
 
-      // 2. 完整外观切片保存与读取保留全部字段（themeMode / ambientBackdropEnabled / windowMaterial）。
+      // 2. 完整外观切片保存与读取保留核心字段，旧云母枚举兼容归并至透明亚克力。
       saveAppearancePrefs(
         bootstrap.scopedPrefs,
         const HostAppearanceState(
@@ -814,7 +814,7 @@ void main() {
       final loaded = readInitialAppearancePrefs(bootstrap.scopedPrefs);
       expect(loaded.themeMode, ThemeMode.light);
       expect(loaded.ambientBackdropEnabled, isFalse);
-      expect(loaded.windowMaterial, KonataWindowMaterial.mica);
+      expect(loaded.windowMaterial, KonataWindowMaterial.acrylic);
     });
   });
 }

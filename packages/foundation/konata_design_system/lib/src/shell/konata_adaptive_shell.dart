@@ -34,9 +34,8 @@ class KonataAdaptiveShell extends StatefulWidget {
     this.onSearchChanged,
     this.searchPageIndex = 0,
     this.navigationHidden = false,
-    this.navigationRefractionEnabled = const bool.fromEnvironment(
-      'KONATA_NAV_REFRACTION_PROTOTYPE',
-    ),
+    this.navigationRefractionEnabled =
+        KonataNavigationRefractionScope.prototypeEnabled,
     this.desktopAmbientBackdropEnabled = false,
     this.miniKind = FloatingMiniPlayerKind.none,
     this.normalizedMiniAnchor,

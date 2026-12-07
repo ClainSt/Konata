@@ -10,7 +10,7 @@ import 'package:path/path.dart' as p;
 import 'audio_playback_models.dart';
 import 'smart_cover_alignment.dart';
 
-/// 曲目辅助资产（封面与随附/内嵌歌词文本）解析结果。
+/// 曲目辅助资产（封面、随附/内嵌歌词文本与容器内嵌曲目标签）解析结果。
 class ResolvedTrackAuxiliaryResult {
   /// 构造曲目辅助资产解析结果。
   const ResolvedTrackAuxiliaryResult({
@@ -18,6 +18,10 @@ class ResolvedTrackAuxiliaryResult {
     this.coverBytes,
     this.coverCacheKey,
     this.extractedLyricsText,
+    this.metadataTitle,
+    this.metadataArtist,
+    this.metadataAlbum,
+    this.metadataDurationSeconds,
     this.siblings = const [],
   });
 
@@ -32,6 +36,18 @@ class ResolvedTrackAuxiliaryResult {
 
   /// 若探测到随附 `.lrc` 或内嵌歌词，以标准 LRC 或纯文本透传给歌词端口。
   final String? extractedLyricsText;
+
+  /// 从容器头部提取的内嵌曲名。
+  final String? metadataTitle;
+
+  /// 从容器头部提取的内嵌演唱者。
+  final String? metadataArtist;
+
+  /// 从容器头部提取的内嵌专辑名。
+  final String? metadataAlbum;
+
+  /// 从容器头部提取的精确曲目时长（秒）。
+  final double? metadataDurationSeconds;
 
   /// 同目录扫描缓存（用于下一次切歌避免重复目录枚举）。
   final List<RemoteEntry> siblings;
@@ -227,6 +243,10 @@ class AudioPlaybackAssets {
 
     final needNetworkProbe = cachedCover == null || probeLyrics;
     String? extractedLyrics;
+    String? metadataTitle;
+    String? metadataArtist;
+    String? metadataAlbum;
+    double? metadataDurationSeconds;
     List<RemoteEntry> siblings = const [];
 
     if (needNetworkProbe &&
@@ -241,10 +261,15 @@ class AudioPlaybackAssets {
           cueTrackTitle: item.cueTrackTitle,
           probeEmbeddedCover: cachedCover == null,
           probeEmbeddedLyrics: probeLyrics,
+          probeEmbeddedTags: true,
           probeFolderCover: cachedCover == null,
           cachedSiblings: cachedSiblings,
           legacyDecoder: legacyDecoder,
         );
+        metadataTitle = aux.metadataTitle;
+        metadataArtist = aux.metadataArtist;
+        metadataAlbum = aux.metadataAlbum;
+        metadataDurationSeconds = aux.metadataDurationSeconds;
         siblings = aux.siblings ?? const [];
         if (siblings.isNotEmpty) {
           _dirSiblingsCache[dirKey] = siblings;
@@ -277,13 +302,29 @@ class AudioPlaybackAssets {
       } catch (_) {}
     }
 
-    if (cachedCover != null && cachedCover.isNotEmpty) {
+    ResolvedTrackAuxiliaryResult buildResult(
+      AudioCoverSource cover, {
+      Uint8List? coverBytes,
+      String? coverCacheKey,
+    }) {
       return ResolvedTrackAuxiliaryResult(
-        cover: MemoryAudioCover(cachedCover),
+        cover: cover,
+        coverBytes: coverBytes,
+        coverCacheKey: coverCacheKey,
+        extractedLyricsText: extractedLyrics,
+        metadataTitle: metadataTitle,
+        metadataArtist: metadataArtist,
+        metadataAlbum: metadataAlbum,
+        metadataDurationSeconds: metadataDurationSeconds,
+        siblings: siblings,
+      );
+    }
+
+    if (cachedCover != null && cachedCover.isNotEmpty) {
+      return buildResult(
+        MemoryAudioCover(cachedCover),
         coverBytes: cachedCover,
         coverCacheKey: memKey,
-        extractedLyricsText: extractedLyrics,
-        siblings: siblings,
       );
     }
 
@@ -306,12 +347,10 @@ class AudioPlaybackAssets {
               }));
       if (square != null && square.isNotEmpty) {
         _putMemory(key, square);
-        return ResolvedTrackAuxiliaryResult(
-          cover: MemoryAudioCover(square),
+        return buildResult(
+          MemoryAudioCover(square),
           coverBytes: square,
           coverCacheKey: key,
-          extractedLyricsText: extractedLyrics,
-          siblings: siblings,
         );
       }
     }
@@ -319,21 +358,15 @@ class AudioPlaybackAssets {
     if (item.posterRef != null ||
         (item.posterFallback != null &&
             item.posterFallback!.trim().isNotEmpty)) {
-      return ResolvedTrackAuxiliaryResult(
-        cover: ManagedPosterAudioCover(
+      return buildResult(
+        ManagedPosterAudioCover(
           artworkRef: item.posterRef,
           fallbackUrl: item.posterFallback,
         ),
-        extractedLyricsText: extractedLyrics,
-        siblings: siblings,
       );
     }
 
-    return ResolvedTrackAuxiliaryResult(
-      cover: const EmptyAudioCover(),
-      extractedLyricsText: extractedLyrics,
-      siblings: siblings,
-    );
+    return buildResult(const EmptyAudioCover());
   }
 
   Uint8List? _peekMemory(String key) {

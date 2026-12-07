@@ -33,6 +33,14 @@ class ExtractedAudioResources {
   final LrcDocument? lrcDocument;
 }
 
+/// 从音乐文件前缀字节提取内嵌曲目标签（曲名、歌手、专辑及内嵌时长秒数）。
+typedef EmbeddedAudioHeaderTags = ({
+  String? title,
+  String? artist,
+  String? album,
+  double? durationSeconds,
+});
+
 /// 纯内存音频内嵌封面解析与 CD `.cue`/`.lrc` 加载工具（严格流式定额读头部，原文件零落盘）。
 class AudioAssetExtractor {
   AudioAssetExtractor._();
@@ -82,12 +90,37 @@ class AudioAssetExtractor {
     return null;
   }
 
-  /// 从同一批头部字节中同时提取内嵌封面与内嵌歌词，避免重复解析或重复读取文件头部。
-  static ({Uint8List? cover, String? lyrics})
+  /// 从音乐文件前缀字节提取内嵌曲目标签与精确时长。
+  ///
+  /// 支持：
+  /// - **FLAC (`fLaC`)**：解析 `STREAMINFO` 精确时长与 `VORBIS_COMMENT`（`TITLE`、`ARTIST` / `ALBUMARTIST`、`ALBUM`）；
+  /// - **ID3v2 (`ID3` v2.2 / v2.3 / v2.4)**：解析 `TIT2`/`TT2`、`TPE1`/`TP1`（回退 `TPE2`/`TP2`）、`TALB`/`TAL` 与 `TLEN`。
+  static EmbeddedAudioHeaderTags extractEmbeddedTagsFromHeaderBytes(
+    Uint8List bytes, {
+    LegacyCodePageDecoder? legacyDecoder,
+  }) {
+    if (bytes.length < 16) {
+      return (title: null, artist: null, album: null, durationSeconds: null);
+    }
+    if (bytes[0] == 0x66 &&
+        bytes[1] == 0x4C &&
+        bytes[2] == 0x61 &&
+        bytes[3] == 0x43) {
+      return _extractFlacHeaderTags(bytes);
+    }
+    if (bytes[0] == 0x49 && bytes[1] == 0x44 && bytes[2] == 0x33) {
+      return _extractId3v2Tags(bytes, legacyDecoder: legacyDecoder);
+    }
+    return (title: null, artist: null, album: null, durationSeconds: null);
+  }
+
+  /// 从同一批头部字节中同时提取内嵌封面、内嵌歌词与基础曲目标签，避免重复解析或重复读取文件头部。
+  static ({Uint8List? cover, String? lyrics, EmbeddedAudioHeaderTags tags})
   extractEmbeddedHeaderAssetsFromBytes(
     Uint8List bytes, {
     bool probeCover = true,
     bool probeLyrics = true,
+    bool probeTags = true,
     LegacyCodePageDecoder? legacyDecoder,
   }) {
     return (
@@ -98,7 +131,205 @@ class AudioAssetExtractor {
               legacyDecoder: legacyDecoder,
             )
           : null,
+      tags: probeTags
+          ? extractEmbeddedTagsFromHeaderBytes(
+              bytes,
+              legacyDecoder: legacyDecoder,
+            )
+          : (title: null, artist: null, album: null, durationSeconds: null),
     );
+  }
+
+  static EmbeddedAudioHeaderTags _extractFlacHeaderTags(Uint8List bytes) {
+    var offset = 4;
+    String? title;
+    String? artist;
+    String? albumArtist;
+    String? album;
+    double? durationSeconds;
+
+    while (offset + 4 <= bytes.length) {
+      final header = bytes[offset];
+      final isLast = (header & 0x80) != 0;
+      final blockType = header & 0x7F;
+      final length =
+          (bytes[offset + 1] << 16) |
+          (bytes[offset + 2] << 8) |
+          bytes[offset + 3];
+      offset += 4;
+      if (length <= 0 || offset + length > bytes.length) break;
+      if (blockType == 0 && length >= 18) {
+        final block = Uint8List.sublistView(bytes, offset, offset + length);
+        final sampleRate =
+            (block[10] << 12) | (block[11] << 4) | (block[12] >> 4);
+        final totalSamples =
+            ((block[13] & 0x0F) * 0x100000000) +
+            ((block[14] << 24) |
+                (block[15] << 16) |
+                (block[16] << 8) |
+                block[17]);
+        if (sampleRate > 0 && totalSamples > 0) {
+          durationSeconds = totalSamples / sampleRate;
+        }
+      } else if (blockType == 4) {
+        final block = Uint8List.sublistView(bytes, offset, offset + length);
+        final parsed = _parseFlacVorbisCommentTags(block);
+        title ??= parsed.title;
+        artist ??= parsed.artist;
+        albumArtist ??= parsed.albumArtist;
+        album ??= parsed.album;
+      }
+      offset += length;
+      if (isLast) break;
+    }
+    return (
+      title: title,
+      artist: artist ?? albumArtist,
+      album: album,
+      durationSeconds: durationSeconds,
+    );
+  }
+
+  static ({String? title, String? artist, String? albumArtist, String? album})
+  _parseFlacVorbisCommentTags(Uint8List block) {
+    if (block.length < 8) {
+      return (title: null, artist: null, albumArtist: null, album: null);
+    }
+    final vendorLen = _readUint32Le(block, 0);
+    var cursor = 4 + vendorLen;
+    if (cursor < 4 || cursor + 4 > block.length) {
+      return (title: null, artist: null, albumArtist: null, album: null);
+    }
+    final count = _readUint32Le(block, cursor);
+    cursor += 4;
+
+    String? title;
+    final artists = <String>[];
+    final albumArtists = <String>[];
+    String? album;
+    for (var i = 0; i < count && cursor + 4 <= block.length; i++) {
+      final len = _readUint32Le(block, cursor);
+      cursor += 4;
+      if (len <= 0 || cursor + len > block.length) break;
+      final raw = utf8.decode(
+        Uint8List.sublistView(block, cursor, cursor + len),
+        allowMalformed: true,
+      );
+      cursor += len;
+      final eq = raw.indexOf('=');
+      if (eq <= 0) continue;
+      final key = raw.substring(0, eq).trim().toUpperCase();
+      final value = raw.substring(eq + 1).trim();
+      if (value.isEmpty) continue;
+      switch (key) {
+        case 'TITLE':
+          title ??= value;
+        case 'ARTIST':
+          if (!artists.contains(value)) artists.add(value);
+        case 'ALBUMARTIST':
+        case 'ALBUM ARTIST':
+          if (!albumArtists.contains(value)) albumArtists.add(value);
+        case 'ALBUM':
+          album ??= value;
+      }
+    }
+    return (
+      title: title,
+      artist: artists.isEmpty ? null : artists.join('/'),
+      albumArtist: albumArtists.isEmpty ? null : albumArtists.join('/'),
+      album: album,
+    );
+  }
+
+  static EmbeddedAudioHeaderTags _extractId3v2Tags(
+    Uint8List bytes, {
+    LegacyCodePageDecoder? legacyDecoder,
+  }) {
+    String? title;
+    String? artist;
+    String? albumArtist;
+    String? album;
+    double? durationSeconds;
+
+    _walkId3v2Frames(bytes, ({
+      required int majorVersion,
+      required String frameId,
+      required int frameFlags2,
+      required int dataOffset,
+      required int frameSize,
+    }) {
+      final isTitle = frameId == 'TIT2' || frameId == 'TT2';
+      final isArtist = frameId == 'TPE1' || frameId == 'TP1';
+      final isAlbumArtist = frameId == 'TPE2' || frameId == 'TP2';
+      final isAlbum = frameId == 'TALB' || frameId == 'TAL';
+      final isDuration = frameId == 'TLEN' || frameId == 'TLE';
+      if (!isTitle && !isArtist && !isAlbumArtist && !isAlbum && !isDuration) {
+        return false;
+      }
+      var payloadStart = dataOffset;
+      if (majorVersion >= 4 && (frameFlags2 & 0x01) != 0) {
+        payloadStart += 4;
+      }
+      if (payloadStart >= dataOffset + frameSize) return false;
+      final frameData = Uint8List.sublistView(
+        bytes,
+        payloadStart,
+        dataOffset + frameSize,
+      );
+      final text = _parseId3TextFrame(
+        frameData,
+        legacyDecoder: legacyDecoder,
+        joinMultiValues: isArtist || isAlbumArtist,
+      );
+      if (text == null || text.isEmpty) return false;
+      if (isTitle) {
+        title ??= text;
+      } else if (isArtist) {
+        artist ??= text;
+      } else if (isAlbumArtist) {
+        albumArtist ??= text;
+      } else if (isAlbum) {
+        album ??= text;
+      } else if (isDuration) {
+        final ms = double.tryParse(text);
+        if (ms != null && ms > 0) {
+          durationSeconds ??= ms / 1000.0;
+        }
+      }
+      return false;
+    });
+
+    return (
+      title: title,
+      artist: artist ?? albumArtist,
+      album: album,
+      durationSeconds: durationSeconds,
+    );
+  }
+
+  static String? _parseId3TextFrame(
+    Uint8List frame, {
+    LegacyCodePageDecoder? legacyDecoder,
+    bool joinMultiValues = false,
+  }) {
+    if (frame.length < 2) return null;
+    final encoding = frame[0];
+    final raw = _decodeId3StringBytes(
+      Uint8List.sublistView(frame, 1),
+      encoding,
+      legacyDecoder: legacyDecoder,
+      preserveNullSeparator: joinMultiValues,
+    );
+    if (!joinMultiValues || !raw.contains('\u0000')) {
+      final trimmed = raw.replaceAll('\u0000', '').trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
+    final parts = raw
+        .split('\u0000')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    return parts.isEmpty ? null : parts.join('/');
   }
 
   static String? _extractFlacVorbisLyrics(Uint8List bytes) {
@@ -349,6 +580,7 @@ class AudioAssetExtractor {
     Uint8List bytes,
     int encoding, {
     LegacyCodePageDecoder? legacyDecoder,
+    bool preserveNullSeparator = false,
   }) {
     if (bytes.isEmpty) return '';
     // 去掉尾部零填充字节，防止解码结果残留空字符。
@@ -358,7 +590,11 @@ class AudioAssetExtractor {
         end -= 2;
       }
       final slice = Uint8List.sublistView(bytes, 0, end);
-      return _decodeUtf16Bytes(slice, defaultBigEndian: encoding == 2);
+      return _decodeUtf16Bytes(
+        slice,
+        defaultBigEndian: encoding == 2,
+        preserveNullSeparator: preserveNullSeparator,
+      );
     }
     while (end > 0 && bytes[end - 1] == 0) {
       end--;
@@ -377,6 +613,7 @@ class AudioAssetExtractor {
   static String _decodeUtf16Bytes(
     Uint8List bytes, {
     required bool defaultBigEndian,
+    bool preserveNullSeparator = false,
   }) {
     if (bytes.length < 2) return '';
     var offset = 0;
@@ -393,7 +630,7 @@ class AudioAssetExtractor {
       final unit = bigEndian
           ? ((bytes[i] << 8) | bytes[i + 1])
           : (bytes[i] | (bytes[i + 1] << 8));
-      if (unit == 0) continue;
+      if (unit == 0 && !preserveNullSeparator) continue;
       codeUnits.add(unit);
     }
     return String.fromCharCodes(codeUnits);
@@ -554,16 +791,24 @@ class AudioAssetExtractor {
     int maxBytes = 1536 * 1024,
   }) => readBoundedRange(gateway, relativePath, start: 0, maxBytes: maxBytes);
 
-  /// 探测音频头部并按需一次提取内嵌封面与内嵌歌词，无封面或只需歌词时绝不冗余拉流。
-  static Future<({Uint8List? cover, String? lyrics})> readEmbeddedHeaderAssets(
+  /// 探测音频头部并按需一次提取内嵌封面、内嵌歌词与基础曲目标签，无封面或只需歌词时绝不冗余拉流。
+  static Future<({Uint8List? cover, String? lyrics, EmbeddedAudioHeaderTags tags})>
+  readEmbeddedHeaderAssets(
     ByteRangeReadableGateway gateway,
     String relativePath, {
     required bool probeCover,
     required bool probeLyrics,
+    bool probeTags = true,
     LegacyCodePageDecoder? legacyDecoder,
   }) async {
-    if (!probeCover && !probeLyrics) {
-      return (cover: null, lyrics: null);
+    const emptyTags = (
+      title: null,
+      artist: null,
+      album: null,
+      durationSeconds: null,
+    );
+    if (!probeCover && !probeLyrics && !probeTags) {
+      return (cover: null, lyrics: null, tags: emptyTags);
     }
     final initialLimit = probeCover
         ? _fastEmbeddedCoverProbeBytes
@@ -575,13 +820,14 @@ class AudioAssetExtractor {
       maxBytes: initialLimit,
     );
     if (head == null || head.length < 16) {
-      return (cover: null, lyrics: null);
+      return (cover: null, lyrics: null, tags: emptyTags);
     }
 
     final firstPass = await _extractEmbeddedHeaderAssets(
       head,
       probeCover: probeCover,
       probeLyrics: probeLyrics,
+      probeTags: probeTags,
       legacyDecoder: legacyDecoder,
       offload: head.length >= 64 * 1024 && legacyDecoder == null,
     );
@@ -609,33 +855,49 @@ class AudioAssetExtractor {
     merged.setRange(0, head.length, head);
     merged.setRange(head.length, merged.length, tail);
     final needLyricsRetry = probeLyrics && firstPass.lyrics == null;
+    final needTagsRetry =
+        probeTags &&
+        firstPass.tags.title == null &&
+        firstPass.tags.artist == null;
     final secondPass = await _extractEmbeddedHeaderAssets(
       merged,
       probeCover: true,
       probeLyrics: needLyricsRetry,
+      probeTags: needTagsRetry,
       legacyDecoder: legacyDecoder,
       offload: legacyDecoder == null,
     );
     return (
       cover: secondPass.cover,
       lyrics: firstPass.lyrics ?? secondPass.lyrics,
+      tags: (
+        title: firstPass.tags.title ?? secondPass.tags.title,
+        artist: firstPass.tags.artist ?? secondPass.tags.artist,
+        album: firstPass.tags.album ?? secondPass.tags.album,
+        durationSeconds:
+            firstPass.tags.durationSeconds ?? secondPass.tags.durationSeconds,
+      ),
     );
   }
 
-  static Future<({Uint8List? cover, String? lyrics})>
+  static Future<({Uint8List? cover, String? lyrics, EmbeddedAudioHeaderTags tags})>
   _extractEmbeddedHeaderAssets(
     Uint8List bytes, {
     required bool probeCover,
     required bool probeLyrics,
+    required bool probeTags,
     required LegacyCodePageDecoder? legacyDecoder,
     required bool offload,
   }) async {
-    ({Uint8List? cover, String? lyrics}) extract(Uint8List? archive) {
+    ({Uint8List? cover, String? lyrics, EmbeddedAudioHeaderTags tags}) extract(
+      Uint8List? archive,
+    ) {
       if (archive != null) LegacyCodePageTables.usePrepared(archive);
       return extractEmbeddedHeaderAssetsFromBytes(
         bytes,
         probeCover: probeCover,
         probeLyrics: probeLyrics,
+        probeTags: probeTags,
         legacyDecoder: (raw, encoding) {
           final text = legacyDecoder?.call(raw, encoding);
           if ((text == null || text.isEmpty) && archive == null) {
@@ -727,6 +989,10 @@ class AudioAssetExtractor {
       LrcDocument? lrc,
       List<ActiveSpanLyricLine> activeSpanLines,
       String? embeddedPlainLyrics,
+      String? metadataTitle,
+      String? metadataArtist,
+      String? metadataAlbum,
+      double? metadataDurationSeconds,
       List<RemoteEntry>? siblings,
     })
   >
@@ -737,6 +1003,7 @@ class AudioAssetExtractor {
     String? cueTrackTitle,
     bool probeEmbeddedCover = true,
     bool probeEmbeddedLyrics = true,
+    bool probeEmbeddedTags = true,
     bool probeFolderCover = true,
     List<RemoteEntry>? cachedSiblings,
     LegacyCodePageDecoder? legacyDecoder,
@@ -746,6 +1013,10 @@ class AudioAssetExtractor {
       Uint8List? embeddedCover;
       String? embeddedRawLyrics;
       String? embeddedPlainLyrics;
+      String? metadataTitle;
+      String? metadataArtist;
+      String? metadataAlbum;
+      double? metadataDurationSeconds;
       Uint8List? folderCover;
       LrcDocument? lrc;
       var activeSpanLines = const <ActiveSpanLyricLine>[];
@@ -753,16 +1024,21 @@ class AudioAssetExtractor {
 
       if (gateway is ByteRangeReadableGateway) {
         final byteGateway = gateway as ByteRangeReadableGateway;
-        if (probeEmbeddedCover || probeEmbeddedLyrics) {
+        if (probeEmbeddedCover || probeEmbeddedLyrics || probeEmbeddedTags) {
           final embedded = await readEmbeddedHeaderAssets(
             byteGateway,
             variant.relativePath,
             probeCover: probeEmbeddedCover,
             probeLyrics: probeEmbeddedLyrics,
+            probeTags: probeEmbeddedTags,
             legacyDecoder: legacyDecoder,
           );
           embeddedCover = embedded.cover;
           embeddedRawLyrics = embedded.lyrics;
+          metadataTitle = embedded.tags.title;
+          metadataArtist = embedded.tags.artist;
+          metadataAlbum = embedded.tags.album;
+          metadataDurationSeconds = embedded.tags.durationSeconds;
         }
 
         // 查找同目录封面或歌词文件（优先复用缓存目录项，避免同专辑切歌重复列举）
@@ -872,6 +1148,10 @@ class AudioAssetExtractor {
         lrc: lrc,
         activeSpanLines: activeSpanLines,
         embeddedPlainLyrics: embeddedPlainLyrics,
+        metadataTitle: metadataTitle,
+        metadataArtist: metadataArtist,
+        metadataAlbum: metadataAlbum,
+        metadataDurationSeconds: metadataDurationSeconds,
         siblings: siblings,
       );
     } finally {

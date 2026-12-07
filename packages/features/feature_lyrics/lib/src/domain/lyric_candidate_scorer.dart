@@ -75,7 +75,7 @@ abstract final class LyricCandidateScorer {
           ? LyricIdentityEvidence.confirmed
           : LyricIdentityEvidence.manualOnly;
     }
-    return LyricTextSimilarity.exactLabelMatch(query.album, candidate.album) &&
+    return query.matchesIdentityAlbum(candidate.album) &&
             local != null &&
             local > 0 &&
             remote != null &&

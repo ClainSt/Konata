@@ -1074,6 +1074,102 @@ void main() {
       }
     }
   });
+
+  testWidgets('根级按需折射域覆盖 Overlay 侧边抽屉/菜单与全屏重绘边界下的音频胶囊', (tester) async {
+    final program = await ui.FragmentProgram.fromAsset(
+      'packages/konata_design_system/shaders/navigation_edge_refraction.frag',
+    );
+    final probeShader = program.fragmentShader();
+    final shaderType = ui.ImageFilter.shader(probeShader).runtimeType;
+    probeShader.dispose();
+    int shaderCount() => tester.layers
+        .whereType<BackdropFilterLayer>()
+        .where((layer) => layer.filter?.runtimeType == shaderType)
+        .length;
+
+    final domainFinder = find.byWidgetPredicate(
+      (w) => w.runtimeType.toString() == '_NavigationOpticsDomain',
+    );
+    RenderClipRect findDomainBox() =>
+        tester.renderObject<RenderClipRect>(domainFinder);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KonataTheme.darkTheme(),
+        builder: (context, child) => KonataNavigationRefractionScope(
+          enabled: true,
+          demandActivated: true,
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: Builder(
+          builder: (pageCtx) => Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              const CustomPaint(painter: _StripePainter(Offset.zero)),
+              // 模拟 AudioAuroraBackdrop 的整屏零偏移 RepaintBoundary。
+              RepaintBoundary(
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    child: KonataGlassCapsule(
+                      key: const ValueKey('overlay_probe_capsule'),
+                      radius: 28,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 12,
+                      ),
+                      child: GestureDetector(
+                        onTap: () => showKonataGlassDialog<void>(
+                          context: pageCtx,
+                          builder: (_) => const KonataGlassDialog(
+                            title: '歌词与音频菜单',
+                            child: Text('测试弹窗内容'),
+                          ),
+                        ),
+                        child: const Text('音频胶囊'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(findDomainBox().clipBehavior, Clip.antiAliasWithSaveLayer);
+    if (kDebugMode) {
+      expect(
+        shaderCount(),
+        1,
+        reason: '整屏 RepaintBoundary 内的音频胶囊应继续命中根级折射域着色器',
+      );
+    }
+
+    await tester.tap(find.text('音频胶囊'));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 35));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('歌词与音频菜单'), findsOneWidget);
+    if (kDebugMode) {
+      expect(
+        shaderCount(),
+        greaterThanOrEqualTo(2),
+        reason: 'rootNavigator 弹出的 KonataGlassDialog 也必须接入液态玻璃着色器',
+      );
+    }
+
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.text('歌词与音频菜单'), findsNothing);
+    if (kDebugMode) {
+      expect(shaderCount(), 1);
+    }
+    expect(tester.takeException(), isNull);
+  });
 }
 
 Map<String, Object> _summarizeTimings(

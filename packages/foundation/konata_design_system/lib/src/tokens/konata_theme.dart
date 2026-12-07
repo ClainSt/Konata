@@ -364,13 +364,13 @@ abstract final class KonataTheme {
   static const Color logoCheckerDarkCellA = Color(0xFF282E3B);
   static const Color logoCheckerDarkCellB = Color(0xFF333B4C);
 
-  /// 解析毛玻璃弹窗与侧边抽屉的高对比度表面色。
+  /// 解析毛玻璃弹窗与侧边抽屉的高对比度半透明玻璃表面色。
   static Color glassDialogSurface(KonataPalette p) =>
-      p.isDark ? const Color(0xE0141722) : const Color(0xF2FDFDFE);
+      p.isDark ? const Color(0xAD121622) : const Color(0xCCF7F9FE);
 
   /// 解析毛玻璃弹窗与侧边抽屉的微光外框色。
   static Color glassDialogBorder(KonataPalette p) =>
-      p.isDark ? const Color(0x33FFFFFF) : const Color(0xF5FFFFFF);
+      p.isDark ? const Color(0x42FFFFFF) : const Color(0xF5FFFFFF);
 
   /// 解析毛玻璃弹窗外围柔和阴影色。
   static Color glassDialogShadow(KonataPalette p) =>

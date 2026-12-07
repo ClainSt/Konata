@@ -137,6 +137,7 @@ class KonataNavigationRefractionScope extends StatelessWidget {
   const KonataNavigationRefractionScope({
     super.key,
     required this.enabled,
+    this.demandActivated = false,
     required this.child,
   });
 
@@ -147,8 +148,12 @@ class KonataNavigationRefractionScope extends StatelessWidget {
   );
 
   final bool enabled;
+
+  /// 是否仅在子树实际挂载折射镜面时按需开启隔离绘制（根浮层域避免空窗期全屏离屏拷贝）。
+  final bool demandActivated;
   final Widget child;
   static Future<ui.FragmentProgram?>? _program;
+  static ui.FragmentProgram? _resolvedProgram;
 
   /// 查询祖先渲染域是否允许当前子树启用实时背层折射（无障碍/高对比/降动画/着色器不可用时返回 `false`）。
   static bool isOptedIn(BuildContext context) {
@@ -162,9 +167,11 @@ class KonataNavigationRefractionScope extends StatelessWidget {
 
   static Future<ui.FragmentProgram?> _load() async {
     try {
-      return await ui.FragmentProgram.fromAsset(
+      final loaded = await ui.FragmentProgram.fromAsset(
         'packages/konata_design_system/shaders/navigation_edge_refraction.frag',
       );
+      _resolvedProgram = loaded;
+      return loaded;
     } on Object {
       // 加载失败时本会话稳定回退，不在滚动中重复编译。
       return null;
@@ -183,12 +190,14 @@ class KonataNavigationRefractionScope extends StatelessWidget {
     return _NavigationRefractionPolicyScope(
       allowed: allowed,
       child: FutureBuilder<ui.FragmentProgram?>(
+        initialData: allowed ? _resolvedProgram : null,
         future: allowed ? (_program ??= _load()) : null,
         builder: (context, snapshot) => _NavigationOpticsDomain(
-          program: allowed && snapshot.connectionState == ConnectionState.done
-              ? snapshot.data
+          program: allowed
+              ? (snapshot.data ?? _resolvedProgram)
               : null,
           pixelRatio: ratio,
+          demandActivated: demandActivated,
           child: child,
         ),
       ),
@@ -213,18 +222,21 @@ class _NavigationOpticsDomain extends SingleChildRenderObjectWidget {
   const _NavigationOpticsDomain({
     required this.program,
     required this.pixelRatio,
+    required this.demandActivated,
     required super.child,
   });
   final ui.FragmentProgram? program;
   final double pixelRatio;
+  final bool demandActivated;
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderNavigationOpticsDomain(program, pixelRatio);
+      _RenderNavigationOpticsDomain(program, pixelRatio, demandActivated);
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) =>
       (renderObject as _RenderNavigationOpticsDomain).update(
         program,
         pixelRatio,
+        demandActivated,
       );
 }
 
@@ -232,17 +244,47 @@ bool _opticsPixelAligned(double value) =>
     value.isFinite && (value - value.roundToDouble()).abs() < .001;
 
 class _RenderNavigationOpticsDomain extends RenderClipRect {
-  _RenderNavigationOpticsDomain(this.program, this.dpr)
-    : super(clipBehavior: Clip.none) {
+  _RenderNavigationOpticsDomain(
+    this.program,
+    this.dpr,
+    this.demandActivated,
+  ) : super(clipBehavior: Clip.none) {
     _sync();
   }
   ui.FragmentProgram? program;
   double dpr;
+  bool demandActivated;
+  final Set<_RenderNavigationRefractionLens> _lenses =
+      <_RenderNavigationRefractionLens>{};
+
   bool get active =>
       program != null &&
       dpr.isFinite &&
       dpr > 0 &&
-      ui.ImageFilter.isShaderFilterSupported;
+      ui.ImageFilter.isShaderFilterSupported &&
+      (!demandActivated || _lenses.isNotEmpty);
+
+  void _notifyLenses() {
+    for (final lens in _lenses) {
+      lens.markNeedsPaint();
+    }
+  }
+
+  void _registerLens(_RenderNavigationRefractionLens lens) {
+    if (_lenses.add(lens) && demandActivated) {
+      _sync();
+      markNeedsPaint();
+      lens.markNeedsPaint();
+    }
+  }
+
+  void _unregisterLens(_RenderNavigationRefractionLens lens) {
+    if (_lenses.remove(lens) && demandActivated) {
+      _sync();
+      markNeedsPaint();
+    }
+  }
+
   bool get aligned {
     if (!active || !hasSize) return false;
     final translation = MatrixUtils.getAsTranslation(getTransformTo(null));
@@ -257,12 +299,15 @@ class _RenderNavigationOpticsDomain extends RenderClipRect {
     clipBehavior = active ? Clip.antiAliasWithSaveLayer : Clip.none;
   }
 
-  void update(ui.FragmentProgram? value, double ratio) {
-    if (program == value && dpr == ratio) return;
+  void update(ui.FragmentProgram? value, double ratio, bool demand) {
+    if (program == value && dpr == ratio && demandActivated == demand) return;
     program = value;
     dpr = ratio;
+    demandActivated = demand;
     _sync();
     markNeedsPaint();
+    // 跨越整屏 RepaintBoundary 时，同步唤醒内部镜面重绘以切换实时着色器。
+    _notifyLenses();
   }
 
   @override
@@ -336,6 +381,37 @@ class _RenderNavigationRefractionLens extends RenderProxyBox {
   ui.FragmentShader? _shader;
   ui.ImageFilter? _filter;
   _NavigationOpticsGeometry? _cached;
+  _RenderNavigationOpticsDomain? _boundDomain;
+
+  _RenderNavigationOpticsDomain? _findOpticsDomain() {
+    RenderObject? ancestor = parent;
+    while (ancestor != null) {
+      if (ancestor is _RenderNavigationOpticsDomain) return ancestor;
+      ancestor = ancestor.parent;
+    }
+    return null;
+  }
+
+  void _syncBoundDomain() {
+    final next = attached ? _findOpticsDomain() : null;
+    if (identical(next, _boundDomain)) return;
+    _boundDomain?._unregisterLens(this);
+    _boundDomain = next;
+    _boundDomain?._registerLens(this);
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _syncBoundDomain();
+  }
+
+  @override
+  void detach() {
+    _boundDomain?._unregisterLens(this);
+    _boundDomain = null;
+    super.detach();
+  }
 
   void update(
     bool enabled,
@@ -366,34 +442,58 @@ class _RenderNavigationRefractionLens extends RenderProxyBox {
     if (!_enabled || child == null || size.isEmpty || !size.isFinite) {
       return null;
     }
+    _syncBoundDomain();
     RenderObject? ancestor = parent;
     while (ancestor != null && ancestor is! _RenderNavigationOpticsDomain) {
-      // 只接受不会另开采样通道的公开渲染类型；未知层和缓存边界回退。
-      if (ancestor.isRepaintBoundary) return null;
-      final kind = ancestor.runtimeType;
-      final known =
-          kind == RenderStack ||
-          kind == RenderTransform ||
-          kind == RenderPositionedBox ||
-          kind == RenderConstrainedBox ||
-          kind == RenderPadding ||
-          kind == RenderIgnorePointer ||
-          kind == RenderSemanticsAnnotations ||
-          kind == RenderFlex ||
-          kind == RenderDecoratedBox ||
-          ancestor is RenderConstrainedLayoutBuilder;
-      final safeClip =
-          (kind == RenderClipRect &&
-              (ancestor as RenderClipRect).clipBehavior !=
-                  Clip.antiAliasWithSaveLayer) ||
-          (kind == RenderClipRRect &&
-              (ancestor as RenderClipRRect).clipBehavior !=
-                  Clip.antiAliasWithSaveLayer);
-      if (!known && !safeClip) return null;
+      // 剔除会独立开设离屏层或局部裁剪纹理坐标的祖先，保障采自同一渲染域的像素严格对齐。
+      if (ancestor is RenderBackdropFilter ||
+          ancestor is RenderShaderMask ||
+          ancestor is RenderAbstractViewport) {
+        return null;
+      }
+      if ((ancestor is RenderClipRect &&
+              ancestor.clipBehavior == Clip.antiAliasWithSaveLayer) ||
+          (ancestor is RenderClipRRect &&
+              ancestor.clipBehavior == Clip.antiAliasWithSaveLayer) ||
+          (ancestor is RenderClipOval &&
+              ancestor.clipBehavior == Clip.antiAliasWithSaveLayer) ||
+          (ancestor is RenderClipPath &&
+              ancestor.clipBehavior == Clip.antiAliasWithSaveLayer)) {
+        return null;
+      }
+      if ((ancestor is RenderPhysicalModel &&
+              ancestor.clipBehavior != Clip.none) ||
+          (ancestor is RenderPhysicalShape &&
+              ancestor.clipBehavior != Clip.none)) {
+        return null;
+      }
+      if ((ancestor is RenderOpacity && ancestor.opacity < 0.999) ||
+          (ancestor is RenderAnimatedOpacity &&
+              ancestor.opacity.value < 0.999)) {
+        return null;
+      }
       ancestor = ancestor.parent;
     }
     if (ancestor is! _RenderNavigationOpticsDomain || !ancestor.aligned) {
       return null;
+    }
+    // 仅允许与渲染域保持等幅零偏移的整屏重绘边界（如流光画布或路由层），防止独立局部缓存保留旧坐标。
+    RenderObject? boundaryCheck = parent;
+    while (boundaryCheck != null && !identical(boundaryCheck, ancestor)) {
+      if (boundaryCheck.isRepaintBoundary) {
+        if (boundaryCheck is! RenderBox || !boundaryCheck.hasSize) return null;
+        final offsetToDomain = MatrixUtils.getAsTranslation(
+          boundaryCheck.getTransformTo(ancestor),
+        );
+        if (offsetToDomain == null ||
+            offsetToDomain.dx.abs() > 0.01 ||
+            offsetToDomain.dy.abs() > 0.01 ||
+            (boundaryCheck.size.width - ancestor.size.width).abs() > 0.01 ||
+            (boundaryCheck.size.height - ancestor.size.height).abs() > 0.01) {
+          return null;
+        }
+      }
+      boundaryCheck = boundaryCheck.parent;
     }
     final relative = MatrixUtils.getAsTranslation(getTransformTo(ancestor));
     if (relative == null) return null;
@@ -482,6 +582,8 @@ class _RenderNavigationRefractionLens extends RenderProxyBox {
 
   @override
   void dispose() {
+    _boundDomain?._unregisterLens(this);
+    _boundDomain = null;
     _retire();
     super.dispose();
   }

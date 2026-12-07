@@ -8,6 +8,7 @@ class BangumiTrackEnrichment {
   const BangumiTrackEnrichment({
     this.recoveredTitle,
     this.extraTitleAliases = const [],
+    this.extraAlbumAliases = const [],
   });
 
   /// 当本地曲名为 `Track 01` 等无意义占位时恢复出的真实日文原名。
@@ -16,10 +17,14 @@ class BangumiTrackEnrichment {
   /// 供多步检索与打分复用的附加标题别名（日文原名 / 中文名）。
   final List<String> extraTitleAliases;
 
+  /// 供无歌手标签单曲核验身份的 Bangumi 关联专辑名与中文译名。
+  final List<String> extraAlbumAliases;
+
   /// 是否产生有效补全。
   bool get hasEnhancement =>
       (recoveredTitle != null && recoveredTitle!.isNotEmpty) ||
-      extraTitleAliases.isNotEmpty;
+      extraTitleAliases.isNotEmpty ||
+      extraAlbumAliases.isNotEmpty;
 }
 
 /// 基于作品关联 Bangumi 音乐曲目表的本地曲目身份补全器（纯领域无状态算法）。
@@ -119,11 +124,24 @@ abstract final class BangumiTrackEnricher {
     addAlias(matched.title);
     addAlias(matched.titleCn);
 
+    final albumAliases = <String>[];
+    final seenAlbums = <String>{};
+    void addAlbumAlias(String raw) {
+      final t = raw.trim();
+      if (t.isEmpty) return;
+      final k = WorkMatcherScoring.normalizeKey(t);
+      if (k.isNotEmpty && seenAlbums.add(k)) albumAliases.add(t);
+    }
+
+    addAlbumAlias(matched.subjectTitle);
+    addAlbumAlias(matched.subjectTitleCn);
+
     return BangumiTrackEnrichment(
       recoveredTitle: isWeak && primaryRecovered.isNotEmpty
           ? primaryRecovered
           : null,
       extraTitleAliases: List<String>.unmodifiable(aliases),
+      extraAlbumAliases: List<String>.unmodifiable(albumAliases),
     );
   }
 

@@ -21,8 +21,27 @@ class DetailCdArtworkService {
   final PhotosStorage photosStorage;
   final MediaSourceGatewayFactoryPort gatewayFactory;
   final _pending = <String, Future<Uint8List?>>{};
+  final _memoryBytes = <String, Uint8List>{};
   final _missedUntil = <String, DateTime>{};
+  static const int _maxMemoryEntries = 48;
   Future<void> _tail = Future<void>.value();
+
+  Uint8List? _peekMemory(String key) {
+    final hit = _memoryBytes.remove(key);
+    if (hit != null) {
+      _memoryBytes[key] = hit;
+    }
+    return hit;
+  }
+
+  void _rememberBytes(String key, Uint8List bytes) {
+    if (bytes.isEmpty) return;
+    _memoryBytes.remove(key);
+    if (_memoryBytes.length >= _maxMemoryEntries) {
+      _memoryBytes.remove(_memoryBytes.keys.first);
+    }
+    _memoryBytes[key] = bytes;
+  }
 
   /// 不允许过期页面快照读取已变更来源的缓存或发起新网关请求。
   ({MediaVariantRecord variant, MediaSourceView source})? _current(
@@ -65,6 +84,12 @@ class DetailCdArtworkService {
     );
     // 不让另一物理轨道的在途请求遮蔽本轨专属缓存。
     final identity = trackKey;
+    final memTrackKey = '${variant.workId}::$trackKey';
+    final memAlbumKey = '${variant.workId}::$albumKey';
+    final cachedMem = _peekMemory(memTrackKey) ?? _peekMemory(memAlbumKey);
+    if (cachedMem != null && cachedMem.isNotEmpty) {
+      return Future<Uint8List?>.value(cachedMem);
+    }
     final missedUntil = _missedUntil[identity];
     if (missedUntil != null && DateTime.now().isAfter(missedUntil)) {
       _pending.remove(identity);
@@ -87,6 +112,9 @@ class DetailCdArtworkService {
             if (_missedUntil.length > 64) {
               _missedUntil.remove(_missedUntil.keys.first);
             }
+          } else {
+            _rememberBytes(memTrackKey, bytes);
+            _rememberBytes(memAlbumKey, bytes);
           }
           return bytes;
         });

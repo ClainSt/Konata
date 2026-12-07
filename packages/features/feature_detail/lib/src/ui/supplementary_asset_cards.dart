@@ -39,6 +39,9 @@ class CdDrawerCard extends StatefulWidget {
     this.displayTitleOverride,
     this.onDarkBackdrop = true,
     this.cardWidth = 148.0,
+    this.resolvedMaxTextWidth,
+    this.textScaler,
+    this.deferTooltipToHover = false,
   });
 
   /// 目标 CD 物理音轨或清单变体。
@@ -73,6 +76,15 @@ class CdDrawerCard extends StatefulWidget {
 
   /// 卡片逻辑宽度。
   final double cardWidth;
+
+  /// 外层网格预计算的文本可用宽度（跳过 `LayoutBuilder`）。
+  final double? resolvedMaxTextWidth;
+
+  /// 外层预读取的文本缩放器。
+  final TextScaler? textScaler;
+
+  /// 延迟 `Tooltip` 挂载至实际悬停。
+  final bool deferTooltipToHover;
 
   @override
   State<CdDrawerCard> createState() => _CdDrawerCardState();
@@ -258,6 +270,17 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
                             Image.memory(
                               _coverBytes!,
                               fit: BoxFit.cover,
+                              cacheWidth: ((widget.resolvedMaxTextWidth ??
+                                              (widget.cardWidth.isFinite
+                                                  ? widget.cardWidth
+                                                  : 176.0)) *
+                                          (MediaQuery.maybeDevicePixelRatioOf(
+                                                context,
+                                              ) ??
+                                              2.0))
+                                      .round()
+                                      .clamp(160, 420),
+                              filterQuality: FilterQuality.medium,
                               gaplessPlayback: true,
                               errorBuilder: (_, _, _) =>
                                   _buildOpticalDiscFallback(),
@@ -317,6 +340,9 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
                 EllipsisTextWithTooltip(
                   text: displayTitle,
                   maxLines: 1,
+                  maxWidth: widget.resolvedMaxTextWidth,
+                  textScaler: widget.textScaler,
+                  deferTooltipToHover: widget.deferTooltipToHover,
                   style: KonataTheme.detailTextStyle(
                     palette: palette,
                     color: (widget.onDarkBackdrop || palette.isDark)
@@ -333,6 +359,9 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
                   EllipsisTextWithTooltip(
                     text: subLine,
                     maxLines: 1,
+                    maxWidth: widget.resolvedMaxTextWidth,
+                    textScaler: widget.textScaler,
+                    deferTooltipToHover: widget.deferTooltipToHover,
                     style: KonataTheme.detailTextStyle(
                       palette: palette,
                       color: (widget.onDarkBackdrop || palette.isDark)

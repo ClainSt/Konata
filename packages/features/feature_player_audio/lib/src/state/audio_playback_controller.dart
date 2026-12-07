@@ -175,6 +175,7 @@ class AudioPlaybackController extends ChangeNotifier {
   String? _prefetchedItemId;
   String? _prefetchedStreamToken;
   int? _expectedAppendPlaylistEntryId;
+  Object? _lastSyncedLyricSignature;
 
   /// 叶子当前逻辑曲目播放位置监听源（高频更新仅局部重绘，不触发整页重建）。
   ValueListenable<Duration> get positionListenable => _positionNotifier;
@@ -976,6 +977,7 @@ class AudioPlaybackController extends ChangeNotifier {
     _activeWork = null;
     _rawDurationSeconds = 0.0;
     _lastConfirmedAudioPosSeconds = 0.0;
+    _lastSyncedLyricSignature = null;
 
     _playingNotifier.value = false;
     _activeNotifier.value = false;

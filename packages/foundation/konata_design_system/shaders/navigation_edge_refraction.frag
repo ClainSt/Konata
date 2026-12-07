@@ -22,6 +22,24 @@ vec4 sampleBackdrop(vec2 p) {
   return texture(uBackdrop, uv);
 }
 
+vec3 sampleFrostedInterior(vec2 center, vec2 origin, vec2 extent, vec2 texelLo, vec2 texelHi) {
+  vec2 lo = max(texelLo, origin + texelLo);
+  vec2 hi = min(texelHi, max(lo, origin + extent - texelLo));
+  float r1 = 2.4 * uPixelRatio;
+  float r2 = 5.2 * uPixelRatio;
+  vec3 acc = sampleBackdrop(clamp(center, lo, hi)).rgb * 0.24;
+  acc += sampleBackdrop(clamp(center + vec2(r1, 0.0), lo, hi)).rgb * 0.11;
+  acc += sampleBackdrop(clamp(center + vec2(-r1, 0.0), lo, hi)).rgb * 0.11;
+  acc += sampleBackdrop(clamp(center + vec2(0.0, r1), lo, hi)).rgb * 0.11;
+  acc += sampleBackdrop(clamp(center + vec2(0.0, -r1), lo, hi)).rgb * 0.11;
+  float d = r2 * 0.70710678;
+  acc += sampleBackdrop(clamp(center + vec2(d, d), lo, hi)).rgb * 0.08;
+  acc += sampleBackdrop(clamp(center + vec2(-d, d), lo, hi)).rgb * 0.08;
+  acc += sampleBackdrop(clamp(center + vec2(d, -d), lo, hi)).rgb * 0.08;
+  acc += sampleBackdrop(clamp(center + vec2(-d, -d), lo, hi)).rgb * 0.08;
+  return acc;
+}
+
 void main() {
   vec2 p = FlutterFragCoord().xy;
   vec2 texelLo = vec2(0.5);
@@ -45,26 +63,59 @@ void main() {
     vec2 radial = q - clamp(q, -axis, axis);
     float distance = length(radial);
     float depth = radius - distance;
-    float band = min(radius, 10.0 * uPixelRatio);
-    if (!(distance < 0.001 || depth < 0.0 || depth >= band)) {
-      vec2 normal = radial / distance;
-      float rim = 1.0 - smoothstep(0.0, band, depth);
-      // 双肩连续曲线使内缘位移更连贯，降低条纹局部压缩而保留中心过渡。
-      float t = depth / band;
-      float outerShoulder = 1.25 + 1.15 * (1.0 - smoothstep(0.0, 0.20, t));
-      float innerShoulder = 1.0 - smoothstep(0.60, 1.0, t);
-      float shift = min(3.0 * uPixelRatio, outerShoulder * innerShoulder * uPixelRatio * uStrength);
-      vec2 bent = p - normal * shift;
-      // 不以边缘夹取冒充有效折射。
-      if (inRect(bent, texelLo, texelHi) && inRect(bent, origin, origin + extent)) {
-        vec4 color = sampleBackdrop(bent);
-        float contrast = abs(dot(color.rgb - direct.rgb, vec3(0.2126, 0.7152, 0.0722)));
-        float dirLen = length(uHighlightDir);
-        vec2 lightDir = dirLen > 0.001 ? uHighlightDir / dirLen : vec2(-0.45, -0.893);
-        float incidence = dot(normal, lightDir);
-        float light = max(0.0, incidence) * min(0.075, contrast * 0.24 + 0.014) * rim;
-        float shade = max(0.0, -incidence) * min(0.035, contrast * 0.15) * rim;
-        fragColor = vec4(mix(color.rgb, vec3(color.a), light) * (1.0 - shade), color.a);
+    if (depth >= 0.0) {
+      float band = min(maxRadius, 14.0 * uPixelRatio);
+      float frostMix = smoothstep(5.0 * uPixelRatio, 13.5 * uPixelRatio, depth);
+      vec3 frostedRgb = frostMix > 0.001
+          ? sampleFrostedInterior(safeP, origin, extent, texelLo, texelHi)
+          : direct.rgb;
+
+      if (distance < 0.001 || depth >= band) {
+        fragColor = vec4(mix(direct.rgb, frostedRgb, frostMix), direct.a);
+      } else {
+        vec2 normal = radial / distance;
+        float t = depth / band;
+        float outerShoulder = 1.45 + 1.30 * (1.0 - smoothstep(0.0, 0.22, t));
+        float innerShoulder = 1.0 - smoothstep(0.55, 1.0, t);
+        float shift = min(
+          3.0 * uPixelRatio,
+          outerShoulder * innerShoulder * uPixelRatio * uStrength
+        );
+        vec2 bent = p - normal * shift;
+        if (inRect(bent, texelLo, texelHi) && inRect(bent, origin, origin + extent)) {
+          float rim = 1.0 - smoothstep(0.0, band, depth);
+          float chroma = 0.55 * rim * (1.0 - frostMix) * uPixelRatio;
+          vec2 lo = max(texelLo, origin + texelLo);
+          vec2 hi = min(texelHi, max(lo, origin + extent - texelLo));
+          vec4 baseSample = sampleBackdrop(bent);
+          float redCh = sampleBackdrop(clamp(bent - normal * chroma, lo, hi)).r;
+          float blueCh = sampleBackdrop(clamp(bent + normal * chroma, lo, hi)).b;
+          vec3 lensRgb = vec3(redCh, baseSample.g, blueCh);
+          vec3 mixedRgb = mix(lensRgb, frostedRgb, frostMix);
+
+          float contrast = abs(
+            dot(baseSample.rgb - direct.rgb, vec3(0.2126, 0.7152, 0.0722))
+          );
+          float dirLen = length(uHighlightDir);
+          vec2 lightDir = dirLen > 0.001 ? uHighlightDir / dirLen : vec2(-0.45, -0.893);
+          float incidence = dot(normal, lightDir);
+          float edgeThin = 1.0 - smoothstep(0.0, 2.8 * uPixelRatio, depth);
+          float directRim = pow(max(0.0, incidence * 0.65 + 0.35), 1.8) * edgeThin;
+          float bounceRim = pow(max(0.0, -incidence * 0.70 + 0.30), 2.2) * 0.42 * edgeThin;
+          float hairline = (1.0 - smoothstep(0.0, 1.35 * uPixelRatio, depth)) * 0.14;
+          float spec = clamp(
+            (directRim * 0.24 + bounceRim * 0.16) * (0.75 + contrast * 0.65) + hairline,
+            0.0,
+            0.34
+          );
+          float shade = max(0.0, -incidence) * edgeThin * min(0.08, contrast * 0.16 + 0.025);
+          fragColor = vec4(
+            mix(mixedRgb, vec3(baseSample.a), spec) * (1.0 - shade),
+            baseSample.a
+          );
+        } else {
+          fragColor = vec4(mix(direct.rgb, frostedRgb, frostMix), direct.a);
+        }
       }
     }
   }

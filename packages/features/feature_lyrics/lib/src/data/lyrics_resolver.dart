@@ -258,6 +258,10 @@ class LyricsResolver {
           ...baseQuery.extraTitleAliases,
           ...enriched.extraTitleAliases,
         ],
+        extraAlbumAliases: [
+          ...baseQuery.extraAlbumAliases,
+          ...enriched.extraAlbumAliases,
+        ],
       );
     } on Object {
       return baseQuery;
@@ -848,8 +852,11 @@ class LyricsResolver {
         }
         if (byTrack.engineVersion == LyricLookupConfig.engineVersion) {
           if (byTrack.status == LyricCacheStatus.found) return byTrack;
-          final age = _now().difference(byTrack.updatedAt);
-          if (age < LyricLookupConfig.notFoundRetryAfter) return byTrack;
+          // 仅当身份标识与之前完全一致时才沿用未找到负缓存；歌手/专辑/时长补齐后应立即重新检索。
+          if ((byTrack.songKey ?? '') == (songKey ?? '')) {
+            final age = _now().difference(byTrack.updatedAt);
+            if (age < LyricLookupConfig.notFoundRetryAfter) return byTrack;
+          }
         }
       }
       if (songKey == null) return null;
@@ -929,7 +936,9 @@ class LyricsResolver {
         userOffsetLocked: preservedLock,
         userEdited: false,
       );
-    } else if (settlement.isConfirmedNotFound) {
+    } else if (settlement.isConfirmedNotFound &&
+        resolvedQuery.durationSeconds != null &&
+        resolvedQuery.durationSeconds! > 0) {
       entry = LyricCacheEntry(
         trackKey: request.trackKey,
         songKey: resolvedQuery.songKey,

@@ -1,14 +1,15 @@
 part of 'audio_playback_controller.dart';
 
 extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
-  /// 仅在切歌、列表更新或初始装配（低频）时通知可选 `LyricDisplayPort` 拉取歌词与预取队列。
-  void _syncLyricsForActiveTrack() {
+  /// 仅在切歌、列表更新、曲目标签/时长补齐或初始装配（低频）时通知可选 `LyricDisplayPort` 拉取歌词与预取队列。
+  void _syncLyricsForActiveTrack({bool includePrefetch = true}) {
     final lyricPort = _lyricPort;
     if (lyricPort == null) return;
 
     final snap = _snapshotNotifier.value;
     final item = snap.currentItem;
     if (item == null) {
+      _lastSyncedLyricSignature = null;
       lyricPort.clearActive();
       return;
     }
@@ -16,12 +17,24 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
     final resolvedDur = currentTrackDurationSeconds > 0
         ? currentTrackDurationSeconds
         : item.durationSeconds;
-    unawaited(
-      lyricPort.resolveForTrack(
-        item.toLyricTrackQuery(resolvedDurationSeconds: resolvedDur),
-      ),
+    final signature = (
+      item.itemId,
+      item.title,
+      item.artist,
+      item.album,
+      resolvedDur > 0 ? resolvedDur.round() : 0,
+      item.embeddedLrcText,
     );
+    if (_lastSyncedLyricSignature != signature) {
+      _lastSyncedLyricSignature = signature;
+      unawaited(
+        lyricPort.resolveForTrack(
+          item.toLyricTrackQuery(resolvedDurationSeconds: resolvedDur),
+        ),
+      );
+    }
 
+    if (!includePrefetch) return;
     final upcoming = <LyricTrackQuery>[];
     if (snap.playOrder.isNotEmpty) {
       final startPos = snap.playOrderPos >= 0 ? snap.playOrderPos : 0;
@@ -40,7 +53,105 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
 
   /// 停播或清空会话时通知可选歌词端口清理活动上下文。
   void _clearLyrics() {
+    _lastSyncedLyricSignature = null;
     _lyricPort?.clearActive();
+  }
+
+  /// 合并文件头或原生解复用器探测到的真实曲目标签与时长，若歌词检索身份要素改善则低频补发一次解析。
+  void _mergeEnrichedTrackMetadata({
+    required AudioQueueItem targetItem,
+    String? title,
+    String? artist,
+    String? album,
+    double? durationSeconds,
+    String? extractedLyricsText,
+    AudioCoverSource? cover,
+    String? coverCacheKey,
+  }) {
+    final snap = _snapshotNotifier.value;
+    final current = snap.currentItem;
+    if (current == null || current.itemId != targetItem.itemId) return;
+
+    final rawArtist = (artist ?? '').trim();
+    final nextArtist = current.artist.trim().isEmpty && rawArtist.isNotEmpty
+        ? rawArtist
+        : current.artist;
+
+    final rawAlbum = (album ?? '').trim();
+    final nextAlbum = !current.isCueTrack && rawAlbum.isNotEmpty
+        ? rawAlbum
+        : current.album;
+
+    final rawTitle = (title ?? '').trim();
+    var nextTitle = current.title;
+    if (!current.isCueTrack && rawTitle.isNotEmpty) {
+      final lowerCurrent = current.title.trim().toLowerCase();
+      final lowerArtist = nextArtist.trim().toLowerCase();
+      final hasArtistPrefix =
+          lowerArtist.isNotEmpty &&
+          (lowerCurrent.startsWith('$lowerArtist - ') ||
+              lowerCurrent.startsWith('$lowerArtist-') ||
+              lowerCurrent.startsWith('$lowerArtist — ') ||
+              lowerCurrent.startsWith('[$lowerArtist] '));
+      if (current.title.trim().isEmpty ||
+          AudioPlaybackQueueBuilder.isGenericTrackStem(current.title) ||
+          hasArtistPrefix) {
+        nextTitle = rawTitle;
+      }
+    }
+
+    final nextDuration =
+        (!current.isCueTrack &&
+            current.durationSeconds <= 0 &&
+            durationSeconds != null &&
+            durationSeconds.isFinite &&
+            durationSeconds > 0)
+        ? durationSeconds
+        : current.durationSeconds;
+
+    final trimmedLyrics = extractedLyricsText?.trim();
+    final hasNewLyrics =
+        trimmedLyrics != null &&
+        trimmedLyrics.isNotEmpty &&
+        extractedLyricsText != current.embeddedLrcText;
+
+    final metadataImproved =
+        nextTitle != current.title ||
+        nextArtist != current.artist ||
+        nextAlbum != current.album ||
+        nextDuration != current.durationSeconds ||
+        hasNewLyrics;
+
+    var nextQueue = snap.queue;
+    if (metadataImproved) {
+      final updatedItem = current.copyWith(
+        title: nextTitle,
+        artist: nextArtist,
+        album: nextAlbum,
+        durationSeconds: nextDuration,
+        embeddedLrcText: hasNewLyrics ? extractedLyricsText : null,
+      );
+      nextQueue = List<AudioQueueItem>.from(nextQueue);
+      nextQueue[snap.currentIndex] = updatedItem;
+      if (nextDuration > 0 && currentTrackDurationSeconds <= 0) {
+        _applyLogicalTrackDuration(updatedItem);
+      }
+    }
+
+    if (metadataImproved || cover != null || coverCacheKey != null) {
+      _updateSnapshot(
+        snap.copyWith(
+          queue: nextQueue,
+          cover: cover ?? snap.cover,
+          coverVariantTag: coverCacheKey ?? snap.coverVariantTag,
+        ),
+      );
+      _syncAndroidMediaSession();
+    }
+
+    if (metadataImproved) {
+      _syncLyricsForActiveTrack(includePrefetch: false);
+    }
   }
 
   /// 异步解析封面字节并提取内嵌或同目录 `.lrc` 文本；若探测到新歌词则补发一次低频同步。
@@ -57,47 +168,16 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
           )
           .then((resolved) {
             if (_disposed || !_engine.isTaskAlive(token)) return;
-            final current = _snapshotNotifier.value.currentItem;
-            if (current == null || current.itemId != item.itemId) return;
-
-            final newCoverTag = resolved.coverCacheKey ?? item.itemId;
-            var nextQueue = _snapshotNotifier.value.queue;
-            final hasNewLyrics =
-                resolved.extractedLyricsText != null &&
-                resolved.extractedLyricsText!.trim().isNotEmpty &&
-                resolved.extractedLyricsText != current.embeddedLrcText;
-
-            if (hasNewLyrics) {
-              final updatedItem = current.copyWith(
-                embeddedLrcText: resolved.extractedLyricsText,
-              );
-              nextQueue = List<AudioQueueItem>.from(nextQueue);
-              nextQueue[_snapshotNotifier.value.currentIndex] = updatedItem;
-            }
-
-            _updateSnapshot(
-              _snapshotNotifier.value.copyWith(
-                queue: nextQueue,
-                cover: resolved.cover,
-                coverVariantTag: newCoverTag,
-              ),
+            _mergeEnrichedTrackMetadata(
+              targetItem: item,
+              title: resolved.metadataTitle,
+              artist: resolved.metadataArtist,
+              album: resolved.metadataAlbum,
+              durationSeconds: resolved.metadataDurationSeconds,
+              extractedLyricsText: resolved.extractedLyricsText,
+              cover: resolved.cover,
+              coverCacheKey: resolved.coverCacheKey ?? item.itemId,
             );
-
-            _syncAndroidMediaSession();
-            if (hasNewLyrics && _lyricPort != null) {
-              final updated = _snapshotNotifier.value.currentItem;
-              if (updated != null) {
-                unawaited(
-                  _lyricPort.resolveForTrack(
-                    updated.toLyricTrackQuery(
-                      resolvedDurationSeconds: currentTrackDurationSeconds > 0
-                          ? currentTrackDurationSeconds
-                          : updated.durationSeconds,
-                    ),
-                  ),
-                );
-              }
-            }
           })
           .catchError((Object error, StackTrace stackTrace) {
             _recordError(

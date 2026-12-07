@@ -7,9 +7,9 @@ import 'konata_theme.dart';
 ///
 /// 严禁在播放页面或播控控件内部散落硬编码像素、模糊 sigma、时长或裸色值。
 abstract final class KonataPlaybackTokens {
-  /// 根据当前主题调色盘解析明暗双套光学玻璃表面色（浅色陶瓷柔白 / 深色轻透流光暗玻璃）。
+  /// 根据当前主题调色盘解析明暗双套光学玻璃表面色（浅色陶瓷柔白 / 深色通透流光暗玻璃）。
   static Color glassSurface(KonataPalette p) =>
-      p.isDark ? const Color(0x7810131C) : p.surface;
+      p.isDark ? const Color(0x61121622) : p.surface;
 
   /// 根据当前主题解析弹出式菜单、选曲队列及浮层底色。
   static Color popoverSurface(KonataPalette p) =>
@@ -17,7 +17,7 @@ abstract final class KonataPlaybackTokens {
 
   /// 根据当前主题解析毛玻璃细微描边。
   static Color glassBorder(KonataPalette p) =>
-      p.isDark ? const Color(0x2BFFFFFF) : p.hairline;
+      p.isDark ? const Color(0x3BFFFFFF) : p.hairline;
 
   /// 根据当前主题解析悬停或激活态毛玻璃描边。
   static Color activeGlassBorder(KonataPalette p) =>

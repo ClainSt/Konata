@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_lyrics/feature_lyrics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -388,5 +389,81 @@ void main() {
     expect(controller.state.activeQuery?.trackKey, 'new-track');
     expect(controller.state.activeSourceId, 'embedded');
     expect(controller.state.lrcDocument, isNotNull);
+  });
+
+  test('零时长或缺失身份的失败不会污染后续补全标签的自动匹配', () async {
+    final db = KonataDatabaseBundle.openInMemory();
+    addTearDown(db.close);
+    final repo = StorageLyricCacheRepository.fromBundle(db);
+    final resolver = LyricsResolver(
+      cacheRepository: repo,
+      raceEngine: _race,
+      sourcesFactory: () async => [_source(_candidate('中川翔子'))],
+    );
+
+    final initial = await resolver.resolve(
+      LyricResolveRequest(
+        trackKey: 'untagged-65535',
+        query: LyricSearchQuery(title: _title, artist: '', durationSeconds: 0),
+      ),
+    );
+    expect(initial.sourceId, isEmpty);
+
+    final enriched = await resolver.resolve(
+      LyricResolveRequest(
+        trackKey: 'untagged-65535',
+        query: LyricSearchQuery(
+          title: _title,
+          artist: '中川翔子',
+          album: '65535',
+          durationSeconds: 193,
+        ),
+      ),
+    );
+    expect(enriched.sourceId, 'candidate');
+    expect(enriched.lrcDocument, isNotNull);
+  });
+
+  test('Bangumi 关联音乐专辑标题可辅助无歌手单曲通过同专辑身份匹配', () async {
+    final resolver = LyricsResolver(
+      raceEngine: _race,
+      bangumiMusicTracksLoader: (_) async => const [
+        BangumiMusicTrack(
+          subjectId: 441234,
+          subjectTitle: '65535',
+          relation: '片头曲',
+          trackNumber: 1,
+          title: '65535',
+        ),
+      ],
+      sourcesFactory: () async => [
+        _source(
+          const LyricCandidate(
+            source: LyricSource.netease,
+            sourceId: 'ncm-65535',
+            title: '65535',
+            artist: '中川翔子',
+            album: '65535',
+            durationSeconds: 193,
+            lrcContent: _lines,
+            hasWordTiming: true,
+          ),
+        ),
+      ],
+    );
+    final outcome = await resolver.resolve(
+      LyricResolveRequest(
+        trackKey: 'bgm-album-65535',
+        bangumiSubjectId: 441234,
+        query: LyricSearchQuery(
+          title: _title,
+          artist: '',
+          album: '16bit的感动',
+          durationSeconds: 193,
+        ),
+      ),
+    );
+    expect(outcome.sourceId, 'ncm-65535');
+    expect(outcome.lrcDocument, isNotNull);
   });
 }

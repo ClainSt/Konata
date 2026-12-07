@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:engine_playback/engine_playback.dart';
@@ -275,5 +276,104 @@ void main() {
     await controller.setPlaying(false);
     await controller.stopAndClose();
     expect(controller.snapshot.isActive, isFalse);
+  });
+
+  test('普通 FLAC 与 mpv 解复用标签补全曲目歌手/专辑/时长并重新触发歌词匹配', () async {
+    final out = BytesBuilder();
+    out.add(ascii.encode('fLaC'));
+    final streamInfo = Uint8List(34);
+    const sr = 96000;
+    const totalSamples = sr * 193;
+    streamInfo[10] = (sr >> 12) & 0xFF;
+    streamInfo[11] = (sr >> 4) & 0xFF;
+    streamInfo[12] = ((sr & 0x0F) << 4) | 0x02;
+    streamInfo[13] = ((totalSamples >> 32) & 0x0F) | (23 << 4);
+    streamInfo[14] = (totalSamples >> 24) & 0xFF;
+    streamInfo[15] = (totalSamples >> 16) & 0xFF;
+    streamInfo[16] = (totalSamples >> 8) & 0xFF;
+    streamInfo[17] = totalSamples & 0xFF;
+    out.add(<int>[0x00, 0x00, 0x00, 34]);
+    out.add(streamInfo);
+
+    final vc = BytesBuilder();
+    void u32(int v) => vc.add(<int>[
+      v & 0xFF,
+      (v >> 8) & 0xFF,
+      (v >> 16) & 0xFF,
+      (v >> 24) & 0xFF,
+    ]);
+    final vendor = utf8.encode('konata');
+    u32(vendor.length);
+    vc.add(vendor);
+    const comments = ['TITLE=65535', 'ARTIST=中川翔子', 'ALBUM=65535'];
+    u32(comments.length);
+    for (final c in comments) {
+      final b = utf8.encode(c);
+      u32(b.length);
+      vc.add(b);
+    }
+    final vcBytes = vc.takeBytes();
+    out.add(<int>[
+      0x84,
+      (vcBytes.length >> 16) & 0xFF,
+      (vcBytes.length >> 8) & 0xFF,
+      vcBytes.length & 0xFF,
+    ]);
+    out.add(vcBytes);
+
+    final spyLyrics = SpyLyricDisplayPort();
+    final files = <String, Uint8List>{
+      'CD/01. 65535.flac': out.takeBytes(),
+      'CD/02. Other.m4a': Uint8List.fromList([0, 0, 0, 8]),
+    };
+    final controller = AudioPlaybackController(
+      preferences: prefsRepo,
+      assets: AudioPlaybackAssets(),
+      engine: engine,
+      safetyCoordinator: safetyCoordinator,
+      gatewayFactory: FakeGatewayFactory(files),
+      streamBridge: FakeStreamBridge(),
+      windowPort: const NoopPlaybackHostWindowPort(),
+      lyricPort: spyLyrics,
+      database: db,
+      isWindowsOverride: true,
+      mpvClientFactoryOverride: () {
+        final client = FakeLibMpvClient();
+        spawnedClients.add(client);
+        return client;
+      },
+    );
+    addTearDown(controller.dispose);
+
+    await controller.playCdCollection(
+      work: makeTestWork(),
+      variants: [
+        makeTestCdVariant(id: 'v1', relativePath: 'CD/01. 65535.flac'),
+        makeTestCdVariant(id: 'v2', relativePath: 'CD/02. Other.m4a'),
+      ],
+      sources: [makeTestSource()],
+    );
+    await pumpEventQueue();
+
+    expect(controller.snapshot.currentItem?.artist, '中川翔子');
+    expect(controller.snapshot.currentItem?.album, '65535');
+    expect(controller.currentTrackDurationSeconds, closeTo(193.0, 0.1));
+    expect(spyLyrics.resolvedQueries.last.title, '65535');
+    expect(spyLyrics.resolvedQueries.last.artist, '中川翔子');
+    expect(spyLyrics.resolvedQueries.last.album, '65535');
+    expect(spyLyrics.resolvedQueries.last.durationSeconds, closeTo(193.0, 0.1));
+
+    await controller.next();
+    final mpv = spawnedClients.single;
+    mpv.properties['duration'] = 240.0;
+    mpv.properties['metadata/by-key/artist'] = 'ClariS';
+    mpv.properties['metadata/by-key/album'] = 'Connect';
+    mpv.emitEvent(const MpvFileLoadedEvent());
+    await pumpEventQueue();
+
+    expect(controller.snapshot.currentItem?.artist, 'ClariS');
+    expect(controller.snapshot.currentItem?.album, 'Connect');
+    expect(spyLyrics.resolvedQueries.last.artist, 'ClariS');
+    expect(spyLyrics.resolvedQueries.last.durationSeconds, closeTo(240.0, 0.1));
   });
 }

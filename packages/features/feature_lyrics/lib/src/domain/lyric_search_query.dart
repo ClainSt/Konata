@@ -13,6 +13,7 @@ class LyricSearchQuery {
     this.fileName = '',
     this.durationSeconds,
     this.extraTitleAliases = const [],
+    this.extraAlbumAliases = const [],
   }) : title = cleanTitle(title);
 
   static final RegExp _leadingTrackNumber = RegExp(r'^\d{1,3}\s*[\s._\-、．]\s*');
@@ -46,6 +47,9 @@ class LyricSearchQuery {
   /// 外部补充的额外曲名别名（如 Bangumi 关联音乐曲目表的日文原名/中文名）。
   final List<String> extraTitleAliases;
 
+  /// 外部补充的额外专辑名别名（如 Bangumi 关联单曲/OST 条目标题）。
+  final List<String> extraAlbumAliases;
+
   /// 去除文件名形态曲名开头的音轨序号与音频扩展名；清洗后为空时保留原文。
   static String cleanTitle(String raw) {
     final trimmed = raw.trim();
@@ -63,9 +67,19 @@ class LyricSearchQuery {
       WorkMatcherScoring.normalizeKey(value),
   }..remove('');
 
+  /// 自动匹配可接受的完整专辑名及 Bangumi 明确提供的所属音乐条目名。
+  late final Set<String> _identityAlbumKeys = {
+    for (final value in [album, ...extraAlbumAliases])
+      WorkMatcherScoring.normalizeKey(value),
+  }..remove('');
+
   /// 判断来源标题是否匹配本曲目的完整标题或明确别名。
   bool matchesIdentityTitle(String candidate) =>
       _identityTitleKeys.contains(WorkMatcherScoring.normalizeKey(candidate));
+
+  /// 判断来源专辑名是否匹配本曲目的规范化专辑标签或 Bangumi 专辑别名。
+  bool matchesIdentityAlbum(String candidate) =>
+      _identityAlbumKeys.contains(WorkMatcherScoring.normalizeKey(candidate));
 
   /// 关键词搜索使用的首选关键词（保留原始假名与汉字，不做规范化）。
   String get keyword =>

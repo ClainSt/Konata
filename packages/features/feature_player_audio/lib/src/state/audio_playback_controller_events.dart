@@ -180,6 +180,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
         _engine.recordFileLoaded();
         _updateSnapshot(_snapshotNotifier.value.copyWith(isBuffering: false));
         _syncVerifiedSourceBitDepthFromClient();
+        _syncLoadedTrackMetadataFromClient();
         unawaited(_prefetchNextTrackIfPossible());
       case MpvAudioReconfigEvent():
         _refreshAudioStreamMetadataFromClient();
@@ -411,6 +412,43 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
         ),
       );
     }
+  }
+
+  /// 文件装载完成后从原生解复用器补充曲目标签与时长（兼容 M4A/OPUS/OGG 等非 FLAC/ID3v2 容器）。
+  void _syncLoadedTrackMetadataFromClient() {
+    final client = _client;
+    final current = _snapshotNotifier.value.currentItem;
+    if (client == null ||
+        client.isDisposed ||
+        !client.isInitialized ||
+        current == null) {
+      return;
+    }
+    String? pickTag(List<String> keys) {
+      for (final key in keys) {
+        final raw = client.getPropertyString(key)?.trim();
+        if (raw != null && raw.isNotEmpty) return raw;
+      }
+      return null;
+    }
+
+    final dur = client.getPropertyDouble('duration');
+    if (dur != null && dur.isFinite && dur > 0) {
+      _rawDurationSeconds = dur;
+      _applyLogicalTrackDuration(current, probedTotalSeconds: dur);
+    }
+    _mergeEnrichedTrackMetadata(
+      targetItem: current,
+      title: pickTag(const ['metadata/by-key/title', 'metadata/by-key/TITLE']),
+      artist: pickTag(const [
+        'metadata/by-key/artist',
+        'metadata/by-key/ARTIST',
+        'metadata/by-key/album_artist',
+        'metadata/by-key/ALBUMARTIST',
+      ]),
+      album: pickTag(const ['metadata/by-key/album', 'metadata/by-key/ALBUM']),
+      durationSeconds: dur,
+    );
   }
 }
 

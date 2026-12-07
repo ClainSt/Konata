@@ -72,6 +72,34 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
   String _filter = 'all';
   String _query = '';
   Size? _resizedSize;
+  late List<Episode> _mains;
+  late List<Episode> _extras;
+  late List<MediaVariant> _cds;
+  late CdAlbumGroupSummary _cdGroups;
+  late List<DetailMainSeasonGroup> _seasonGroups;
+
+  @override
+  void initState() {
+    super.initState();
+    _rebuildDerivedIndexes();
+  }
+
+  @override
+  void didUpdateWidget(covariant DetailFullListDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.bundle, widget.bundle)) {
+      _rebuildDerivedIndexes();
+    }
+  }
+
+  void _rebuildDerivedIndexes() {
+    final b = widget.bundle;
+    _mains = b.mainEpisodes;
+    _extras = b.extraEpisodes;
+    _cds = b.cdVariants;
+    _cdGroups = SupplementarySubclassifier.groupCdVariants(_cds);
+    _seasonGroups = DetailSupplementaryHelper.groupMainBySeason(_mains);
+  }
 
   void _resetScroll() {
     if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
@@ -89,17 +117,16 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
   @override
   Widget build(BuildContext context) {
     final b = widget.bundle;
-    final mains = b.mainEpisodes;
-    final extras = b.extraEpisodes;
-    final cds = b.cdVariants;
-    final cdGroups = SupplementarySubclassifier.groupCdVariants(cds);
-    final multiSeason =
-        DetailSupplementaryHelper.groupMainBySeason(mains).length > 1;
+    final mains = _mains;
+    final extras = _extras;
+    final cds = _cds;
+    final cdGroups = _cdGroups;
+    final groups = _seasonGroups;
+    final multiSeason = groups.length > 1;
 
     final externalTabs = widget.displayPreferences.filterTabs(b.visibleTabs);
     final external = externalTabs.where((t) => t.id == _activeTab).firstOrNull;
     final filters = <({String id, String label, int count})>[];
-    final groups = DetailSupplementaryHelper.groupMainBySeason(mains);
     if (_activeTab == DetailDrawerTabIds.episodes && multiSeason) {
       filters.add((id: 'all', label: '全部', count: mains.length));
       for (final g in groups) {
@@ -287,12 +314,12 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
     bool multiSeason,
   ) {
     final b = widget.bundle;
-    final mains = b.mainEpisodes;
+    final mains = _mains;
     if (_activeTab == DetailDrawerTabIds.cd) {
       return _buildRows<MediaVariant>(
         items: cds,
         maxExtent: 176,
-        itemBuilder: (v) => CdDrawerCard(
+        itemBuilder: (v, colWidth, scaler) => CdDrawerCard(
           key: ValueKey('full_list_cd_${v.id}'),
           variant: v,
           coverLoader: widget.cdCoverLoader,
@@ -303,6 +330,9 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
           showSeriesSharedBadge: b.seriesMembers.length >= 2,
           onDarkBackdrop: context.palette.isDark,
           cardWidth: double.infinity,
+          resolvedMaxTextWidth: colWidth,
+          textScaler: scaler,
+          deferTooltipToHover: true,
           onTap: () => widget.onTapCdVariant(v),
         ),
       );
@@ -310,7 +340,7 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
     return _buildRows<Episode>(
       items: episodes,
       maxExtent: 256,
-      itemBuilder: (ep) => EpisodeDrawerCard(
+      itemBuilder: (ep, colWidth, scaler) => EpisodeDrawerCard(
         key: ValueKey('full_list_episode_${ep.id}'),
         episode: ep,
         variants: b.variantsForEpisode(ep.id),
@@ -328,6 +358,9 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
         workPosterOwnerId: b.effectiveHeroBackdropOwnerId,
         onDarkBackdrop: context.palette.isDark,
         cardWidth: double.infinity,
+        resolvedMaxTextWidth: colWidth,
+        textScaler: scaler,
+        deferTooltipToHover: true,
         onTap: () => widget.onTapEpisode(ep),
         onShowMediaInfo: () => widget.onInspectEpisodeInfo(ep),
         onPlayExternal:
@@ -365,11 +398,13 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
   Widget _buildRows<T>({
     required List<T> items,
     required double maxExtent,
-    required Widget Function(T) itemBuilder,
+    required Widget Function(T item, double colWidth, TextScaler scaler)
+    itemBuilder,
   }) {
     if (items.isEmpty) {
       return const Center(child: Text('没有符合当前筛选条件的文件'));
     }
+    final scaler = MediaQuery.textScalerOf(context);
     return KonataDraggableScrollbar(
       controller: _scrollCtrl,
       builder: (_, ctrl) => LayoutBuilder(
@@ -380,24 +415,36 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
             1,
             ((usableWidth + spacing) / (maxExtent + spacing)).ceil(),
           );
+          final colWidth = math.max(
+            48.0,
+            (usableWidth - spacing * (columns - 1)) / columns,
+          );
           return ListView.separated(
             key: ValueKey('detail_full_list_$_activeTab'),
             controller: ctrl,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(320),
+            addAutomaticKeepAlives: false,
             padding: const EdgeInsets.only(bottom: 6),
             itemCount: (items.length + columns - 1) ~/ columns,
             separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (_, row) => Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (var col = 0; col < columns; col++) ...[
-                  if (col > 0) const SizedBox(width: spacing),
-                  Expanded(
-                    child: row * columns + col < items.length
-                        ? itemBuilder(items[row * columns + col])
-                        : const SizedBox.shrink(),
-                  ),
+            itemBuilder: (_, row) => RepaintBoundary(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var col = 0; col < columns; col++) ...[
+                    if (col > 0) const SizedBox(width: spacing),
+                    Expanded(
+                      child: row * columns + col < items.length
+                          ? itemBuilder(
+                              items[row * columns + col],
+                              colWidth,
+                              scaler,
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           );
         },

@@ -492,7 +492,7 @@ class KonataGlassDialog extends StatelessWidget {
             ),
             child: KonataGlassPanel(
               corners: KonataOverlayStyle.dialogCorners,
-              backdropFilter: KonataTheme.blurFilterSheet,
+              backdropFilter: KonataTheme.blurFilterOverlay,
               width: effectiveWidth,
               height: effectiveHeight,
               constraints: effectiveMaxHeight != null

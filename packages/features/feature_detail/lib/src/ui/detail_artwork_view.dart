@@ -122,7 +122,6 @@ class DetailManagedImage extends StatelessWidget {
     final original =
         isHeroBackdrop ||
         imageSize == TmdbImageSize.original ||
-        artwork == ManagedArtwork.backdrop ||
         artwork == ManagedArtwork.logo;
     final size = imageSize ?? (original ? TmdbImageSize.original : null);
     final ImageErrorWidgetBuilder? artworkFallback = switch (artwork) {
@@ -153,6 +152,7 @@ class DetailManagedImage extends StatelessWidget {
       decodeWidth: decodeWidth,
       keepFullResolution: original,
       fullResolutionMaxWidth: artwork == ManagedArtwork.logo ? 1280 : 2560,
+      useThumbnailByteLru: !original,
       devicePixelRatio: devicePixelRatio,
       filterQuality: filterQuality,
       onImageResolved: onImageResolved,

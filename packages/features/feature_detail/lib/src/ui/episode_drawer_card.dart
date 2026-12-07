@@ -35,6 +35,9 @@ class EpisodeDrawerCard extends StatefulWidget {
     this.onDarkBackdrop = true,
     this.cardWidth = standardWidth,
     this.compactMeta = false,
+    this.resolvedMaxTextWidth,
+    this.textScaler,
+    this.deferTooltipToHover = false,
     this.onShowMediaInfo,
     this.onMarkWatched,
     this.onAdjustEpisodeMapping,
@@ -91,6 +94,15 @@ class EpisodeDrawerCard extends StatefulWidget {
 
   /// 紧凑视口沿用两行文件名及更紧凑的文字间距。
   final bool compactMeta;
+
+  /// 外层网格预计算的文本可用宽度（跳过每张卡片的 `LayoutBuilder` 测量）。
+  final double? resolvedMaxTextWidth;
+
+  /// 外层预读取的文本缩放器（跳过每张卡片重复订阅 `MediaQuery`）。
+  final TextScaler? textScaler;
+
+  /// 延迟 `Tooltip` 节点至指针实际悬停时挂载，降低大列表首帧分配。
+  final bool deferTooltipToHover;
 
   /// 菜单内查看媒体信息的回调。
   final VoidCallback? onShowMediaInfo;
@@ -380,6 +392,9 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
                 EllipsisTextWithTooltip(
                   text: title,
                   maxLines: 1,
+                  maxWidth: widget.resolvedMaxTextWidth,
+                  textScaler: widget.textScaler,
+                  deferTooltipToHover: widget.deferTooltipToHover,
                   style: KonataTheme.detailTextStyle(
                     palette: p,
                     color: (widget.onDarkBackdrop || p.isDark)
@@ -400,6 +415,9 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
                       primaryVariant.fileName,
                     ),
                     maxLines: widget.compactMeta ? 2 : 3,
+                    maxWidth: widget.resolvedMaxTextWidth,
+                    textScaler: widget.textScaler,
+                    deferTooltipToHover: widget.deferTooltipToHover,
                     style: KonataTheme.detailTextStyle(
                       palette: p,
                       color: (widget.onDarkBackdrop || p.isDark)
@@ -447,7 +465,7 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
         owner: widget.workPosterOwnerId ?? widget.episode.workId,
         artwork: ManagedArtwork.backdrop,
         imageSize: TmdbImageSize.w780,
-        decodeWidth: 640,
+        decodeWidth: 480,
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => _buildPosterOrNeutralFallback(p),
       );

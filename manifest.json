@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "snapshotDate": "2026-12-08",
+  "snapshotDateInt": 20261208,
+  "uniqueBangumiCount": 20930,
+  "recordCount": 21168,
+  "binBytes": 254040,
+  "binSha256": "1a5b85030608d256348d67729556ac1e398e662d5f28f8ab54b2ed45a62f991b",
+  "upstreamSource": "open-ani/bangumi-tmdb (CC BY 4.0) + Wikidata (CC0 1.0) + bangumi-data (MIT)",
+  "upstreamCommit": "65fc672c6d30a5638444973ffc7289a76ea1b455",
+  "generatedAt": "2026-12-09T07:25:21Z",
+  "bangumiDataAddedCount": 130
+}

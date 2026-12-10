@@ -175,6 +175,7 @@ class AudioPlaybackController extends ChangeNotifier {
   String? _prefetchedItemId;
   String? _prefetchedStreamToken;
   int? _expectedAppendPlaylistEntryId;
+  AudioQueueItem? _loadedPhysicalItem;
   Object? _lastSyncedLyricSignature;
 
   /// 叶子当前逻辑曲目播放位置监听源（高频更新仅局部重绘，不触发整页重建）。
@@ -975,6 +976,7 @@ class AudioPlaybackController extends ChangeNotifier {
     _engine.resetSession(stage: PlaybackStageKind.audio);
 
     _activeWork = null;
+    _loadedPhysicalItem = null;
     _rawDurationSeconds = 0.0;
     _lastConfirmedAudioPosSeconds = 0.0;
     _lastSyncedLyricSignature = null;

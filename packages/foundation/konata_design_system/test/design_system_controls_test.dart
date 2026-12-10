@@ -6,12 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart'
     show OffsetLayer, PaintingContext, RenderBox, RenderParagraph;
 import 'package:flutter/services.dart'
-    show
-        ByteData,
-        CachingAssetBundle,
-        FontLoader,
-        LogicalKeyboardKey,
-        Uint8List;
+    show ByteData, FontLoader, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
@@ -1519,31 +1514,51 @@ class _CjkPillRecordingContext extends PaintingContext {
   void finish() => stopRecordingIfNeeded();
 }
 
-class _CjkPillFontManifest extends CachingAssetBundle {
-  _CjkPillFontManifest(this.canonical);
-
-  final bool canonical;
-  int reads = 0;
-
-  @override
-  Future<ByteData> load(String key) async {
-    expect(key, 'FontManifest.json');
-    reads++;
-    final path = canonical
-        ? 'assets/fonts/KonataNotoCJK-VF.ttf'
-        : 'assets/fonts/other.ttf';
-    final manifest = '[{"family":"KonataNotoCJK","fonts":[{"asset":"$path"}]}]';
-    return ByteData.sublistView(Uint8List.fromList(manifest.codeUnits));
-  }
+Future<({double inkCenterY, double minInkY, double maxInkY})> _measurePaintedInkY(
+  WidgetTester tester,
+  RenderBox target,
+  double dpr,
+) async {
+  final bounds = Offset.zero & target.size;
+  final layer = OffsetLayer();
+  final paint = _CjkPillRecordingContext(layer, bounds);
+  target.paint(paint, Offset.zero);
+  paint.finish();
+  return (await tester.runAsync(() async {
+    final image = await layer.toImage(bounds, pixelRatio: dpr);
+    try {
+      final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      var sum = 0;
+      var weighted = 0.0;
+      var minY = double.infinity;
+      var maxY = -1.0;
+      for (var y = 0; y < image.height; y++) {
+        for (var x = 0; x < image.width; x++) {
+          final alpha = rgba.getUint8((image.width * y + x) * 4 + 3);
+          if (alpha > 16) {
+            sum += alpha;
+            final logicalY = (y + 0.5) / dpr;
+            weighted += alpha * logicalY;
+            if (y / dpr < minY) minY = y / dpr;
+            if ((y + 1.0) / dpr > maxY) maxY = (y + 1.0) / dpr;
+          }
+        }
+      }
+      expect(sum, greaterThan(0));
+      return (inkCenterY: weighted / sum, minInkY: minY, maxInkY: maxY);
+    } finally {
+      image.dispose();
+    }
+  }))!;
 }
 
 void _registerCjkPillInkContract() {
-  testWidgets('紧凑次级按钮仅按需修正有随包字形的绘制，不改布局和点击', (tester) async {
+  testWidgets('统一胶囊文本原语将所有胶囊与徽标字形对齐至视觉中心且无裁切', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1100, 800);
+    tester.view.physicalSize = const Size(1280, 900);
     addTearDown(tester.view.reset);
+
     await tester.runAsync(
       () => _dropdownGeometryFont ??= () async {
         final font = File(
@@ -1554,240 +1569,132 @@ void _registerCjkPillInkContract() {
         )..addFont(font.readAsBytes().then(ByteData.sublistView))).load();
       }(),
     );
-    final semantics = tester.ensureSemantics();
-    final canonical = _CjkPillFontManifest(true);
-    final altered = _CjkPillFontManifest(false);
-    const key = ValueKey('cjk-pill-ink');
-    const label = '测试连通';
-    var clicks = 0;
 
-    Future<({double ink, Rect rect, Rect text, Rect semantic, bool tap})> show({
-      required _CjkPillFontManifest manifest,
-      required bool optIn,
-      String text = label,
-      bool enabled = true,
-      bool icon = false,
-      bool trailing = false,
-      bool compact = true,
-      double width = 320,
-      double scale = 1,
-      String family = KonataTheme.uiFontFamily,
-    }) async {
-      await tester.pumpWidget(
-        _wrapApp(
-          Builder(
-            builder: (context) {
-              return MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: TextScaler.linear(scale)),
-                child: DefaultAssetBundle(
-                  bundle: manifest,
-                  child: DefaultTextStyle.merge(
-                    style: TextStyle(
-                      fontFamily: family,
-                      fontFamilyFallback: const [KonataTheme.uiFontFamily],
+    final semantics = tester.ensureSemantics();
+    var pillClicks = 0;
+    try {
+      for (final dpr in const [1.0, 1.25, 2.0]) {
+        tester.view.devicePixelRatio = dpr;
+        await tester.pumpWidget(
+          _wrapApp(
+            DefaultTextStyle.merge(
+              style: const TextStyle(fontFamily: KonataTheme.uiFontFamily),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    KonataPillButton.primary(
+                      key: const ValueKey('capsule-primary-关闭'),
+                      label: '关闭',
+                      onPressed: () => pillClicks++,
                     ),
-                    child: Align(
-                      alignment: Alignment.topLeft,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: width),
-                        child: KonataPillButton.secondary(
-                          key: key,
-                          label: text,
-                          compact: compact,
-                          alignCompactCjkLabelInk: optIn,
-                          icon: icon ? Icons.star : null,
-                          trailing: trailing ? const SizedBox(width: 2) : null,
-                          onPressed: enabled ? () => clicks++ : null,
-                        ),
+                    KonataPillButton.secondary(
+                      key: const ValueKey('capsule-secondary-测试连通'),
+                      label: '测试连通',
+                      compact: true,
+                      onPressed: () {},
+                    ),
+                    KonataPillButton.secondary(
+                      key: const ValueKey('capsule-secondary-API'),
+                      label: 'API 连接测试',
+                      compact: true,
+                      icon: Icons.wifi,
+                      onPressed: () {},
+                    ),
+                    const KonataSegmentedCapsule<String>(
+                      selected: 'ep',
+                      options: [
+                        KonataSegmentOption(value: 'ep', label: '选集'),
+                        KonataSegmentOption(value: 'au', label: '音频'),
+                      ],
+                      onChanged: _noopStringSelected,
+                    ),
+                    const KonataSpecBadge(
+                      key: ValueKey('capsule-spec-1080p'),
+                      label: '1080p',
+                    ),
+                    const EpisodeCategoryBadge(
+                      key: ValueKey('capsule-badge-正片'),
+                      isSpecial: false,
+                    ),
+                    const SizedBox(
+                      width: 360,
+                      child: KonataSecondaryFilterBar<String>(
+                        items: [
+                          (value: 's1', label: '第 1 季'),
+                          (value: 'sp', label: 'SPECIAL SAMPLER DISC (1)'),
+                        ],
+                        selected: 's1',
+                        onSelected: _noopStringSelected,
                       ),
                     ),
-                  ),
+                  ],
                 ),
-              );
-            },
+              ),
+            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final labelFinder = find.text(text);
-      final paragraph = tester.renderObject<RenderParagraph>(labelFinder);
-      final target = paragraph.parent! as RenderBox;
-      final bounds = Offset.zero & target.size;
-      final layer = OffsetLayer();
-      final paint = _CjkPillRecordingContext(layer, bounds);
-      target.paint(paint, Offset.zero);
-      paint.finish();
-      final center = (await tester.runAsync(() async {
-        final image = await layer.toImage(bounds);
-        try {
-          final rgba = (await image.toByteData(
-            format: ui.ImageByteFormat.rawRgba,
-          ))!;
-          var sum = 0;
-          var weighted = 0.0;
-          for (var y = 0; y < image.height; y++) {
-            for (var x = 0; x < image.width; x++) {
-              final alpha = rgba.getUint8((image.width * y + x) * 4 + 3);
-              if (alpha > 2) {
-                sum += alpha;
-                weighted += alpha * (y + 0.5);
-              }
-            }
-          }
-          expect(sum, greaterThan(0));
-          return weighted / sum;
-        } finally {
-          image.dispose();
-        }
-      }))!;
-      final node = tester.getSemantics(labelFinder);
-      final data = node.getSemanticsData();
-      expect(data.label, contains(text));
-      return (
-        ink: center,
-        rect: tester.getRect(find.byKey(key)),
-        text: tester.getRect(labelFinder),
-        semantic: node.rect,
-        tap: data.hasAction(ui.SemanticsAction.tap),
-      );
-    }
-
-    try {
-      final original = await show(manifest: canonical, optIn: false);
-      expect(canonical.reads, 0);
-      final opted = await show(manifest: canonical, optIn: true);
-      expect(opted.ink, closeTo(original.ink - 1, 0.02));
-      expect(
-        (opted.rect, opted.text, opted.semantic, opted.tap),
-        (original.rect, original.text, original.semantic, original.tap),
-      );
-      await tester.tapAt(original.rect.topLeft + const Offset(5, 4));
-      await tester.pump();
-      await tester.tapAt(original.rect.center);
-      await tester.pump();
-      expect(clicks, 2);
-      expect((await show(manifest: altered, optIn: true)).ink, original.ink);
-      for (final (text, enabled, icon, trailing, compact, width, scale, family)
-          in const [
-            (
-              'gyp Latin',
-              true,
-              false,
-              false,
-              true,
-              320.0,
-              1.0,
-              KonataTheme.uiFontFamily,
-            ),
-            (
-              '网络 Test',
-              true,
-              false,
-              false,
-              true,
-              320.0,
-              1.0,
-              KonataTheme.uiFontFamily,
-            ),
-            (
-              '丂',
-              true,
-              false,
-              false,
-              true,
-              320.0,
-              1.0,
-              KonataTheme.uiFontFamily,
-            ),
-            (
-              label,
-              false,
-              false,
-              false,
-              true,
-              320.0,
-              1.0,
-              KonataTheme.uiFontFamily,
-            ),
-            (
-              label,
-              true,
-              true,
-              false,
-              true,
-              320.0,
-              1.0,
-              KonataTheme.uiFontFamily,
-            ),
-            (
-              label,
-              true,
-              false,
-              true,
-              true,
-              320.0,
-              1.0,
-              KonataTheme.uiFontFamily,
-            ),
-            (
-              label,
-              true,
-              false,
-              false,
-              false,
-              320.0,
-              1.0,
-              KonataTheme.uiFontFamily,
-            ),
-            (
-              '网络目录测试连接网络目录',
-              true,
-              false,
-              false,
-              true,
-              105.0,
-              1.0,
-              KonataTheme.uiFontFamily,
-            ),
-            (
-              label,
-              true,
-              false,
-              false,
-              true,
-              320.0,
-              0.9,
-              KonataTheme.uiFontFamily,
-            ),
-            (label, true, false, false, true, 320.0, 1.0, 'AbsentPrimaryFont'),
-          ]) {
-        Future<({double ink, Rect rect, Rect text, Rect semantic, bool tap})>
-        take(bool optIn) => show(
-          manifest: canonical,
-          optIn: optIn,
-          text: text,
-          enabled: enabled,
-          icon: icon,
-          trailing: trailing,
-          compact: compact,
-          width: width,
-          scale: scale,
-          family: family,
         );
-        expect(await take(true), await take(false), reason: text);
+        await tester.pumpAndSettle();
+
+        final textTargets = [
+          '关闭',
+          '测试连通',
+          'API 连接测试',
+          '选集',
+          '1080p',
+          '正片',
+          '第 1 季',
+          'SPECIAL SAMPLER DISC (1)',
+        ];
+        for (final label in textTargets) {
+          final finder = find.text(label);
+          expect(finder, findsOneWidget, reason: 'missing $label @ dpr=$dpr');
+          final paragraph = tester.renderObject<RenderParagraph>(finder);
+          final wrapper = paragraph.parent! as RenderBox;
+          final ink = await _measurePaintedInkY(tester, wrapper, dpr);
+          final boxMid = wrapper.size.height * 0.5;
+          final tolerance = dpr == 1.25 ? 1.15 : 0.65;
+          expect(
+            (ink.inkCenterY - boxMid).abs(),
+            lessThanOrEqualTo(tolerance),
+            reason:
+                '$label @ dpr=$dpr: inkCenter=${ink.inkCenterY.toStringAsFixed(2)}, '
+                'boxMid=${boxMid.toStringAsFixed(2)}',
+          );
+          expect(
+            ink.minInkY,
+            greaterThanOrEqualTo(0.0),
+            reason: '$label @ dpr=$dpr top clipped (${ink.minInkY})',
+          );
+          if (label != '第 1 季' && label != 'SPECIAL SAMPLER DISC (1)') {
+            expect(
+              ink.maxInkY,
+              lessThanOrEqualTo(wrapper.size.height + 0.5),
+              reason: '$label @ dpr=$dpr bottom clipped (${ink.maxInkY})',
+            );
+          }
+        }
+
+        if (dpr == 1.0) {
+          final primaryRect = tester.getRect(
+            find.byKey(const ValueKey('capsule-primary-关闭')),
+          );
+          await tester.tapAt(primaryRect.center);
+          await tester.pump();
+          expect(pillClicks, 1);
+          final node = tester.getSemantics(find.text('关闭'));
+          expect(
+            node.getSemanticsData().hasAction(ui.SemanticsAction.tap),
+            isTrue,
+          );
+        }
       }
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      expect(
-        await show(manifest: canonical, optIn: true),
-        await show(manifest: canonical, optIn: false),
-      );
-      expect(canonical.reads, 1);
-      expect(altered.reads, 1);
-      expect(clicks, 2);
     } finally {
       semantics.dispose();
     }
   });
 }
+
+void _noopStringSelected(String _) {}

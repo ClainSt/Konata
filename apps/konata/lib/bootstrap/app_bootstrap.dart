@@ -604,8 +604,7 @@ final class _KonataBootstrapRootState
                             child: const SizedBox.expand(),
                           ),
                           trailingWindowControls: windowHost?.buildWindowControls(
-                            showGlassPill:
-                                KonataNavigationRefractionScope.prototypeEnabled,
+                            showGlassPill: false,
                           ),
                           pages: <Widget>[
                             for (final entry in navEntries)

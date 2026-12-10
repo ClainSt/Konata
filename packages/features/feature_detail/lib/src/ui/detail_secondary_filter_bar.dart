@@ -323,7 +323,7 @@ class _TabSegmentButtonState extends State<_TabSegmentButton> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
+              KonataCapsuleText(
                 widget.label,
                 style: TextStyle(
                   color: fg,

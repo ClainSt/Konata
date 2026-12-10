@@ -9,6 +9,7 @@ export 'bangumi_score_wordmark_badge.dart';
 export 'ellipsis_text_with_tooltip.dart';
 export 'konata_ambient_backdrop.dart';
 export 'konata_capsule_icon_button.dart';
+export 'konata_capsule_text.dart';
 export 'konata_cd_disc_placeholder.dart';
 export 'konata_draggable_scrollbar.dart';
 export 'konata_keep_alive_tab_switcher.dart';

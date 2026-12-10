@@ -137,6 +137,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
     final client = _client;
     _client = null;
     _clientNativeInstanceId = 0;
+    _loadedPhysicalItem = null;
     if (client != null) {
       // 原生会话结束时撤销临时满幅授权，不传给后续会话。
       if (fromEviction || identical(_engine.activeNativeClient, client)) {
@@ -355,9 +356,11 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
 
   void _onMpvEndFile({required int reason, required int errorCode}) {
     if (reason == MpvEndFileReason.stop || reason == MpvEndFileReason.quit) {
+      _loadedPhysicalItem = null;
       return;
     }
     if (reason == MpvEndFileReason.error || errorCode < 0) {
+      _loadedPhysicalItem = null;
       final snap = _snapshotNotifier.value;
       final item = snap.currentItem;
       final token = _engine.mainStreamLease?.leaseToken;
@@ -381,6 +384,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
         unawaited(_persistPlaybackHistory(force: true, markCompleted: true));
         return;
       }
+      _loadedPhysicalItem = null;
       unawaited(_handleNaturalTrackCompletion(fromCueBoundary: false));
     }
   }

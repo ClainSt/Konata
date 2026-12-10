@@ -39,25 +39,26 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
       return;
     }
 
-    final previousItem = snap.currentItem;
     final seekOffset = math.max(0.0, initialTrackSeconds ?? 0.0);
     final absStart = targetItem.startSeconds + seekOffset;
 
-    // 1. 若属于同一个 `.cue` 整轨物理文件（同源且同路径）且已有存活客户端，仅推进逻辑轨代数并无感定位。
+    // 1. 若与当前原生句柄已装载的物理流属于同一个 `.cue` 整轨物理文件（同源且同路径），仅推进逻辑轨代数并无感定位。
     final client = _client;
+    final loadedPhysical = _loadedPhysicalItem;
     final samePhysicalCue =
         client != null &&
         !client.isDisposed &&
         client.isInitialized &&
-        previousItem != null &&
-        (previousItem.isCueTrack || targetItem.isCueTrack) &&
+        loadedPhysical != null &&
+        (loadedPhysical.isCueTrack || targetItem.isCueTrack) &&
         AudioPlaybackQueueBuilder.isSamePhysicalStream(
-          previousItem,
+          loadedPhysical,
           targetItem,
         );
 
     if (samePhysicalCue && manualSelection) {
       _engine.advanceLogicalTrack(resetLyricsDomain: true);
+      _loadedPhysicalItem = targetItem;
       _microFadeDriver.cancel();
       final prefs = _preferences.read();
       final plan = _safetyCoordinator.compilePlan(
@@ -231,6 +232,8 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
           activeClient.setPropertyDouble('volume', 0.0);
         }
 
+        _loadedPhysicalItem = null;
+        activeClient.command(<String>['playlist-clear']);
         activeClient.setPropertyFlag('pause', false);
         final loadArgs = <String>['loadfile', targetUri, 'replace'];
         final rc = activeClient is LibMpvSourceAudioPrecision
@@ -247,6 +250,7 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
         }
 
         if (!isCurrent()) return;
+        _loadedPhysicalItem = targetItem;
         _playingNotifier.value = true;
         _updateSnapshot(
           _snapshotNotifier.value.copyWith(
@@ -770,6 +774,7 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
     _clearPrefetchTracking(releaseBridge: false);
 
     final nextItem = snap.queue[targetIdx];
+    _loadedPhysicalItem = nextItem;
     _rawDurationSeconds = nextItem.durationSeconds;
     _lastConfirmedAudioPosSeconds = nextItem.startSeconds;
     final playOrderPos = snap.playOrder.indexOf(targetIdx);

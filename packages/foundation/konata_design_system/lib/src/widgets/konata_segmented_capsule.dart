@@ -6,6 +6,7 @@ import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_playback_tokens.dart';
 import '../tokens/konata_theme.dart';
+import 'konata_capsule_text.dart';
 
 /// 滑动分段胶囊选项描述。
 class KonataSegmentOption<T> {
@@ -497,10 +498,8 @@ class _SegmentChip<T> extends StatelessWidget {
                               ),
                             ),
                           ),
-                          Text(
+                          KonataCapsuleText(
                             option.label,
-                            maxLines: 1,
-                            softWrap: false,
                             style: KonataTheme.textStyle(
                               color: textColor,
                               fontSize: fontSize,

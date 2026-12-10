@@ -143,6 +143,7 @@ class _KonataFilterPillState extends State<KonataFilterPill> {
     final label = EllipsisTextWithTooltip(
       text: widget.label,
       maxLines: 1,
+      centerVisualInBox: true,
       style: KonataTheme.detailTextStyle(
         palette: p,
         color: foreground,

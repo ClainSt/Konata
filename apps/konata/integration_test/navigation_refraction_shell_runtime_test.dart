@@ -88,23 +88,14 @@ void main() {
                       onTap: () => dragHits++,
                       child: const SizedBox.expand(),
                     ),
-                    trailingWindowControls: KonataGlassCapsule(
-                      key: const ValueKey('win_controls_pill'),
-                      radius: KonataTheme.radiusPill,
-                      showShadow: true,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 3,
-                      ),
-                      child: GestureDetector(
-                        key: const ValueKey('win_controls_btn'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => controlHits++,
-                        child: const SizedBox(
-                          width: 32,
-                          height: 32,
-                          child: Icon(Icons.close_rounded, size: 16),
-                        ),
+                    trailingWindowControls: GestureDetector(
+                      key: const ValueKey('win_controls_btn'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => controlHits++,
+                      child: const SizedBox(
+                        width: 32,
+                        height: 32,
+                        child: Icon(Icons.close_rounded, size: 16),
                       ),
                     ),
                     pages: <Widget>[
@@ -159,66 +150,51 @@ void main() {
           refraction = true;
           selected = 0;
         });
-        await settle(true);
+        await tester.pumpAndSettle();
 
-        // 验证至少 3 枚顶栏玻璃胶囊均已挂载且页面标题正确避让顶栏。
-        final navCapsule = find.byKey(const ValueKey('top_nav_glass_capsule'));
-        final utilCapsule = find.byKey(
-          const ValueKey('top_nav_utility_glass_capsule'),
-        );
-        final winCapsule = find.byKey(const ValueKey('win_controls_pill'));
-        expect(navCapsule, findsOneWidget);
-        expect(utilCapsule, findsOneWidget);
-        expect(winCapsule, findsOneWidget);
-
-        final navRect = tester.getRect(navCapsule);
-        final utilRect = tester.getRect(utilCapsule);
-        final headerRect = tester.getRect(find.byKey(headerKey));
+        // 验证桌面顶栏已移除独立外框胶囊、与窗口标题栏融为一体，且页面标题正确位于顶栏下方。
+        final topBarFinder = find.byType(KonataTopNavBar);
+        expect(topBarFinder, findsOneWidget);
         expect(
-          headerRect.top,
-          greaterThanOrEqualTo(0),
+          find.byKey(const ValueKey('top_nav_glass_capsule')),
+          findsNothing,
         );
+        expect(
+          find.byKey(const ValueKey('top_nav_utility_glass_capsule')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: topBarFinder,
+            matching: find.byType(KonataGlassCapsule),
+          ),
+          findsNothing,
+        );
+        final navRow = find.descendant(
+          of: topBarFinder,
+          matching: find.byKey(const ValueKey('desktop_nav_library')),
+        );
+        final settingsItem = find.descendant(
+          of: topBarFinder,
+          matching: find.byKey(const ValueKey('desktop_nav_settings')),
+        );
+        final themeBtn = find.byTooltip(isDark ? '浅色模式' : '深色模式');
+        expect(navRow, findsOneWidget);
+        expect(settingsItem, findsOneWidget);
+        expect(themeBtn, findsOneWidget);
+
+        final navRect = tester
+            .getRect(navRow)
+            .expandToInclude(tester.getRect(settingsItem));
+        final utilRect = tester.getRect(themeBtn);
+        final headerRect = tester.getRect(find.byKey(headerKey));
+        expect(headerRect.top, greaterThanOrEqualTo(0));
         final titleRect = tester.getRect(find.text('全部作品'));
         expect(
           titleRect.top,
           greaterThanOrEqualTo(KonataTheme.topNavHeight),
-          reason: '悬浮玻璃顶栏不得遮挡页面标题',
+          reason: '桌面顶栏不得遮挡页面标题',
         );
-
-        // 真实 GPU 像素采样：折射开启 vs 关闭时的胶囊边缘像素差异与中心稳定验证。
-        Future<Uint8List> snap() async {
-          final boundary =
-              boundaryKey.currentContext!.findRenderObject()!
-                  as RenderRepaintBoundary;
-          final img = await boundary.toImage(pixelRatio: 1.0);
-          try {
-            final bytes = await img.toByteData(
-              format: ui.ImageByteFormat.rawRgba,
-            );
-            return bytes!.buffer.asUint8List();
-          } finally {
-            img.dispose();
-          }
-        }
-
-        final onRgba = await snap();
-        update(() => highContrast = true);
-        await settle(false);
-        final fallbackRgba = await snap();
-        update(() => highContrast = false);
-        await settle(true);
-
-        var edgeDiff = 0;
-        for (var y = navRect.top.round(); y < navRect.bottom.round(); y++) {
-          for (var x = navRect.left.round(); x < navRect.right.round(); x++) {
-            final idx = (y * 1280 + x) * 4;
-            final dr = (onRgba[idx] - fallbackRgba[idx]).abs();
-            final dg = (onRgba[idx + 1] - fallbackRgba[idx + 1]).abs();
-            final db = (onRgba[idx + 2] - fallbackRgba[idx + 2]).abs();
-            if (dr + dg + db > 12) edgeDiff++;
-          }
-        }
-        expect(edgeDiff, greaterThan(40), reason: 'Windows 顶栏玻璃边缘必须产生真实像素折射');
 
         // 空白区拖拽、三键按钮、搜索、主题、切页交互均保持可点。
         final emptyDragPoint = Offset(
@@ -236,48 +212,48 @@ void main() {
         expect(controlHits, beforeCtrl + 1);
 
         final beforeTheme = themeToggles;
-        await tester.tap(find.byTooltip(isDark ? '浅色模式' : '深色模式'));
+        await tester.tap(themeBtn);
         await tester.pump();
         expect(themeToggles, beforeTheme + 1);
 
         await tester.tap(find.byTooltip('搜索媒体库'));
-        await settle(true);
-        expect(find.byKey(const ValueKey('top_nav_search_text_field')), findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('top_nav_search_text_field')),
+          findsOneWidget,
+        );
         await tester.tap(find.byTooltip('清空并收起'));
-        await settle(true);
+        await tester.pumpAndSettle();
 
         await tester.tap(find.byKey(const ValueKey('desktop_nav_settings')));
-        await settle(true);
+        await tester.pumpAndSettle();
         expect(selected, 3);
 
         (result['cases'] as List<Object>).add({
           'dark': isDark,
           'navRect': [navRect.left, navRect.top, navRect.width, navRect.height],
           'titleTop': titleRect.top,
-          'edgeDiffPixels': edgeDiff,
         });
       }
 
-      // 独立高刷动画帧时间探测（不掺杂截图像素回读耗时）：切换页签 + 展开/收起搜索 + 悬停高光扫掠。
+      // 独立高刷动画帧时间探测（不掺杂截图像素回读耗时）：切换页签 + 展开/收起搜索 + 悬停导航指标扫掠。
       timings.clear();
       final rssBefore = ProcessInfo.currentRss;
       final testGesture = await tester.createGesture(
         kind: ui.PointerDeviceKind.mouse,
       );
-      await testGesture.addPointer(
-        location: tester.getCenter(
-          find.byKey(const ValueKey('top_nav_glass_capsule')),
-        ),
-      );
+      final sweepRect = tester
+          .getRect(find.byKey(const ValueKey('desktop_nav_library')))
+          .expandToInclude(
+            tester.getRect(find.byKey(const ValueKey('desktop_nav_settings'))),
+          );
+      await testGesture.addPointer(location: sweepRect.centerLeft);
       await tester.pump();
-      final rect = tester.getRect(
-        find.byKey(const ValueKey('top_nav_glass_capsule')),
-      );
       for (var step = 0; step < 6; step++) {
         await testGesture.moveTo(
           Offset(
-            rect.left + rect.width * (0.15 + step * 0.14),
-            rect.center.dy,
+            sweepRect.left + sweepRect.width * (0.15 + step * 0.14),
+            sweepRect.center.dy,
           ),
         );
         await tester.pump(const Duration(milliseconds: 8));

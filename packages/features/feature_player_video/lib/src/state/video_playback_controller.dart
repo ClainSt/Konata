@@ -278,6 +278,9 @@ class VideoPlaybackController extends ChangeNotifier {
 
   Future<void> _initialize(VideoLaunchRequest request, int epoch) async {
     _cancelAllTimers();
+    final existingSession = _session;
+    final hasLiveSession = existingSession != null && !existingSession.isDisposed;
+    final prevHasFirstFrame = _state.hasFirstFrame;
 
     _setState(
       _state.copyWith(
@@ -300,6 +303,17 @@ class VideoPlaybackController extends ChangeNotifier {
     if (_disposed || epoch != _initEpoch) return;
 
     if (bundle == null || bundle.variants.isEmpty) {
+      if (hasLiveSession && _state.currentBundle != null) {
+        _setState(
+          _state.copyWith(
+            isInitializing: false,
+            isBuffering: false,
+            hasFirstFrame: prevHasFirstFrame,
+          ),
+        );
+        showTransientNotice('目标作品暂无可播放的视频文件', isError: true);
+        return;
+      }
       _setState(
         _state.copyWith(
           isInitializing: false,
@@ -353,7 +367,9 @@ class VideoPlaybackController extends ChangeNotifier {
         : Duration.zero;
     bufferedNotifier.value = Duration.zero;
 
-    final initialFullscreen = await env.hostWindow.isFullScreen();
+    final initialFullscreen = hasLiveSession
+        ? _state.isFullscreen
+        : await env.hostWindow.isFullScreen();
     if (_disposed || epoch != _initEpoch) return;
     _setState(
       VideoPlaybackState(
@@ -363,20 +379,34 @@ class VideoPlaybackController extends ChangeNotifier {
         isPlaying: false,
         isClosing: false,
         miniMode: _state.miniMode,
+        desktopMiniLayoutPending: _state.desktopMiniLayoutPending,
         currentWork: bundle.work,
         currentBundle: bundle,
         currentEpisode: episode,
         currentVariant: variant,
+        textureId: _session?.textureId ?? _state.textureId,
+        windowsUnderlayActive:
+            _session?.underlayActive ?? _state.windowsUnderlayActive,
+        renderBackend: _state.renderBackend,
+        adapterName: _state.adapterName,
         durationSeconds: durationNotifier.value.inSeconds.toDouble(),
         speed: qualityConfig.defaultSpeed,
         volume: volume100,
         isMuted: prefs.isMuted,
         isFullscreen: initialFullscreen,
+        audioOnlyMode: _state.audioOnlyMode,
+        aspectMode: _state.aspectMode,
+        windowBrightness: _state.windowBrightness,
+        probeOverlayVisible: _state.probeOverlayVisible,
+        sideSheetOpen: _state.sideSheetOpen,
+        availableAudioDevices: _state.availableAudioDevices,
         availableShaders: env.shaderDiscoveryService.state.files,
-        trackMemory: CrossEpisodeTrackMemory(
-          audioLang: prefs.preferredAudioLangs.firstOrNull,
-          subLang: prefs.preferredSubtitleLangs.firstOrNull,
-        ),
+        trackMemory: hasLiveSession
+            ? _state.trackMemory
+            : CrossEpisodeTrackMemory(
+                audioLang: prefs.preferredAudioLangs.firstOrNull,
+                subLang: prefs.preferredSubtitleLangs.firstOrNull,
+              ),
         isCompletedCurrentEpisode: initialCompleted,
         hwdecForcedSoftwareReason: safetyDecision.allowHardwareDecode
             ? null
@@ -394,19 +424,21 @@ class VideoPlaybackController extends ChangeNotifier {
     // 发现新文件不阻塞窗口和媒体装载。
     unawaited(env.shaderDiscoveryService.refresh());
 
-    final previousWindowSetup = _windowSetup;
-    if (previousWindowSetup != null) await previousWindowSetup;
-    if (_disposed || epoch != _initEpoch) return;
-    final setup = _preparePlaybackWindow();
-    _windowSetup = setup;
-    try {
-      await setup;
-    } finally {
-      if (identical(_windowSetup, setup)) _windowSetup = null;
-    }
-    if (_disposed || epoch != _initEpoch) return;
-    if (env.platform != KonataPlatform.windows) {
-      _setState(_state.copyWith(isFullscreen: true));
+    if (!hasLiveSession) {
+      final previousWindowSetup = _windowSetup;
+      if (previousWindowSetup != null) await previousWindowSetup;
+      if (_disposed || epoch != _initEpoch) return;
+      final setup = _preparePlaybackWindow();
+      _windowSetup = setup;
+      try {
+        await setup;
+      } finally {
+        if (identical(_windowSetup, setup)) _windowSetup = null;
+      }
+      if (_disposed || epoch != _initEpoch) return;
+      if (env.platform != KonataPlatform.windows) {
+        _setState(_state.copyWith(isFullscreen: true));
+      }
     }
 
     if (env.libMpvClientFactory == null &&

@@ -172,6 +172,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
   Future<void> switchSeriesWork(WorkId workId) async {
     if (_disposed || _closing || workId == _state.currentWork?.id) return;
     await persistProgressNow();
+    if (_disposed || _closing) return;
     await initialize(VideoLaunchRequest(workId: workId));
   }
 

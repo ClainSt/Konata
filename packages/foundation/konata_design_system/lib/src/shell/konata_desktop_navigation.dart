@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+import '../widgets/konata_capsule_text.dart';
 import 'capsule_navigation.dart';
 import 'konata_navigation_glyph.dart';
 import 'konata_navigation_target.dart';
@@ -171,7 +172,7 @@ class _KonataDesktopNavigationState extends State<KonataDesktopNavigation> {
                           ),
                           const SizedBox(width: _iconGap),
                           Expanded(
-                            child: Text(
+                            child: KonataCapsuleText(
                               widget.items[i].label,
                               style: KonataTheme.textStyle(
                                 color: color,
@@ -182,9 +183,6 @@ class _KonataDesktopNavigationState extends State<KonataDesktopNavigation> {
                                   weight,
                                 )!,
                               ),
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ],

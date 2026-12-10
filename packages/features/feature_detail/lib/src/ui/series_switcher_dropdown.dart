@@ -95,10 +95,8 @@ class SeriesSwitcherDropdown extends StatelessWidget {
             Icon(Icons.layers_rounded, size: 16, color: muted),
             const SizedBox(width: 7),
             Flexible(
-              child: Text(
+              child: KonataCapsuleText(
                 summaryLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: foreground,
                   fontSize: compact

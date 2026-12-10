@@ -425,10 +425,8 @@ class _MiniTag extends StatelessWidget {
         ),
         borderRadius: KonataTheme.borderRadiusChip,
       ),
-      child: Text(
+      child: KonataCapsuleText(
         label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: p.textPrimary,
           fontSize: KonataTheme.fontSizeBadge,

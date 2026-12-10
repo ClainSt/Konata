@@ -276,26 +276,17 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
                       intensity: 0.62,
                     ),
                   ),
-                if (desktopOptics) ...<Widget>[
-                  Positioned.fill(
-                    child: KonataTopClearanceScope(
-                      topClearance: KonataTheme.topNavHeight,
-                      child: tabSwitcher,
+                Column(
+                  children: <Widget>[
+                    RepaintBoundary(child: topBar),
+                    Expanded(
+                      child: KonataTopClearanceScope(
+                        topClearance: 0,
+                        child: ClipRect(child: tabSwitcher),
+                      ),
                     ),
-                  ),
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: topBar,
-                  ),
-                ] else
-                  Column(
-                    children: <Widget>[
-                      RepaintBoundary(child: topBar),
-                      Expanded(child: ClipRect(child: tabSwitcher)),
-                    ],
-                  ),
+                  ],
+                ),
               ],
             ),
           ),

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_playback_tokens.dart';
 import '../tokens/konata_theme.dart';
+import 'konata_capsule_text.dart';
 
 /// 实时音画规格胶囊徽标（如 `HEVC · 10bit · 1080p`、`FLAC · 24-bit · 96 kHz`、`WASAPI 独占`）。
 class KonataSpecBadge extends StatelessWidget {
@@ -71,18 +72,14 @@ class KonataSpecBadge extends StatelessWidget {
               const SizedBox(width: 4),
             ],
             Flexible(
-              child: Text(
+              child: KonataCapsuleText(
                 label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: textColor,
                   fontSize: KonataPlaybackTokens.specBadgeFontSize,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.15,
                   fontFeatures: KonataPlaybackTokens.tabularNumbers,
-                  height: 1.1,
                 ),
               ),
             ),
@@ -134,16 +131,13 @@ class EpisodeCategoryBadge extends StatelessWidget {
           ),
           border: Border.all(color: borderColor, width: 1.0),
         ),
-        child: Text(
+        child: KonataCapsuleText(
           label,
-          maxLines: 1,
-          softWrap: false,
           style: TextStyle(
             color: textColor,
             fontSize: KonataTheme.fontSizeBadge,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.15,
-            height: 1.1,
           ),
         ),
       ),

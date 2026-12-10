@@ -1,20 +1,14 @@
-import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart'
-    show
-        MatrixUtils,
-        PaintingContext,
-        PipelineOwner,
-        RenderBox,
-        RenderParagraph,
-        RenderProxyBox;
+    show MatrixUtils, PaintingContext, PipelineOwner, RenderBox, RenderProxyBox;
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
 import '../tokens/konata_typography.dart';
+import 'konata_capsule_text.dart';
 
 /// 胶囊按钮视觉变体。
 enum KonataPillVariant {
@@ -82,8 +76,7 @@ class KonataPillButton extends StatefulWidget {
     this.borderColor,
     this.activeSurfaceResolver,
     this.activeSurfaceRepaint,
-  }) : variant = KonataPillVariant.primary,
-       alignCompactCjkLabelInk = false;
+  }) : variant = KonataPillVariant.primary;
 
   /// 创建次级无边框柔和融合胶囊按钮。
   const KonataPillButton.secondary({
@@ -96,7 +89,6 @@ class KonataPillButton extends StatefulWidget {
     this.padding,
     this.height,
     this.borderColor,
-    this.alignCompactCjkLabelInk = false,
   }) : variant = KonataPillVariant.secondary,
        activeSurfaceResolver = null,
        activeSurfaceRepaint = null;
@@ -114,8 +106,7 @@ class KonataPillButton extends StatefulWidget {
     this.borderColor,
   }) : variant = KonataPillVariant.ghost,
        activeSurfaceResolver = null,
-       activeSurfaceRepaint = null,
-       alignCompactCjkLabelInk = false;
+       activeSurfaceRepaint = null;
 
   /// 创建告警危险语义胶囊按钮。
   const KonataPillButton.danger({
@@ -130,8 +121,7 @@ class KonataPillButton extends StatefulWidget {
     this.borderColor,
   }) : variant = KonataPillVariant.danger,
        activeSurfaceResolver = null,
-       activeSurfaceRepaint = null,
-       alignCompactCjkLabelInk = false;
+       activeSurfaceRepaint = null;
 
   /// 按钮文案。
   final String label;
@@ -150,10 +140,6 @@ class KonataPillButton extends StatefulWidget {
 
   /// 是否使用紧凑内边距。
   final bool compact;
-
-  /// 为经验证的 Windows 紧凑次级按钮微调随包中日韩字形的绘制位置。
-  /// 不影响文字尺寸、焦点框或交互热区，其他按钮默认保持原样。
-  final bool alignCompactCjkLabelInk;
 
   /// 可选自定义内边距（覆盖默认宽松/紧凑内边距）。
   final EdgeInsetsGeometry? padding;
@@ -184,11 +170,8 @@ class _KonataPillButtonState extends State<KonataPillButton> {
     final fontSize = KonataTypography.of(
       context,
     ).control(compact: widget.compact);
-    final label = Text(
+    return KonataCapsuleText(
       widget.label,
-      maxLines: 1,
-      softWrap: false,
-      overflow: TextOverflow.ellipsis,
       style: TextStyle(
         color: color,
         fontSize: fontSize,
@@ -198,34 +181,6 @@ class _KonataPillButtonState extends State<KonataPillButton> {
             ? FontWeight.w600
             : FontWeight.w500,
       ),
-    );
-    if (!widget.alignCompactCjkLabelInk ||
-        !KonataAdaptiveTokens.isWindows ||
-        !enabled ||
-        !widget.compact ||
-        widget.icon != null ||
-        widget.trailing != null ||
-        fontSize != _compactCjkEm ||
-        DefaultTextStyle.of(context).style.fontFamily !=
-            KonataTheme.uiFontFamily) {
-      return label;
-    }
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    if (!const [1.0, 1.25, 2.0].contains(dpr) ||
-        widget.label.isEmpty ||
-        !widget.label.runes.every(_hasCanonicalPillGlyph)) {
-      return label;
-    }
-    final bundle = DefaultAssetBundle.of(context);
-    return FutureBuilder<bool>(
-      future: _compactCjkBundles[bundle] ??= _declaresCanonicalCjkFace(bundle),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done ||
-            snapshot.data != true) {
-          return label;
-        }
-        return _PillLabelInk(devicePixelRatio: dpr, child: label);
-      },
     );
   }
 
@@ -683,152 +638,6 @@ final class _PillSurfacePainter extends BoxPainter {
     _fallback.dispose();
     _border.dispose();
     super.dispose();
-  }
-}
-
-const _compactCjkEm = 13.5;
-const _compactCjkOpticalFraction = 0.05;
-const _compactCjkFaceAsset = 'assets/fonts/KonataNotoCJK-VF.ttf';
-final _compactCjkBundles = Expando<Future<bool>>();
-
-Future<bool> _declaresCanonicalCjkFace(AssetBundle bundle) async {
-  try {
-    final manifest = jsonDecode(await bundle.loadString('FontManifest.json'));
-    if (manifest is! List<Object?>) return false;
-    final family = manifest.whereType<Map<String, Object?>>().where(
-      (entry) => entry['family'] == KonataTheme.uiFontFamily,
-    );
-    if (family.length != 1) return false;
-    final faces = family.single['fonts'];
-    if (faces is! List<Object?> || faces.length != 1) return false;
-    final face = faces.single;
-    return face is Map<String, Object?> &&
-        face.length == 1 &&
-        face['asset'] == _compactCjkFaceAsset;
-  } on Object {
-    // 清单缺失、格式不明或字体被替换时，原排版不变。
-    return false;
-  }
-}
-
-bool _hasCanonicalPillGlyph(int rune) {
-  if ((rune >= 0x3041 && rune <= 0x3096) ||
-      (rune >= 0x30a1 && rune <= 0x30fa)) {
-    return true;
-  }
-  final bit = rune - 0x4e00;
-  return bit >= 0 &&
-      rune <= 0x9fff &&
-      (_compactCjkHanCoverage[bit >> 3] & (1 << (bit & 7))) != 0;
-}
-
-// 按随包字体 SHA-256 20c6ecf2…92483 的 Unicode/Windows cmap 离线生成；
-// 仅 U+4E00–U+9FFF 的有效字形置位，两段假名已验证完整。缺字不借用回退字形。
-final _compactCjkHanCoverage = base64Decode(
-  'i3/7//Y9V/+s+/3zRwILQGX/Pt/3e22M/+764zp97agC7qP/9YxVNcjhu/+5knncWKvSKev/4IA8'
-  'xJP9e+dqRWG6Vpd6f0BWiNNhFCCw9O0hIUIHrLO8TKTmYkTocioK9wt1hQIEjJ37e/d+rn/7O2e3'
-  '7xp1n/848bpCONOua//fbdYvsW/Jr5/8U3i6hr+gjicf6A8/PtqqKuXr3QAtz2eh4SZLxArP++f+'
-  '1d/Ku490OmClbWNNiA5/0ot//+8/Wv/v6Mv7fntNT/+bVAXvOVXYdS78vx751/O/9+ZnDLTSglMI'
-  'ndSL03uW6fD6dOFZ348S94Bf72rwcl60+p3sYkPz0cmY8leLBHCZGzSfUh/hxDkALcHQEA9Xmu0f'
-  'bD/mWa9Mkcj3iU+F9IP8U6/ImHwbDAjfbh0BTch8txmgkDflLiJiE4QzJBM8lkckOiViKwaM1kBL'
-  'CF+iVKrTNNrPPpSmcZ+1/pZXlsvzBaV3WCPeJcxqON8MSmAunzdoHUCK+hMKnSmCdhBDBiAExBTw'
-  'hAAABAyABCxxBhrVEUsKIgwAG8AgFBTVQSkAu798Hiulu7uo/39MeeP8Eh3o9ltp3/bvejW1MZL/'
-  'Z+8rc3/RQoYGMdMfDjvq+bIIBAJzp1Eszkjyz9RiEGCAXAU5AJpYAJQYESIEUIA1IDJcaO7Lvmhu'
-  'mXO/4OjLOb1QsMgeCHz/24z71uEo6EMeh0+sDxfb3R+//4nhpqJXQ1XvM3Y+i5q/H69TA3e4Mniy'
-  'xzOTbCPpf+R1OuOPIpxOLCWmvb/pvzo61KzJv3454Awqtcv72w5L4ySc2xmQ8JR9KqesyftQhExT'
-  'JpBbxETMPxcASAD09UH/9+121N3pi3s+Scn/S9JdBv7dNxkiuvT/37/v8/rwhlNC7r+NBOZs+qHQ'
-  'jmvGDJ3XRYuvf71dWeJFTAtmVKdnuNlYQzVQ5PZFFsGAokAPvAFvRjR6rd+3bJVF37DXbGGCFDM4'
-  '3PDLILPya0wYtQGMW6uasrqBMnrYxArn88MMzdQ4srGhctA+mvzk1sPRRJ5zwiHESRJT0gJAPkES'
-  'vfMJr/HowP3ypU/Ty9I/p6/Qshqpde+v+QNaxB93tdI76L3fymEGDpxzf3c7sv8L0MBuoJiox6Fr'
-  'FlUutIWLwCceM/kFnn8lUaIEBLh+T+26c9dnMhnJaZbIinwZ64EpDKomHJ7LDs9iZ5AJAYtmCAbT'
-  'EWCTEA3eCAkOAArsIBUADDAERaCfAIRnyFIZmv6GnJvfLmxNEsy+nGfo/I8CnCgi4KH7j97fvWHH'
-  'ZrH+FwddZm6zXY/+fg7/Mhb5ei/N632SWITOoE5ue/rtHlZ51pATpFc6+tvPJJHxGGZnU12qHqB/'
-  '+657+hRFGGRYiYjKRMBtkkGxpIzWPLaauuR3k5TDRoI6AB2+TsHiKBLZVeAVFVdzghDbBFoCTwI2'
-  'yRPaS0RCiiLtyBElQgCQAkEYuGHxIUZ0MhD4ij8PjQCr0LuCIgAGeRdCgEMQYFZgUvRTDCUQhTSD'
-  'AREqQhhDtZLhcDDbQCABKAA15//BOUSrx8I05pesRIiFsNUDX2GFSgfznz8KROj6Jt7SwzDghQAJ'
-  'taVN0U5CiCTLjQwF5wNCoWYGQWimAQxk1X2UAgCg3hmmyUCLSAHRzAMBpACEVFTdwteBOPAq12y7'
-  'r31x/xI+9S7dg8zO1qY/2D9zvCd0S90PH9YrPqmL9y453c0xVNGu30d93UlLBhBAl4ds5dfZusQW'
-  'W5I7AM51o+BVi4ADXG4dAOKxeAbApTZpuoAgiBys+kjxBzL2tekyld+pUOUgAPyUkMJyqp2qhj9W'
-  'Yg4zBoCRlCSiQA5CUBwQXMMD6fyloYCFM+QAJMBEC+5LKyaB2roBKW1pkNcJQI76TfqDAA8K0adb'
-  'Ie6xYfdJhLitbPZvpEGnXI0yS3Fdalfgu1ctpVC3TvGotbfHPxIB05oKLnNmylCBuN7AygyA4Quw'
-  'UYE5UDx4Diqn+bZtLnKndeTzhYFVTfUusR+H2C+WfdhhSE5B7yICggreTfg37YCMJncbkxQKMg8H'
-  '6E7Itu7qLXRmwi4JugzTXZj/v+/n//+//+/v//3/+/6///9/JTRxs4WHT7dD7l0Q5JrDRbNiVDSB'
-  'Y0oLGns49xPnB+qpTDxUxQaH3+L5Gki9N/6W9F9wwH6yv1815OdfTRiaT0NAXTuG4Wob/w2FKj1Z'
-  'ByntT7cKh601GFz3d9XZDv/7S5GKAKdUzd/nFO2Gs3r/m2uy/b7b+4iaDv7T8h2IuX4X6YYX3fv/'
-  'qDngRkzdhQ//N6PUWLEjjpcr2vwKMfUXIjFAQoIeTvrqB5RbkdICoBS/Uy5LpmlQEZBBELqFajig'
-  'PwtP4EcYJ5ROsYWTGlDfgQYCoikwMAaAzuQMygSEogGRAOAz3IRYAv4HPCgwmJ9zBNHuE8sQ8h9L'
-  'zSeuVS5CksiAW6iCeUVR+SwpiMAEuSgs0Q0PCCHUxEoo5HqIjgBGGnUwnGo+W6XiNinEUhRos5B+'
-  'xjSzPoEfc5QULW4iDFUpGjBAwFG0lMjKjcgVwpYMpPffV3ToiBgRjdXrqSwkWlxCAXdITXsPGrQ2'
-  'KkX7NUWSlLpEXNdoylWXVNEuQxkIQkLSQJ9AmJcgCVRNFv/v/fd///7///v////9/7////+Ewlcx'
-  'BAY8CBckdhhhh//dub9lDlxfNBA9sK3Z6P7//////3l/3yj7ADIMMoIIATrVXNjC7FqdqL8glxHg'
-  'Dt4zJpcfJ4JZslWUtq4bUgKcB0Rh/RSIDAgAeSgWPPpghgjLdHKQkN77///+7/vfyOvH/vZBO/90'
-  '75knf+7/7s/gZlu27v97L+P0tZ+PqypO1XtPusSLONapsGEUAoRDjKAXAkj/1WU+1v/jrDqHXBz8'
-  'MgXj/8O7yiJgkIBiM0AIEpDjMSuDTFQAElkpQGodAHGMGqKBBAAQJg0VUIAhB0/ZbEwQLFAcIVQh'
-  'UASU0AWEcAkCCCXDsTYBACCIABkHAkhsRRIADkwdDKXw4v+9/v////9/f+f7v///9////+9+//ff'
-  '9/b/+/6/z4CNzl4DvyMGWsg9cREm7/9/f//3tgbVfrj1uzH5/hf9JXDtsRuJBd978/5mWg2PzUrT'
-  '50pSkCQFY1QDTFp3K1oWcqgXEUmpHABKGwgQwH5sim6VjxUSOJE7QPg4SaCI+///t9v994VKFFhA'
-  'Lt+E7xRwKDYdbRNRIOAkGrdQqP/3tPOt/wMgcRoQcgEnqwRgBokiwEwCAAmhQC0goIw0/vv/953P'
-  '/b+hwxU3mF7BTuySCkihCIWsxwYYvuMSBQCAkAAIQM6AAW0QAkGHVgieAScgUDc9CDLgB07AA9SE'
-  'gQDAkeZpN9z/a/89+Pz586QaWQDIQySISB0AyFIBA3ITlAQEgIIABBCKFA1WgIgCYKAEJwAAAMxv'
-  'v+7n/t+iXdg/K/OGGa6gYCYw/xjyF/ulh9B6gGmpAgeQkGoQzBeQzxTEgPk/Mb4BAAAAAAAAAAAA'
-  'AAA=',
-);
-
-class _PillLabelInk extends SingleChildRenderObjectWidget {
-  const _PillLabelInk({required this.devicePixelRatio, required super.child});
-
-  final double devicePixelRatio;
-
-  @override
-  _RenderPillLabelInk createRenderObject(BuildContext context) =>
-      _RenderPillLabelInk(devicePixelRatio);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderPillLabelInk renderObject,
-  ) {
-    renderObject.devicePixelRatio = devicePixelRatio;
-  }
-}
-
-class _RenderPillLabelInk extends RenderProxyBox {
-  _RenderPillLabelInk(this._devicePixelRatio);
-
-  double _devicePixelRatio;
-
-  set devicePixelRatio(double value) {
-    if (_devicePixelRatio == value) return;
-    _devicePixelRatio = value;
-    markNeedsPaint();
-  }
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final paragraph = child;
-    if (paragraph is! RenderParagraph ||
-        paragraph.maxLines != 1 ||
-        paragraph.didExceedMaxLines) {
-      super.paint(context, offset);
-      return;
-    }
-    final style = paragraph.text.style;
-    final em = paragraph.textScaler.scale(_compactCjkEm);
-    if (style?.fontFamily != KonataTheme.uiFontFamily ||
-        style?.fontSize != _compactCjkEm ||
-        style?.fontWeight != FontWeight.w500 ||
-        !em.isFinite ||
-        em < _compactCjkEm ||
-        em > _compactCjkEm * 1.15 + 0.000001) {
-      super.paint(context, offset);
-      return;
-    }
-
-    // 这里只平移字形绘制；RenderProxyBox 的布局、语义及命中变换维持原样。
-    final up =
-        (em * _compactCjkOpticalFraction * _devicePixelRatio).round() /
-        _devicePixelRatio;
-    super.paint(context, offset - Offset(0, up));
   }
 }
 

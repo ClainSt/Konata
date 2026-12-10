@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+import 'konata_capsule_text.dart';
 import 'konata_tooltip.dart';
 
 /// 仅在单/多行文本真实发生省略截断时挂载全名悬停 Tooltip 的通用文本组件。
@@ -20,6 +21,7 @@ class EllipsisTextWithTooltip extends StatelessWidget {
     this.textScaler,
     this.deferTooltipToHover = false,
     this.suppressHoverCheck,
+    this.centerVisualInBox = false,
   });
 
   /// 要展示的文本内容。
@@ -54,6 +56,9 @@ class EllipsisTextWithTooltip extends StatelessWidget {
 
   /// 可选滚动期悬停抑制回调，仅在 [deferTooltipToHover] 开启时生效。
   final bool Function()? suppressHoverCheck;
+
+  /// 是否在单行胶囊/标签场景中按字形视觉中心做垂直居中。
+  final bool centerVisualInBox;
 
   /// 保守快判是否必定不截断或必定截断，仅在边界区间才回退 `TextPainter.layout()`，
   /// 避免高速滚动海量卡片时对每条标题重复执行双次 HarfBuzz 排版。
@@ -159,8 +164,12 @@ class EllipsisTextWithTooltip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveStyle = DefaultTextStyle.of(context).style.merge(style);
-    final textWidget = Text(
+    final mergedStyle = DefaultTextStyle.of(context).style.merge(style);
+    final effectiveStyle =
+        centerVisualInBox && maxLines == 1 && mergedStyle.height != null
+        ? mergedStyle.copyWith(height: null)
+        : mergedStyle;
+    final rawText = Text(
       text,
       maxLines: maxLines,
       overflow: TextOverflow.ellipsis,
@@ -168,6 +177,14 @@ class EllipsisTextWithTooltip extends StatelessWidget {
       style: effectiveStyle,
       strutStyle: strutStyle,
     );
+    final textWidget = centerVisualInBox && maxLines == 1
+        ? KonataCapsuleText.wrap(
+            text: text,
+            style: effectiveStyle,
+            maxLines: maxLines,
+            child: rawText,
+          )
+        : rawText;
 
     if (text.isEmpty) {
       return textWidget;

@@ -62,21 +62,25 @@ void main() {
         expect(topNav, findsOneWidget);
         expect(
           find.byKey(const ValueKey('top_nav_glass_capsule')),
-          findsOneWidget,
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('top_nav_utility_glass_capsule')),
+          findsNothing,
         );
         expect(
           find.descendant(
             of: topNav,
             matching: find.byType(KonataGlassCapsule),
           ),
-          findsNWidgets(2),
+          findsNothing,
         );
         expect(
           find.descendant(
             of: topNav,
-            matching: find.byType(KonataAdaptiveBackdropBlur),
+            matching: find.byKey(const ValueKey('desktop_nav_library')),
           ),
-          findsNWidgets(2),
+          findsOneWidget,
         );
         expect(
           tester.getSize(topNav).height,

@@ -307,4 +307,78 @@ void main() {
     await sync(next, false);
     expect(port.events.last, isNull);
   });
+
+  testWidgets('切换系列季度保留 Windows 硬件底层与侧栏状态且无文件季度不破坏当前画面', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 720);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final s1 = await harness.seedSampleAnime(workId: 'work_s1');
+    final s2 = await harness.seedSampleAnime(workId: 'work_s2');
+    final bridge = _DesktopSurfaceSpy();
+    addTearDown(bridge.dispose);
+    final clients = <FakeLibMpvClient>[];
+    final controller = harness.createController(
+      desktopSurfaceBridge: bridge,
+      enablePeriodicTimers: false,
+      libMpvClientFactory: () {
+        final c = FakeLibMpvClient();
+        clients.add(c);
+        return c;
+      },
+    );
+    addTearDown(controller.dispose);
+    final request = VideoLaunchRequest(workId: s1.work.id);
+    await controller.initialize(request);
+    await tester.pumpWidget(
+      wrapVideoTestApp(
+        child: EmbeddedVideoPage(
+          request: request,
+          controller: controller,
+          videoSurfaceBuilder: (_, _) =>
+              const SizedBox.expand(key: ValueKey('fallback_texture')),
+        ),
+      ),
+    );
+    await tester.pump();
+    for (final client in clients.skip(1)) {
+      client.emitEvent(const MpvFileLoadedEvent());
+    }
+    await tester.pump();
+    controller.setSideSheetOpen(true);
+    await tester.pump();
+
+    expect(controller.state.currentWork?.id, s1.work.id);
+    expect(controller.state.windowsUnderlayActive, isTrue);
+    expect(find.byKey(const ValueKey('video_hardware_underlay')), findsOneWidget);
+    final loadsBefore = clients.first.commands
+        .where((c) => c.first == 'loadfile')
+        .length;
+
+    await controller.switchSeriesWork(s2.work.id);
+    await tester.pump();
+    expect(controller.state.currentWork?.id, s2.work.id);
+    expect(controller.state.windowsUnderlayActive, isTrue);
+    expect(controller.state.sideSheetOpen, isTrue);
+    expect(bridge.created, 1);
+    expect(find.byKey(const ValueKey('video_hardware_underlay')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fallback_texture')), findsNothing);
+    expect(
+      clients.first.commands.where((c) => c.first == 'loadfile').length,
+      greaterThan(loadsBefore),
+    );
+
+    await controller.switchSeriesWork(const WorkId.trusted('work_missing'));
+    await tester.pump();
+    expect(controller.state.currentWork?.id, s2.work.id);
+    expect(controller.state.windowsUnderlayActive, isTrue);
+    expect(controller.state.errorMessage, isNull);
+    expect(controller.state.transientNotice?.isError, isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
 }

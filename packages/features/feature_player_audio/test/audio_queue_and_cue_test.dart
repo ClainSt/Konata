@@ -567,6 +567,90 @@ FILE "album.flac" WAVE
       expect(controller.snapshot.errorMessage, contains('熔断'));
     });
 
+    test('正在播放曲目 A 时切播伴随 .cue 的曲目 B 必须重新 loadfile 装载 B 而非仅对旧流 seek', () async {
+      final files = <String, Uint8List>{
+        'CD1/01.flac': Uint8List.fromList(List<int>.filled(512, 1)),
+        'CD2/album.cue': Uint8List.fromList(utf8.encode(sampleCue)),
+        'CD2/album.flac': Uint8List.fromList(List<int>.filled(1024, 2)),
+      };
+      final controller = buildController(files: files);
+      addTearDown(controller.dispose);
+
+      final work = makeTestWork();
+      final source = makeTestSource();
+      final vCd1 = makeTestCdVariant(id: 'v_cd1', relativePath: 'CD1/01.flac');
+      final vCue = makeTestCdVariant(
+        id: 'v_cd2_cue',
+        relativePath: 'CD2/album.cue',
+      );
+      final vCd2 = makeTestCdVariant(
+        id: 'v_cd2_audio',
+        relativePath: 'CD2/album.flac',
+      );
+
+      // 先播放 CD1 的整轨单曲。
+      await controller.playCdCollection(
+        work: work,
+        variants: [vCd1, vCue, vCd2],
+        sources: [source],
+        initialVariant: vCd1,
+      );
+      final client = spawnedClients.single;
+      final loadsAfterCd1 = client.commands
+          .where((cmd) => cmd.first == 'loadfile' && cmd.last == 'replace')
+          .length;
+      final seeksAfterCd1 = client.commands
+          .where((cmd) => cmd.first == 'seek')
+          .length;
+      expect(loadsAfterCd1, 1);
+      expect(controller.snapshot.currentItem!.relativePath, 'CD1/01.flac');
+
+      // 直接从详情页点击播放伴随 .cue 的 CD2：必须清理旧列表并重新 loadfile 装载 CD2。
+      await controller.playCdCollection(
+        work: work,
+        variants: [vCd1, vCue, vCd2],
+        sources: [source],
+        initialVariant: vCd2,
+        initialCueTrackIndex: 1,
+      );
+      final loadsAfterCd2 = client.commands
+          .where((cmd) => cmd.first == 'loadfile' && cmd.last == 'replace')
+          .length;
+      final seeksAfterCd2 = client.commands
+          .where((cmd) => cmd.first == 'seek')
+          .length;
+      expect(loadsAfterCd2, loadsAfterCd1 + 1);
+      expect(seeksAfterCd2, seeksAfterCd1);
+      expect(
+        client.commands.where((cmd) => cmd.first == 'playlist-clear').length,
+        greaterThanOrEqualTo(2),
+      );
+      expect(controller.snapshot.currentItem!.isCueTrack, isTrue);
+      expect(
+        AudioPlaybackQueueBuilder.resolvePhysicalMediaPath(
+          controller.snapshot.currentItem!,
+        ),
+        'CD2/album.flac',
+      );
+
+      // 确认同一物理 .cue 分轨内部切换时仍然直接 seek，不重复 loadfile。
+      final cueTrack2Idx = controller.snapshot.queue.indexWhere(
+        (q) => q.cueTrackIndex == 2,
+      );
+      expect(cueTrack2Idx, greaterThan(0));
+      await controller.playQueueIndex(cueTrack2Idx);
+      expect(
+        client.commands
+            .where((cmd) => cmd.first == 'loadfile' && cmd.last == 'replace')
+            .length,
+        loadsAfterCd2,
+      );
+      expect(
+        client.commands.where((cmd) => cmd.first == 'seek').length,
+        seeksAfterCd2 + 1,
+      );
+    });
+
     test('clusterAuroraPaletteArgb 提取四象限高饱和低明度丝绒流光色点', () {
       const width = 4;
       const height = 4;

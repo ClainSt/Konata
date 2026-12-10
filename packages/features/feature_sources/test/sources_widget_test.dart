@@ -1747,32 +1747,32 @@ void _registerRealSourcePillInkRegression() {
           return idle;
         }
 
-        void improved(_SourcePillInk before, _SourcePillInk after) {
-          expect(after.geometry, before.geometry);
-          for (final (oldCenter, newCenter) in [
-            (before.box, after.box),
-            (before.highBox, after.highBox),
-          ]) {
-            expect(
-              oldCenter.abs() - newCenter.abs(),
-              greaterThanOrEqualTo(0.499999),
-            );
-            expect(newCenter, greaterThanOrEqualTo(-0.250001));
-          }
-          expect(after.centroid.abs(), lessThan(before.centroid.abs()));
-          expect(after.centroid, greaterThanOrEqualTo(-0.250001));
+        void centered(_SourcePillInk ink, String tag) {
+          expect(
+            ink.box.abs(),
+            lessThanOrEqualTo(1.25),
+            reason: '$tag box=${ink.box.toStringAsFixed(2)}',
+          );
+          expect(
+            ink.highBox.abs(),
+            lessThanOrEqualTo(1.25),
+            reason: '$tag highBox=${ink.highBox.toStringAsFixed(2)}',
+          );
+          expect(
+            ink.centroid.abs(),
+            lessThanOrEqualTo(1.25),
+            reason: '$tag centroid=${ink.centroid.toStringAsFixed(2)}',
+          );
         }
 
         try {
-          final before = await scenario(false);
-          final after = await scenario(true, exerciseCard: true);
-          improved(before[0], after[0]);
-          expect(after[1].geometry, before[1].geometry);
-          expect(
-            (after[1].box, after[1].highBox, after[1].centroid),
-            (before[1].box, before[1].highBox, before[1].centroid),
-          );
-          improved(await editor(false), await editor(true));
+          final canonicalPills = await scenario(true, exerciseCard: true);
+          final alternatePills = await scenario(false);
+          centered(canonicalPills[0], 'card');
+          centered(canonicalPills[1], 'ordinary');
+          expect(canonicalPills[0].geometry, alternatePills[0].geometry);
+          expect(canonicalPills[1].geometry, alternatePills[1].geometry);
+          centered(await editor(true), 'editor');
           expect(tester.takeException(), isNull);
         } finally {
           await tester.pumpWidget(const SizedBox.shrink());

@@ -56,6 +56,68 @@ void main() {
       expect(key(artist: '', album: ''), isNull);
     });
 
+    for (final oldDuration in [null, 190.0]) {
+      test('补齐曲目信息后重新匹配自动歌词（原时长 ${oldDuration ?? '未知'}）', () async {
+        final db = KonataDatabaseBundle.openInMemory();
+        addTearDown(db.close);
+        final repo = StorageLyricCacheRepository.fromBundle(db);
+        final oldQuery = LyricSearchQuery(
+          title: verified.title,
+          artist: verified.artist,
+          album: '现场录音',
+          durationSeconds: oldDuration,
+        );
+        final correctedQuery = LyricSearchQuery(
+          title: verified.title,
+          artist: verified.artist,
+          album: verified.album,
+          durationSeconds: verified.durationSeconds,
+        );
+        expect(correctedQuery.songKey, isNot(oldQuery.songKey));
+        await repo.save(
+          LyricCacheEntry(
+            trackKey: req.trackKey,
+            songKey: oldQuery.songKey,
+            status: LyricCacheStatus.found,
+            engineVersion: LyricLookupConfig.engineVersion,
+            updatedAt: DateTime.now(),
+            source: LyricSource.netease,
+            sourceId: 'live-recording',
+            lrcContent: kSampleBilingualLrc,
+          ),
+        );
+        var lookups = 0;
+        final resolver = LyricsResolver(
+          cacheRepository: repo,
+          raceEngine: engine,
+          sourcesFactory: () async {
+            lookups++;
+            return [
+              FakeLyricCandidateSource(
+                label: '合成',
+                streamBuilder: (_) => Stream.value(verified),
+              ),
+            ];
+          },
+        );
+        final correctedRequest = LyricResolveRequest(
+          trackKey: req.trackKey,
+          query: correctedQuery,
+        );
+
+        expect(
+          (await resolver.resolve(correctedRequest)).sourceId,
+          verified.sourceId,
+        );
+        expect(lookups, 1);
+        await pumpEventQueue();
+        final cached = await resolver.resolve(correctedRequest);
+        expect(cached.sourceId, verified.sourceId);
+        expect(cached.fromCache, isTrue);
+        expect(lookups, 1);
+      });
+    }
+
     test('只有同名异版时不首显不写获胜缓存，仍可显选并锁定', () async {
       final db = KonataDatabaseBundle.openInMemory();
       addTearDown(db.close);

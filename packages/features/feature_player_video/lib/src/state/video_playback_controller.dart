@@ -277,22 +277,23 @@ class VideoPlaybackController extends ChangeNotifier {
   }
 
   Future<void> _initialize(VideoLaunchRequest request, int epoch) async {
-    _cancelAllTimers();
     final existingSession = _session;
-    final hasLiveSession = existingSession != null && !existingSession.isDisposed;
-    final prevHasFirstFrame = _state.hasFirstFrame;
-
-    _setState(
-      _state.copyWith(
-        isInitializing: true,
-        isBuffering: true,
-        hasFirstFrame: false,
-        isClosing: false,
-        clearError: true,
-        clearSkipWindow: true,
-        clearHwdecReason: true,
-      ),
-    );
+    final hasLiveSession =
+        existingSession != null && !existingSession.isDisposed;
+    final canKeepCurrentMedia = hasLiveSession && _state.currentBundle != null;
+    if (!canKeepCurrentMedia) {
+      _setState(
+        _state.copyWith(
+          isInitializing: true,
+          isBuffering: true,
+          hasFirstFrame: false,
+          isClosing: false,
+          clearError: true,
+          clearSkipWindow: true,
+          clearHwdecReason: true,
+        ),
+      );
+    }
 
     final bundle =
         request.initialBundle ??
@@ -303,14 +304,7 @@ class VideoPlaybackController extends ChangeNotifier {
     if (_disposed || epoch != _initEpoch) return;
 
     if (bundle == null || bundle.variants.isEmpty) {
-      if (hasLiveSession && _state.currentBundle != null) {
-        _setState(
-          _state.copyWith(
-            isInitializing: false,
-            isBuffering: false,
-            hasFirstFrame: prevHasFirstFrame,
-          ),
-        );
+      if (canKeepCurrentMedia) {
         showTransientNotice('目标作品暂无可播放的视频文件', isError: true);
         return;
       }
@@ -354,6 +348,8 @@ class VideoPlaybackController extends ChangeNotifier {
     final safetyDecision = _evaluateVariantHwdecSafety(variant);
     final volume100 = (prefs.volume.clamp(0.0, 1.0)) * 100.0;
 
+    // 新目标通过校验后，再结束旧媒体的定时保存与完播统计。
+    _cancelAllTimers();
     _resetWatchMedia();
     _skipPlan = null;
     _autoSkippedOpeningForEpisode = false;

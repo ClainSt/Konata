@@ -175,6 +175,7 @@ class AudioPlaybackController extends ChangeNotifier {
   String? _prefetchedItemId;
   String? _prefetchedStreamToken;
   int? _expectedAppendPlaylistEntryId;
+  int? _pendingReplacementEntryId;
   AudioQueueItem? _loadedPhysicalItem;
   Object? _lastSyncedLyricSignature;
 

@@ -381,4 +381,37 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('切换到无视频的季度后继续定时保存原片断点', (tester) async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final current = await harness.seedSampleAnime(workId: 'work_current');
+    final empty = await harness.seedSampleAnime(workId: 'work_empty');
+    final library = harness.databases.library;
+    for (final variant in library.mediaVariants.listByWork(empty.work.id)) {
+      library.mediaVariants.softDelete(variant.id, deletedAtMs: 1);
+    }
+    final controller = harness.createController(
+      enablePeriodicTimers: true,
+      libMpvClientFactory: FakeLibMpvClient.new,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: current.work.id));
+    await controller.setPlaying(true);
+    final episodeId = controller.state.currentEpisode.id;
+    final records = harness.databases.userState.playbackRecords;
+
+    controller.handlePositionUpdate(25);
+    await tester.pump(const Duration(seconds: 10));
+    expect(records.findLatestByEpisode(episodeId)?.positionSeconds, 25);
+
+    await controller.switchSeriesWork(empty.work.id);
+    expect(controller.state.currentWork?.id, current.work.id);
+    expect(controller.state.isPlaying, isTrue);
+    expect(controller.state.transientNotice?.isError, isTrue);
+
+    controller.handlePositionUpdate(47);
+    await tester.pump(const Duration(seconds: 11));
+    expect(records.findLatestByEpisode(episodeId)?.positionSeconds, 47);
+  });
 }

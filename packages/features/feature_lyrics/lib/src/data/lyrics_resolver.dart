@@ -850,13 +850,11 @@ class LyricsResolver {
         if (byTrack.userEdited && byTrack.status == LyricCacheStatus.found) {
           return byTrack;
         }
-        if (byTrack.engineVersion == LyricLookupConfig.engineVersion) {
+        if (byTrack.engineVersion == LyricLookupConfig.engineVersion &&
+            (byTrack.songKey ?? '') == (songKey ?? '')) {
           if (byTrack.status == LyricCacheStatus.found) return byTrack;
-          // 仅当身份标识与之前完全一致时才沿用未找到负缓存；歌手/专辑/时长补齐后应立即重新检索。
-          if ((byTrack.songKey ?? '') == (songKey ?? '')) {
-            final age = _now().difference(byTrack.updatedAt);
-            if (age < LyricLookupConfig.notFoundRetryAfter) return byTrack;
-          }
+          final age = _now().difference(byTrack.updatedAt);
+          if (age < LyricLookupConfig.notFoundRetryAfter) return byTrack;
         }
       }
       if (songKey == null) return null;

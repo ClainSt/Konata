@@ -517,14 +517,16 @@ FILE "album.flac" WAVE
       final before = client.commands
           .where((cmd) => cmd.first == 'loadfile' && cmd.last == 'replace')
           .length;
+      final entryId = client.getPropertyInt64('playlist/0/id')!;
+      client.emitEvent(MpvStartFileEvent(entryId));
       client.emitDuration(180);
       client.emitTimePos(179.9);
       await pumpEventQueue();
       client.emitEvent(
-        const MpvEndFileEvent(
+        MpvEndFileEvent(
           reason: MpvEndFileReason.eof,
           errorCode: 0,
-          playlistEntryId: 1,
+          playlistEntryId: entryId,
         ),
       );
       await pumpEventQueue();
@@ -567,7 +569,7 @@ FILE "album.flac" WAVE
       expect(controller.snapshot.errorMessage, contains('熔断'));
     });
 
-    test('正在播放曲目 A 时切播伴随 .cue 的曲目 B 必须重新 loadfile 装载 B 而非仅对旧流 seek', () async {
+    test('切到其他 CUE 整轨时装载新文件，迟到的旧停止事件不影响同文件分轨跳转', () async {
       final files = <String, Uint8List>{
         'CD1/01.flac': Uint8List.fromList(List<int>.filled(512, 1)),
         'CD2/album.cue': Uint8List.fromList(utf8.encode(sampleCue)),
@@ -604,6 +606,9 @@ FILE "album.flac" WAVE
           .length;
       expect(loadsAfterCd1, 1);
       expect(controller.snapshot.currentItem!.relativePath, 'CD1/01.flac');
+      final oldEntryId = client.getPropertyInt64('playlist/0/id')!;
+      client.emitEvent(MpvStartFileEvent(oldEntryId));
+      await pumpEventQueue();
 
       // 直接从详情页点击播放伴随 .cue 的 CD2：必须清理旧列表并重新 loadfile 装载 CD2。
       await controller.playCdCollection(
@@ -633,7 +638,21 @@ FILE "album.flac" WAVE
         'CD2/album.flac',
       );
 
-      // 确认同一物理 .cue 分轨内部切换时仍然直接 seek，不重复 loadfile。
+      final newEntryId = client.getPropertyInt64('playlist/0/id')!;
+      expect(newEntryId, isNot(oldEntryId));
+      // 替换命令返回后，旧文件的停止事件先于新文件的开始事件到达。
+      client.emitEvent(
+        MpvEndFileEvent(
+          reason: MpvEndFileReason.stop,
+          errorCode: 0,
+          playlistEntryId: oldEntryId,
+        ),
+      );
+      client.emitEvent(MpvStartFileEvent(newEntryId));
+      client.emitEvent(const MpvFileLoadedEvent());
+      await pumpEventQueue();
+
+      // 同一物理 CUE 整轨内部切换只定位分轨，不重新装载文件。
       final cueTrack2Idx = controller.snapshot.queue.indexWhere(
         (q) => q.cueTrackIndex == 2,
       );
@@ -649,6 +668,44 @@ FILE "album.flac" WAVE
         client.commands.where((cmd) => cmd.first == 'seek').length,
         seeksAfterCd2 + 1,
       );
+    });
+
+    test('快速切歌后忽略尚在事件队列中的旧开始和停止事件', () async {
+      final controller = buildController(
+        files: {
+          'CD/01.flac': Uint8List.fromList([1]),
+          'CD/02.flac': Uint8List.fromList([2]),
+        },
+      );
+      addTearDown(controller.dispose);
+      await controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [
+          makeTestCdVariant(id: 'v1', relativePath: 'CD/01.flac'),
+          makeTestCdVariant(id: 'v2', relativePath: 'CD/02.flac'),
+        ],
+        sources: [makeTestSource()],
+      );
+      final client = spawnedClients.single;
+      final oldEntryId = client.getPropertyInt64('playlist/0/id')!;
+      await controller.playQueueIndex(1);
+      final newEntryId = client.getPropertyInt64('playlist/0/id')!;
+
+      client.emitEvent(MpvStartFileEvent(oldEntryId));
+      client.emitEvent(
+        MpvEndFileEvent(
+          reason: MpvEndFileReason.stop,
+          errorCode: 0,
+          playlistEntryId: oldEntryId,
+        ),
+      );
+      await pumpEventQueue();
+      expect(engine.currentPlaylistEntryId, isNull);
+
+      client.emitEvent(MpvStartFileEvent(newEntryId));
+      await pumpEventQueue();
+      expect(engine.currentPlaylistEntryId, newEntryId);
+      expect(controller.snapshot.currentIndex, 1);
     });
 
     test('clusterAuroraPaletteArgb 提取四象限高饱和低明度丝绒流光色点', () {

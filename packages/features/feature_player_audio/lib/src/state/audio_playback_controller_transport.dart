@@ -144,6 +144,7 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
         nativeInstanceId: _clientNativeInstanceId,
         preservePrefetchLease: false,
       );
+      _pendingReplacementEntryId = null;
       _clearPrefetchTracking(releaseBridge: true);
 
       final playOrderPos = snap.playOrder.indexOf(index);
@@ -250,6 +251,13 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
         }
 
         if (!isCurrent()) return;
+        // 原生事件可能延后送达，替换后先记录新项编号，避免旧开始事件重新绑定旧项。
+        final replacementEntryId = activeClient.getPropertyInt64(
+          'playlist/0/id',
+        );
+        if (replacementEntryId != null && replacementEntryId > 0) {
+          _pendingReplacementEntryId = replacementEntryId;
+        }
         _loadedPhysicalItem = targetItem;
         _playingNotifier.value = true;
         _updateSnapshot(

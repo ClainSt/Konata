@@ -137,6 +137,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
     final client = _client;
     _client = null;
     _clientNativeInstanceId = 0;
+    _pendingReplacementEntryId = null;
     _loadedPhysicalItem = null;
     if (client != null) {
       // 原生会话结束时撤销临时满幅授权，不传给后续会话。
@@ -166,6 +167,13 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
     if (_disposed) return;
     switch (event) {
       case MpvStartFileEvent(:final playlistEntryId):
+        final pendingReplacement = _pendingReplacementEntryId;
+        if (playlistEntryId <= 0 ||
+            (pendingReplacement != null &&
+                playlistEntryId != pendingReplacement)) {
+          return;
+        }
+        _pendingReplacementEntryId = null;
         if (_snapshotNotifier.value.verifiedSourceBitDepth != null) {
           _updateSnapshot(
             _snapshotNotifier.value.copyWith(clearVerifiedSourceBitDepth: true),
@@ -197,10 +205,8 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
         :final errorCode,
         :final playlistEntryId,
       ):
-        if (_engine.matchesPhysicalEvent(
-          physicalMediaEpoch: _engine.physicalMediaEpoch,
-          playlistEntryId: playlistEntryId,
-        )) {
+        // 新流的开始事件绑定实际播放项之前，旧流的结束事件不属于当前媒体。
+        if (playlistEntryId == _engine.currentPlaylistEntryId) {
           if (_snapshotNotifier.value.verifiedSourceBitDepth != null) {
             _updateSnapshot(
               _snapshotNotifier.value.copyWith(

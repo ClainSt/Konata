@@ -174,8 +174,9 @@ ON CONFLICT(${PlaybackRecordsSchema.colId}) DO UPDATE SET
     required String sourceDeviceId,
   }) {
     var updatedCount = 0;
-    for (final id in recordIds) {
-      if (id.isEmpty) continue;
+    for (final batch in SqlIdBatch.split(
+      recordIds.where((id) => id.isNotEmpty),
+    )) {
       tx.execute(
         '''
 UPDATE ${PlaybackRecordsSchema.table}
@@ -187,14 +188,14 @@ SET ${PlaybackRecordsSchema.colIsCompleted} = ?,
     END,
     ${PlaybackRecordsSchema.colUpdatedAtMs} = ?,
     ${PlaybackRecordsSchema.colSourceDeviceId} = ?
-WHERE ${PlaybackRecordsSchema.colId} = ?
+WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
   AND ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL;
 ''',
         <Object?>[
           SqliteRowCodec.encodeBool(true),
           updatedAtMs,
           sourceDeviceId,
-          id,
+          ...batch.values,
         ],
       );
       updatedCount += tx.rawDatabase.updatedRows;
@@ -320,6 +321,34 @@ WHERE ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL;
         <Object?>[deletedAtMs, deletedAtMs, sourceDeviceId],
         _tables,
       );
+    });
+  }
+
+  /// 按选择时的主键批量软删除，保留其他设备已提交的墓碑且只在提交后通知一次。
+  int softDeleteActiveIds(
+    Set<String> recordIds, {
+    required int deletedAtMs,
+    String sourceDeviceId = '',
+  }) {
+    if (recordIds.isEmpty) return 0;
+    return _engine.runTransaction((tx) {
+      var count = 0;
+      for (final batch in SqlIdBatch.split(recordIds)) {
+        tx.execute(
+          '''
+UPDATE ${PlaybackRecordsSchema.table}
+SET ${PlaybackRecordsSchema.colDeletedAtMs} = ?,
+    ${PlaybackRecordsSchema.colUpdatedAtMs} = ?,
+    ${PlaybackRecordsSchema.colSourceDeviceId} = ?
+WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
+  AND ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL;
+''',
+          <Object?>[deletedAtMs, deletedAtMs, sourceDeviceId, ...batch.values],
+        );
+        count += tx.rawDatabase.updatedRows;
+      }
+      if (count > 0) tx.markTablesChanged(_tables);
+      return count;
     });
   }
 

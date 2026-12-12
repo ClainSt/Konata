@@ -5,6 +5,82 @@ import 'package:konata_storage/konata_storage.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('跨批次标记和移除均只通知一次，回滚或重复移除不覆盖墓碑', () async {
+    final db = UserStateDatabase.openInMemory();
+    addTearDown(db.close);
+    final records = db.playbackRecords;
+    final ids = {for (var i = 0; i < 1001; i++) 'id-$i'};
+    db.engine.runTransaction((tx) {
+      for (final id in ids) {
+        records.upsertInTx(
+          tx,
+          PlaybackRecordEntity(
+            id: id,
+            workId: WorkId('work'),
+            episodeId: EpisodeId(id),
+            variantId: VariantId(id),
+            playedAtMs: 11,
+            durationSeconds: 33,
+          ),
+        );
+      }
+    });
+    records.softDelete('id-501', deletedAtMs: 50, sourceDeviceId: 'other');
+    var notices = 0;
+    final sub = records.watchChanges().skip(1).listen((_) => notices++);
+    addTearDown(sub.cancel);
+    final marked = db.engine.runTransaction(
+      (tx) => records.markCompletedInTx(
+        tx,
+        recordIds: {...ids, '', 'missing'},
+        updatedAtMs: 60,
+        sourceDeviceId: 'local',
+      ),
+    );
+    expect(marked, 1000);
+    expect(
+      records.completedEpisodeIds(ids.map(EpisodeId.new)),
+      hasLength(1000),
+    );
+    expect(
+      () => db.engine.runTransaction<void>((tx) {
+        records.softDeleteActiveIds(ids, deletedAtMs: 70);
+        throw StateError('回滚');
+      }),
+      throwsStateError,
+    );
+    expect(records.listRecent(limit: 2000), hasLength(1000));
+    expect(
+      records.softDeleteActiveIds(
+        ids,
+        deletedAtMs: 80,
+        sourceDeviceId: 'local',
+      ),
+      1000,
+    );
+    expect(records.softDeleteActiveIds(ids, deletedAtMs: 90), 0);
+    expect(records.softDeleteActiveIds({}, deletedAtMs: 90), 0);
+    await Future<void>.delayed(Duration.zero);
+    expect(notices, 2);
+    final all = records.listAllWithTombstones();
+    expect(all, hasLength(1001));
+    final other = all.singleWhere((r) => r.id == 'id-501');
+    expect(other.sourceDeviceId, 'other');
+    expect(other.deletedAtMs, 50);
+    expect(other.isCompleted, isFalse);
+    expect(
+      all
+          .where((r) => r.id != other.id)
+          .every(
+            (r) =>
+                r.deletedAtMs == 80 &&
+                r.sourceDeviceId == 'local' &&
+                r.positionSeconds == 33,
+          ),
+      isTrue,
+    );
+  });
+
   test('按剧集取最新有效记录与单查一致，覆盖并列时间、跨作品、重看和墓碑', () async {
     final db = UserStateDatabase.openInMemory();
     addTearDown(db.close);

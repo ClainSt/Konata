@@ -287,7 +287,7 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
     final whereDeleted = includeDeleted
         ? ''
         : ' AND ${WorksSchema.colDeletedAtMs} IS NULL';
-    final rs = _engine.select(
+    final rs = _engine.selectRepeated(
       'SELECT * FROM ${WorksSchema.table} '
       'WHERE ${WorksSchema.colId} = ?$whereDeleted LIMIT 1;',
       <Object?>[id.value],
@@ -307,7 +307,7 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
     idColumn: WorksSchema.colId,
     deletedColumn: WorksSchema.colDeletedAtMs,
     includeDeleted: includeDeleted,
-    decode: _mapRow,
+    decodeRows: (rows) => rows.map(_mapRow),
     key: (record) => record.id,
   );
 

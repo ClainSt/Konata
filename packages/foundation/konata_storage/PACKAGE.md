@@ -11,6 +11,7 @@
 - **响应式 SQLite 引擎**：`KonataSqliteEngine`、`SqliteTransaction`、`SqliteMigration`、`TableChangeBus`、`KonataDatabaseBundle`。
 - **媒体资产库（`library.db`）**：`LibraryDatabase`、`MediaSourceDao`、`SeriesGroupDao`、`WorkDao`、`EpisodeDao`、`MediaVariantDao`、`IgnoredFolderDao`、`StorageLibraryReadAdapter` 及全部独立 `*_schema.dart` 列常量与记录模型。
 - `MediaVariantDao.listByWork` 可按资产分类读取，保留默认版本顺序和未知类型的视频回退。批量扫图查询只取有效共享资源，`includeExclusiveFor` 可同时纳入指定成员的独享资源。存在性、来源路径与完整记录使用相同的过滤条件。
+- 作品、分集、版本和最近断点的固定查询按连接复用最多 16 条预编译语句，只绑定主键和枚举值。每次读取当前事务数据，关闭连接时释放语句。批量版本解码按实际结果列名定位，不依赖建表顺序。
 - **用户态库（`user_state.db`）**：`UserStateDatabase`、`PlaybackRecordDao`、`ScopedPrefsDao`、`LyricUserOverrideDao`、`SyncMetaDao`、`TrackerSyncQueueDao`、`StoragePlaybackReadAdapter`。
 - **历史窗口**按主键批量读取作品、剧集和物理版本，正片总数按作品独立统计。批量断点与完播查询按剧集查最新有效记录，跨作品迁移仍沿用原断点。同步与备份继续读取含墓碑的完整历史。
 - **惰性缓存库（`cache.db`）**：`CacheDatabase`（支持冷启动惰性打开与一键删库重建）、`ScrapeCandidateDao`、`LyricCacheDao`、`ArtworkNegativeCacheDao`、`CloudDriveEntryDao`（仅非敏感云盘目录快照，按媒体源隔离）。

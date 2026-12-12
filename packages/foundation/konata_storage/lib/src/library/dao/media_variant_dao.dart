@@ -226,7 +226,7 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
       <Object?>[id.value],
     );
     if (rs.isEmpty) return null;
-    return _mapRow(rs.first);
+    return _decodeRows(rs).first;
   }
 
   /// 按主键批量查询物理版本，默认跳过软删除记录。
@@ -240,7 +240,7 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
     idColumn: MediaVariantsSchema.colId,
     deletedColumn: MediaVariantsSchema.colDeletedAtMs,
     includeDeleted: includeDeleted,
-    decode: _mapRow,
+    decodeRows: _decodeRows,
     key: (record) => record.id,
   );
 
@@ -258,7 +258,7 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
       'ORDER BY ${MediaVariantsSchema.colRelativePath} ASC, ${MediaVariantsSchema.colId} ASC;',
       <Object?>[sourceId.value],
     );
-    return <MediaVariantRecord>[for (final row in rs) _mapRow(row)];
+    return _decodeRows(rs).toList();
   }
 
   /// 查询全库全部有效物理版本记录。
@@ -271,7 +271,7 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
       '${whereClause}ORDER BY ${MediaVariantsSchema.colWorkId} ASC, '
       '${MediaVariantsSchema.colRelativePath} ASC;',
     );
-    return <MediaVariantRecord>[for (final row in rs) _mapRow(row)];
+    return _decodeRows(rs).toList();
   }
 
   /// 仅查询指定资产类别的主键，供播放历史等无需完整媒体元数据的场景使用。
@@ -300,7 +300,7 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
     AssetKind? assetKind,
   }) {
     return _queryByWork(
-      _engine.select,
+      _engine.selectRepeated,
       workId,
       includeDeleted: includeDeleted,
       assetKind: assetKind,
@@ -309,24 +309,24 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
 
   /// 默认只查共享扫图，指定作品在查询范围内时也纳入其独享扫图。
   bool hasScansForWorks(Iterable<WorkId> ids, {WorkId? includeExclusiveFor}) =>
-      _scanRows(ids, includeExclusiveFor, _ScanProjection.exists).isNotEmpty;
+      _scanBatches(ids, includeExclusiveFor, _ScanProjection.exists).isNotEmpty;
 
   /// 只读取扫图去重需要的来源和路径，不解析文件规格与外挂字幕。
   Iterable<({SourceId sourceId, String relativePath})> scanPathsForWorks(
     Iterable<WorkId> ids, {
     WorkId? includeExclusiveFor,
   }) sync* {
-    for (final row in _scanRows(
+    for (final batch in _scanBatches(
       ids,
       includeExclusiveFor,
       _ScanProjection.paths,
     )) {
-      yield (
-        sourceId: SourceId.trusted(
-          row[MediaVariantsSchema.colSourceId] as String,
-        ),
-        relativePath: row[MediaVariantsSchema.colRelativePath] as String,
-      );
+      for (final row in batch.rows) {
+        yield (
+          sourceId: SourceId.trusted(row[0] as String),
+          relativePath: row[1] as String,
+        );
+      }
     }
   }
 
@@ -336,18 +336,19 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
     WorkId? includeExclusiveFor,
   }) {
     final result = <WorkId, List<MediaVariantRecord>>{};
-    for (final row in _scanRows(
+    for (final batch in _scanBatches(
       ids,
       includeExclusiveFor,
       _ScanProjection.records,
     )) {
-      final record = _mapRow(row);
-      (result[record.workId] ??= []).add(record);
+      for (final record in _decodeRows(batch)) {
+        (result[record.workId] ??= []).add(record);
+      }
     }
     return result;
   }
 
-  Iterable<Row> _scanRows(
+  Iterable<ResultSet> _scanBatches(
     Iterable<WorkId> ids,
     WorkId? includeExclusiveFor,
     _ScanProjection projection,
@@ -367,7 +368,7 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
     };
     for (final batch in SqlIdBatch.split(ids.map((id) => id.value))) {
       final own = includeExclusiveFor == null ? '' : ' OR $owner = ?';
-      yield* _engine.select(
+      final result = _engine.select(
         'SELECT $columns FROM ${MediaVariantsSchema.table} '
         'WHERE $owner IN (${batch.placeholders}) '
         'AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL '
@@ -380,6 +381,7 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
           if (includeExclusiveFor != null) includeExclusiveFor.value,
         ],
       );
+      if (result.isNotEmpty) yield result;
     }
   }
 
@@ -445,57 +447,82 @@ WHERE ${MediaVariantsSchema.colId} = ?;
           assetKind.name,
       ],
     );
-    return <MediaVariantRecord>[for (final row in rs) _mapRow(row)];
+    return _decodeRows(rs).toList();
   }
 
-  MediaVariantRecord _mapRow(Row row) {
-    final rawEpId = row[MediaVariantsSchema.colEpisodeId] as String?;
-    return MediaVariantRecord(
-      id: VariantId.trusted(row[MediaVariantsSchema.colId] as String),
-      canonicalKey: row[MediaVariantsSchema.colCanonicalKey] as String?,
-      workId: WorkId.trusted(row[MediaVariantsSchema.colWorkId] as String),
-      episodeId: rawEpId == null || rawEpId.isEmpty
-          ? null
-          : EpisodeId.trusted(rawEpId),
-      sourceId: SourceId.trusted(
-        row[MediaVariantsSchema.colSourceId] as String,
-      ),
-      relativePath: row[MediaVariantsSchema.colRelativePath] as String,
-      remoteFileId: row[MediaVariantsSchema.colRemoteFileId] as String?,
-      fileName: row[MediaVariantsSchema.colFileName] as String,
-      fileSize: row[MediaVariantsSchema.colFileSize] as int? ?? 0,
-      assetKind: SqliteRowCodec.decodeEnum(
-        AssetKind.values,
-        row[MediaVariantsSchema.colAssetKind],
-        AssetKind.video,
-      ),
-      releaseGroup: row[MediaVariantsSchema.colReleaseGroup] as String?,
-      subtitleGroup: row[MediaVariantsSchema.colSubtitleGroup] as String?,
-      videoCodec: row[MediaVariantsSchema.colVideoCodec] as String?,
-      bitDepth: row[MediaVariantsSchema.colBitDepth] as String?,
-      resolution: row[MediaVariantsSchema.colResolution] as String?,
-      audioCodec: row[MediaVariantsSchema.colAudioCodec] as String?,
-      externalSubtitles: SqliteRowCodec.decodeStringList(
-        row[MediaVariantsSchema.colExternalSubtitlesJson],
-      ),
-      mappingLocked: SqliteRowCodec.decodeBool(
-        row[MediaVariantsSchema.colMappingLocked],
-      ),
-      workLocked: SqliteRowCodec.decodeBool(
-        row[MediaVariantsSchema.colWorkLocked],
-      ),
-      assetScope: SqliteRowCodec.decodeEnum(
-        SupplementaryAssetScope.values,
-        row[MediaVariantsSchema.colAssetScope],
-        SupplementaryAssetScope.workExclusive,
-      ),
-      scopeLocked: SqliteRowCodec.decodeBool(
-        row[MediaVariantsSchema.colScopeLocked],
-      ),
-      updatedAtMs: row[MediaVariantsSchema.colUpdatedAtMs] as int? ?? 0,
-      sourceDeviceId:
-          row[MediaVariantsSchema.colSourceDeviceId] as String? ?? '',
-      deletedAtMs: row[MediaVariantsSchema.colDeletedAtMs] as int?,
+  // 每个结果集按实际列名确定一次位置，兼容迁移后列序不同的数据库。
+  // 只读取原始值，不保留行数组，省去逐行复制与逐字段字典查找。
+  static Iterable<MediaVariantRecord> _decodeRows(ResultSet rows) {
+    if (rows.isEmpty) return const [];
+    final columns = rows.columnNames;
+    final episodeId = columns.indexOf(MediaVariantsSchema.colEpisodeId);
+    final id = columns.indexOf(MediaVariantsSchema.colId);
+    final canonicalKey = columns.indexOf(MediaVariantsSchema.colCanonicalKey);
+    final workId = columns.indexOf(MediaVariantsSchema.colWorkId);
+    final sourceId = columns.indexOf(MediaVariantsSchema.colSourceId);
+    final relativePath = columns.indexOf(MediaVariantsSchema.colRelativePath);
+    final remoteFileId = columns.indexOf(MediaVariantsSchema.colRemoteFileId);
+    final fileName = columns.indexOf(MediaVariantsSchema.colFileName);
+    final fileSize = columns.indexOf(MediaVariantsSchema.colFileSize);
+    final assetKind = columns.indexOf(MediaVariantsSchema.colAssetKind);
+    final releaseGroup = columns.indexOf(MediaVariantsSchema.colReleaseGroup);
+    final subtitleGroup = columns.indexOf(MediaVariantsSchema.colSubtitleGroup);
+    final videoCodec = columns.indexOf(MediaVariantsSchema.colVideoCodec);
+    final bitDepth = columns.indexOf(MediaVariantsSchema.colBitDepth);
+    final resolution = columns.indexOf(MediaVariantsSchema.colResolution);
+    final audioCodec = columns.indexOf(MediaVariantsSchema.colAudioCodec);
+    final externalSubtitlesJson = columns.indexOf(
+      MediaVariantsSchema.colExternalSubtitlesJson,
     );
+    final mappingLocked = columns.indexOf(MediaVariantsSchema.colMappingLocked);
+    final workLocked = columns.indexOf(MediaVariantsSchema.colWorkLocked);
+    final assetScope = columns.indexOf(MediaVariantsSchema.colAssetScope);
+    final scopeLocked = columns.indexOf(MediaVariantsSchema.colScopeLocked);
+    final updatedAtMs = columns.indexOf(MediaVariantsSchema.colUpdatedAtMs);
+    final sourceDeviceId = columns.indexOf(
+      MediaVariantsSchema.colSourceDeviceId,
+    );
+    final deletedAtMs = columns.indexOf(MediaVariantsSchema.colDeletedAtMs);
+    return rows.rows.map((row) {
+      final rawEpId = row[episodeId] as String?;
+      return MediaVariantRecord(
+        id: VariantId.trusted(row[id] as String),
+        canonicalKey: row[canonicalKey] as String?,
+        workId: WorkId.trusted(row[workId] as String),
+        episodeId: rawEpId == null || rawEpId.isEmpty
+            ? null
+            : EpisodeId.trusted(rawEpId),
+        sourceId: SourceId.trusted(row[sourceId] as String),
+        relativePath: row[relativePath] as String,
+        remoteFileId: row[remoteFileId] as String?,
+        fileName: row[fileName] as String,
+        fileSize: row[fileSize] as int? ?? 0,
+        assetKind: SqliteRowCodec.decodeEnum(
+          AssetKind.values,
+          row[assetKind],
+          AssetKind.video,
+        ),
+        releaseGroup: row[releaseGroup] as String?,
+        subtitleGroup: row[subtitleGroup] as String?,
+        videoCodec: row[videoCodec] as String?,
+        bitDepth: row[bitDepth] as String?,
+        resolution: row[resolution] as String?,
+        audioCodec: row[audioCodec] as String?,
+        externalSubtitles: SqliteRowCodec.decodeStringList(
+          row[externalSubtitlesJson],
+        ),
+        mappingLocked: SqliteRowCodec.decodeBool(row[mappingLocked]),
+        workLocked: SqliteRowCodec.decodeBool(row[workLocked]),
+        assetScope: SqliteRowCodec.decodeEnum(
+          SupplementaryAssetScope.values,
+          row[assetScope],
+          SupplementaryAssetScope.workExclusive,
+        ),
+        scopeLocked: SqliteRowCodec.decodeBool(row[scopeLocked]),
+        updatedAtMs: row[updatedAtMs] as int? ?? 0,
+        sourceDeviceId: row[sourceDeviceId] as String? ?? '',
+        deletedAtMs: row[deletedAtMs] as int?,
+      );
+    });
   }
 }

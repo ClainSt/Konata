@@ -7,6 +7,47 @@ import 'package:test/test.dart';
 
 void main() {
   group('KonataSqliteEngine 核心能力', () {
+    test('复用查询重新绑定参数，遵循事务可见性、回滚和连接生命周期', () async {
+      final db = LibraryDatabase.openInMemory();
+      final engine = db.engine;
+      addTearDown(db.close);
+      engine.execute('CREATE TABLE sample(id TEXT PRIMARY KEY, value TEXT);');
+      engine.execute("INSERT INTO sample VALUES ('a','甲'),('b','乙');");
+      const sql = 'SELECT value FROM sample WHERE id = ?';
+      String read(String id) =>
+          engine.selectRepeated(sql, [id]).single['value'] as String;
+      final original = engine.selectRepeated(sql, ['a']);
+      expect(read('b'), '乙');
+      expect(original.single['value'], '甲');
+      expect(
+        () => engine.runTransaction<void>((tx) {
+          tx.execute("UPDATE sample SET value = '临时' WHERE id = 'a'");
+          expect(read('a'), '临时');
+          throw StateError('回滚测试');
+        }),
+        throwsStateError,
+      );
+      expect(read('a'), '甲');
+      engine.execute("UPDATE sample SET value = '已更新' WHERE id = 'a'");
+      expect(read('a'), '已更新');
+      expect(original.single['value'], '甲');
+      expect(() => engine.selectRepeated(sql, []), throwsArgumentError);
+      expect(
+        () => engine.selectRepeated('DELETE FROM sample'),
+        throwsArgumentError,
+      );
+      expect(
+        () => engine.selectRepeated('SELECT 1; DELETE FROM sample'),
+        throwsArgumentError,
+      );
+      for (var i = 0; i < 20; i++) {
+        expect(engine.selectRepeated('SELECT $i AS n').single['n'], i);
+      }
+      expect(read('b'), '乙');
+      await db.close();
+      expect(() => read('a'), throwsStateError);
+    });
+
     test('独立 PRAGMA user_version 多步迁移与外键/超时配置生效', () async {
       final engine = KonataSqliteEngine.openInMemory(
         databaseName: 'test_engine',

@@ -178,7 +178,7 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
     idColumn: EpisodesSchema.colId,
     deletedColumn: EpisodesSchema.colDeletedAtMs,
     includeDeleted: includeDeleted,
-    decode: _mapRow,
+    decodeRows: (rows) => rows.map(_mapRow),
     key: (record) => record.id,
   );
 
@@ -215,7 +215,11 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
 
   /// 查询指定作品下的有效剧集列表。
   List<EpisodeRecord> listByWork(WorkId workId, {bool includeDeleted = false}) {
-    return _queryByWork(_engine.select, workId, includeDeleted: includeDeleted);
+    return _queryByWork(
+      _engine.selectRepeated,
+      workId,
+      includeDeleted: includeDeleted,
+    );
   }
 
   /// 响应式监听指定作品的剧集列表变更。

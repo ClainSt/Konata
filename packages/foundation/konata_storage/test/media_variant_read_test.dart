@@ -95,6 +95,90 @@ void main() {
     expect(watched.map((v) => v.assetKind).toSet(), AssetKind.values.toSet());
   });
 
+  test('数据库列序变化后仍按列名读取完整版本和字幕，查询不复用旧数据', () {
+    const ep = EpisodeId.trusted('episode');
+    const id = VariantId.trusted('full');
+    db.episodes.upsert(
+      const EpisodeRecord(id: ep, workId: own, seasonNumber: 1),
+    );
+    variants.upsert(
+      const MediaVariantRecord(
+        id: id,
+        canonicalKey: 'key',
+        workId: own,
+        episodeId: ep,
+        sourceId: source,
+        relativePath: '目录/原片.mkv',
+        fileName: '原片.mkv',
+        remoteFileId: 'remote',
+        fileSize: 1234,
+        assetKind: AssetKind.video,
+        releaseGroup: '压制组',
+        subtitleGroup: '字幕组',
+        videoCodec: 'HEVC',
+        bitDepth: '10bit',
+        resolution: '1920×1080',
+        audioCodec: 'FLAC',
+        externalSubtitles: ['目录/字幕.ass', '目录/字幕.srt'],
+        mappingLocked: true,
+        workLocked: false,
+        assetScope: shared,
+        scopeLocked: true,
+        updatedAtMs: 105,
+        sourceDeviceId: '本机',
+      ),
+    );
+    expect(variants.listByWork(own).single.id, id);
+    final columns = db.engine
+        .select('PRAGMA table_info(media_variants)')
+        .map((r) => r['name'] as String)
+        .toList()
+        .reversed;
+    db.engine.execute(
+      'CREATE TEMP VIEW media_variants AS SELECT ${columns.join(',')} FROM main.media_variants',
+    );
+    for (final item in [
+      variants.listByWork(own).single,
+      variants.findByIds([id])[id]!,
+      variants.findById(id)!,
+      variants.listAll().single,
+      variants.listBySource(source).single,
+    ]) {
+      expect(item.id, id);
+      expect(item.canonicalKey, 'key');
+      expect(item.workId, own);
+      expect(item.episodeId, ep);
+      expect(item.sourceId, source);
+      expect(item.relativePath, '目录/原片.mkv');
+      expect(item.remoteFileId, 'remote');
+      expect(item.fileName, '原片.mkv');
+      expect(item.fileSize, 1234);
+      expect(item.assetKind, AssetKind.video);
+      expect(item.releaseGroup, '压制组');
+      expect(item.subtitleGroup, '字幕组');
+      expect(item.videoCodec, 'HEVC');
+      expect(item.bitDepth, '10bit');
+      expect(item.resolution, '1920×1080');
+      expect(item.audioCodec, 'FLAC');
+      expect(item.externalSubtitles, ['目录/字幕.ass', '目录/字幕.srt']);
+      expect(item.externalSubtitles.clear, throwsUnsupportedError);
+      expect(item.mappingLocked, isTrue);
+      expect(item.workLocked, isFalse);
+      expect(item.assetScope, shared);
+      expect(item.scopeLocked, isTrue);
+      expect(item.updatedAtMs, 105);
+      expect(item.sourceDeviceId, '本机');
+      expect(item.deletedAtMs, isNull);
+    }
+    db.engine.execute('DROP VIEW temp.media_variants');
+    variants.softDelete(id, deletedAtMs: 201);
+    expect(variants.listByWork(own), isEmpty);
+    expect(
+      variants.listByWork(own, includeDeleted: true).single.deletedAtMs,
+      201,
+    );
+  });
+
   test('三种扫图查询跨批去重，独享授权不扩展查询范围', () {
     final ids = [
       own,

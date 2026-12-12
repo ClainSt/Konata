@@ -206,7 +206,7 @@ WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
 
   /// 查询指定作品最近一次有效播放记录。
   PlaybackRecordEntity? findLatestByWork(WorkId workId) {
-    final rs = _engine.select(
+    final rs = _engine.selectRepeated(
       'SELECT * FROM ${PlaybackRecordsSchema.table} '
       'WHERE ${PlaybackRecordsSchema.colWorkId} = ? '
       'AND ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL '

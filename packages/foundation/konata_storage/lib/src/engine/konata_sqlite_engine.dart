@@ -171,6 +171,36 @@ final class KonataSqliteEngine {
     return _db.select(sql, parameters);
   }
 
+  // 只复用固定的只读语句，每次从当前事务读取结果。
+  static const _maxReadStatements = 16;
+  final _readStatements = <String, PreparedStatement>{};
+
+  /// 复用参数化的高频查询。底层语句会保留上次绑定值，只用于主键和枚举。
+  ResultSet selectRepeated(String sql, [List<Object?> parameters = const []]) {
+    _ensureOpen();
+    if (!sql.startsWith('SELECT ')) {
+      throw ArgumentError('仅允许复用只读查询');
+    }
+    // 执行中先移出，重入同一查询时不能重置尚在读取的游标。
+    final stmt =
+        _readStatements.remove(sql) ??
+        _db.prepare(sql, persistent: true, checkNoTail: true);
+    try {
+      if (!stmt.isReadOnly) throw ArgumentError('仅允许复用只读查询');
+      final rows = stmt.select(parameters);
+      stmt.reset();
+      _readStatements.remove(sql)?.close();
+      if (_readStatements.length >= _maxReadStatements) {
+        _readStatements.remove(_readStatements.keys.first)!.close();
+      }
+      _readStatements[sql] = stmt;
+      return rows;
+    } catch (_) {
+      stmt.close();
+      rethrow;
+    }
+  }
+
   /// 执行单条参数化写操作；若处于事务外部则立即通知受影响表。
   void execute(
     String sql, [
@@ -392,6 +422,10 @@ final class KonataSqliteEngine {
     if (_closed) return;
     if (_pairActive) throw StateError('双库事务期间禁止关闭数据库');
     _closed = true;
+    for (final statement in _readStatements.values) {
+      statement.close();
+    }
+    _readStatements.clear();
     await _changeBus.dispose();
     _db.close();
   }

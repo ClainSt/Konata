@@ -29,7 +29,7 @@ final class SqlIdBatch {
     required String idColumn,
     required String deletedColumn,
     required bool includeDeleted,
-    required V Function(Row) decode,
+    required Iterable<V> Function(ResultSet) decodeRows,
     required K Function(V) key,
   }) {
     final result = <K, V>{};
@@ -39,8 +39,7 @@ final class SqlIdBatch {
         'SELECT * FROM $table WHERE $idColumn IN (${batch.placeholders})$active;',
         batch.values,
       );
-      for (final row in rows) {
-        final record = decode(row);
+      for (final record in decodeRows(rows)) {
         result[key(record)] = record;
       }
     }

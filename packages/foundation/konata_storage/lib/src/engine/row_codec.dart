@@ -11,11 +11,7 @@ abstract final class SqliteRowCodec {
   static int encodeBool(bool value) => value ? 1 : 0;
 
   /// 按名称解析枚举值；匹配失败时返回 [fallback]。
-  static T decodeEnum<T extends Enum>(
-    List<T> values,
-    Object? raw,
-    T fallback,
-  ) {
+  static T decodeEnum<T extends Enum>(List<T> values, Object? raw, T fallback) {
     final name = raw as String?;
     if (name == null) return fallback;
     for (final value in values) {
@@ -40,12 +36,10 @@ abstract final class SqliteRowCodec {
   /// 将 JSON 数组文本安全解码为不可变字符串列表。
   static List<String> decodeStringList(Object? raw) {
     final text = raw as String?;
-    if (text == null || text.isEmpty) return const <String>[];
+    if (text == null || text.isEmpty || text == '[]') return const <String>[];
     final decoded = jsonDecode(text);
     if (decoded is! List<Object?>) return const <String>[];
-    return List<String>.unmodifiable(
-      decoded.whereType<String>(),
-    );
+    return List<String>.unmodifiable(decoded.whereType<String>());
   }
 
   /// 将 [ArtworkRef] 序列化为数据库 JSON 文本（完整保留本地自定义路径）。

@@ -137,7 +137,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
 
   /// 列出全部有效媒体源（按创建时间升序）。
   List<MediaSourceRecord> listAll({bool includeDeleted = false}) {
-    return _queryAll(_engine.select, includeDeleted: includeDeleted);
+    return _queryAll(_engine.selectRepeated, includeDeleted: includeDeleted);
   }
 
   /// 响应式监听有效媒体源列表变化。
@@ -208,7 +208,8 @@ WHERE ${MediaSourcesSchema.colId} = ?;
       username: row[MediaSourcesSchema.colUsername] as String?,
       createdAtMs: row[MediaSourcesSchema.colCreatedAtMs] as int? ?? 0,
       updatedAtMs: row[MediaSourcesSchema.colUpdatedAtMs] as int? ?? 0,
-      sourceDeviceId: row[MediaSourcesSchema.colSourceDeviceId] as String? ?? '',
+      sourceDeviceId:
+          row[MediaSourcesSchema.colSourceDeviceId] as String? ?? '',
       deletedAtMs: row[MediaSourcesSchema.colDeletedAtMs] as int?,
     );
   }

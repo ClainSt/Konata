@@ -50,6 +50,59 @@ void main() {
     );
   }
 
+  test('扫图标签按当前作品和其他季的有效共享资源判断，重复读取可见事务内变化和回滚', () {
+    const series = SeriesGroupId.trusted('series');
+    db.seriesGroups.upsert(const SeriesGroupRecord(id: series, title: '系列'));
+    for (final work in [own, other]) {
+      db.works.upsert(
+        WorkRecord(id: work, title: work.value, seriesId: series, tmdbId: 1),
+      );
+    }
+    bool visible() => variants.hasVisibleScansForWork(own);
+    expect(
+      variants.hasVisibleScansForWork(const WorkId.trusted('missing')),
+      isFalse,
+    );
+    add('v', 'v.mkv', AssetKind.video, scope: shared);
+    add('p', 'p.jpg', AssetKind.scanGallery, work: other);
+    expect(visible(), isFalse);
+    add('p', 'p.jpg', AssetKind.scanGallery, work: other, scope: shared);
+    expect(visible(), isFalse);
+    void update(String column, Object? value) => db.engine.execute(
+      'UPDATE works SET $column = ? WHERE id = ?',
+      [value, other.value],
+    );
+    update('tmdb_media_type', '未知类型');
+    expect(visible(), isFalse);
+    update('tmdb_media_type', TmdbMediaType.movie.name);
+    expect(visible(), isTrue);
+    update('tmdb_media_type', null);
+    update('matched_season', 0);
+    expect(visible(), isTrue);
+    update('matched_season', null);
+    update('tmdb_id', null);
+    expect(visible(), isTrue);
+    update('series_id', null);
+    expect(visible(), isFalse);
+    update('series_id', series.value);
+    expect(visible(), isTrue);
+    expect(
+      () => db.engine.runTransaction<void>((tx) {
+        update('deleted_at_ms', 1);
+        expect(visible(), isFalse);
+        throw StateError('回滚');
+      }),
+      throwsStateError,
+    );
+    expect(visible(), isTrue);
+    variants.softDelete(const VariantId.trusted('p'), deletedAtMs: 123);
+    expect(visible(), isFalse);
+    add('local', 'local.jpg', AssetKind.scanGallery);
+    expect(visible(), isTrue);
+    db.works.softDelete(own, deletedAtMs: 10);
+    expect(visible(), isFalse);
+  });
+
   test('分类与全量解码一致，保留未知视频、同路径版本和墓碑选项', () async {
     add('old', 'movie.mkv', AssetKind.video);
     add('b', 'movie.mkv', AssetKind.video);

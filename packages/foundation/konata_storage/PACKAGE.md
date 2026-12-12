@@ -12,7 +12,8 @@
 - `readSnapshotToken` 用于核对同一连接两次读取之间的数据与结构变更。仅读取前后均为相同的非空值时方可复用该库的只读结果，事务中或后台写入中禁止复用。此值不覆盖其他数据库或业务扩展的状态。
 - **媒体资产库（`library.db`）**：`LibraryDatabase`、`MediaSourceDao`、`SeriesGroupDao`、`WorkDao`、`EpisodeDao`、`MediaVariantDao`、`IgnoredFolderDao`、`StorageLibraryReadAdapter` 及全部独立 `*_schema.dart` 列常量与记录模型。
 - `MediaVariantDao.listByWork` 可按资产分类读取，保留默认版本顺序和未知类型的视频回退。批量扫图查询只取有效共享资源，`includeExclusiveFor` 可同时纳入指定成员的独享资源。存在性、来源路径与完整记录使用相同的过滤条件。
-- 作品、分集、版本和最近断点的固定查询按连接复用最多 16 条预编译语句，只绑定主键和枚举值。每次读取当前事务数据，关闭连接时释放语句。批量版本解码按实际结果列名定位，不依赖建表顺序。
+- `MediaVariantDao.hasVisibleScansForWork` 直接判断有效作品是否有扫图。当季命中即返回，未命中时只纳入同系列其他有效成员的共享扫图，排除编号非空且编号、类型和季号均相同的重复作品。
+- 作品、分集、版本、最近断点、快照校验、媒体源列表、系列编组和图片负缓存、刮削候选等固定查询按连接复用最多 16 条预编译语句，只绑定主键和枚举值。每次读取当前事务数据，关闭连接时释放语句。批量版本解码按实际结果列名定位，不依赖建表顺序。
 - 分集、物理版本和播放历史可通过 `upsertBatchInTx` 逐行写入同一事务，使用与单条写入相同的字段与冲突规则。批次内只编译一次语句，按输入顺序生效，提交和回滚由调用方的事务统一处理。
 - **用户态库（`user_state.db`）**：`UserStateDatabase`、`PlaybackRecordDao`、`ScopedPrefsDao`、`LyricUserOverrideDao`、`SyncMetaDao`、`TrackerSyncQueueDao`、`StoragePlaybackReadAdapter`。
 - **历史窗口**按主键批量读取作品、剧集和物理版本，正片总数按作品独立统计。批量断点与完播查询按剧集查最新有效记录，跨作品迁移仍沿用原断点。同步与备份继续读取含墓碑的完整历史。

@@ -105,14 +105,11 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
   }
 
   /// 按主键查询系列编组。
-  SeriesGroupRecord? findById(
-    SeriesGroupId id, {
-    bool includeDeleted = false,
-  }) {
+  SeriesGroupRecord? findById(SeriesGroupId id, {bool includeDeleted = false}) {
     final whereDeleted = includeDeleted
         ? ''
         : ' AND ${SeriesGroupsSchema.colDeletedAtMs} IS NULL';
-    final rs = _engine.select(
+    final rs = _engine.selectRepeated(
       'SELECT * FROM ${SeriesGroupsSchema.table} '
       'WHERE ${SeriesGroupsSchema.colId} = ?$whereDeleted LIMIT 1;',
       <Object?>[id.value],
@@ -178,7 +175,8 @@ WHERE ${SeriesGroupsSchema.colId} = ?;
       rootFolderHint: row[SeriesGroupsSchema.colRootFolderHint] as String?,
       createdAtMs: row[SeriesGroupsSchema.colCreatedAtMs] as int? ?? 0,
       updatedAtMs: row[SeriesGroupsSchema.colUpdatedAtMs] as int? ?? 0,
-      sourceDeviceId: row[SeriesGroupsSchema.colSourceDeviceId] as String? ?? '',
+      sourceDeviceId:
+          row[SeriesGroupsSchema.colSourceDeviceId] as String? ?? '',
       deletedAtMs: row[SeriesGroupsSchema.colDeletedAtMs] as int?,
     );
   }

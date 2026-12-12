@@ -118,7 +118,7 @@ INSERT INTO ${ScrapeCandidatesSchema.table} (
 
   /// 查询指定作品的待复核候选列表（按排名升序）。
   List<ScrapeCandidateRecord> listByWork(WorkId workId) {
-    return _queryByWork(_engine.select, workId);
+    return _queryByWork(_engine.selectRepeated, workId);
   }
 
   /// 响应式监听指定作品的待复核候选列表变化。

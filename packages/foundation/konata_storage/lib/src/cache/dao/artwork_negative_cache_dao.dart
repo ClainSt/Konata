@@ -78,7 +78,7 @@ ON CONFLICT(
 
   /// 查询指定作品与槽位的负缓存记录。
   ArtworkNegativeCacheRecord? find(WorkId workId, ArtworkSlot slot) {
-    final rs = _engine.select(
+    final rs = _engine.selectRepeated(
       'SELECT * FROM ${ArtworkNegativeCacheSchema.table} '
       'WHERE ${ArtworkNegativeCacheSchema.colWorkId} = ? '
       'AND ${ArtworkNegativeCacheSchema.colSlot} = ? LIMIT 1;',

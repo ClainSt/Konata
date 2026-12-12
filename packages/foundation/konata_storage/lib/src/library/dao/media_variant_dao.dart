@@ -5,6 +5,7 @@ import '../../engine/konata_sqlite_engine.dart';
 import '../../engine/row_codec.dart';
 import '../../engine/sql_id_batch.dart';
 import '../schema/media_variants_schema.dart';
+import '../schema/works_schema.dart';
 
 /// `media_variants` 强类型持久化记录模型。
 final class MediaVariantRecord {
@@ -315,6 +316,59 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
       assetKind: assetKind,
     );
   }
+
+  /// 判定详情标签可见性。当前作品的有效扫图优先，其余只看其他季度的共享扫图。
+  bool hasVisibleScansForWork(WorkId id) {
+    final rows = _engine.selectRepeated(_visibleScansSql, [
+      id.value,
+      AssetKind.scanGallery.name,
+      SupplementaryAssetScope.seriesShared.name,
+      for (final type in TmdbMediaType.values) type.name,
+    ]);
+    return rows.isNotEmpty && rows.first.columnAt(0) == 1;
+  }
+
+  // 未知媒体类型与作品解码一样按空值比较。空季号可以相同，缺少条目编号不能判为同季。
+  static final _knownTypes = [
+    for (var i = 0; i < TmdbMediaType.values.length; i++) '?${i + 4}',
+  ].join(',');
+
+  // 共享分支单独按主键定位当前作品，避免将系列成员子查询与每个版本行关联。
+  static final _visibleScansSql =
+      '''
+SELECT CASE
+  WHEN EXISTS (
+    SELECT 1 FROM ${MediaVariantsSchema.table} v
+    WHERE v.${MediaVariantsSchema.colWorkId} = w.${WorksSchema.colId}
+      AND v.${MediaVariantsSchema.colDeletedAtMs} IS NULL
+      AND v.${MediaVariantsSchema.colAssetKind} = ?2
+  ) THEN 1
+  WHEN NULLIF(w.${WorksSchema.colSeriesId}, '') IS NULL THEN 0
+  ELSE EXISTS (
+    SELECT 1 FROM ${MediaVariantsSchema.table} v
+    WHERE v.${MediaVariantsSchema.colWorkId} IN (
+      SELECT s.${WorksSchema.colId} FROM ${WorksSchema.table} a
+      JOIN ${WorksSchema.table} s ON s.${WorksSchema.colSeriesId} = a.${WorksSchema.colSeriesId}
+      WHERE a.${WorksSchema.colId} = ?1
+        AND s.${WorksSchema.colId} <> a.${WorksSchema.colId}
+        AND s.${WorksSchema.colDeletedAtMs} IS NULL
+        AND NOT (
+          a.${WorksSchema.colTmdbId} IS NOT NULL
+          AND s.${WorksSchema.colTmdbId} IS a.${WorksSchema.colTmdbId}
+          AND s.${WorksSchema.colMatchedSeason} IS a.${WorksSchema.colMatchedSeason}
+          AND CASE WHEN s.${WorksSchema.colTmdbMediaType} IN ($_knownTypes)
+                THEN s.${WorksSchema.colTmdbMediaType} END
+            IS CASE WHEN a.${WorksSchema.colTmdbMediaType} IN ($_knownTypes)
+                THEN a.${WorksSchema.colTmdbMediaType} END
+        )
+    )
+      AND v.${MediaVariantsSchema.colDeletedAtMs} IS NULL
+      AND v.${MediaVariantsSchema.colAssetKind} = ?2
+      AND v.${MediaVariantsSchema.colAssetScope} = ?3
+  )
+END FROM ${WorksSchema.table} w
+WHERE w.${WorksSchema.colId} = ?1 AND w.${WorksSchema.colDeletedAtMs} IS NULL;
+''';
 
   /// 默认只查共享扫图，指定作品在查询范围内时也纳入其独享扫图。
   bool hasScansForWorks(Iterable<WorkId> ids, {WorkId? includeExclusiveFor}) =>

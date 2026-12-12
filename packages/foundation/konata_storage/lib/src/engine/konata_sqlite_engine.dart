@@ -187,12 +187,15 @@ final class KonataSqliteEngine {
     // 当前连接的写入、其他连接的提交和表结构变化分别检查，不依赖调用方登记表名。
     return (
       this,
-      _db.select('SELECT total_changes();').single.columnAt(0) as int,
-      _db.select('PRAGMA main.data_version;').single.columnAt(0) as int,
-      _db.select('PRAGMA main.schema_version;').single.columnAt(0) as int,
-      _db.select('PRAGMA temp.schema_version;').single.columnAt(0) as int,
+      _readCounter('SELECT total_changes();'),
+      _readCounter('PRAGMA main.data_version;'),
+      _readCounter('PRAGMA main.schema_version;'),
+      _readCounter('PRAGMA temp.schema_version;'),
     );
   }
+
+  int _readCounter(String sql) =>
+      _selectRepeated(sql, const []).single.columnAt(0) as int;
 
   /// 当前数据库 `PRAGMA user_version` 版本号。
   int get userVersion {
@@ -217,6 +220,10 @@ final class KonataSqliteEngine {
     if (!sql.startsWith('SELECT ')) {
       throw ArgumentError('仅允许复用只读查询');
     }
+    return _selectRepeated(sql, parameters);
+  }
+
+  ResultSet _selectRepeated(String sql, List<Object?> parameters) {
     // 执行中先移出，重入同一查询时不能重置尚在读取的游标。
     final stmt =
         _readStatements.remove(sql) ??

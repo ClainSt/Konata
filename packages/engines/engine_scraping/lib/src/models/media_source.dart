@@ -42,6 +42,14 @@ class MediaSource {
   /// 创建时间。
   final DateTime? createdAt;
 
+  /// 扫描途中改变连接身份后，旧网关返回的目录不再代表当前媒体源。
+  bool hasSameConnection(MediaSource? other) =>
+      other != null &&
+      id == other.id &&
+      kind == other.kind &&
+      location == other.location &&
+      (username ?? '') == (other.username ?? '');
+
   /// 返回修改部分字段后的媒体源副本。
   MediaSource copyWith({
     String? id,

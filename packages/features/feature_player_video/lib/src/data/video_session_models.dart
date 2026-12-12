@@ -33,6 +33,12 @@ class VideoLaunchRequest {
   /// 可选调用方已缓存的作品视频聚合数据包（加速首帧拉起，省去重复查库）。
   final VideoWorkBundle? initialBundle;
 
+  /// 未指定的分集和版本允许自动选择，明确指定的目标必须逐项匹配。
+  bool matchesTarget(WorkId work, EpisodeId? episode, VariantId? variant) =>
+      workId == work &&
+      (episodeId == null || episodeId == episode) &&
+      (variantId == null || variantId == variant);
+
   /// 从剧集列表或外部程序拉起的快速构造工厂。
   factory VideoLaunchRequest.fromPlayback({
     required WorkId workId,
@@ -105,6 +111,21 @@ class VideoWorkBundle {
 
   /// 当前作品最近一次视频播放记录。
   final PlaybackRecordEntity? latestPlayback;
+
+  /// 完播状态改变时同步选集栏快照，保持先前已发布的状态不可变。
+  VideoWorkBundle withPlayback(PlaybackRecordEntity record) => VideoWorkBundle(
+    work: work,
+    episodes: episodes,
+    variants: variants,
+    sourcesById: sourcesById,
+    playbackByEpisodeId: Map.unmodifiable({
+      ...playbackByEpisodeId,
+      record.episodeId.value: record,
+    }),
+    seriesGroup: seriesGroup,
+    seriesMembers: seriesMembers,
+    latestPlayback: record,
+  );
 
   /// 全部主线正片剧集（过滤特典）。
   List<EpisodeRecord> get mainEpisodes =>
@@ -182,7 +203,9 @@ abstract final class VideoSeriesHelper {
       if (matchedEp != null) {
         final vars = bundle.variantsForEpisode(matchedEp.id);
         if (vars.isNotEmpty) {
-          final latestVarId = bundle.latestPlayback?.variantId;
+          final latestVarId =
+              bundle.playbackByEpisodeId[matchedEp.id.value]?.variantId ??
+              bundle.latestPlayback?.variantId;
           final preferredVar = vars.cast<MediaVariantRecord?>().firstWhere(
             (v) => v?.id == latestVarId,
             orElse: () => vars.first,
@@ -282,6 +305,29 @@ abstract final class VideoSeriesHelper {
 
 /// 基于底层三库门面的视频作品数据聚合加载器（零状态管理依赖）。
 abstract final class VideoBundleLoader {
+  /// 复用媒体库快照时，播放状态仍以本机当前有效记录为准。
+  static VideoWorkBundle refreshHistory(
+    VideoWorkBundle bundle,
+    PlaybackRecordDao records,
+  ) => VideoWorkBundle(
+    work: bundle.work,
+    episodes: bundle.episodes,
+    variants: bundle.variants,
+    sourcesById: bundle.sourcesById,
+    seriesGroup: bundle.seriesGroup,
+    seriesMembers: bundle.seriesMembers,
+    playbackByEpisodeId: _episodeHistory(bundle.episodes, records),
+    latestPlayback: records.findLatestByWork(bundle.work.id),
+  );
+
+  static Map<String, PlaybackRecordEntity> _episodeHistory(
+    List<EpisodeRecord> episodes,
+    PlaybackRecordDao records,
+  ) => Map.unmodifiable({
+    for (final episode in episodes)
+      episode.id.value: ?records.findLatestByEpisode(episode.id),
+  });
+
   /// 查询并组装指定作品的完整视频播控数据包。
   static Future<VideoWorkBundle?> load({
     required KonataDatabaseBundle databases,
@@ -310,13 +356,6 @@ abstract final class VideoBundleLoader {
         ? const <WorkRecord>[]
         : VideoSeriesHelper.sortSeriesMembers(lib.works.listBySeries(seriesId));
 
-    final playbackByEpisodeId = <String, PlaybackRecordEntity>{};
-    for (final ep in episodes) {
-      final rec = user.playbackRecords.findLatestByEpisode(ep.id);
-      if (rec != null) {
-        playbackByEpisodeId[ep.id.value] = rec;
-      }
-    }
     final latestPlayback = user.playbackRecords.findLatestByWork(workId);
 
     return VideoWorkBundle(
@@ -327,9 +366,7 @@ abstract final class VideoBundleLoader {
           if (v.assetKind == AssetKind.video) v,
       ]),
       sourcesById: Map<SourceId, MediaSourceRecord>.unmodifiable(sourcesById),
-      playbackByEpisodeId: Map<String, PlaybackRecordEntity>.unmodifiable(
-        playbackByEpisodeId,
-      ),
+      playbackByEpisodeId: _episodeHistory(episodes, user.playbackRecords),
       seriesGroup: seriesGroup,
       seriesMembers: seriesMembers,
       latestPlayback: latestPlayback,

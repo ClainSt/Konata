@@ -10,6 +10,512 @@ import 'package:konata_storage/konata_storage.dart';
 import 'support/video_test_harness.dart';
 
 void main() {
+  for (final stage in [PlaybackStageKind.audio, PlaybackStageKind.video]) {
+    test(
+      '旧视频关闭不能清除已接管的${stage == PlaybackStageKind.audio ? "音频" : "新视频"}会话',
+      () async {
+        final harness = await VideoTestHarness.create();
+        addTearDown(harness.dispose);
+        final seeded = await harness.seedSampleAnime();
+        final controller = harness.createController(
+          libMpvClientFactory: FakeLibMpvClient.new,
+          enablePeriodicTimers: false,
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+        final engine = harness.engine;
+        final first = engine.activeNativeClient!;
+        final next = await engine.acquireExclusiveNativeClient(
+          stage: stage,
+          factoryOverride: FakeLibMpvClient.new,
+        );
+        addTearDown(() => engine.releaseNativeClient(next.client));
+        expect(first.isDisposed, isTrue);
+        final epoch = engine.beginPhysicalMedia(
+          stage: stage,
+          nativeInstanceId: next.nativeInstanceId,
+        );
+        engine.bindPlaylistEntryId(13);
+        engine.bindMainStreamLease('next-main');
+        engine.bindPrefetchStreamLease('next-prefetch', playlistEntryId: 14);
+        await controller.closeSession();
+        expect(engine.activeStage, stage);
+        expect(engine.activeNativeClient, same(next.client));
+        expect(engine.physicalMediaEpoch, epoch);
+        expect(engine.currentPlaylistEntryId, 13);
+        expect(engine.mainStreamLease?.leaseToken, 'next-main');
+        expect(engine.prefetchStreamLease?.leaseToken, 'next-prefetch');
+        final third = await engine.acquireExclusiveNativeClient(
+          stage: PlaybackStageKind.video,
+          factoryOverride: FakeLibMpvClient.new,
+        );
+        addTearDown(() => engine.releaseNativeClient(third.client));
+        expect(next.client.isDisposed, isTrue);
+      },
+    );
+  }
+
+  test('失效的分集、物理版本或冲突的目标不能把断点带入其他文件', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    for (final request in [
+      VideoLaunchRequest(
+        workId: seeded.work.id,
+        episodeId: const EpisodeId.trusted('deleted'),
+        initialPositionSeconds: 72,
+      ),
+      VideoLaunchRequest(
+        workId: seeded.work.id,
+        episodeId: seeded.ep1.id,
+        variantId: const VariantId.trusted('deleted'),
+        initialPositionSeconds: 72,
+      ),
+      VideoLaunchRequest(
+        workId: seeded.work.id,
+        episodeId: seeded.ep1.id,
+        variantId: seeded.v2.id,
+        initialPositionSeconds: 72,
+      ),
+    ]) {
+      final controller = harness.createController(
+        libMpvClientFactory: FakeLibMpvClient.new,
+        enablePeriodicTimers: false,
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(request);
+      expect(controller.state.errorMessage, contains('重新选择'));
+      await controller.retryPlayback();
+      expect(controller.state.hasPlayableMedia, isFalse);
+      expect(harness.engine.activeNativeClient, isNull);
+      expect(controller.positionNotifier.value, Duration.zero);
+      await controller.closeSession();
+    }
+  });
+
+  for (final reopenFirst in [true, false]) {
+    test('切集后小窗记录实播目标，重新打开首集=$reopenFirst', () async {
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final manager = ActiveVideoSessionManager(
+        controllerFactory: () =>
+            harness.createController(enablePeriodicTimers: false),
+      );
+      addTearDown(manager.dispose);
+      final first = VideoLaunchRequest(
+        workId: seeded.work.id,
+        episodeId: seeded.ep1.id,
+        variantId: seeded.v1.id,
+      );
+      final second = VideoLaunchRequest(
+        workId: seeded.work.id,
+        episodeId: seeded.ep2.id,
+        variantId: seeded.v2.id,
+      );
+      final owner = Object();
+      final controller = await manager.openOrReuseSession(
+        first,
+        routeOwner: owner,
+      );
+      await Future<void>.delayed(Duration.zero);
+      await controller.switchEpisode(seeded.ep2);
+      expect(controller.state.currentEpisode.id, seeded.ep2.id);
+      await manager.collapseToFloatingMini();
+      manager.handleStageRoutePopped(owner);
+      final active = manager.activeRequest;
+      final nextOwner = Object();
+      final reopened = await manager.openOrReuseSession(
+        reopenFirst ? first : second,
+        routeOwner: nextOwner,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        reopened.state.currentEpisode.id,
+        reopenFirst ? seeded.ep1.id : seeded.ep2.id,
+      );
+      expect(identical(reopened, controller), !reopenFirst);
+      expect(active?.episodeId, seeded.ep2.id);
+      expect(active?.variantId, seeded.v2.id);
+      await manager.closeActiveSession();
+      manager.handleStageRoutePopped(nextOwner);
+    });
+  }
+
+  test('切季后从小窗恢复当前季度复用同一个视频会话', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final s1 = await harness.seedSampleAnime();
+    final s2 = await harness.seedSampleAnime(workId: 'second');
+    final manager = ActiveVideoSessionManager(
+      controllerFactory: () =>
+          harness.createController(enablePeriodicTimers: false),
+    );
+    addTearDown(manager.dispose);
+    final owner = Object();
+    final controller = await manager.openOrReuseSession(
+      VideoLaunchRequest(workId: s1.work.id),
+      routeOwner: owner,
+    );
+    await Future<void>.delayed(Duration.zero);
+    await controller.switchSeriesWork(s2.work.id);
+    await manager.collapseToFloatingMini();
+    manager.handleStageRoutePopped(owner);
+    final target = manager.activeRequest!;
+    expect(target.workId, s2.work.id);
+    expect(target.variantId, controller.state.currentVariant.id);
+    final next = Object();
+    expect(
+      await manager.openOrReuseSession(target, routeOwner: next),
+      same(controller),
+    );
+    await manager.closeActiveSession();
+    manager.handleStageRoutePopped(next);
+  });
+
+  test('第二集异常中断后重试同一集及断点，恢复播放计时', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final controller = harness.createController(
+      libMpvClientFactory: FakeLibMpvClient.new,
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    await _readyWatchFixture(controller, client, 220);
+    await controller.switchEpisode(seeded.ep2);
+    await _readyWatchFixture(controller, client, 150, entryId: 2);
+    client.properties['time-pos'] = 47.0;
+    client.emitEvent(
+      const MpvEndFileEvent(reason: 4, errorCode: -13, playlistEntryId: 2),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.state.errorMessage, isNotNull);
+    await controller.retryPlayback();
+    expect(controller.state.errorMessage, isNull);
+    expect(controller.state.currentEpisode.id, seeded.ep2.id);
+    expect(
+      client.commands.where((c) => c.first == 'loadfile').last[1],
+      endsWith('02.mkv'),
+    );
+    expect(client.getPropertyString('start'), '+47');
+    expect(client.getPropertyFlag('pause'), isFalse);
+    client.emitEvent(const MpvStartFileEvent(3));
+    client.emitEvent(const MpvFileLoadedEvent());
+    client.emitEvent(const MpvPlaybackRestartEvent());
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.state.isPlaying, isTrue);
+    expect(controller.state.hasFirstFrame, isTrue);
+  });
+
+  test('远程版建联失败可退出错误提示并切回本地版的原生断点', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    const remoteId = SourceId.trusted('network');
+    harness.databases.library.mediaSources.upsert(
+      const MediaSourceRecord(
+        id: remoteId,
+        kind: MediaSourceKind.webdav,
+        label: '远程测试源',
+        location: 'https://example.invalid/dav',
+      ),
+    );
+    final remote = MediaVariantRecord(
+      id: const VariantId.trusted('remote_version'),
+      workId: seeded.work.id,
+      episodeId: seeded.ep1.id,
+      sourceId: remoteId,
+      relativePath: '01.mkv',
+      fileName: '01.mkv',
+      fileSize: 4096,
+    );
+    harness.databases.library.mediaVariants.upsert(remote);
+    final controller = harness.createController(
+      libMpvClientFactory: FakeLibMpvClient.new,
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(
+      VideoLaunchRequest(workId: seeded.work.id, variantId: seeded.v1.id),
+    );
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    await _readyWatchFixture(controller, client, 240);
+    client.properties['time-pos'] = 53.0;
+    controller.handlePositionUpdate(7);
+    await controller.switchVariant(remote);
+    expect(controller.state.errorMessage, isNotNull);
+    expect(controller.state.isPlaying, isFalse);
+    expect(client.getPropertyFlag('pause'), isTrue);
+    expect(controller.positionNotifier.value.inSeconds, 53);
+    await controller.switchVariant(seeded.v1);
+    expect(controller.state.errorMessage, isNull);
+    expect(client.getPropertyString('start'), '+53');
+  });
+
+  test('同步导入的记录继续播放及手动标记后保留原始主键与规范键', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final records = harness.databases.userState.playbackRecords;
+    records.upsert(
+      PlaybackRecordEntity(
+        id: 'tracker_import',
+        canonicalKey: 'stable-key',
+        workId: seeded.work.id,
+        episodeId: seeded.ep1.id,
+        variantId: seeded.v1.id,
+        playedAtMs: 2,
+        positionSeconds: 27,
+      ),
+    );
+    final controller = harness.createController(enablePeriodicTimers: false);
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    controller.handlePositionUpdate(55);
+    await controller.persistProgressNow();
+    expect(records.listRecent().single.id, 'tracker_import');
+    await controller.markEpisodeCompleted(seeded.ep1.id);
+    final saved = records.listRecent().single;
+    expect((saved.id, saved.canonicalKey), ('tracker_import', 'stable-key'));
+    expect((saved.positionSeconds, saved.isCompleted), (55, true));
+  });
+
+  test('未编排分集的单文件重开仍能从合成分集断点续播', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    const work = WorkRecord(id: WorkId.trusted('loose'), title: '未编排视频');
+    harness.databases.library.works.upsert(work);
+    harness.databases.library.mediaVariants.upsert(
+      MediaVariantRecord(
+        id: const VariantId.trusted('loose-file'),
+        workId: work.id,
+        sourceId: seeded.v1.sourceId,
+        relativePath: 'loose.mkv',
+        fileName: 'loose.mkv',
+        fileSize: 1024,
+      ),
+    );
+    final controller = harness.createController(enablePeriodicTimers: false);
+    addTearDown(controller.dispose);
+    final request = VideoLaunchRequest(workId: work.id);
+    await controller.initialize(request);
+    controller.handlePositionUpdate(48);
+    await controller.persistProgressNow();
+    await controller.initialize(request);
+    expect(controller.positionNotifier.value.inSeconds, 48);
+  });
+
+  test('系统画中画快照和关闭不使用异步跳转尚未更新的旧时间', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final controller = harness.createController(
+      libMpvClientFactory: FakeLibMpvClient.new,
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    await _readyWatchFixture(controller, client, 240);
+    client.properties['time-pos'] = 17.0;
+    await controller.seekToSeconds(75);
+    client.emitEvent(
+      const MpvPropertyChangeEvent(
+        name: 'time-pos',
+        replyUserdata: 201,
+        format: MpvFormat.double_,
+        doubleValue: 17,
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    controller.setSystemPipActive(true);
+    expect(
+      (await controller.checkRecoverablePipSnapshot())?.positionSeconds,
+      75,
+    );
+    await controller.dismissSystemPip();
+    expect(controller.positionNotifier.value.inSeconds, 75);
+    expect(
+      harness.databases.userState.playbackRecords
+          .findLatestByEpisode(seeded.ep1.id)
+          ?.positionSeconds,
+      75,
+    );
+  });
+
+  test('播放异常中断后冻结可信断点、停止计时并忽略迟到的状态', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final clock = _WatchTestClock();
+    await clock.run(() async {
+      final controller = harness.createController(
+        libMpvClientFactory: FakeLibMpvClient.new,
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+      await _readyWatchFixture(controller, client, 180);
+      controller.setHudVisible(false);
+      controller.handlePositionUpdate(12);
+      client.properties['time-pos'] = 62.0;
+      client.emitEvent(
+        const MpvEndFileEvent(reason: 4, errorCode: -13, playlistEntryId: 1),
+      );
+      await Future<void>.delayed(Duration.zero);
+      client.properties['time-pos'] = 0.0;
+      client.emitEvent(
+        const MpvPropertyChangeEvent(
+          name: 'pause',
+          replyUserdata: 203,
+          format: MpvFormat.flag,
+          boolValue: false,
+        ),
+      );
+      client.emitEvent(
+        const MpvPropertyChangeEvent(
+          name: 'core-idle',
+          replyUserdata: 204,
+          format: MpvFormat.flag,
+          boolValue: true,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.state.errorMessage, contains('-13'));
+      expect(controller.state.isPlaying, isFalse);
+      expect(controller.state.isBuffering, isFalse);
+      expect(clock.active(const Duration(seconds: 1)), isEmpty);
+      expect(clock.active(const Duration(seconds: 10)), isEmpty);
+      final records = harness.databases.userState.playbackRecords;
+      expect(records.findLatestByEpisode(seeded.ep1.id)?.positionSeconds, 62);
+      await controller.closeSession();
+      expect(records.findLatestByEpisode(seeded.ep1.id)?.positionSeconds, 62);
+    });
+  });
+
+  test('硬解失败转软解后仅由新条目计时并能正常完播', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final clock = _WatchTestClock();
+    await clock.run(() async {
+      final controller = harness.createController(
+        libMpvClientFactory: FakeLibMpvClient.new,
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+      client.emitEvent(const MpvStartFileEvent(1));
+      client.emitEvent(
+        const MpvEndFileEvent(reason: 4, errorCode: -16, playlistEntryId: 1),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(client.commands.where((c) => c.first == 'loadfile'), hasLength(2));
+      expect(controller.state.errorMessage, isNull);
+      await _readyWatchFixture(controller, client, 100, entryId: 2);
+      expect(clock.active(const Duration(seconds: 1)), hasLength(1));
+      for (var second = 0; second <= 85; second++) {
+        client.properties['time-pos'] = second.toDouble();
+        clock.second();
+      }
+      expect(controller.state.isCompletedCurrentEpisode, isTrue);
+      expect(
+        harness.databases.userState.playbackRecords
+            .findLatestByEpisode(seeded.ep1.id)
+            ?.isCompleted,
+        isTrue,
+      );
+    });
+  });
+
+  test('标记已看保留实播进度及版本，切回该集也沿用该版本', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final alternate = MediaVariantRecord(
+      id: const VariantId.trusted('version_b'),
+      workId: seeded.work.id,
+      episodeId: seeded.ep1.id,
+      sourceId: seeded.v1.sourceId,
+      relativePath: '01b.mkv',
+      fileName: '01b.mkv',
+      fileSize: seeded.v1.fileSize,
+    );
+    harness.databases.library.mediaVariants.upsert(alternate);
+    final bundle = (await VideoBundleLoader.load(
+      databases: harness.databases,
+      workId: seeded.work.id,
+    ))!;
+    final selected = bundle.variantsForEpisode(seeded.ep1.id).last;
+    final controller = harness.createController(
+      libMpvClientFactory: FakeLibMpvClient.new,
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(
+      VideoLaunchRequest(
+        workId: seeded.work.id,
+        variantId: selected.id,
+        initialBundle: bundle,
+      ),
+    );
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    await _readyWatchFixture(controller, client, 240);
+    controller.handlePositionUpdate(10);
+    client.properties['time-pos'] = 79.0;
+    await controller.markEpisodeCompleted(seeded.ep1.id);
+    final records = harness.databases.userState.playbackRecords;
+    final saved = records.findLatestByEpisode(seeded.ep1.id)!;
+    expect((saved.positionSeconds, saved.variantId), (79, selected.id));
+    await controller.switchEpisode(seeded.ep2);
+    await controller.markEpisodeCompleted(seeded.ep1.id, completed: false);
+    expect(records.findLatestByEpisode(seeded.ep1.id)?.variantId, selected.id);
+    await controller.switchEpisode(seeded.ep1);
+    expect(controller.state.currentVariant.id, selected.id);
+    expect(controller.positionNotifier.value.inSeconds, 79);
+  });
+
+  test('历史已清空时不从旧选集快照恢复断点或已看标记', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final controller = harness.createController(enablePeriodicTimers: false);
+    addTearDown(controller.dispose);
+    final records = harness.databases.userState.playbackRecords;
+    records.upsert(
+      PlaybackRecordEntity(
+        id: 'old',
+        workId: seeded.work.id,
+        episodeId: seeded.ep1.id,
+        variantId: seeded.v1.id,
+        playedAtMs: 1,
+        positionSeconds: 87,
+      ),
+    );
+    final bundle = (await VideoBundleLoader.load(
+      databases: harness.databases,
+      workId: seeded.work.id,
+    ))!;
+    records.clearAll(deletedAtMs: 20);
+    await controller.initialize(
+      VideoLaunchRequest(workId: seeded.work.id, initialBundle: bundle),
+    );
+    expect(controller.positionNotifier.value, Duration.zero);
+    await controller.markEpisodeCompleted(seeded.ep2.id);
+    records.clearAll(deletedAtMs: harness.currentClockMs + 1);
+    await controller.switchEpisode(seeded.ep2);
+    expect(controller.state.isCompletedCurrentEpisode, isFalse);
+    expect(controller.state.currentBundle!.playbackByEpisodeId, isEmpty);
+    await controller.markEpisodeCompleted(seeded.ep2.id);
+    records.clearAll(deletedAtMs: harness.currentClockMs + 2);
+    await controller.closeSession();
+    expect(records.listRecent(), isEmpty);
+  });
+
   for (final close in [false, true]) {
     test('界面时间未刷新时使用原生断点（关闭：$close）', () async {
       final harness = await VideoTestHarness.create();
@@ -39,6 +545,218 @@ void main() {
       expect(record?.positionSeconds, 30);
     });
   }
+
+  test('隐藏控制条后相对快进以原生时间为准，切集不会倒写旧进度', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final controller = harness.createController(
+      libMpvClientFactory: FakeLibMpvClient.new,
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    await _readyWatchFixture(controller, client, 240);
+    controller.setHudVisible(false);
+    controller.handlePositionUpdate(18);
+    client.properties['time-pos'] = 82.0;
+    await controller.seekRelativeSeconds(10);
+    expect(controller.positionNotifier.value.inSeconds, 92);
+    await controller.switchEpisode(seeded.ep2);
+    expect(
+      harness.databases.userState.playbackRecords
+          .findLatestByEpisode(seeded.ep1.id)
+          ?.positionSeconds,
+      92,
+    );
+  });
+
+  test('标记其他分集完播后更新只读快照并可以取消', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final controller = harness.createController(enablePeriodicTimers: false);
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    final original = controller.state.currentBundle!;
+    for (final completed in [true, false]) {
+      await controller.markEpisodeCompleted(
+        seeded.ep2.id,
+        completed: completed,
+      );
+      expect(
+        controller
+            .state
+            .currentBundle!
+            .playbackByEpisodeId[seeded.ep2.id.value]
+            ?.isCompleted,
+        completed,
+      );
+      expect(controller.state.isCompletedCurrentEpisode, isFalse);
+    }
+    expect(original.playbackByEpisodeId, isEmpty);
+  });
+
+  test('外部接力使用原生断点，旧播放器迟报不得覆盖新集进度', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final controller = harness.createController(
+      libMpvClientFactory: FakeLibMpvClient.new,
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    await _readyWatchFixture(controller, client, 200);
+    controller.handlePositionUpdate(18);
+    client.properties['time-pos'] = 82.0;
+    await controller.launchExternalVideoPlayer();
+    final progress = harness.desktopRelay.lastProgressCallback!;
+    await progress(143, 200, isFinal: true);
+    await controller.switchEpisode(seeded.ep2);
+    expect(
+      harness.databases.userState.playbackRecords
+          .findLatestByEpisode(seeded.ep1.id)
+          ?.positionSeconds,
+      143,
+    );
+    await progress(190, 200, isFinal: true);
+    expect(controller.positionNotifier.value, Duration.zero);
+    expect(
+      harness.databases.userState.playbackRecords.findLatestByEpisode(
+        seeded.ep2.id,
+      ),
+      isNull,
+    );
+    expect(harness.desktopRelay.lastStartSeconds, 82);
+  });
+
+  test('首集开始事件迟于第二集装载命令时，不得占用第二集的进度和错误处理', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final controller = harness.createController(
+      libMpvClientFactory: FakeLibMpvClient.new,
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    await controller.switchEpisode(seeded.ep2);
+    client.properties['playlist/0/id'] = 2;
+    client.emitEvent(const MpvStartFileEvent(1));
+    client.emitEvent(
+      const MpvPropertyChangeEvent(
+        name: 'time-pos',
+        replyUserdata: 201,
+        format: MpvFormat.double_,
+        doubleValue: 189,
+      ),
+    );
+    client.emitEvent(
+      const MpvEndFileEvent(reason: 4, errorCode: -16, playlistEntryId: 1),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.positionNotifier.value, Duration.zero);
+    expect(controller.state.errorMessage, isNull);
+    expect(client.commands.where((c) => c.first == 'loadfile'), hasLength(2));
+    await _readyWatchFixture(controller, client, 150, entryId: 2);
+    expect(controller.state.hasFirstFrame, isTrue);
+    expect(controller.state.currentEpisode.id, seeded.ep2.id);
+  });
+
+  test('切集后新文件尚未开始时忽略旧文件尾部事件', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final controller = harness.createController(
+      libMpvClientFactory: FakeLibMpvClient.new,
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    await _readyWatchFixture(controller, client, 200);
+    await controller.switchEpisode(seeded.ep2);
+    await controller.seekRelativeSeconds(5);
+    await controller.seekToSeconds(60);
+    expect(controller.positionNotifier.value, Duration.zero);
+    expect(client.commands.where((c) => c.first == 'seek'), isEmpty);
+    client.emitEvent(
+      const MpvPropertyChangeEvent(
+        name: 'time-pos',
+        replyUserdata: 201,
+        format: MpvFormat.double_,
+        doubleValue: 189,
+      ),
+    );
+    client.emitEvent(
+      const MpvEndFileEvent(reason: 4, errorCode: -16, playlistEntryId: 1),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.positionNotifier.value, Duration.zero);
+    expect(client.commands.where((c) => c.first == 'loadfile'), hasLength(2));
+    expect(controller.state.transientNotice, isNull);
+    await _readyWatchFixture(controller, client, 150, entryId: 2);
+    expect(controller.state.currentEpisode.id, seeded.ep2.id);
+  });
+
+  test('切集同步替换缩略图解码文件并释放旧客户端', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final clients = <FakeLibMpvClient>[];
+    final controller = harness.createController(
+      libMpvClientFactory: () {
+        final client = FakeLibMpvClient();
+        clients.add(client);
+        return client;
+      },
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    await Future<void>.delayed(Duration.zero);
+    expect(clients, hasLength(2));
+    final firstPreview = clients.last;
+    firstPreview.emitEvent(const MpvFileLoadedEvent());
+    await Future<void>.delayed(Duration.zero);
+    await controller.switchEpisode(seeded.ep2);
+    await Future<void>.delayed(Duration.zero);
+    expect(firstPreview.isDisposed, isTrue);
+    expect(clients.first.isDisposed, isFalse);
+    expect(clients, hasLength(3));
+    expect(
+      clients.last.commands.singleWhere((c) => c.first == 'loadfile')[1],
+      endsWith(seeded.v2.relativePath),
+    );
+  });
+
+  test('切换季度时原生播放标志未改变也要在新文件就绪时恢复计时', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final first = await harness.seedSampleAnime(workId: 's1');
+    final second = await harness.seedSampleAnime(workId: 's2');
+    final controller = harness.createController(
+      libMpvClientFactory: FakeLibMpvClient.new,
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: first.work.id));
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    await _readyWatchFixture(controller, client, 180);
+    await controller.switchSeriesWork(second.work.id);
+    client.emitEvent(const MpvStartFileEvent(2));
+    client.emitEvent(const MpvFileLoadedEvent());
+    client.emitEvent(const MpvPlaybackRestartEvent());
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.state.currentWork?.id, second.work.id);
+    expect(controller.state.hasFirstFrame, isTrue);
+    expect(client.getPropertyFlag('pause'), isFalse);
+    expect(controller.state.isPlaying, isTrue);
+  });
 
   test('尚未完成的异步跳转不被旧原生时间覆盖', () async {
     final harness = await VideoTestHarness.create();
@@ -127,7 +845,8 @@ void main() {
       );
       expect(client.properties['pause'], isTrue);
       expect(controller.positionNotifier.value.inSeconds, 18);
-      await controller.setPlaying(true);
+      client.properties['time-pos'] = 18.0;
+      await _readyWatchFixture(controller, client, 240);
       client.properties['time-pos'] = 23.0;
       controller.setSystemPipActive(true);
       final snapshot = await controller.checkRecoverablePipSnapshot();
@@ -281,7 +1000,9 @@ void main() {
             updatedAtMs: harness.currentClockMs,
           ),
         );
-        final controller = harness.createController(enablePeriodicTimers: false);
+        final controller = harness.createController(
+          enablePeriodicTimers: false,
+        );
         addTearDown(controller.dispose);
         final completionWrites = <EpisodeCompletionChangedEvent>[];
         final subscription = harness.domainEventBus
@@ -342,7 +1063,10 @@ void main() {
         final watchTimer = clock.active(const Duration(seconds: 1)).single;
         controller.setHudVisible(false);
         expect(client.observedProperties.contains(201), isFalse);
-        expect(clock.active(const Duration(seconds: 1)).single, same(watchTimer));
+        expect(
+          clock.active(const Duration(seconds: 1)).single,
+          same(watchTimer),
+        );
 
         for (var position = 0; position < 85; position++) {
           client.properties['time-pos'] = position.toDouble();
@@ -571,7 +1295,10 @@ void main() {
         await controller.switchVariant(alternate);
         expect(controller.state.currentEpisode.id, seeded.ep1.id);
         expect(controller.state.currentVariant.id, alternate.id);
-        expect(client.commands.where((args) => args.first == 'loadfile'), hasLength(2));
+        expect(
+          client.commands.where((args) => args.first == 'loadfile'),
+          hasLength(2),
+        );
         expect(clock.active(const Duration(seconds: 1)), isEmpty);
 
         // 事件在旧文件产生、在 replace 后才送达，两个事件的原生数据都没有条目 ID。
@@ -593,6 +1320,11 @@ void main() {
         expect(events, isEmpty);
 
         await _readyWatchFixture(controller, client, 100, entryId: 42);
+        // 隐藏控制条时，热切换按原生第 19 秒续播。替身仍停在旧文件第 22 秒，须完成校正跳转。
+        expect(client.commands.last, ['seek', '19.0', 'absolute', 'exact']);
+        client.emitEvent(const MpvSeekEvent());
+        client.emitEvent(const MpvPlaybackRestartEvent());
+        await Future<void>.delayed(Duration.zero);
         expect(client.observedProperties.contains(201), isFalse);
         expect(clock.active(const Duration(seconds: 1)), hasLength(1));
         for (var second = 0; second <= 85; second++) {
@@ -669,7 +1401,9 @@ void main() {
               .on<EpisodeCompletionChangedEvent>()
               .listen(events.add);
           addTearDown(sub.cancel);
-          await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+          await controller.initialize(
+            VideoLaunchRequest(workId: seeded.work.id),
+          );
 
           native.properties['duration'] = 100.0;
           native.properties['seeking'] = false;
@@ -689,7 +1423,11 @@ void main() {
           final dao = harness.databases.userState.playbackRecords;
           final complete = dao.findLatestByEpisode(seeded.ep1.id)!;
           expect(
-            (complete.isCompleted, complete.positionSeconds, complete.durationSeconds),
+            (
+              complete.isCompleted,
+              complete.positionSeconds,
+              complete.durationSeconds,
+            ),
             (true, 85, 100),
           );
           expect(controller.state.durationSeconds, 0);
@@ -762,7 +1500,10 @@ void main() {
           }
           final dao = harness.databases.userState.playbackRecords;
           final completed = dao.findLatestByEpisode(seeded.ep1.id)!;
-          expect((completed.isCompleted, completed.durationSeconds), (true, 100));
+          expect(
+            (completed.isCompleted, completed.durationSeconds),
+            (true, 100),
+          );
 
           // 界面也可能滞后为非零值；同代普通写仍须保留实际时长。
           controller.handleDurationUpdate(48);
@@ -771,11 +1512,21 @@ void main() {
           expect(dao.findLatestByEpisode(seeded.ep1.id)!.durationSeconds, 100);
 
           if (unmark) {
-            await controller.markEpisodeCompleted(seeded.ep1.id, completed: false);
+            await controller.markEpisodeCompleted(
+              seeded.ep1.id,
+              completed: false,
+            );
             controller.handleDurationUpdate(0);
             await controller.persistProgressNow(positionSeconds: 87);
             final stored = dao.findLatestByEpisode(seeded.ep1.id)!;
-            expect((stored.isCompleted, stored.positionSeconds, stored.durationSeconds), (false, 87, 0));
+            expect(
+              (
+                stored.isCompleted,
+                stored.positionSeconds,
+                stored.durationSeconds,
+              ),
+              (false, 87, 0),
+            );
             await Future<void>.delayed(Duration.zero);
             expect(events.map((e) => e.completed), [true, false]);
           } else {
@@ -784,7 +1535,14 @@ void main() {
             await controller.persistProgressNow(positionSeconds: 14);
             final stored = dao.findLatestByEpisode(seeded.ep1.id)!;
             expect(stored.variantId, alternate.id);
-            expect((stored.isCompleted, stored.positionSeconds, stored.durationSeconds), (true, 14, 120));
+            expect(
+              (
+                stored.isCompleted,
+                stored.positionSeconds,
+                stored.durationSeconds,
+              ),
+              (true, 14, 120),
+            );
             await Future<void>.delayed(Duration.zero);
             expect(events.map((e) => e.completed), [true]);
           }
@@ -1478,6 +2236,8 @@ void main() {
       addTearDown(controller.dispose);
 
       await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      fakeClient.emitEvent(const MpvStartFileEvent(1));
+      fakeClient.emitEvent(const MpvFileLoadedEvent());
       controller.handleDurationUpdate(1400.0);
       fakeClient.emitEvent(const MpvVideoReconfigEvent());
       await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -1488,6 +2248,12 @@ void main() {
 
       await controller.triggerActiveSkipWindow();
       expect(controller.positionNotifier.value.inSeconds, 90);
+      expect(fakeClient.commands.where((c) => c.first == 'seek').single, [
+        'seek',
+        '90.000',
+        'absolute',
+        'exact',
+      ]);
       expect(controller.state.activeSkipWindow, isNull);
     });
 

@@ -5,6 +5,156 @@ import 'package:test/test.dart';
 import '../support/test_helpers.dart';
 
 void main() {
+  test('跨批次修剪遇到写入失败时回滚前批，再扫描仅回收失联项', () async {
+    final db = openTestScrapeDatabase();
+    final repo = db.repository;
+    const source = MediaSource(
+      id: 'src',
+      kind: MediaSourceKind.local,
+      label: '测试盘',
+      location: 'D:/readonly',
+    );
+    await repo.upsertMediaSource(source);
+    await repo.upsertWork(const Work(id: 'w', title: '合集'));
+    const count = 405;
+    await repo.upsertEpisodesBatch([
+      for (var i = 1; i <= count; i++)
+        Episode(id: 'ep$i', workId: 'w', seasonNumber: 1, episodeNumber: i),
+    ]);
+    await repo.upsertMediaVariantsBatch([
+      for (var i = 1; i <= count; i++)
+        MediaVariant(
+          id: 'v$i',
+          workId: 'w',
+          episodeId: 'ep$i',
+          sourceId: source.id,
+          relativePath: 'A/$i.mkv',
+          fileName: '$i.mkv',
+          fileSize: 103,
+        ),
+    ]);
+    final before = await repo.getVariantsBySource(source.id);
+    Future<void> prune() => repo.pruneStaleSourceEntries(
+      source: source,
+      variantsBeforeScan: before,
+      activeWorkIds: {'w'},
+      activeVariantIds: {'v405'},
+    );
+    db.bundle.library.engine.execute(
+      "CREATE TRIGGER fail_prune BEFORE DELETE ON episodes "
+      "WHEN old.id = 'ep401' BEGIN SELECT RAISE(ABORT, '模拟分集清理失败'); END;",
+    );
+    await expectLater(prune(), throwsA(isA<Exception>()));
+    expect(await repo.getVariantsByWork('w'), hasLength(count));
+    expect(await repo.getEpisodesByWork('w'), hasLength(count));
+    db.bundle.library.engine.execute('DROP TRIGGER fail_prune;');
+    await prune();
+    expect((await repo.getVariantsByWork('w')).single.id, 'v405');
+    expect((await repo.getEpisodesByWork('w')).single.id, 'ep405');
+  });
+
+  test('重新归组后只清理失去最后一条关联的原卡', () async {
+    final repo = openTestScrapeDatabase().repository;
+    const source = MediaSource(
+      id: 'src',
+      kind: MediaSourceKind.local,
+      label: '测试盘',
+      location: 'D:/readonly',
+    );
+    await repo.upsertMediaSource(source);
+    for (final id in ['prior', 'target', 'untouched']) {
+      await repo.upsertWork(Work(id: id, title: id));
+    }
+    const before = MediaVariant(
+      id: 'v',
+      workId: 'prior',
+      sourceId: 'src',
+      relativePath: 'A/01.mkv',
+      fileName: '01.mkv',
+      fileSize: 1,
+    );
+    await repo.upsertMediaVariant(before);
+    await repo.upsertMediaVariant(before.copyWith(workId: 'target'));
+    await repo.pruneStaleSourceEntries(
+      source: source,
+      variantsBeforeScan: [before],
+      activeWorkIds: {'target'},
+      activeVariantIds: {'v'},
+    );
+    expect(await repo.findWorkById('prior'), isNull);
+    expect(await repo.findWorkById('untouched'), isNotNull);
+    expect((await repo.getVariantsByWork('target')).single.id, 'v');
+  });
+
+  for (final scope in [
+    <String>[],
+    ['A'],
+  ]) {
+    test('清理扫描范围 $scope 不删除无关空作品，混合来源仅回收已失联分集', () async {
+      final db = openTestScrapeDatabase();
+      final repo = db.repository;
+      const source = MediaSource(
+        id: 'source',
+        kind: MediaSourceKind.local,
+        label: '隔离源',
+        location: 'D:/readonly',
+      );
+      await repo.upsertMediaSource(source);
+      await repo.upsertMediaSource(source.copyWith(id: 'other'));
+      for (final id in ['removed', 'mixed', 'unrelated']) {
+        await repo.upsertWork(Work(id: id, title: id));
+        await repo.upsertEpisode(
+          Episode(id: 'ep-$id', workId: id, seasonNumber: 1, episodeNumber: 1),
+        );
+        if (id == 'unrelated') continue;
+        await repo.upsertMediaVariant(
+          MediaVariant(
+            id: 'v-$id',
+            workId: id,
+            episodeId: 'ep-$id',
+            sourceId: source.id,
+            relativePath: 'A/$id.mkv',
+            fileName: '$id.mkv',
+            fileSize: 100,
+          ),
+        );
+      }
+      await repo.upsertEpisode(
+        const Episode(
+          id: 'ep-alive',
+          workId: 'mixed',
+          seasonNumber: 1,
+          episodeNumber: 2,
+        ),
+      );
+      await repo.upsertMediaVariant(
+        const MediaVariant(
+          id: 'v-alive',
+          workId: 'mixed',
+          episodeId: 'ep-alive',
+          sourceId: 'other',
+          relativePath: 'B/02.mkv',
+          fileName: '02.mkv',
+          fileSize: 110,
+        ),
+      );
+      await repo.pruneStaleSourceEntries(
+        source: source,
+        variantsBeforeScan: await repo.getVariantsBySource(source.id),
+        activeWorkIds: {},
+        activeVariantIds: {},
+        scopedRoots: scope,
+      );
+      expect(await repo.findWorkById('removed'), isNull);
+      expect(await repo.findWorkById('unrelated'), isNotNull);
+      expect(await repo.getEpisodesByWork('unrelated'), hasLength(1));
+      expect(await repo.findWorkById('mixed'), isNotNull);
+      expect((await repo.getEpisodesByWork('mixed')).map((e) => e.id), [
+        'ep-alive',
+      ]);
+      expect((await repo.getVariantsByWork('mixed')).single.id, 'v-alive');
+    });
+  }
   for (final split in [false, true]) {
     for (final invalid in [
       '跨作品引用',

@@ -131,8 +131,14 @@ class WorkDirectorySyncService {
     Future<void> Function(Future<void> Function() action)? runPersist,
     bool Function()? isCancelled,
   }) async {
-    Future<void> persist(Future<void> Function() action) =>
-        runPersist != null ? runPersist(action) : action();
+    final pendingStills = runPersist == null ? null : <String>[];
+    Future<void> persist(Future<void> Function() action) async {
+      if (runPersist == null) return action();
+      await runPersist(action);
+      if (pendingStills != null && pendingStills.isNotEmpty) {
+        await _persister.deleteSupersededStills(work.id, pendingStills);
+      }
+    }
 
     if (isCancelled?.call() ?? false) return;
     await ReleaseGroups.prepare();
@@ -264,6 +270,7 @@ class WorkDirectorySyncService {
           remapPlan: remapPlan,
           seasonName: seasonName,
           preloadedSourceVariantsById: preloadedSourceVariantsById,
+          deferredStillCleanup: pendingStills,
         );
       });
       return;
@@ -293,6 +300,7 @@ class WorkDirectorySyncService {
         tmdbEpisodes: const [],
         bangumiEpisodes: bgmEpisodes,
         preloadedSourceVariantsById: preloadedSourceVariantsById,
+        deferredStillCleanup: pendingStills,
       );
     });
   }
@@ -385,8 +393,9 @@ class WorkDirectorySyncService {
 
     // 若本作品全部物理文件均已被确认删除（且无访问异常），清理空作品及本地图片缓存目录。
     final remainingVariants = await _repository.getVariantsByWork(workId);
-    if (remainingVariants.isEmpty && !anyErrorSkipped) {
-      await _repository.deleteWork(workId);
+    if (remainingVariants.isEmpty &&
+        !anyErrorSkipped &&
+        await _repository.findWorkById(workId) == null) {
       try {
         await _photosStorage?.deleteWorkPhotos(workId);
       } catch (photoErr) {
@@ -404,7 +413,6 @@ class WorkDirectorySyncService {
       );
     }
 
-    await _repository.deleteOrphanEpisodes(workId);
     final refreshedWork = await _repository.findWorkById(workId);
     return SingleWorkSyncResult(
       changed: true,
@@ -426,7 +434,7 @@ class WorkDirectorySyncService {
     required List<MediaVariant> allSourceVariants,
     bool Function()? isCancelled,
   }) async {
-    final removedVariantIds = <String>[];
+    final removedVariants = <String, MediaVariant>{};
     final survivingAndNewFiles = <ScannedFileInput>[];
     var addedOrChangedCount = 0;
     var errorSkipped = false;
@@ -459,7 +467,7 @@ class WorkDirectorySyncService {
       final survivingNormPaths = <String>{};
       for (final entry in existingByNormPath.entries) {
         if (!liveByNormPath.containsKey(entry.key)) {
-          removedVariantIds.add(entry.value.id);
+          removedVariants[entry.value.id] = entry.value;
         } else {
           survivingNormPaths.add(entry.key);
         }
@@ -500,45 +508,87 @@ class WorkDirectorySyncService {
       }
     }
 
-    if (removedVariantIds.isEmpty && addedOrChangedCount == 0) {
-      return (
-        changed: false,
-        added: 0,
-        removed: 0,
-        errorSkipped: errorSkipped,
-      );
+    if (removedVariants.isEmpty && addedOrChangedCount == 0) {
+      return (changed: false, added: 0, removed: 0, errorSkipped: errorSkipped);
     }
 
-    // 先删除已移除文件的物理变体记录，随后按需补齐新增集数与孤儿剧集清理。
-    if (removedVariantIds.isNotEmpty) {
-      await _repository.deleteMediaVariantsBatch(removedVariantIds);
+    const skipped = (changed: false, added: 0, removed: 0, errorSkipped: true);
+    if (isCancelled?.call() ?? false) return skipped;
+    final original = {
+      for (final scope in scopes)
+        for (final v in scope.existingVariants) v.id: v,
+    };
+    final targetPaths = {
+      for (final file in survivingAndNewFiles)
+        _normalizePath(file.relativePath),
+    };
+    var committed = false;
+    // 网络请求与分组在事务外完成。写入前复核本作品归属，新增和失效清理必须同成同败。
+    Future<void> commit([Future<void> Function()? persist]) async {
+      await _repository.runInTransaction(() async {
+        if (!source.hasSameConnection(
+          await _repository.findSourceById(source.id),
+        )) {
+          return;
+        }
+        final current = await _repository.getVariantsBySource(source.id);
+        final currentById = {
+          for (final v in current)
+            if (v.workId == work.id) v.id: v,
+        };
+        if (original.length != currentById.length ||
+            original.values.any(
+              (v) => !v.hasSameScanIdentity(currentById[v.id]),
+            ) ||
+            current.any(
+              (v) =>
+                  v.workId != work.id &&
+                  targetPaths.contains(_normalizePath(v.relativePath)),
+            ) ||
+            (isCancelled?.call() ?? false)) {
+          return;
+        }
+
+        if (persist != null) await persist();
+        if (removedVariants.isNotEmpty) {
+          await _repository.pruneStaleSourceEntries(
+            source: source,
+            variantsBeforeScan: removedVariants.values.toList(growable: false),
+            activeWorkIds: const {},
+            activeVariantIds: const {},
+          );
+        }
+        committed = true;
+      });
     }
 
-    if (addedOrChangedCount > 0 && survivingAndNewFiles.isNotEmpty) {
-      final preloadedById = <String, MediaVariant>{
-        for (final v in allSourceVariants)
-          if (!removedVariantIds.contains(v.id)) v.id: v,
-      };
+    if (addedOrChangedCount > 0) {
       final folder = await _buildMergedFolderForWork(
         work: work,
         sourceId: source.id,
         files: survivingAndNewFiles,
         primaryRootDir: scopes.first.rootDir,
       );
-      if (folder != null) {
-        await syncMatchedWorkEpisodesOnly(
-          work: work,
-          folder: folder,
-          preloadedSourceVariantsById: preloadedById,
-          isCancelled: isCancelled,
-        );
-      }
+      if (folder == null) return skipped;
+      await syncMatchedWorkEpisodesOnly(
+        work: work,
+        folder: folder,
+        preloadedSourceVariantsById: {
+          for (final v in allSourceVariants)
+            if (!removedVariants.containsKey(v.id)) v.id: v,
+        },
+        runPersist: commit,
+        isCancelled: isCancelled,
+      );
+    } else {
+      await commit();
     }
+    if (!committed) return skipped;
 
     return (
       changed: true,
       added: addedOrChangedCount,
-      removed: removedVariantIds.length,
+      removed: removedVariants.length,
       errorSkipped: errorSkipped,
     );
   }
@@ -553,23 +603,30 @@ class WorkDirectorySyncService {
     bool Function()? isCancelled,
   }) async {
     try {
-      final res = await _scanner.scan(
+      Future<DirectoryScanResult> scan() => _scanner.scan(
         gateway,
         scanRoots: rootDir.isEmpty ? const [] : [rootDir],
         profileOverride: DirectoryScanProfile.forSourceKind(sourceKind),
         detectLocalCovers: false,
         isCancelled: isCancelled,
       );
-      if (res.cancelled) {
+      final res = await scan();
+      if (res.cancelled || (isCancelled?.call() ?? false)) {
         return (files: const <ScannedFileInput>[], errorSkipped: true);
       }
-      // 远程目录若返回完全空集但原先有文件，二次确认父目录可正常列举，防网盘临时返回空目录视图误删。
+      // 父目录可达无法证明子目录为空，远端短暂返回空清单时需重新枚举原目录。
       if (res.files.isEmpty &&
           hadExistingVariants &&
-          rootDir.isNotEmpty &&
           sourceKind != MediaSourceKind.local) {
-        final reachable = await _isParentDirectoryReachable(gateway, rootDir);
-        if (!reachable) {
+        if ((rootDir.isNotEmpty &&
+                !await _isParentDirectoryReachable(gateway, rootDir)) ||
+            (isCancelled?.call() ?? false)) {
+          return (files: const <ScannedFileInput>[], errorSkipped: true);
+        }
+        final checked = await scan();
+        if (checked.cancelled ||
+            checked.files.isNotEmpty ||
+            (isCancelled?.call() ?? false)) {
           return (files: const <ScannedFileInput>[], errorSkipped: true);
         }
       }
@@ -577,11 +634,13 @@ class WorkDirectorySyncService {
     } catch (error) {
       final kind = SourceAccessErrorClassifier.classify(error, sourceKind).kind;
       if (kind == SourceAccessProblemKind.path && rootDir.isNotEmpty) {
-        final confirmedMissing = await _confirmDirectoryRemovedOnReachableSource(
-          gateway,
-          rootDir,
-        );
-        if (confirmedMissing) {
+        final confirmedMissing =
+            await _confirmDirectoryRemovedOnReachableSource(
+              gateway,
+              rootDir,
+              sourceKind,
+            );
+        if (confirmedMissing && !(isCancelled?.call() ?? false)) {
           return (files: const <ScannedFileInput>[], errorSkipped: false);
         }
       }
@@ -616,6 +675,7 @@ class WorkDirectorySyncService {
   Future<bool> _confirmDirectoryRemovedOnReachableSource(
     MediaSourceGateway gateway,
     String missingDir,
+    MediaSourceKind sourceKind,
   ) async {
     final norm = _normalizePath(missingDir);
     if (norm.isEmpty) return false;
@@ -629,9 +689,11 @@ class WorkDirectorySyncService {
       return !stillExists;
     } catch (parentError) {
       // 若直接父目录也消失（例如连同系列父目录一起删了），再向上核验源根目录是否仍在线。
-      if (parent.isEmpty) {
+      if (parent.isEmpty ||
+          SourceAccessErrorClassifier.classify(parentError, sourceKind).kind !=
+              SourceAccessProblemKind.path) {
         developer.log(
-          '源根目录不可达，拒绝判定目录删除（dir=$norm）',
+          '上级目录不可达，拒绝判定目录删除（dir=$norm）',
           name: 'konata.work_directory_sync',
           error: parentError,
         );
@@ -693,9 +755,7 @@ class WorkDirectorySyncService {
           (logicalRoot != leafDir && hasOtherWorkUnder(logicalRoot))
           ? leafDir
           : logicalRoot;
-      candidateByVariant
-          .putIfAbsent(chosenRoot, () => <MediaVariant>[])
-          .add(v);
+      candidateByVariant.putIfAbsent(chosenRoot, () => <MediaVariant>[]).add(v);
     }
 
     // 合并存在父子包含关系的候选根（仅当父目录不与其他作品冲突时）。
@@ -916,7 +976,9 @@ class WorkDirectorySyncService {
   }
 
   static bool _hasVariantChanged(MediaVariant prev, ScannedFileInput live) {
-    if (prev.fileSize != live.fileSize || prev.assetKind != live.assetKind) {
+    if (prev.fileSize != live.fileSize ||
+        prev.assetKind != live.assetKind ||
+        prev.remoteFileId != live.remoteFileId) {
       return true;
     }
     if (prev.externalSubtitles.length != live.externalSubtitles.length) {

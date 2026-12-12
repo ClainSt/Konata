@@ -278,6 +278,9 @@ class EmbeddedMpvSession {
   void Function(String message)? onNotice;
   void Function(String message)? onFatalError;
 
+  /// 当前文件将以软解重新载入，下一次开始事件仍属于同一物理媒体。
+  void Function()? onSoftwareReload;
+
   /// 统一内核同步钩子：由上层注入以串入 `UnifiedPlaybackEngine` 与 `AudiophileSafetyCoordinator`。
   void Function(LibMpvClient client)? onNativeClientBound;
   String? Function(String leaseToken)? onBindMainStreamLease;
@@ -317,6 +320,8 @@ class EmbeddedMpvSession {
       : _defaultSubFontsDir;
 
   LibMpvClient? _client;
+  // 驱逐后不再接受播放指令，宿主表面仍要等待同一客户端终止。
+  LibMpvClient? _retiringClient;
   StreamSubscription<MpvClientEvent>? _eventSub;
   StreamSubscription<NativeTextureChangedEvent>? _desktopSurfaceChangeSub;
   StreamSubscription<AndroidSurfaceDescriptor?>? _androidSurfaceSub;
@@ -332,6 +337,8 @@ class EmbeddedMpvSession {
   bool _firstFrameWatchdogReboundOnce = false;
 
   int? _desktopSurfaceSessionId;
+  Completer<void>? _desktopTextureCreating;
+  Future<void>? _desktopTextureRelease;
   bool _usingGpuNextUnderlay = false;
   final List<String> _activeStreamTokens = [];
   List<String> _pendingExternalSubtitles = const [];
@@ -347,7 +354,12 @@ class EmbeddedMpvSession {
   bool _currentMediaIsRemote = false;
   bool _isMuted = false;
   int _loadGeneration = 0;
+  int _submittedGeneration = 0;
+  Future<void>? _nativeStartup;
+  bool _nativeReady = false;
   int? _activePlaylistEntryId;
+  bool _waitingForReplacement = false;
+  bool _loadFailed = false;
   bool _fileLoadedForCurrentGen = false;
   bool _seekAwaitingRestart = false;
   bool _seekStarted = false;
@@ -360,6 +372,7 @@ class EmbeddedMpvSession {
   Timer? _metadataSnapshotTimer;
   String _activeAndroidVo = MpvQualityProfile.androidVideoDriver;
   bool _disposed = false;
+  Future<void>? _disposeFuture;
   bool _closingSilenced = false;
   bool _videoTrackEnabled = true;
   String? _savedVidBeforeDisable;
@@ -372,9 +385,18 @@ class EmbeddedMpvSession {
   _pendingRemoteSidecarJob;
 
   bool get isDisposed => _disposed;
-  bool get isInitialized => _client?.isInitialized ?? false;
+  bool get isInitialized =>
+      _nativeReady && !_closingSilenced && activeClient?.isInitialized == true;
   bool get isUsingSoftwareFallback => _usingSoftwareFallback;
   bool get isPositionObservationEnabled => _positionObserved;
+
+  /// 只有本次选择的文件已装载，跳转命令与随后收到的事件才能归属同一文件。
+  bool get canSeek =>
+      isInitialized &&
+      !_loadFailed &&
+      _fileLoadedForCurrentGen &&
+      !_waitingForReplacement &&
+      _submittedGeneration == _loadGeneration;
 
   /// 当前活跃的底层 `libmpv` 客户端实例（供上层字幕内存引擎与安全音频链统一控制）。
   LibMpvClient? get activeClient =>
@@ -395,13 +417,18 @@ class EmbeddedMpvSession {
       return null;
     }
     final position = client.getPropertyDouble('time-pos');
-    return position != null && position.isFinite && position >= 0
-        ? position
+    if (position != null && position.isFinite && position >= 0) {
+      _lastPositionSeconds = position;
+      return position;
+    }
+    // 异常结束时原生属性可能已销毁，保留隐藏控制条期间最近的有效采样。
+    return _loadFailed && _lastPositionSeconds > 0
+        ? _lastPositionSeconds
         : null;
   }
 
   /// 实时读取当前底层精确播放秒数（OSD 隐藏退订期间供低频持久化与唤醒同步使用）。
-  double? readCurrentPositionSeconds() {
+  double? _readCurrentPositionSeconds() {
     final client = _client;
     if (_disposed ||
         client == null ||
@@ -430,7 +457,8 @@ class EmbeddedMpvSession {
     }
     if (enabled) {
       client.observeProperty(_propTimePos, 'time-pos', MpvFormat.double_);
-      final latest = readCurrentPositionSeconds();
+      if (_waitingForReplacement || _loadFailed || _seekAwaitingRestart) return;
+      final latest = _readCurrentPositionSeconds();
       if (latest != null) {
         onPositionChanged?.call(latest);
       }
@@ -455,18 +483,19 @@ class EmbeddedMpvSession {
     try {
       // 媒体路径/字幕缓存/云端建联与 MPV 原生初始化相互独立。
       // 两路都结束后才装载媒体；失败或提前关闭时仅清理本次准备的令牌。
+      final startup = _nativeStartup = _initializeNativeForMedia(
+        request: request,
+        qualityConfig: qualityConfig,
+        trackMemory: trackMemory,
+        trackPreferences: trackPreferences,
+        initialVolume: initialVolume,
+        androidSurfaceSupplier: androidSurfaceSupplier,
+      ).whenComplete(() => _nativeStartup = null);
       await Future.wait<void>([
         _prepareMediaAndSidecars(request).then((value) {
           prepared = value;
         }),
-        _initializeNativeForMedia(
-          request: request,
-          qualityConfig: qualityConfig,
-          trackMemory: trackMemory,
-          trackPreferences: trackPreferences,
-          initialVolume: initialVolume,
-          androidSurfaceSupplier: androidSurfaceSupplier,
-        ),
+        startup,
       ]);
       if (_disposed ||
           _closingSilenced ||
@@ -541,7 +570,18 @@ class EmbeddedMpvSession {
     ).wait;
     if (_disposed) return;
 
+    final ctrl = await effectiveSurfaceSupplier?.call();
+    if (_disposed || _closingSilenced) {
+      if (ctrl != null && !identical(ctrl, androidSurfacePort)) {
+        await ctrl.dispose();
+      }
+      return;
+    }
+    _androidSurface = ctrl;
+    final supportsRgb10A2 = await ctrl?.supportsRgb10A2() ?? false;
+    if (_disposed || _closingSilenced) return;
     final initResult = await _initializeMpvClientAndDesktopBackend(
+      androidRgb10A2Supported: supportsRgb10A2,
       request: request,
       qualityConfig: qualityConfig,
       mpvDir: mpvDir,
@@ -552,6 +592,7 @@ class EmbeddedMpvSession {
       isRemote: isRemote,
       useDesktopSurface: useDesktopSurface,
     );
+    if (initResult == null || _disposed || _closingSilenced) return;
     final client = initResult.client;
     final effectiveQualityConfig = initResult.effectiveConfig;
 
@@ -606,9 +647,7 @@ class EmbeddedMpvSession {
 
     _eventSub = client.events.listen(_handleMpvEvent);
 
-    if (_useAndroidSurfaceSession && effectiveSurfaceSupplier != null) {
-      final ctrl = await effectiveSurfaceSupplier();
-      if (_disposed) return;
+    if (ctrl != null) {
       _bindAndroidSurfaceController(ctrl);
       var desc = await ctrl.queryCurrent();
       if (desc == null ||
@@ -633,6 +672,8 @@ class EmbeddedMpvSession {
         await _enqueueAndroidSurfaceUpdate(desc, sourceCtrl: ctrl);
       }
     }
+    // 原生句柄创建早于渲染表面、安全音量链和事件监听，三者就绪后才能复用。
+    _nativeReady = true;
   }
 
   /// 在现有渲染会话内热切换至目标分集/变体（零黑闪、保持 D3D11 共享纹理句柄）。
@@ -652,11 +693,20 @@ class EmbeddedMpvSession {
     TrackPreferences? trackPreferences,
     _PreparedVideoMedia? prepared,
   }) async {
+    // 先登记选择再等原生就绪，避免快速切集被首次装载覆盖。
+    final generation = ++_loadGeneration;
+    final startup = _nativeStartup;
+    if (startup != null) await startup;
     final client = _client;
-    if (_disposed || _closingSilenced || client == null || client.isDisposed) {
+    if (_disposed || _closingSilenced || generation != _loadGeneration) {
       final token = prepared?.streamToken;
       if (token != null) await _unregisterTokens([token]);
       return;
+    }
+    if (!isInitialized || client == null) {
+      final token = prepared?.streamToken;
+      if (token != null) await _unregisterTokens([token]);
+      throw StateError('播放器原生会话尚未就绪');
     }
 
     if (trackMemory != null) {
@@ -666,7 +716,8 @@ class EmbeddedMpvSession {
       _trackPreferences = trackPreferences;
     }
 
-    final generation = ++_loadGeneration;
+    _waitingForReplacement = _submittedGeneration != 0;
+    _loadFailed = false;
     _activePlaylistEntryId = null;
     _pendingRemoteSidecarJob = null;
     _fileLoadedForCurrentGen = false;
@@ -761,8 +812,9 @@ class EmbeddedMpvSession {
       client.setPropertyDouble('audio-delay', 0.0);
       client.setPropertyString('vid', _videoTrackEnabled ? 'auto' : 'no');
       _applyAspectModeToClient(client, _aspectMode);
+      client.setPropertyFlag('mute', _isMuted);
       if (onTriggerMicroFadeIn != null) {
-        client.setPropertyDouble('volume', 0.0);
+        client.setPropertyDouble('volume', _isMuted ? _desiredVolume : 0.0);
       }
       client.setPropertyFlag('pause', !request.startPlaying);
 
@@ -781,6 +833,7 @@ class EmbeddedMpvSession {
         previousTokens.remove(mainToken);
       }
       adopted = true;
+      _submittedGeneration = generation;
       final rc = client.commandAsync(0, [
         'loadfile',
         resolved.mediaTarget,
@@ -791,7 +844,7 @@ class EmbeddedMpvSession {
         return;
       }
       if (rc < 0) {
-        onFatalError?.call('视频装载失败: ${client.errorString(rc)}');
+        _reportLoadFailure(client, rc);
         return;
       }
 
@@ -825,10 +878,30 @@ class EmbeddedMpvSession {
     }
   }
 
+  void _reportLoadFailure(LibMpvClient client, int code) {
+    _loadFailed = true;
+    _firstFrameWatchdogTimer?.cancel();
+    onFatalError?.call('视频装载失败（${client.errorString(code)}）');
+  }
+
   void _handleMpvEvent(MpvClientEvent event) {
-    if (_disposed) return;
+    if (_disposed || _closingSilenced || _loadFailed) return;
+    // 远程建联期间新文件尚未提交，连开始事件也不可能属于本次选择。
+    if (_submittedGeneration != _loadGeneration) return;
+    // 切集后到下一次明确的开始事件之前，队列中残留的时间、文件结束和解码错误都属于旧文件。
+    if (_waitingForReplacement && event is! MpvStartFileEvent) return;
     switch (event) {
       case MpvStartFileEvent():
+        // 替换命令已提交时，队列中仍可能留有上一文件尚未投递的开始事件。
+        if (_waitingForReplacement && event.playlistEntryId > 0) {
+          final current = _client?.getPropertyInt64('playlist/0/id');
+          if (current != null &&
+              current > 0 &&
+              current != event.playlistEntryId) {
+            return;
+          }
+        }
+        _waitingForReplacement = false;
         _activePlaylistEntryId = event.playlistEntryId > 0
             ? event.playlistEntryId
             : null;
@@ -891,6 +964,11 @@ class EmbeddedMpvSession {
         if (_seekStarted && _client?.getPropertyFlag('seeking') != true) {
           _seekAwaitingRestart = false;
           _seekStarted = false;
+          final position = _client?.getPropertyDouble('time-pos');
+          if (position != null && position.isFinite && position >= 0) {
+            _lastPositionSeconds = position;
+            if (_positionObserved) onPositionChanged?.call(position);
+          }
         }
         if (_hasDecodedVideoFrame()) {
           _hasRestartedFirstFrame = true;
@@ -953,6 +1031,7 @@ class EmbeddedMpvSession {
   void _handlePropertyEvent(MpvPropertyChangeEvent e) {
     switch (e.replyUserdata) {
       case _propTimePos:
+        if (_seekAwaitingRestart) return;
         final pos = e.doubleValue;
         if (pos != null && pos.isFinite) {
           _lastPositionSeconds = pos;
@@ -1067,6 +1146,11 @@ class EmbeddedMpvSession {
   }
 
   void _handleEndFile(MpvEndFileEvent event) {
+    if (_activePlaylistEntryId != null &&
+        event.playlistEntryId > 0 &&
+        event.playlistEntryId != _activePlaylistEntryId) {
+      return;
+    }
     if (onValidatePhysicalEvent != null &&
         !onValidatePhysicalEvent!(playlistEntryId: event.playlistEntryId)) {
       return;
@@ -1081,6 +1165,10 @@ class EmbeddedMpvSession {
         !_hasRestartedFirstFrame) {
       _triggerSoftwareDecodeFallback();
       return;
+    }
+    if (event.reason == MpvEndFileReason.error) {
+      _loadFailed = true;
+      _firstFrameWatchdogTimer?.cancel();
     }
     onEndOfFile?.call(event.reason, event.errorCode);
   }
@@ -1098,7 +1186,15 @@ class EmbeddedMpvSession {
     _hwdecFallbackAttempted = true;
     _usingSoftwareFallback = true;
     _firstFrameWatchdogTimer?.cancel();
+    _lastPositionSeconds = readPositionForPersistence() ?? _lastPositionSeconds;
+    _waitingForReplacement = true;
+    _fileLoadedForCurrentGen = false;
+    _hasRestartedFirstFrame = false;
+    _seekAwaitingRestart = false;
+    _seekStarted = false;
+    onSoftwareReload?.call();
     _applySoftwareDecodeTransition(client, reloadFile: true);
+    if (_loadFailed) return;
     onHwdecChanged?.call('no');
     onNotice?.call('硬件解码受限，已保留当前进度无缝切回软件解码');
   }
@@ -1249,8 +1345,8 @@ class EmbeddedMpvSession {
 
   /// 绝对时间点 Seek（命中 `demuxer-cache-state/seekable-ranges` 内存环形缓冲时返回 `true` 并抑制缓冲遮罩）。
   bool seekAbsolute(double seconds) {
-    final client = _client;
-    if (_disposed || client == null || client.isDisposed) return false;
+    final client = activeClient;
+    if (!canSeek || client == null) return false;
     final target = seconds < 0 ? 0.0 : seconds;
     final ranges = client.readDemuxerSeekableRanges();
     final cachedHit = MpvSeekableRange.isPositionCached(target, ranges);
@@ -1275,7 +1371,7 @@ class EmbeddedMpvSession {
 
   void _queueSeek(List<String> command) {
     final client = activeClient;
-    if (client == null) return;
+    if (!canSeek || client == null) return;
     if (client.commandAsync(0, command) >= 0) {
       _seekAwaitingRestart = true;
       _seekStarted = false;
@@ -1356,8 +1452,9 @@ class EmbeddedMpvSession {
   }
 
   /// 严格按「停止事件订阅 -> 释放 D3D11/Android 渲染句柄 -> 异步 `mpv_terminate_destroy` -> 注销流网桥」串行释放。
-  Future<void> dispose() async {
-    if (_disposed) return;
+  Future<void> dispose() => _disposeFuture ??= _disposeResources();
+
+  Future<void> _disposeResources() async {
     _disposed = true;
     ++_loadGeneration;
     _firstFrameWatchdogTimer?.cancel();
@@ -1366,34 +1463,70 @@ class EmbeddedMpvSession {
     _metadataSnapshotTimer = null;
     _pendingRemoteSidecarJob = null;
 
-    await _eventSub?.cancel();
+    // 每项独立清理都要尝试，最后把首次异常及原始堆栈交给所有关闭调用方。
+    Object? firstError;
+    StackTrace? firstStack;
+    Future<void> clean(FutureOr<void> Function() action) async {
+      try {
+        await action();
+      } catch (error, stack) {
+        firstError ??= error;
+        firstStack ??= stack;
+      }
+    }
+
+    await clean(() => _eventSub?.cancel());
     _eventSub = null;
-    await _desktopSurfaceChangeSub?.cancel();
+    await clean(() => _desktopSurfaceChangeSub?.cancel());
     _desktopSurfaceChangeSub = null;
-    await _androidSurfaceSub?.cancel();
+    await clean(() => _androidSurfaceSub?.cancel());
     _androidSurfaceSub = null;
 
+    await clean(() => _releaseNativeResources(clean));
+
+    final tokens = List<String>.from(_activeStreamTokens);
+    _activeStreamTokens.clear();
+    await clean(() => _unregisterTokens(tokens));
+    // 广播流在调用关闭时立即停止接收数据，暂停的订阅恢复后才会收到结束通知。
+    unawaited(_textureIdController.close());
+    unawaited(_underlayActiveController.close());
+    unawaited(_renderBackendController.close());
+    unawaited(_adapterNameController.close());
+    // 让未暂停的监听者在关闭结果和首个清理错误返回前排空结束通知。
+    await Future<void>.delayed(Duration.zero);
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError!, firstStack!);
+    }
+  }
+
+  // 旧纹理须先解除渲染上下文，原生线程退出后才能销毁它仍可能访问的窗口或表面。
+  Future<void> _releaseNativeResources(
+    Future<void> Function(FutureOr<void> Function()) clean,
+  ) async {
+    await _desktopTextureCreating?.future;
     final surfaceSessionId = _desktopSurfaceSessionId;
-    _desktopSurfaceSessionId = null;
     final wasGpuNextUnderlay = _usingGpuNextUnderlay;
-    _usingGpuNextUnderlay = false;
     if (surfaceSessionId != null &&
         surfaceSessionId > 0 &&
         desktopSurfaceBridge != null) {
       if (wasGpuNextUnderlay) {
         // vo=gpu-next 持有底层子窗口交换链，须先隐藏视口并关闭 libmpv，再销毁子窗口句柄。
-        await desktopSurfaceBridge!.setViewportRect(
-          sessionId: surfaceSessionId,
-          leftPx: 0,
-          topPx: 0,
-          rightPx: 0,
-          bottomPx: 0,
-          visible: false,
+        await clean(
+          () => desktopSurfaceBridge!.setViewportRect(
+            sessionId: surfaceSessionId,
+            leftPx: 0,
+            topPx: 0,
+            rightPx: 0,
+            bottomPx: 0,
+            visible: false,
+          ),
         );
       } else {
-        await desktopSurfaceBridge!.disposeSession(surfaceSessionId);
+        await _releaseDesktopTexture(surfaceSessionId);
       }
     }
+    _desktopSurfaceSessionId = null;
+    _usingGpuNextUnderlay = false;
 
     final androidSurf = _androidSurface;
     _androidSurface = null;
@@ -1410,8 +1543,10 @@ class EmbeddedMpvSession {
       if (activeClient != null &&
           !activeClient.isDisposed &&
           activeClient.isInitialized) {
-        activeClient.setPropertyString('vo', 'null');
-        activeClient.setPropertyString('wid', '0');
+        await clean(() {
+          activeClient.setPropertyString('vo', 'null');
+          activeClient.setPropertyString('wid', '0');
+        });
       }
       _boundAndroidWid = 0;
       _boundAndroidWidth = 0;
@@ -1419,12 +1554,15 @@ class EmbeddedMpvSession {
       _boundAndroidHdrPeak = -1;
     }
 
-    final client = _client;
+    final client = _client ?? _retiringClient;
     _client = null;
-    if (client != null && !client.isDisposed) {
-      if (wasGpuNextUnderlay && client.isInitialized) {
-        client.setPropertyString('vo', 'null');
-        client.setPropertyString('wid', '0');
+    _retiringClient = null;
+    if (client != null) {
+      if (!client.isDisposed && wasGpuNextUnderlay && client.isInitialized) {
+        await clean(() {
+          client.setPropertyString('vo', 'null');
+          client.setPropertyString('wid', '0');
+        });
       }
       if (nativeClientReleaser != null) {
         await nativeClientReleaser!(client);
@@ -1435,7 +1573,7 @@ class EmbeddedMpvSession {
 
     // 必须待 libmpv 原生线程完全终止后再释放 Android 底层表面与 JNI 全局引用，杜绝跨线程悬垂访问。
     if (androidSurf != null) {
-      await androidSurf.releaseSurface();
+      await clean(androidSurf.releaseSurface);
       // 注入的宿主端口随应用存活，播放会话仅释放本次表面资源。
       if (!identical(androidSurf, androidSurfacePort)) {
         await androidSurf.dispose();
@@ -1448,14 +1586,5 @@ class EmbeddedMpvSession {
         desktopSurfaceBridge != null) {
       await desktopSurfaceBridge!.disposeSession(surfaceSessionId);
     }
-
-    final tokens = List<String>.from(_activeStreamTokens);
-    _activeStreamTokens.clear();
-    await _unregisterTokens(tokens);
-
-    await _textureIdController.close();
-    await _underlayActiveController.close();
-    await _renderBackendController.close();
-    await _adapterNameController.close();
   }
 }

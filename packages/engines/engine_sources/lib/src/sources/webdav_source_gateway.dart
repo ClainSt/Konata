@@ -431,62 +431,99 @@ class WebDavSourceGateway
       );
     }
 
-    return _parsePropfindXml(
-      utf8.decode(response.bodyBytes, allowMalformed: true),
-      targetUri,
-      relativePath,
-    );
+    return _parsePropfindXml(utf8.decode(response.bodyBytes), targetUri);
   }
 
-  List<RemoteEntry> _parsePropfindXml(
-    String xmlText,
-    Uri requestUri,
-    String requestRelativePath,
-  ) {
+  static final _statusLine = RegExp(
+    r'^(?:HTTP/\S+\s+)?(\d{3})(?:\s|$)',
+    caseSensitive: false,
+  );
+
+  static int? _responseStatus(XmlElement node) {
+    final status = node.findElements('status', namespaceUri: '*').firstOrNull;
+    if (status == null) return null;
+    final value = _statusLine.firstMatch(status.innerText.trim())?.group(1);
+    return value == null ? 0 : int.parse(value);
+  }
+
+  static Never _incompleteListing([int? status]) {
+    // 多状态响应中的单个失效路径不能用于断言整个目录不存在。
+    final kind = switch (status) {
+      401 => SourceAccessProblemKind.authentication,
+      403 => SourceAccessProblemKind.permission,
+      429 || 503 || 509 => SourceAccessProblemKind.rateLimited,
+      _ => SourceAccessProblemKind.unknown,
+    };
+    throw SourceAccessException(kind, 'WebDAV 返回的目录清单不完整，已停止本次扫描');
+  }
+
+  List<RemoteEntry> _parsePropfindXml(String xmlText, Uri requestUri) {
     final doc = XmlDocument.parse(xmlText);
-    final decodedRoot = Uri.decodeFull(_rootUri.path);
-    final rootPrefix = decodedRoot.endsWith('/')
-        ? decodedRoot
-        : '$decodedRoot/';
-    final requestPath = _normalizeComparePath(Uri.decodeFull(requestUri.path));
-    final normalizedSelfRel = requestRelativePath
-        .trim()
-        .replaceAll('\\', '/')
-        .replaceAll(RegExp(r'^/+|/+$'), '');
+    final root = doc.rootElement;
+    final responses = root.findElements('response', namespaceUri: '*');
+    if (root.name.local != 'multistatus' || responses.isEmpty) {
+      _incompleteListing();
+    }
+    final parent = requestUri.pathSegments.where((s) => s.isNotEmpty).toList();
+    final rootDepth = _rootUri.pathSegments.where((s) => s.isNotEmpty).length;
+    final directory = parent.skip(rootDepth).join('/');
+    final seen = <String>{};
     final entries = <RemoteEntry>[];
 
-    for (final node in doc.findAllElements('response', namespaceUri: '*')) {
-      final hrefNode = node.findElements('href', namespaceUri: '*').firstOrNull;
-      if (hrefNode == null) continue;
-      final rawHref = hrefNode.innerText.trim();
-      final parsedHref = Uri.tryParse(rawHref);
-      final hrefPath = Uri.decodeFull(parsedHref?.path ?? rawHref);
-      if (_normalizeComparePath(hrefPath) == requestPath) continue;
-
-      // 兼容返回多段属性状态（200 与 404 分离）的 WebDAV 服务，合并 2xx 属性防目录被误判。
-      final propstats = node
-          .findAllElements('propstat', namespaceUri: '*')
-          .toList();
-      final okProps = <XmlElement>[
-        for (final ps in propstats)
-          if (() {
-            final st =
-                ps
-                    .findElements('status', namespaceUri: '*')
-                    .firstOrNull
-                    ?.innerText
-                    .trim() ??
-                '';
-            return st.isEmpty || RegExp(r'\b2\d\d\b').hasMatch(st);
-          }())
-            ...ps.findElements('prop', namespaceUri: '*'),
-      ];
-      if (okProps.isEmpty) {
-        okProps.addAll(
-          propstats.expand((ps) => ps.findElements('prop', namespaceUri: '*')),
-        );
+    for (final node in responses) {
+      final status = _responseStatus(node);
+      if (status != null && (status < 200 || status >= 300)) {
+        _incompleteListing(status);
       }
-      if (okProps.isEmpty) continue;
+      final links = node.findElements('href', namespaceUri: '*');
+      if (links.length != 1) _incompleteListing();
+      final href = Uri.tryParse(links.single.innerText.trim());
+      if (href == null || href.path.isEmpty || href.hasFragment) {
+        _incompleteListing();
+      }
+      // 一级清单只接纳当前目录和直接子项。先解析相对地址，再逐段解码，避免将编码分隔符当成下一层目录。
+      final target = requestUri.resolveUri(href);
+      final parts = target.pathSegments;
+      final trailingSlash = target.path.endsWith('/');
+      final depth = parts.length - (trailingSlash && parts.isNotEmpty ? 1 : 0);
+      if (depth < parent.length || depth > parent.length + 1) {
+        _incompleteListing();
+      }
+      for (var i = 0; i < parent.length; i++) {
+        if (parts[i] != parent[i] &&
+            (i >= rootDepth ||
+                parts[i].toLowerCase() != parent[i].toLowerCase())) {
+          _incompleteListing();
+        }
+      }
+      final self = depth == parent.length;
+      final name = self ? '' : parts[parent.length];
+      if ((!self && name.isEmpty) ||
+          name.contains('/') ||
+          name.contains('\\') ||
+          name.contains('\u0000') ||
+          !seen.add(name)) {
+        _incompleteListing();
+      }
+      // 可选属性可以单独缺失，但目录自身或任一子项都不能完全读取失败。
+      final okProps = <XmlElement>[];
+      int? failedStatus;
+      for (final ps in node.findElements('propstat', namespaceUri: '*')) {
+        final code = _responseStatus(ps);
+        if (code != null && (code < 200 || code >= 300)) {
+          if (code != 404 &&
+              ps
+                  .findAllElements('resourcetype', namespaceUri: '*')
+                  .isNotEmpty) {
+            _incompleteListing(code);
+          }
+          failedStatus ??= code;
+          continue;
+        }
+        okProps.addAll(ps.findElements('prop', namespaceUri: '*'));
+      }
+      if (okProps.isEmpty) _incompleteListing(failedStatus);
+      if (self) continue;
 
       final isDir =
           okProps
@@ -495,7 +532,7 @@ class WebDavSourceGateway
               )
               .expand((rt) => rt.findElements('collection', namespaceUri: '*'))
               .isNotEmpty ||
-          hrefPath.endsWith('/');
+          trailingSlash;
       final sizeText = okProps
           .expand(
             (pr) => pr.findElements('getcontentlength', namespaceUri: '*'),
@@ -522,21 +559,10 @@ class WebDavSourceGateway
           .where((t) => t.isNotEmpty)
           .firstOrNull;
 
-      var relPath = hrefPath;
-      if (relPath.startsWith(rootPrefix) ||
-          relPath.toLowerCase().startsWith(rootPrefix.toLowerCase())) {
-        relPath = relPath.substring(rootPrefix.length);
-      } else if (_normalizeComparePath(relPath) ==
-          _normalizeComparePath(rootPrefix)) {
-        continue;
-      }
-      relPath = relPath.replaceAll(RegExp(r'^/+|/+$'), '');
-      if (relPath.isEmpty || relPath == normalizedSelfRel) continue;
-
       entries.add(
         RemoteEntry(
-          relativePath: relPath,
-          name: relPath.split('/').last,
+          relativePath: directory.isEmpty ? name : '$directory/$name',
+          name: name,
           isDirectory: isDir,
           size: isDir ? 0 : size,
           modifiedAt: modifiedAt,
@@ -551,9 +577,6 @@ class WebDavSourceGateway
     });
     return entries;
   }
-
-  String _normalizeComparePath(String path) =>
-      path.replaceAll(RegExp(r'/+$'), '');
 
   @override
   Future<String?> readTextFile(

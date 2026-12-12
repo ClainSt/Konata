@@ -20,8 +20,8 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     if (nativeClientAcquirer != null) {
       final acquired = await nativeClientAcquirer!(
         onEvicted: () async {
+          _closingSilenced = true;
           if (_useAndroidSurfaceSession) {
-            _closingSilenced = true;
             await _androidSurfaceSub?.cancel();
             _androidSurfaceSub = null;
             await _androidSurfaceSerial;
@@ -30,6 +30,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
           _eventSub = null;
           await _desktopSurfaceChangeSub?.cancel();
           _desktopSurfaceChangeSub = null;
+          await _desktopTextureCreating?.future;
           final surfaceSessionId = _desktopSurfaceSessionId;
           final wasGpuNextUnderlay = _usingGpuNextUnderlay;
           if (surfaceSessionId != null &&
@@ -48,37 +49,72 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
             } else {
               // vo=libmpv 的 C++ 渲染上下文绑定在 mpv_handle 上，必须在 mpv_terminate_destroy 前释放，
               // 否则 libmpv 会触发致命断言导致 ucrtbase.dll 0xc0000409 闪退。
+              await _releaseDesktopTexture(surfaceSessionId);
               _desktopSurfaceSessionId = null;
               _setTextureId(null);
               _setUnderlayActive(false);
-              await desktopSurfaceBridge!.disposeSession(surfaceSessionId);
             }
           }
           final active = _client;
-          _client = null;
           if (active != null && !active.isDisposed && active.isInitialized) {
             if (wasGpuNextUnderlay || _useAndroidSurfaceSession) {
               active.setPropertyString('vo', 'null');
               active.setPropertyString('wid', '0');
             }
           }
+          _retiringClient = active;
+          _client = null;
         },
       );
-      onNativeClientBound?.call(acquired);
       return acquired;
     }
     if (clientFactory != null) {
-      final created = clientFactory!();
-      onNativeClientBound?.call(created);
-      return created;
+      return clientFactory!();
     }
     throw StateError(
       'EmbeddedMpvSession 必须经 UnifiedPlaybackEngine（nativeClientAcquirer）或测试 clientFactory 申请唯一 LibMpvClient',
     );
   }
 
+  // 关闭和切换音频可同时到达，共用一次纹理解绑，双方均须等原生渲染上下文退出。
+  Future<void> _releaseDesktopTexture(int sessionId) =>
+      _desktopTextureRelease ??= desktopSurfaceBridge!
+          .disposeSession(sessionId)
+          .onError<Object>((error, stack) {
+            // 只共享正在执行或已成功的解绑，失败后下一次接管必须重新请求宿主释放。
+            _desktopTextureRelease = null;
+            Error.throwWithStackTrace(error, stack);
+          });
+
+  // 等待独占租约时会话可能已经退出，此时不能再通知上层绑定客户端。
+  Future<LibMpvClient?> _acquireForSession(
+    NativeVideoSessionHandle? pending,
+  ) async {
+    var adopted = false;
+    try {
+      if (_disposed || _closingSilenced) return null;
+      final client = await _acquireManagedNativeClient();
+      if (_disposed || _closingSilenced) {
+        if (nativeClientReleaser != null) {
+          await nativeClientReleaser!(client);
+        } else {
+          await client.dispose();
+        }
+        return null;
+      }
+      _client = client;
+      onNativeClientBound?.call(client);
+      adopted = true;
+      return client;
+    } finally {
+      if (!adopted && pending != null) {
+        await desktopSurfaceBridge!.disposeSession(pending.sessionId);
+      }
+    }
+  }
+
   /// 初始化底层 `libmpv` 实例并挂接桌面 10-bit/HDR 底层直通（`vo=gpu-next` / 分层交换链）或兼容纹理回退。
-  Future<({LibMpvClient client, PlaybackQualityConfig effectiveConfig})>
+  Future<({LibMpvClient client, PlaybackQualityConfig effectiveConfig})?>
   _initializeMpvClientAndDesktopBackend({
     required EmbeddedVideoLoadRequest request,
     required PlaybackQualityConfig qualityConfig,
@@ -89,6 +125,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     required List<String> verifiedShaders,
     required bool isRemote,
     required bool useDesktopSurface,
+    required bool androidRgb10A2Supported,
   }) async {
     var effectiveConfig = qualityConfig;
     NativeVideoSessionHandle? preCreatedGpuNextHandle;
@@ -129,8 +166,8 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       }
     }
 
-    var client = await _acquireManagedNativeClient();
-    _client = client;
+    var client = await _acquireForSession(preCreatedGpuNextHandle);
+    if (client == null || _disposed || _closingSilenced) return null;
 
     final hwdecValue = MpvQualityProfile.resolveHwdecValue(
       config: effectiveConfig,
@@ -152,6 +189,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       isWindowsOverride: useDesktopSurface,
       isAndroidOverride: _useAndroidSurfaceSession,
       desktopUnderlayHwnd: preCreatedGpuNextHandle?.nativeWindowHandle,
+      androidRgb10A2Supported: androidRgb10A2Supported,
       desktopDelegate: desktopProfileDelegate,
       verifiedShaderPaths: verifiedShaders,
       logStore: logStore,
@@ -177,8 +215,8 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       effectiveConfig = qualityConfig.copyWith(
         outputPipelineMode: VideoOutputPipelineMode.layered10Bit,
       );
-      client = await _acquireManagedNativeClient();
-      _client = client;
+      client = await _acquireForSession(null);
+      if (client == null || _disposed || _closingSilenced) return null;
       MpvQualityProfile.applyPreInitVideoOptions(
         client,
         config: effectiveConfig,
@@ -222,17 +260,28 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       _setRenderBackend(preCreatedGpuNextHandle.backend);
       _setAdapterName(preCreatedGpuNextHandle.adapterName);
     } else if (useDesktopSurface && desktopSurfaceBridge != null) {
-      final handle = await desktopSurfaceBridge!.createSession(
-        mpvHandleAddress: client.handleAddress,
-        width: request.initialWidth,
-        height: request.initialHeight,
-        preferSoftware:
-            !effectiveConfig.hardwareDecode ||
-            effectiveConfig.preset == VideoQualityPreset.softwareFallback,
-        renderBackend: effectiveConfig.outputPipelineMode.bridgeKey,
-      );
-      _desktopSurfaceSessionId = handle.sessionId;
-      _usingGpuNextUnderlay = false;
+      // 平台通道返回前原生端就可能已绑定 mpv_handle。先登记句柄，再放行关闭或租约移交。
+      final creating = _desktopTextureCreating = Completer<void>();
+      final NativeVideoSessionHandle handle;
+      try {
+        handle = await desktopSurfaceBridge!.createSession(
+          mpvHandleAddress: client.handleAddress,
+          width: request.initialWidth,
+          height: request.initialHeight,
+          preferSoftware:
+              !effectiveConfig.hardwareDecode ||
+              effectiveConfig.preset == VideoQualityPreset.softwareFallback,
+          renderBackend: effectiveConfig.outputPipelineMode.bridgeKey,
+        );
+        _desktopSurfaceSessionId = handle.sessionId;
+        _usingGpuNextUnderlay = false;
+      } finally {
+        _desktopTextureCreating = null;
+        creating.complete();
+      }
+      if (_disposed || _closingSilenced || !identical(_client, client)) {
+        return null;
+      }
       _setTextureId(handle.textureId);
       _setUnderlayActive(handle.isUnderlayMode);
       _setRenderBackend(handle.backend);
@@ -874,6 +923,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
           _lastPositionSeconds > 0.5 &&
           (_totalDurationSeconds <= 0 ||
               _lastPositionSeconds < _totalDurationSeconds - 1.0);
+      _pendingInitialSeekSeconds = canPreservePos ? _lastPositionSeconds : null;
       if (canPreservePos) {
         client.setPropertyDouble('start', _lastPositionSeconds);
       } else {
@@ -882,8 +932,9 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       if (hadBoundSurface && !_closingSilenced) {
         _applyAndroidVo(client);
       }
-      client.setPropertyFlag('pause', false);
-      client.command(['loadfile', _currentMediaTarget, 'replace']);
+      client.setPropertyFlag('pause', wasPaused);
+      final rc = client.command(['loadfile', _currentMediaTarget, 'replace']);
+      if (rc < 0) _reportLoadFailure(client, rc);
       return;
     }
 

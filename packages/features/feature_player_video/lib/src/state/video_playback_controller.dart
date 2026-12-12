@@ -107,6 +107,7 @@ class VideoPlaybackController extends ChangeNotifier {
   VideoPlaybackState get state => _state;
 
   EmbeddedMpvSession? _session;
+  int _ownedNativeInstanceId = 0;
   SubtitleMemoryEngine? _subtitleMemoryEngine;
   SubtitleFontPoolManager? _ownedFontPoolManager;
   WatchedTracker? _watchedTracker;
@@ -121,6 +122,7 @@ class VideoPlaybackController extends ChangeNotifier {
   Timer? _persistTimer;
   Timer? _probeTimer;
   Timer? _autoNextTimer;
+  int? _autoNextNoticeSeq;
   Timer? _noticeTimer;
 
   StreamSubscription<int?>? _textureIdSub;
@@ -187,8 +189,7 @@ class VideoPlaybackController extends ChangeNotifier {
 
   /// 用户关闭系统画中画时暂停原会话，不销毁播放器或留下冷恢复快照。
   Future<void> dismissSystemPip() async {
-    final position = _session?.readCurrentPositionSeconds();
-    if (position != null) handlePositionUpdate(position);
+    handlePositionUpdate(_positionForPersistence());
     setSystemPipActive(false);
     await setPlaying(false);
     await env.pipRecoveryStore.clear();
@@ -200,6 +201,9 @@ class VideoPlaybackController extends ChangeNotifier {
   double _speedBeforeBoost = 1.0;
   int _noticeSeq = 0;
   int _initEpoch = 0;
+  VideoLaunchRequest? _retryRequest;
+  int _relayEpoch = 0;
+  double? _relayPosition;
   ChapterSkipPlan? _skipPlan;
   bool _autoSkippedOpeningForEpisode = false;
   bool _autoSkippedEndingForEpisode = false;
@@ -226,6 +230,7 @@ class VideoPlaybackController extends ChangeNotifier {
     if (_disposed || _closing) return;
     final previous = _lastCloudPrefs;
     _lastCloudPrefs = nextPrefs;
+    if (!nextPrefs.autoPlayNextEpisode) _cancelAutoNext();
     final cloud = env.cloudSubsetCoordinator;
     if (previous != null && cloud != null) {
       if ((previous.enableCloudSubset && !nextPrefs.enableCloudSubset) ||
@@ -248,6 +253,7 @@ class VideoPlaybackController extends ChangeNotifier {
     final normVol = (nextPrefs.volume.clamp(0.0, 1.0)) * 100.0;
     if ((normVol - _state.volume).abs() > 0.5 ||
         nextPrefs.isMuted != _state.isMuted) {
+      _microFadeDriver.cancel();
       _session?.setVolume(normVol * _audioFocusGain);
       _session?.setMute(nextPrefs.isMuted);
       _setState(_state.copyWith(volume: normVol, isMuted: nextPrefs.isMuted));
@@ -256,10 +262,18 @@ class VideoPlaybackController extends ChangeNotifier {
     }
   }
 
+  /// 重试最后一次失败的目标，避免在切集或换季后跳回最初打开的文件。
+  Future<void> retryPlayback() async {
+    final request = _retryRequest;
+    if (request == null || _state.errorMessage == null) return;
+    await initialize(request);
+  }
+
   /// 初始化并装载指定作品或剧集的视频会话。
   Future<void> initialize(VideoLaunchRequest request) async {
     if (_disposed || _closing || _windowCloseRequest != null) return;
     final epoch = ++_initEpoch;
+    if (_session == null || _session!.isDisposed) _retryRequest = request;
     try {
       await _initialize(request, epoch);
     } catch (error, stack) {
@@ -295,12 +309,16 @@ class VideoPlaybackController extends ChangeNotifier {
       );
     }
 
-    final bundle =
-        request.initialBundle ??
-        await VideoBundleLoader.load(
-          databases: env.databases,
-          workId: request.workId,
-        );
+    final cached = request.initialBundle;
+    final bundle = cached != null && cached.work.id == request.workId
+        ? VideoBundleLoader.refreshHistory(
+            cached,
+            env.databases.userState.playbackRecords,
+          )
+        : await VideoBundleLoader.load(
+            databases: env.databases,
+            workId: request.workId,
+          );
     if (_disposed || epoch != _initEpoch) return;
 
     if (bundle == null || bundle.variants.isEmpty) {
@@ -321,15 +339,35 @@ class VideoPlaybackController extends ChangeNotifier {
     final resolved = VideoSeriesHelper.resolveInitialTarget(bundle, request);
     final episode = resolved.episode;
     final variant = resolved.variant;
+    if (!request.matchesTarget(episode.workId, episode.id, variant.id)) {
+      const message = '指定视频文件已不存在或与分集不符，请重新选择';
+      if (canKeepCurrentMedia) {
+        showTransientNotice(message, isError: true);
+      } else {
+        _setState(
+          _state.copyWith(
+            isInitializing: false,
+            isBuffering: false,
+            errorMessage: message,
+          ),
+        );
+      }
+      return;
+    }
     final source = bundle.sourcesById[variant.sourceId];
 
-    final existingRecord =
-        bundle.playbackByEpisodeId[episode.id.value] ??
-        env.databases.userState.playbackRecords.findLatestByEpisode(episode.id);
+    // 未编排的单文件使用合成分集编号，不在按逻辑分集批量读取的历史快照中。
+    final existingRecord = bundle.episodes.isEmpty
+        ? env.databases.userState.playbackRecords.findLatestByEpisode(
+            episode.id,
+          )
+        : bundle.playbackByEpisodeId[episode.id.value];
     final initialCompleted = existingRecord?.isCompleted ?? false;
     _hasCompletedCurrentEpisode = initialCompleted;
     if (initialCompleted) {
       _emittedCompletedEpisodes.add(episode.id.value);
+    } else {
+      _emittedCompletedEpisodes.remove(episode.id.value);
     }
 
     var startSec = (request.initialPositionSeconds ?? 0).toDouble();
@@ -472,6 +510,13 @@ class VideoPlaybackController extends ChangeNotifier {
     bool startPlaying = true,
   }) async {
     final existingSession = _session;
+    _retryRequest = VideoLaunchRequest(
+      workId: bundle.work.id,
+      episodeId: episode.id,
+      variantId: variant.id,
+      initialPositionSeconds: startSeconds.round(),
+      initialPlaying: startPlaying,
+    );
     final loadReq = EmbeddedVideoLoadRequest(
       workId: bundle.work.id.value,
       variant: variant,
@@ -483,11 +528,24 @@ class VideoPlaybackController extends ChangeNotifier {
     if (existingSession != null) {
       _ensureSubtitleMemoryEngine().resetForPhysicalMediaEpoch();
       _beginWatchMedia(existingSession, episode, variant);
-      await existingSession.loadMediaVariant(
-        loadReq,
-        trackMemory: _state.trackMemory,
-        trackPreferences: env.preferencesStore.read().trackPreferences,
-      );
+      final media = _watchMedia;
+      try {
+        await existingSession.loadMediaVariant(
+          loadReq,
+          trackMemory: _state.trackMemory,
+          trackPreferences: env.preferencesStore.read().trackPreferences,
+        );
+      } catch (error, stack) {
+        if (_watchMedia != media || _disposed || _closing) return;
+        await _handleLoadException(existingSession, error, stack);
+        return;
+      }
+      if (media == null ||
+          !_matchesWatchMedia(media) ||
+          _state.errorMessage != null) {
+        return;
+      }
+      _warmUpThumbnails(variant, source);
       if (_currentSubtitleHudLiftPercent > 0.0) {
         existingSession.setSubtitleHudLiftPercent(0.0);
         existingSession.setSubtitleHudLiftPercent(
@@ -508,6 +566,7 @@ class VideoPlaybackController extends ChangeNotifier {
           factoryOverride: env.libMpvClientFactory,
           onEvicted: onEvicted,
         );
+        _ownedNativeInstanceId = acquired.nativeInstanceId;
         return acquired.client;
       },
       nativeClientReleaser: (client) =>
@@ -527,23 +586,94 @@ class VideoPlaybackController extends ChangeNotifier {
     _bindSessionCallbacks(session);
 
     _beginWatchMedia(session, episode, variant);
+    final media = _watchMedia;
 
-    await session.initializeAndLoad(
-      request: loadReq,
-      qualityConfig: qualityConfig,
-      trackMemory: _state.trackMemory,
-      trackPreferences: env.preferencesStore.read().trackPreferences,
-      initialVolume: volume100 * _audioFocusGain,
-    );
+    session.setMute(_state.isMuted);
+    try {
+      await session.initializeAndLoad(
+        request: loadReq,
+        qualityConfig: qualityConfig,
+        trackMemory: _state.trackMemory,
+        trackPreferences: env.preferencesStore.read().trackPreferences,
+        initialVolume: volume100 * _audioFocusGain,
+      );
+    } catch (error, stack) {
+      if (_watchMedia != media || _disposed || _closing) return;
+      await _handleLoadException(session, error, stack);
+      return;
+    }
 
-    if (_disposed || _closing || !identical(_session, session)) return;
+    if (media == null ||
+        !_matchesWatchMedia(media) ||
+        _state.errorMessage != null) {
+      return;
+    }
     if (_currentSubtitleHudLiftPercent > 0.0) {
       session.setSubtitleHudLiftPercent(_currentSubtitleHudLiftPercent);
     }
+    _warmUpThumbnails(variant, source);
+  }
+
+  Future<void> _handleLoadException(
+    EmbeddedMpvSession session,
+    Object error,
+    StackTrace stack,
+  ) async {
+    _logWindowFailure('video_load_failed', '视频装载失败', error, stack);
+    if (!identical(_session, session)) return;
+    if (!session.isInitialized) {
+      _session = null;
+      _resetWatchMedia();
+      env.audiophileCoordinator.detachSession(this);
+      _failPlayback('无法初始化播放会话，请重试');
+      await session.dispose();
+      return;
+    }
+    _failPlayback('无法装载视频，请检查媒体源后重试');
+  }
+
+  void _failPlayback(String message) {
+    if (_disposed || _closing || _state.errorMessage != null) return;
+    final position = _positionForPersistence();
+    final hadFirstFrame = _state.hasFirstFrame;
+    final work = _state.currentWork;
+    if (work != null && _state.hasPlayableMedia) {
+      _retryRequest = VideoLaunchRequest(
+        workId: work.id,
+        episodeId: _state.currentEpisode.id,
+        variantId: _state.currentVariant.id,
+        initialPositionSeconds: position.round(),
+        initialPlaying: _state.hasFirstFrame
+            ? _state.isPlaying
+            : _retryRequest?.initialPlaying ?? true,
+      );
+    }
+    _cancelAllTimers();
+    _microFadeDriver.cancel();
+    _watchFirstFrame = false;
+    _session?.setPlaying(false);
+    _session?.setPositionObservationEnabled(false);
+    positionNotifier.value = Duration(milliseconds: (position * 1000).round());
+    _setState(
+      _state.copyWith(
+        isInitializing: false,
+        isPlaying: false,
+        isBuffering: false,
+        hasFirstFrame: false,
+        clearTransientNotice: true,
+        errorMessage: message,
+      ),
+    );
+    if (hadFirstFrame) unawaited(persistProgressNow(positionSeconds: position));
+    if (systemPipActive) unawaited(persistPipRecoverySnapshot());
+  }
+
+  void _warmUpThumbnails(MediaVariantRecord variant, MediaSourceView? source) {
     unawaited(
       thumbnailService.warmUp(
         variant: variant,
         source: source,
+        chapters: _state.chapters,
         durationSeconds: _state.durationSeconds > 0
             ? _state.durationSeconds
             : null,
@@ -551,7 +681,13 @@ class VideoPlaybackController extends ChangeNotifier {
     );
   }
 
+  void _invalidateRelay() {
+    ++_relayEpoch;
+    _relayPosition = null;
+  }
+
   void _resetWatchMedia() {
+    _invalidateRelay();
     _resetWatchTimeline();
     _watchMedia = null;
     _watchStartedPlaylistEntryId = null;
@@ -573,7 +709,8 @@ class VideoPlaybackController extends ChangeNotifier {
     MediaVariantRecord variant,
   ) {
     final nativeClient = session.activeClient;
-    final previousEntry = nativeClient != null &&
+    final previousEntry =
+        nativeClient != null &&
             identical(env.playbackEngine.activeNativeClient, nativeClient)
         ? env.playbackEngine.currentPlaylistEntryId
         : null;
@@ -750,6 +887,15 @@ class VideoPlaybackController extends ChangeNotifier {
     };
     session.onBindMainStreamLease = (token) =>
         env.playbackEngine.bindMainStreamLease(token);
+    session.onSoftwareReload = () {
+      final media = _watchMedia;
+      if (media == null || !_matchesWatchMedia(media)) return;
+      _watchStartedPlaylistEntryId = null;
+      _watchLoadedClient = null;
+      _watchFirstFrame = false;
+      _syncWatchTimer();
+      _setState(_state.copyWith(isBuffering: true, hasFirstFrame: false));
+    };
     session.onPlaylistEntryStarted = (entryId) {
       env.playbackEngine.bindPlaylistEntryId(entryId);
       final media = _watchMedia;
@@ -779,6 +925,11 @@ class VideoPlaybackController extends ChangeNotifier {
           _hasStartedWatchMedia(media)) {
         // 无条目标识的旧载入回调不得替代本次明确的开始事件。
         _watchLoadedClient = session.activeClient;
+        // 原地换片时暂停属性可能没有变化，原生端不会重复推送相同值。
+        final paused = _watchLoadedClient?.getPropertyFlag('pause');
+        if (paused != null && _state.isPlaying == paused) {
+          _handlePlayingChanged(!paused);
+        }
       }
     };
     session.onApplyAudiophileSafetyChain = (client) {
@@ -831,17 +982,7 @@ class VideoPlaybackController extends ChangeNotifier {
     session.onMediaMetadataUpdated = _onMediaMetadataUpdated;
     session.onEndOfFile = _onEndOfFile;
     session.onNotice = showTransientNotice;
-    session.onFatalError = (msg) {
-      if (!_disposed && !_closing) {
-        _setState(
-          _state.copyWith(
-            isInitializing: false,
-            isBuffering: false,
-            errorMessage: msg,
-          ),
-        );
-      }
-    };
+    session.onFatalError = _failPlayback;
     session.mountedSubtitleSourcePathsReader = _readMountedSubtitleSourcePaths;
     session.mountedCloudSubsetTrackIdsReader = _readMountedCloudSubsetTrackIds;
     session.onMountExternalTextSubtitles =
@@ -1032,12 +1173,12 @@ class VideoPlaybackController extends ChangeNotifier {
 
   void _onEndOfFile(int reason, int errorCode) {
     if (_disposed || _closing) return;
-    if (errorCode != 0 && reason == 4) {
+    if (reason == MpvEndFileReason.error) {
       env.playbackEngine.recordPhysicalMediaFailure();
-      showTransientNotice('媒体播放异常中断（错误码 $errorCode）', isError: true);
+      _failPlayback('媒体播放异常中断（错误码 $errorCode）');
       return;
     }
-    if (reason == 0 && _state.durationSeconds > 0) {
+    if (reason == MpvEndFileReason.eof && _state.durationSeconds > 0) {
       _watchFirstFrame = false;
       _syncWatchTimer();
       handlePositionUpdate(_state.durationSeconds);
@@ -1045,10 +1186,15 @@ class VideoPlaybackController extends ChangeNotifier {
       final autoNext = env.preferencesStore.read().autoPlayNextEpisode;
       if (autoNext && hasNextEpisode) {
         showTransientNotice('本集播放结束，即将自动播放下一集');
+        _autoNextNoticeSeq = _noticeSeq;
         _autoNextTimer?.cancel();
         _autoNextTimer = Timer(
           PlaybackQualityConfig.autoNextEpisodeToastDuration,
-          () => unawaited(playNextEpisode()),
+          () {
+            _autoNextTimer = null;
+            _autoNextNoticeSeq = null;
+            unawaited(playNextEpisode());
+          },
         );
       }
     }
@@ -1091,10 +1237,23 @@ class VideoPlaybackController extends ChangeNotifier {
     _probeTimer = null;
   }
 
+  void _cancelAutoNext() {
+    if (_autoNextTimer == null) return;
+    _autoNextTimer!.cancel();
+    _autoNextTimer = null;
+    final seq = _autoNextNoticeSeq;
+    _autoNextNoticeSeq = null;
+    if (seq != null && _state.transientNotice?.seq == seq) {
+      _noticeTimer?.cancel();
+      _setState(_state.copyWith(clearTransientNotice: true));
+    }
+  }
+
   void _cancelAllTimers() {
     _cancelPeriodicTimers();
     _autoNextTimer?.cancel();
     _autoNextTimer = null;
+    _autoNextNoticeSeq = null;
     _noticeTimer?.cancel();
     _noticeTimer = null;
   }

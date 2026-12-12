@@ -1,6 +1,5 @@
 import 'dart:async';
 
-
 import '../../infrastructure/players/libmpv_ffi.dart';
 
 /// 统一播放内核当前托管的活跃舞台类型。
@@ -169,8 +168,9 @@ class UnifiedPlaybackEngine {
   LibMpvClient createAuxiliaryNativeClient({String? preferredLibraryPath}) {
     return _defaultClientFactory(preferredLibraryPath: preferredLibraryPath);
   }
+
   Future<void> _clientLeaseChain = Future<void>.value();
-  int _liveNativeClientCount = 0;
+  int _lastNativeInstanceId = 0;
   Future<void> Function()? _activeNativeClientEvictor;
 
   int _physicalMediaEpoch = 0;
@@ -195,7 +195,7 @@ class UnifiedPlaybackEngine {
   int _consecutiveBadFiles = 0;
 
   /// 当前进程内由内核托管的活跃底层 `LibMpvClient` 活体计数（严格保证 `<= 1`）。
-  int get liveNativeClientCount => _liveNativeClientCount;
+  int get liveNativeClientCount => _activeNativeClient == null ? 0 : 1;
 
   /// 当前由内核托管的活跃播放舞台类型。
   PlaybackStageKind get activeStage => _activeStage;
@@ -213,8 +213,11 @@ class UnifiedPlaybackEngine {
     LibMpvClient Function()? factoryOverride,
     Future<void> Function()? onEvicted,
   }) {
-    final completer = Completer<({LibMpvClient client, int nativeInstanceId})>();
-    _clientLeaseChain = _clientLeaseChain.catchError((Object _) {}).then((_) async {
+    final completer =
+        Completer<({LibMpvClient client, int nativeInstanceId})>();
+    _clientLeaseChain = _clientLeaseChain.catchError((Object _) {}).then((
+      _,
+    ) async {
       try {
         final existing = _activeNativeClient;
         final existingEvictor = _activeNativeClientEvictor;
@@ -225,21 +228,16 @@ class UnifiedPlaybackEngine {
               _nativeInstanceId > 0) {
             suspendStage(_activeStage);
           }
-          _activeNativeClient = null;
-          _activeNativeClientEvictor = null;
+          // 解绑失败时仍须保有旧句柄与回调，后续申请只能重试，不能直接创建第二个实例。
           if (existingEvictor != null) {
             await existingEvictor();
+            _activeNativeClientEvictor = null;
           }
-          if (!existing.isDisposed) {
-            await existing.dispose();
-          }
-          _liveNativeClientCount = 0;
+          await _destroyNativeClient(existing);
         }
         final created = (factoryOverride ?? _defaultClientFactory)();
-        _activeNativeClient = created;
-        _activeNativeClientEvictor = onEvicted;
-        _liveNativeClientCount = 1;
         final instanceId = attachNativeInstance(stage: stage, client: created);
+        _activeNativeClientEvictor = onEvicted;
         completer.complete((client: created, nativeInstanceId: instanceId));
       } catch (e, st) {
         completer.completeError(e, st);
@@ -252,22 +250,28 @@ class UnifiedPlaybackEngine {
   Future<void> releaseNativeClient(LibMpvClient? client) {
     if (client == null) return Future<void>.value();
     final completer = Completer<void>();
-    _clientLeaseChain = _clientLeaseChain.catchError((Object _) {}).then((_) async {
+    _clientLeaseChain = _clientLeaseChain.catchError((Object _) {}).then((
+      _,
+    ) async {
       try {
-        if (identical(_activeNativeClient, client)) {
-          _activeNativeClient = null;
-          _activeNativeClientEvictor = null;
-          _liveNativeClientCount = 0;
-        }
-        if (!client.isDisposed) {
-          await client.dispose();
-        }
+        await _destroyNativeClient(client);
         completer.complete();
       } catch (e, st) {
         completer.completeError(e, st);
       }
     });
     return completer.future;
+  }
+
+  Future<void> _destroyNativeClient(LibMpvClient client) async {
+    // 关闭标记只表示不再接收指令，后台原生线程此时仍可能占用设备。
+    if (identical(_activeNativeClient, client) || !client.isDisposed) {
+      await client.dispose();
+    }
+    if (identical(_activeNativeClient, client)) {
+      _activeNativeClient = null;
+      _activeNativeClientEvictor = null;
+    }
   }
 
   /// 当前物理媒体代数。
@@ -304,18 +308,32 @@ class UnifiedPlaybackEngine {
   bool get isCircuitBreakerTripped =>
       _consecutiveBadFiles >= maxConsecutiveBadFiles;
 
+  void _checkClientOwnership(LibMpvClient? client) {
+    if (client == null) return;
+    if (client.isDisposed ||
+        (_activeNativeClient != null &&
+            !identical(_activeNativeClient, client))) {
+      throw StateError('播放器已销毁或仍有其他原生实例未释放');
+    }
+  }
+
   /// 登记重建底层原生播放器实例，返回新的实例编号；若正在切换不同舞台则自动保存原舞台暂挂快照。
   int attachNativeInstance({
     PlaybackStageKind stage = PlaybackStageKind.none,
     LibMpvClient? client,
   }) {
+    _checkClientOwnership(client);
     if (_activeStage != PlaybackStageKind.none &&
         stage != PlaybackStageKind.none &&
         _activeStage != stage &&
         _nativeInstanceId > 0) {
       suspendStage(_activeStage);
     }
-    _nativeInstanceId += 1;
+    // 恢复暂挂会话可能回到旧编号，新句柄仍从历史最大编号继续分配。
+    if (_nativeInstanceId > _lastNativeInstanceId) {
+      _lastNativeInstanceId = _nativeInstanceId;
+    }
+    _nativeInstanceId = ++_lastNativeInstanceId;
     _currentPlaylistEntryId = null;
     if (stage != PlaybackStageKind.none) {
       _activeStage = stage;
@@ -332,10 +350,12 @@ class UnifiedPlaybackEngine {
     LibMpvClient? client, {
     required PlaybackStageKind stage,
   }) {
-    if (_activeStage == stage || _activeStage == PlaybackStageKind.none) {
-      _activeStage = stage;
-      _activeNativeClient = client;
+    if (client == null ||
+        client.isDisposed ||
+        !identical(client, _activeNativeClient)) {
+      return;
     }
+    if (_activeStage == PlaybackStageKind.none) _activeStage = stage;
   }
 
   /// 将指定活跃舞台的物理实例、播放列表项与流租约快照暂挂（例如视频拉起时暂停背景音频）。
@@ -365,6 +385,7 @@ class UnifiedPlaybackEngine {
     String? fallbackMainStreamLeaseToken,
     String? fallbackPrefetchStreamLeaseToken,
   }) {
+    _checkClientOwnership(client);
     if (_activeStage != PlaybackStageKind.none &&
         _activeStage != stage &&
         _nativeInstanceId > 0) {
@@ -490,10 +511,7 @@ class UnifiedPlaybackEngine {
   }
 
   /// 绑定下一项无缝预取的独立网桥租约（绝不覆盖当前主流租约）。
-  String? bindPrefetchStreamLease(
-    String leaseToken, {
-    int? playlistEntryId,
-  }) {
+  String? bindPrefetchStreamLease(String leaseToken, {int? playlistEntryId}) {
     final previous = _prefetchLease?.leaseToken;
     _prefetchLease = PlaybackStreamLease(
       leaseToken: leaseToken,
@@ -616,11 +634,14 @@ class UnifiedPlaybackEngine {
   /// 关闭当前播放会话并递增全部代数，返回需清理的主流与预取流令牌列表。
   ///
   /// 传入 [stage] 时仅清理该舞台持有的租约，绝不误清其余已暂挂舞台的快照与流租约。
-  List<String> resetSession({PlaybackStageKind? stage}) {
+  List<String> resetSession({PlaybackStageKind? stage, int? nativeInstanceId}) {
     final tokens = <String>{};
     if (stage != null) {
-      final suspended = _suspendedSessions.remove(stage);
-      if (suspended != null) {
+      final suspended = _suspendedSessions[stage];
+      if (suspended != null &&
+          (nativeInstanceId == null ||
+              suspended.nativeInstanceId == nativeInstanceId)) {
+        _suspendedSessions.remove(stage);
         if (suspended.mainStreamLeaseToken != null) {
           tokens.add(suspended.mainStreamLeaseToken!);
         }
@@ -632,6 +653,9 @@ class UnifiedPlaybackEngine {
         return tokens.toList(growable: false);
       }
     } else {
+      if (nativeInstanceId != null && nativeInstanceId != _nativeInstanceId) {
+        return const [];
+      }
       for (final suspended in _suspendedSessions.values) {
         if (suspended.mainStreamLeaseToken != null) {
           tokens.add(suspended.mainStreamLeaseToken!);
@@ -643,14 +667,17 @@ class UnifiedPlaybackEngine {
       _suspendedSessions.clear();
     }
 
+    if (nativeInstanceId != null && nativeInstanceId != _nativeInstanceId) {
+      return tokens.toList(growable: false);
+    }
     if (_mainLease != null) tokens.add(_mainLease!.leaseToken);
     if (_prefetchLease != null) {
       tokens.add(_prefetchLease!.leaseToken);
     }
     _mainLease = null;
     _prefetchLease = null;
+    // 重置逻辑舞台不代替原生销毁，只有串行回收完成后才能解除句柄托管。
     _activeStage = PlaybackStageKind.none;
-    _activeNativeClient = null;
     _physicalMediaEpoch += 1;
     _logicalTrackEpoch += 1;
     _currentPlaylistEntryId = null;

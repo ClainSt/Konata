@@ -19,6 +19,8 @@ class _AndroidSurfaceSpy implements AndroidVideoSurfacePort {
   @override
   AndroidSurfaceDescriptor? get current => null;
   @override
+  Future<bool> supportsRgb10A2() async => false;
+  @override
   Stream<AndroidSurfaceDescriptor?> get surfaceChanges => changes.stream;
   @override
   bool get isDisposed => disposed;
@@ -63,6 +65,21 @@ class _AndroidSurfaceSpy implements AndroidVideoSurfacePort {
 }
 
 class _DesktopSurfaceSpy implements KonataVideoTextureBridge {
+  _DesktopSurfaceSpy({
+    this.hideError,
+    this.createGate,
+    this.disposeGate,
+    this.gpuNext = false,
+  });
+  final bool gpuNext;
+  final Future<void>? disposeGate;
+  final disposing = Completer<void>();
+  final Future<void>? createGate;
+  final creating = Completer<void>();
+  final Object? hideError;
+  final disposedSessions = <int>[];
+  bool failNextCreate = false;
+  bool failNextRelease = false;
   final changes = StreamController<NativeTextureChangedEvent>.broadcast();
   final events = <Viewport?>[];
   int created = 0;
@@ -78,6 +95,24 @@ class _DesktopSurfaceSpy implements KonataVideoTextureBridge {
     String renderBackend = 'gpu_next',
   }) async {
     created++;
+    if (failNextCreate) {
+      failNextCreate = false;
+      throw StateError('模拟纹理创建失败');
+    }
+    if (createGate != null) {
+      creating.complete();
+      await createGate;
+    }
+    if (gpuNext || hideError != null) {
+      return const NativeVideoSessionHandle(
+        sessionId: 1,
+        textureId: -1,
+        backend: 'gpu_next',
+        adapterName: '测试适配器',
+        underlaySwapChainActive: true,
+        nativeWindowHandle: 123,
+      );
+    }
     return const NativeVideoSessionHandle(
       sessionId: 1,
       textureId: -1,
@@ -104,6 +139,7 @@ class _DesktopSurfaceSpy implements KonataVideoTextureBridge {
     bool visible = true,
   }) async {
     expect(sessionId, 1);
+    if (!visible && hideError != null) throw hideError!;
     events.add(
       visible
           ? (
@@ -127,7 +163,18 @@ class _DesktopSurfaceSpy implements KonataVideoTextureBridge {
     required bool enabled,
   }) async => true;
   @override
-  Future<void> disposeSession(int sessionId) async {}
+  Future<void> disposeSession(int sessionId) async {
+    disposedSessions.add(sessionId);
+    if (failNextRelease) {
+      failNextRelease = false;
+      throw StateError('模拟渲染线程临时繁忙');
+    }
+    if (disposeGate != null) {
+      disposing.complete();
+      await disposeGate;
+    }
+  }
+
   @override
   Future<({bool available, String adapterName})> getAdapterInfo() async =>
       (available: true, adapterName: '测试适配器');
@@ -151,6 +198,206 @@ void main() {
       ),
     );
   }
+
+  test('Windows 纹理解绑失败后允许下一次接管重试，成功前不得销毁播放器', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final bridge = _DesktopSurfaceSpy()..failNextRelease = true;
+    addTearDown(bridge.dispose);
+    final client = FakeLibMpvClient();
+    final session = EmbeddedMpvSession(
+      storageRoot: harness.storageRoot,
+      streamBridge: harness.streamBridge,
+      nativeClientAcquirer: ({onEvicted}) async {
+        final acquired = await harness.engine.acquireExclusiveNativeClient(
+          stage: PlaybackStageKind.video,
+          factoryOverride: () => client,
+          onEvicted: onEvicted,
+        );
+        return acquired.client;
+      },
+      nativeClientReleaser: harness.engine.releaseNativeClient,
+      desktopSurfaceBridge: bridge,
+      isWindowsOverride: true,
+      isAndroidOverride: false,
+    );
+    await session.initializeAndLoad(
+      request: EmbeddedVideoLoadRequest(
+        workId: seeded.work.id.value,
+        variant: seeded.v1,
+      ),
+      qualityConfig: const PlaybackQualityConfig(),
+    );
+    Future<void> switchToAudio() async {
+      final audio = await harness.engine.acquireExclusiveNativeClient(
+        stage: PlaybackStageKind.audio,
+        factoryOverride: FakeLibMpvClient.new,
+      );
+      await harness.engine.releaseNativeClient(audio.client);
+    }
+
+    await expectLater(switchToAudio(), throwsStateError);
+    expect(client.isDisposed, isFalse);
+    expect(harness.engine.activeNativeClient, same(client));
+    await switchToAudio();
+    expect(client.isDisposed, isTrue);
+    expect(bridge.disposedSessions, [1, 1]);
+    expect(harness.engine.liveNativeClientCount, 0);
+    await session.dispose();
+    expect(bridge.disposedSessions, [1, 1]);
+  });
+
+  for (final mode in ['关闭', '切换音频', '同时关闭和切换音频']) {
+    test('Windows 纹理创建期间$mode须先解绑再销毁客户端', () async {
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final gate = Completer<void>();
+      final released = Completer<void>();
+      final bridge = _DesktopSurfaceSpy(
+        createGate: gate.future,
+        disposeGate: released.future,
+      );
+      addTearDown(bridge.dispose);
+      final client = FakeLibMpvClient();
+      final session = EmbeddedMpvSession(
+        storageRoot: harness.storageRoot,
+        streamBridge: harness.streamBridge,
+        nativeClientAcquirer: ({onEvicted}) async {
+          final acquired = await harness.engine.acquireExclusiveNativeClient(
+            stage: PlaybackStageKind.video,
+            factoryOverride: () => client,
+            onEvicted: onEvicted,
+          );
+          return acquired.client;
+        },
+        nativeClientReleaser: harness.engine.releaseNativeClient,
+        desktopSurfaceBridge: bridge,
+        isWindowsOverride: true,
+        isAndroidOverride: false,
+      );
+      final loading = session.initializeAndLoad(
+        request: EmbeddedVideoLoadRequest(
+          workId: seeded.work.id.value,
+          variant: seeded.v1,
+        ),
+        qualityConfig: const PlaybackQualityConfig(),
+      );
+      await bridge.creating.future.timeout(const Duration(seconds: 2));
+      final closing = Future.wait<void>([
+        if (mode != '关闭')
+          harness.engine
+              .acquireExclusiveNativeClient(
+                stage: PlaybackStageKind.audio,
+                factoryOverride: FakeLibMpvClient.new,
+              )
+              .then<void>(
+                (result) => harness.engine.releaseNativeClient(result.client),
+              ),
+        if (mode != '切换音频') session.dispose(),
+      ]);
+      await Future<void>.delayed(Duration.zero);
+      final premature = client.isDisposed;
+      gate.complete();
+      await bridge.disposing.future.timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(Duration.zero);
+      final earlyRelease = client.isDisposed;
+      released.complete();
+      await Future.wait([loading, closing]);
+      expect(earlyRelease, isFalse);
+      await session.dispose();
+      expect(premature, isFalse);
+      expect(bridge.disposedSessions, [1]);
+      expect(client.isDisposed, isTrue);
+      expect(client.commands.where((c) => c.first == 'loadfile'), isEmpty);
+    });
+  }
+
+  test('切换音频时关闭旧视频须等待原生终止才可销毁子窗口', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final bridge = _DesktopSurfaceSpy(gpuNext: true);
+    addTearDown(bridge.dispose);
+    final client = FakeLibMpvClient();
+    final session = EmbeddedMpvSession(
+      storageRoot: harness.storageRoot,
+      streamBridge: harness.streamBridge,
+      nativeClientAcquirer: ({onEvicted}) async {
+        final acquired = await harness.engine.acquireExclusiveNativeClient(
+          stage: PlaybackStageKind.video,
+          factoryOverride: () => client,
+          onEvicted: onEvicted,
+        );
+        return acquired.client;
+      },
+      nativeClientReleaser: harness.engine.releaseNativeClient,
+      desktopSurfaceBridge: bridge,
+      isWindowsOverride: true,
+      isAndroidOverride: false,
+    );
+    await session.initializeAndLoad(
+      request: EmbeddedVideoLoadRequest(
+        workId: seeded.work.id.value,
+        variant: seeded.v1,
+      ),
+      qualityConfig: const PlaybackQualityConfig(
+        outputPipelineMode: VideoOutputPipelineMode.gpuNextUnderlay,
+      ),
+    );
+    // 替身的事件流关闭会等待已暂停的订阅，借此控制原生销毁的完成时点。
+    expect(bridge.created, 1);
+    expect(bridge.disposedSessions, isEmpty);
+    final hold = client.events.listen((_) {})..pause();
+    final audio = harness.engine.acquireExclusiveNativeClient(
+      stage: PlaybackStageKind.audio,
+      factoryOverride: FakeLibMpvClient.new,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(client.isDisposed, isTrue);
+    final closing = session.dispose();
+    try {
+      await Future<void>.delayed(Duration.zero);
+      expect(bridge.disposedSessions, isEmpty);
+    } finally {
+      await hold.cancel();
+      await closing;
+      await harness.engine.releaseNativeClient((await audio).client);
+    }
+    expect(bridge.disposedSessions, [1]);
+  });
+
+  test('Windows 隐藏视口报错后仍终止原生客户端并销毁子窗口', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final failure = StateError('隐藏失败');
+    final bridge = _DesktopSurfaceSpy(hideError: failure);
+    addTearDown(bridge.dispose);
+    final client = FakeLibMpvClient();
+    final session = EmbeddedMpvSession(
+      storageRoot: harness.storageRoot,
+      streamBridge: harness.streamBridge,
+      clientFactory: () => client,
+      desktopSurfaceBridge: bridge,
+      isWindowsOverride: true,
+      isAndroidOverride: false,
+    );
+    await session.initializeAndLoad(
+      request: EmbeddedVideoLoadRequest(
+        workId: seeded.work.id.value,
+        variant: seeded.v1,
+      ),
+      qualityConfig: const PlaybackQualityConfig(
+        outputPipelineMode: VideoOutputPipelineMode.gpuNextUnderlay,
+      ),
+    );
+    expect(client.isInitialized, isTrue);
+    await expectLater(session.dispose(), throwsA(same(failure)));
+    expect(client.isDisposed, isTrue);
+    expect(bridge.disposedSessions, [1]);
+  });
 
   testWidgets('Android 主舞台、悬浮小窗、纯音频与退出视口', (tester) async {
     tester.view.devicePixelRatio = 2;
@@ -276,6 +523,134 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  test('带静音偏好打开视频，装载文件前原生端已经静音', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    harness.preferencesStore.setVolumeAndMute(volume: 0.8, isMuted: true);
+    final controller = harness.createController(
+      libMpvClientFactory: FakeLibMpvClient.new,
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    final client = controller.env.playbackEngine.activeNativeClient!;
+    expect(controller.state.isMuted, isTrue);
+    expect(client.getPropertyFlag('mute'), isTrue);
+  });
+
+  test('原生初始化后纹理创建失败，重试重建渲染会话并收到首帧', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final bridge = _DesktopSurfaceSpy()..failNextCreate = true;
+    addTearDown(bridge.changes.close);
+    final controller = harness.createController(
+      desktopSurfaceBridge: bridge,
+      libMpvClientFactory: FakeLibMpvClient.new,
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    expect(controller.state.errorMessage, isNotNull);
+    expect(harness.engine.liveNativeClientCount, 0);
+    await controller.retryPlayback();
+    expect(bridge.created, 2);
+    expect(controller.state.errorMessage, isNull);
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    client.emitEvent(const MpvStartFileEvent(1));
+    client.emitEvent(const MpvFileLoadedEvent());
+    client.emitEvent(const MpvPlaybackRestartEvent());
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.state.hasFirstFrame, isTrue);
+    expect(controller.state.windowsUnderlayActive, isTrue);
+  });
+
+  test('首次创建原生实例失败后可重试装载同一集', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    var first = true;
+    final controller = harness.createController(
+      libMpvClientFactory: () {
+        if (first) {
+          first = false;
+          throw StateError('模拟首次创建失败');
+        }
+        return FakeLibMpvClient();
+      },
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    final request = VideoLaunchRequest(workId: seeded.work.id);
+    await controller.initialize(request);
+    expect(controller.state.errorMessage, isNotNull);
+    await controller.initialize(request);
+    expect(controller.state.errorMessage, isNull);
+    final client = controller.env.playbackEngine.activeNativeClient;
+    expect(client, isA<FakeLibMpvClient>());
+    expect(
+      (client! as FakeLibMpvClient).commands.where(
+        (c) => c.first == 'loadfile',
+      ),
+      hasLength(1),
+    );
+  });
+
+  test('切回已有断点的集时采用本次会话最新保存的位置', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final controller = harness.createController(enablePeriodicTimers: false);
+    addTearDown(controller.dispose);
+    final request = VideoLaunchRequest(workId: seeded.work.id);
+    await controller.initialize(request);
+    controller.handlePositionUpdate(23);
+    await controller.persistProgressNow();
+    await controller.initialize(request);
+    expect(controller.positionNotifier.value.inSeconds, 23);
+    controller.handlePositionUpdate(86);
+    await controller.switchEpisode(seeded.ep2);
+    await controller.switchEpisode(seeded.ep1);
+    expect(controller.positionNotifier.value.inSeconds, 86);
+  });
+
+  testWidgets('片尾倒计时内手动回看时取消自动下一集', (tester) async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final clients = <FakeLibMpvClient>[];
+    final controller = harness.createController(
+      libMpvClientFactory: () {
+        final client = FakeLibMpvClient();
+        clients.add(client);
+        return client;
+      },
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    await tester.pump();
+    for (final thumbnail in clients.skip(1)) {
+      thumbnail.emitEvent(const MpvFileLoadedEvent());
+    }
+    final client = clients.first;
+    client.emitEvent(const MpvStartFileEvent(1));
+    client.emitEvent(const MpvFileLoadedEvent());
+    client.emitEvent(const MpvPlaybackRestartEvent());
+    await tester.pump();
+    controller.handleDurationUpdate(100);
+    client.emitEvent(
+      const MpvEndFileEvent(reason: 0, errorCode: 0, playlistEntryId: 1),
+    );
+    await tester.pump();
+    expect(controller.positionNotifier.value.inSeconds, 100);
+    await controller.seekToSeconds(30);
+    await tester.pump(const Duration(seconds: 4));
+    expect(controller.state.currentEpisode.id, seeded.ep1.id);
+    expect(controller.positionNotifier.value.inSeconds, 30);
+  });
+
   test('旧视口卸载不能隐藏新视口', () async {
     final harness = await VideoTestHarness.create(
       platform: KonataPlatform.androidPhone,
@@ -347,23 +722,32 @@ void main() {
       client.emitEvent(const MpvFileLoadedEvent());
     }
     await tester.pump();
-    controller.setSideSheetOpen(true);
+    await tester.tap(find.byKey(const ValueKey('video_episodes_sheet_button')));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(controller.state.currentWork?.id, s1.work.id);
     expect(controller.state.windowsUnderlayActive, isTrue);
-    expect(find.byKey(const ValueKey('video_hardware_underlay')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('video_hardware_underlay')),
+      findsOneWidget,
+    );
     final loadsBefore = clients.first.commands
         .where((c) => c.first == 'loadfile')
         .length;
 
     await controller.switchSeriesWork(s2.work.id);
     await tester.pump();
+    clients.last.emitEvent(const MpvFileLoadedEvent());
+    await tester.pump();
     expect(controller.state.currentWork?.id, s2.work.id);
     expect(controller.state.windowsUnderlayActive, isTrue);
     expect(controller.state.sideSheetOpen, isTrue);
     expect(bridge.created, 1);
-    expect(find.byKey(const ValueKey('video_hardware_underlay')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('video_hardware_underlay')),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('fallback_texture')), findsNothing);
     expect(
       clients.first.commands.where((c) => c.first == 'loadfile').length,
@@ -376,6 +760,22 @@ void main() {
     expect(controller.state.windowsUnderlayActive, isTrue);
     expect(controller.state.errorMessage, isNull);
     expect(controller.state.transientNotice?.isError, isTrue);
+    final sheet = find.byType(VideoSideSheet);
+    final notice = find.byKey(const ValueKey('video_transient_notice_pill'));
+    expect(sheet, findsOneWidget);
+    expect(notice, findsOneWidget);
+    final stack = tester
+        .widgetList<Stack>(
+          find.ancestor(of: sheet, matching: find.byType(Stack)),
+        )
+        .singleWhere(
+          (stack) => stack.children.any((child) => child is VideoSideSheet),
+        );
+    expect(stack.children.last, isA<Center>());
+    expect(
+      find.ancestor(of: notice, matching: find.byWidget(stack.children.last)),
+      findsOneWidget,
+    );
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();

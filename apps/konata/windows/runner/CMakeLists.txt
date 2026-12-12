@@ -59,3 +59,19 @@ target_include_directories(${BINARY_NAME} PRIVATE
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# 独立的原生回归测试只在显式构建时编译，不打包进应用。
+add_executable(konata_texture_test EXCLUDE_FROM_ALL
+  "../tests/d3d11_texture_bridge_test.cpp"
+)
+set_target_properties(konata_texture_test PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
+target_compile_features(konata_texture_test PRIVATE cxx_std_17)
+target_compile_options(konata_texture_test PRIVATE /utf-8 /EHsc /W4 /WX /wd4100)
+target_compile_definitions(konata_texture_test PRIVATE NOMINMAX)
+target_include_directories(konata_texture_test PRIVATE "${CMAKE_BINARY_DIR}/libmpv/include")
+target_link_libraries(konata_texture_test PRIVATE flutter flutter_wrapper_app
+  flutter_wrapper_plugin d3d11.lib dxgi.lib ole32.lib)
+add_custom_command(TARGET konata_texture_test POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FLUTTER_LIBRARY}"
+    "$<TARGET_FILE_DIR:konata_texture_test>")

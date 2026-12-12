@@ -18,6 +18,45 @@ KonataHttpResponse reply(Map<String, Object?> value, {int status = 200}) =>
     KonataHttpResponse.text(jsonEncode(value), statusCode: status);
 
 void main() {
+  test('同一网关复查空目录时重新请求，其他网关仍可共享最新目录', () async {
+    var reads = 0;
+    final registry = GuangYaSessionRegistry(
+      credentials: GuangYaCredentialStore(CredentialTestStorage()),
+      spacing: Duration.zero,
+      request: (method, uri, headers, body) async {
+        if (uri.host == 'account.guangyapan.com') {
+          return reply({
+            'access_token': 'access',
+            'refresh_token': 'token-new',
+            'sub': 'user-a',
+            'expires_in': 3600,
+          });
+        }
+        final files = [
+          if (++reads > 1)
+            {
+              'fileId': '42',
+              'fileName': '01.mkv',
+              'resType': 1,
+              'fileSize': 1024,
+            },
+        ];
+        return reply({
+          'code': 0,
+          'data': {'list': files, 'total': files.length},
+        });
+      },
+    );
+    addTearDown(registry.close);
+    await registry.authorize('account_a', fixture('user-a', 'token-old'));
+    final gateway = await registry.create(source('account_a'));
+    expect(await gateway.listDirectory(''), isEmpty);
+    expect((await gateway.listDirectory('')).single.name, '01.mkv');
+    final other = await registry.create(source('account_a'));
+    expect((await other.listDirectory('')).single.name, '01.mkv');
+    expect(reads, 2);
+  });
+
   test('同一账号多个媒体源共享刷新，关闭单个网关不影响其他网关', () async {
     final store = GuangYaCredentialStore(CredentialTestStorage());
     var refreshes = 0, reads = 0;

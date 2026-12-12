@@ -92,6 +92,38 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   tearDown(() => messenger.setMockMethodCallHandler(dock, null));
 
+  test('视频纹理重复释放可忽略已移除状态，其他平台异常必须上报', () async {
+    const channel = MethodChannel(WindowsD3d11VideoBridge.channelName);
+    final bridge = WindowsD3d11VideoBridge(channel: channel);
+    addTearDown(bridge.dispose);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    var failures = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'disposeSession');
+      expect(call.arguments, {'sessionId': 7});
+      throw PlatformException(
+        code: ++failures == 1 ? 'SESSION_NOT_FOUND' : 'RELEASE_FAILED',
+      );
+    });
+    await bridge.disposeSession(7);
+    await expectLater(
+      bridge.disposeSession(7),
+      throwsA(
+        isA<PlatformException>().having((e) => e.code, '错误码', 'RELEASE_FAILED'),
+      ),
+    );
+  });
+
+  test('暂停监听纹理变更不会拖住宿主销毁', () async {
+    final bridge = WindowsD3d11VideoBridge();
+    final subscription = bridge.textureChanges.listen((_) {})..pause();
+    try {
+      await bridge.dispose().timeout(const Duration(seconds: 2));
+    } finally {
+      await subscription.cancel();
+    }
+  });
+
   test('小窗进入失败时独立恢复主窗口，未完成的表面清理仍可重试', () async {
     final window = _TestWindow();
     final adapter = WindowsPlaybackWindowAdapter(windowLookup: () => window);

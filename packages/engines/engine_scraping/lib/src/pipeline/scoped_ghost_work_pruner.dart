@@ -1,6 +1,7 @@
 import 'package:engine_sources/engine_sources.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 
+import '../models/media_source.dart';
 import '../models/media_variant.dart';
 import '../models/work.dart';
 import 'library_repository.dart';
@@ -9,8 +10,7 @@ import 'library_repository.dart';
 Future<void> pruneMovedOutOfScopeGhostWorks({
   required LibraryRepository repository,
   required MediaSourceGateway gateway,
-  required String sourceId,
-  required MediaSourceKind sourceKind,
+  required MediaSource source,
   required Set<String> newlyActiveWorkIds,
   required List<String> scopedRoots,
   bool Function()? isCancelled,
@@ -34,49 +34,55 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
       .toList(growable: false);
   if (newWorks.isEmpty) return;
 
-  final allSourceVariants = await repository.getVariantsBySource(sourceId);
+  final allSourceVariants = await repository.getVariantsBySource(source.id);
   final variantsByWork = <String, List<MediaVariant>>{};
   for (final v in allSourceVariants) {
     variantsByWork.putIfAbsent(v.workId, () => <MediaVariant>[]).add(v);
   }
 
-  final newFileSetsByWork = <String, Set<String>>{
-    for (final nw in newWorks)
-      nw.id: {
-        for (final v in (variantsByWork[nw.id] ?? const <MediaVariant>[]))
-          if (v.assetKind == AssetKind.video) v.fileName.toLowerCase(),
-      },
-  };
-
-  bool matchesAnyNewWork(Work oldWork, List<MediaVariant> oldVars) {
-    final oldVideoNames = {
-      for (final v in oldVars)
+  final videoNames = <String, Set<String>>{};
+  Set<String> names(String workId) => videoNames.putIfAbsent(
+    workId,
+    () => {
+      for (final v in variantsByWork[workId] ?? const <MediaVariant>[])
         if (v.assetKind == AssetKind.video) v.fileName.toLowerCase(),
-    };
-    for (final nw in newWorks) {
-      if (nw.id == oldWork.id) continue;
-      if (oldWork.tmdbId != null &&
-          nw.tmdbId == oldWork.tmdbId &&
-          nw.tmdbMediaType == oldWork.tmdbMediaType &&
-          nw.matchedSeason == oldWork.matchedSeason) {
-        return true;
+    },
+  );
+
+  bool matches(Work old, Work next) {
+    if (old.id == next.id || !variantsByWork.containsKey(next.id)) return false;
+    final bothBangumi = (old.bangumiId ?? 0) > 0 && (next.bangumiId ?? 0) > 0;
+    if (bothBangumi && old.bangumiId != next.bangumiId) return false;
+    if (old.tmdbId != null && next.tmdbId != null) {
+      if (old.tmdbId != next.tmdbId ||
+          old.tmdbMediaType != next.tmdbMediaType ||
+          old.matchedSeason != next.matchedSeason) {
+        return false;
       }
-      if (oldWork.bangumiId != null && nw.bangumiId == oldWork.bangumiId) {
-        return true;
+      // 同一母剧的季零可挂载多部独立作品，不能单凭母剧编号判定目录改名。
+      if (old.tmdbMediaType == TmdbMediaType.tv && old.matchedSeason == 0) {
+        return bothBangumi;
       }
-      if (nw.title.trim().toLowerCase() == oldWork.title.trim().toLowerCase()) {
-        return true;
-      }
-      final nwFiles = newFileSetsByWork[nw.id] ?? const <String>{};
-      final hasDistinctiveNames = oldVideoNames.every((n) => n.length >= 16);
-      if (hasDistinctiveNames &&
-          oldVideoNames.isNotEmpty &&
-          oldVideoNames.length == nwFiles.length &&
-          oldVideoNames.containsAll(nwFiles)) {
-        return true;
-      }
+      return true;
     }
-    return false;
+    if (bothBangumi) return true;
+    final oldNames = names(old.id);
+    final nextNames = names(next.id);
+    if (oldNames.isEmpty ||
+        oldNames.length != nextNames.length ||
+        !oldNames.containsAll(nextNames)) {
+      return false;
+    }
+    return (old.title.trim().isNotEmpty &&
+            old.title.trim().toLowerCase() ==
+                next.title.trim().toLowerCase()) ||
+        oldNames.every((name) => name.length >= 16);
+  }
+
+  bool sameFiles(List<MediaVariant> expected, List<MediaVariant> current) {
+    if (expected.length != current.length) return false;
+    final byId = {for (final v in current) v.id: v};
+    return expected.every((v) => v.hasSameScanIdentity(byId[v.id]));
   }
 
   final listedChildrenByParent = <String, Set<String>?>{};
@@ -94,13 +100,16 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
         final entries = await gateway.listDirectory(parent);
         siblings = {for (final e in entries) e.name.trim().toLowerCase()};
       } catch (err) {
-        final classified = SourceAccessErrorClassifier.classify(
-          err,
-          sourceKind,
-        );
-        siblings = classified.kind == SourceAccessProblemKind.path
-            ? const <String>{}
-            : null;
+        // 父目录返回路径错误时继续向上确认，至少要有一次成功列举才能证明缺失。
+        if (parent.isNotEmpty &&
+            SourceAccessErrorClassifier.classify(err, source.kind).kind ==
+                SourceAccessProblemKind.path &&
+            !(isCancelled?.call() ?? false) &&
+            await isDirDefinitelyMissing(parent)) {
+          siblings = const <String>{};
+        } else {
+          siblings = null;
+        }
       }
       listedChildrenByParent[parent] = siblings;
     }
@@ -112,10 +121,14 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
     if (newlyActiveWorkIds.contains(w.id)) continue;
     final oldVars = variantsByWork[w.id];
     if (oldVars == null || oldVars.isEmpty) continue;
-    if (oldVars.any((v) => v.workLocked || v.scopeLocked)) continue;
+    if (w.isManualLocked ||
+        oldVars.any((v) => v.workLocked || v.scopeLocked || v.mappingLocked)) {
+      continue;
+    }
 
     // 先在内存中过滤同身份与扫描范围外目录，仅对真正疑似幽灵重复项查全库变体与源端目录存活性。
-    if (!matchesAnyNewWork(w, oldVars)) continue;
+    final matchesBefore = newWorks.where((nw) => matches(w, nw)).toList();
+    if (matchesBefore.isEmpty) continue;
     final outOfScopeDirs = <String>{};
     var anyInScope = false;
     for (final v in oldVars) {
@@ -128,15 +141,18 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
         break;
       }
       final segs = norm.split('/').where((s) => s.isNotEmpty).toList();
-      if (segs.length > 1) {
-        final depth = segs.length >= 3 ? 2 : 1;
-        outOfScopeDirs.add(segs.sublist(0, depth).join('/'));
+      // 根目录散放文件没有可核实的旧目录，不能跟随其他子目录整卡清理。
+      if (segs.length <= 1) {
+        anyInScope = true;
+        break;
       }
+      final depth = segs.length >= 3 ? 2 : 1;
+      outOfScopeDirs.add(segs.sublist(0, depth).join('/'));
     }
     if (anyInScope || outOfScopeDirs.isEmpty) continue;
 
     final fullWorkVars = await repository.getVariantsByWork(w.id);
-    if (fullWorkVars.any((v) => v.sourceId != sourceId)) continue;
+    if (!sameFiles(oldVars, fullWorkVars)) continue;
 
     var allMissing = true;
     for (final d in outOfScopeDirs) {
@@ -148,8 +164,34 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
     }
     // 远端存活性查询可能在用户取消后返回，提交删除前必须重新确认。
     if (isCancelled?.call() ?? false) return;
-    if (allMissing) {
-      await repository.deleteWork(w.id);
-    }
+    if (!allMissing) continue;
+    await repository.runInTransaction(() async {
+      final current = await repository.findWorkById(w.id);
+      if (current == null ||
+          current.isManualLocked ||
+          !sameFiles(oldVars, await repository.getVariantsByWork(w.id))) {
+        return;
+      }
+      for (final candidate in matchesBefore) {
+        final next = await repository.findWorkById(candidate.id);
+        if (next == null) continue;
+        final files = (await repository.getVariantsByWork(
+          next.id,
+        )).where((v) => v.sourceId == source.id).toList();
+        if (!sameFiles(variantsByWork[next.id]!, files) ||
+            !matches(current, next)) {
+          continue;
+        }
+        // 只修剪资料库索引，自动清理不能连带删除独立用户库内的播放历史。
+        await repository.pruneStaleSourceEntries(
+          source: source,
+          variantsBeforeScan: oldVars,
+          activeWorkIds: const {},
+          activeVariantIds: const {},
+          isCancelled: isCancelled,
+        );
+        return;
+      }
+    });
   }
 }

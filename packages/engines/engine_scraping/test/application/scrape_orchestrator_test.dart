@@ -521,12 +521,16 @@ class _CountingSeriesRepo implements LibraryRepository {
 
   @override
   Future<void> pruneStaleSourceEntries({
-    required String sourceId,
+    required MediaSource source,
+    required List<MediaVariant> variantsBeforeScan,
     required Set<String> activeWorkIds,
     required Set<String> activeVariantIds,
     List<String> scopedRoots = const [],
+    bool Function()? isCancelled,
   }) => _inner.pruneStaleSourceEntries(
-    sourceId: sourceId,
+    source: source,
+    variantsBeforeScan: variantsBeforeScan,
+    isCancelled: isCancelled,
     activeWorkIds: activeWorkIds,
     activeVariantIds: activeVariantIds,
     scopedRoots: scopedRoots,

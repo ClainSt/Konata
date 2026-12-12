@@ -25,11 +25,12 @@ class FfiLibMpvClient
         LibMpvUnobservable,
         LibMpvAsyncProperties,
         LibMpvSourceAudioPrecision {
-  FfiLibMpvClient._({
-    required this._libraryPath,
-    required this._library,
-    required this._handle,
-  }) {
+  FfiLibMpvClient._(this._library) {
+    _terminateAddress = _library
+        .lookup<NativeFunction<_MpvTerminateDestroyNative>>(
+          'mpv_terminate_destroy',
+        )
+        .address;
     _mpvErrorString = _library
         .lookupFunction<_MpvErrorStringNative, _MpvErrorStringDart>(
           'mpv_error_string',
@@ -152,15 +153,13 @@ class FfiLibMpvClient
     _ensureAndroidJavaVmRegistered(resolved.library);
     final mpvCreate = resolved.library
         .lookupFunction<_MpvCreateNative, _MpvCreateDart>('mpv_create');
-    final handle = mpvCreate();
-    if (handle == nullptr) {
-      throw StateError('mpv_create() returned nullptr (${resolved.path})');
+    // 先验证客户端必需的入口，避免创建后才发现无法绑定或销毁句柄。
+    final client = FfiLibMpvClient._(resolved.library);
+    client._handle = mpvCreate();
+    if (client._handle == nullptr) {
+      throw StateError('创建播放器失败（${resolved.path}）');
     }
-    return FfiLibMpvClient._(
-      libraryPath: resolved.path,
-      library: resolved.library,
-      handle: handle,
-    );
+    return client;
   }
 
   static const String konataSourceAudioSpecProperty =
@@ -177,11 +176,14 @@ class FfiLibMpvClient
     'playlist-remove',
   };
 
-  final String _libraryPath;
+  // 同一路径的动态库在本线程内只装载一次，覆盖后台销毁及关闭后的错误翻译。
+  static final _libraries = <String, DynamicLibrary>{};
   final DynamicLibrary _library;
-  Pointer<Void> _handle;
+  late final int _terminateAddress;
+  Pointer<Void> _handle = nullptr;
   bool _initialized = false;
   bool _disposed = false;
+  Future<void>? _disposeFuture;
   bool _nativeShutdown = false;
   bool _hasIssuedPlaybackCommand = false;
   bool _hasSeenPlaybackLifecycleEvent = false;
@@ -377,11 +379,15 @@ class FfiLibMpvClient
       try {
         final isBareName =
             !candidate.contains('\\') && !candidate.contains('/');
-        if (!isBareName && !File(candidate).existsSync()) {
-          continue;
-        }
-        final lib = DynamicLibrary.open(candidate);
-        return (path: candidate, library: lib);
+        final path = isBareName
+            ? candidate
+            : p.normalize(p.absolute(candidate));
+        final cached = _libraries[path];
+        if (cached != null) return (path: path, library: cached);
+        if (!isBareName && !File(path).existsSync()) continue;
+        final lib = DynamicLibrary.open(path);
+        _libraries[path] = lib;
+        return (path: path, library: lib);
       } catch (e) {
         lastError = e;
       }
@@ -530,8 +536,7 @@ class FfiLibMpvClient
         if (ev.data == nullptr) return null;
         final prop = ev.data.cast<_MpvEventPropertyNative>().ref;
         if (ev.replyUserdata == _sourceAudioTrackObserveId) {
-          final trackId =
-              prop.format == MpvFormat.int64 && prop.data != nullptr
+          final trackId = prop.format == MpvFormat.int64 && prop.data != nullptr
               ? prop.data.cast<Int64>().value
               : null;
           _sourceAudioOwner?.onSelectedTrack(trackId);
@@ -1284,17 +1289,17 @@ class FfiLibMpvClient
   }
 
   @override
-  Future<void> dispose() async {
-    if (_disposed) return;
+  Future<void> dispose() => _disposeFuture ??= _disposeResources();
+
+  Future<void> _disposeResources() async {
     _disposed = true;
     _sourceAudioOwner?.invalidateCore();
     _completePendingProperties();
 
     // 必须先释放 mpv_render_context 再销毁 mpv_handle，遵循 render.h 生命周期约束
     releaseSoftwareRenderer();
-    if (!_renderUpdatesController.isClosed) {
-      await _renderUpdatesController.close();
-    }
+    // 暂停中的广播订阅会推迟结束通知，不能让界面监听者阻止原生线程退出。
+    unawaited(_renderUpdatesController.close());
 
     final ptrAddress = _handle.address;
     if (_initialized && ptrAddress != 0) {
@@ -1304,20 +1309,18 @@ class FfiLibMpvClient
     _wakeupCallable = null;
     _handle = nullptr;
 
-    if (!_eventsController.isClosed) {
-      await _eventsController.close();
-    }
+    unawaited(_eventsController.close());
 
     if (ptrAddress == 0) return;
 
-    final libraryPath = _libraryPath;
+    // 后台使用创建时已绑定的函数，关闭期间工作目录变化也不会重新查找库。
+    final address = _terminateAddress;
     await Isolate.run(() {
-      final lib = DynamicLibrary.open(libraryPath);
-      final terminateDestroy = lib
-          .lookupFunction<_MpvTerminateDestroyNative, _MpvTerminateDestroyDart>(
-            'mpv_terminate_destroy',
-          );
-      terminateDestroy(Pointer<Void>.fromAddress(ptrAddress));
+      final terminate =
+          Pointer<NativeFunction<_MpvTerminateDestroyNative>>.fromAddress(
+            address,
+          ).asFunction<_MpvTerminateDestroyDart>();
+      terminate(Pointer<Void>.fromAddress(ptrAddress));
     });
   }
 

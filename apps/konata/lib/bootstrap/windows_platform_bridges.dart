@@ -199,8 +199,9 @@ final class WindowsD3d11VideoBridge implements KonataVideoTextureBridge {
       });
     } on MissingPluginException {
       // 无原生桌面上下文时忽略会话释放。
-    } on PlatformException {
-      // 会话已销毁时忽略重复释放异常。
+    } on PlatformException catch (error) {
+      // 仅已移除的会话可视为释放完成，其他异常必须交由播放内核阻止过早销毁。
+      if (error.code != 'SESSION_NOT_FOUND') rethrow;
     }
   }
 
@@ -227,9 +228,8 @@ final class WindowsD3d11VideoBridge implements KonataVideoTextureBridge {
   @override
   Future<void> dispose() async {
     _channel.setMethodCallHandler(null);
-    if (!_changesController.isClosed) {
-      await _changesController.close();
-    }
+    // 暂停中的视图监听者不应阻塞宿主退出。
+    unawaited(_changesController.close());
   }
 }
 

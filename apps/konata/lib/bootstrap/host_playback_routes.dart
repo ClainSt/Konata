@@ -167,18 +167,7 @@ final class _HostVideoStageRouteState
     try {
       final request = widget.request;
       final deps = ref.read(featurePlayerVideoDependenciesProvider);
-      final active = _sessionManager.controller;
-      final current = _sessionManager.activeRequest;
-      final reusing =
-          active != null &&
-          current != null &&
-          current.workId == request.workId &&
-          (request.episodeId == null ||
-              active.state.currentEpisode.id == request.episodeId ||
-              current.episodeId == request.episodeId) &&
-          (request.variantId == null ||
-              active.state.currentVariant.id == request.variantId ||
-              current.variantId == request.variantId);
+      final reusing = _sessionManager.canReuseSession(request);
       // 暂停态冷恢复、小窗回弹及移动端始终保持内置会话语义。
       if (!reusing &&
           request.initialPlaying &&
@@ -189,12 +178,13 @@ final class _HostVideoStageRouteState
                   .preferredEngine ==
               PreferredPlaybackEngine.desktopRelay) {
         final service = ref.read(detailExternalVideoProvider);
-        final bundle =
-            request.initialBundle ??
-            await VideoBundleLoader.load(
-              databases: deps.databases,
-              workId: request.workId,
-            );
+        final cached = request.initialBundle;
+        final bundle = cached != null && cached.work.id == request.workId
+            ? cached
+            : await VideoBundleLoader.load(
+                databases: deps.databases,
+                workId: request.workId,
+              );
         if (!mounted) return;
         if (service == null || bundle == null || bundle.variants.isEmpty) {
           showKonataToast(context, '外部播放器不可用或没有可播放的视频，请检查设置', isError: true);
@@ -203,10 +193,11 @@ final class _HostVideoStageRouteState
         }
         final target = VideoSeriesHelper.resolveInitialTarget(bundle, request);
         // 明确指定的历史目标失效时不得回退到另一文件。
-        if ((request.episodeId != null &&
-                target.episode.id != request.episodeId) ||
-            (request.variantId != null &&
-                target.variant.id != request.variantId)) {
+        if (!request.matchesTarget(
+          target.episode.workId,
+          target.episode.id,
+          target.variant.id,
+        )) {
           showKonataToast(context, '指定视频文件已不存在，请重新选择', isError: true);
           widget.onClosePage();
           return;

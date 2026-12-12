@@ -95,6 +95,20 @@ class ActiveVideoSessionManager extends ChangeNotifier {
     await owner.dismissSystemPip();
   }
 
+  /// 入口分流与实际打开共用目标判定，避免小窗切集后复用最初的文件。
+  bool canReuseSession(VideoLaunchRequest request) {
+    final current = _activeRequest;
+    return !_disposed &&
+        !_closeInProgress &&
+        _controller?.state.isClosing == false &&
+        current != null &&
+        request.matchesTarget(
+          current.workId,
+          current.episodeId,
+          current.variantId,
+        );
+  }
+
   /// 启动新的视频播放会话，或对同作品同分集同版本的既有会话原地回弹复用（零重新解码）。
   Future<VideoPlaybackController> openOrReuseSession(
     VideoLaunchRequest request, {
@@ -103,19 +117,7 @@ class ActiveVideoSessionManager extends ChangeNotifier {
     if (_disposed) throw StateError('视频会话管理器已关闭');
     if (_closeInProgress) throw StateError('原播放会话正在关闭');
     final existing = _controller;
-    final currentReq = _activeRequest;
-    final isSameTarget =
-        existing != null &&
-        currentReq != null &&
-        currentReq.workId == request.workId &&
-        (request.episodeId == null ||
-            existing.state.currentEpisode.id == request.episodeId ||
-            currentReq.episodeId == request.episodeId) &&
-        (request.variantId == null ||
-            existing.state.currentVariant.id == request.variantId ||
-            currentReq.variantId == request.variantId);
-
-    if (isSameTarget) {
+    if (existing != null && canReuseSession(request)) {
       if (existing.state.desktopMiniLayoutPending) {
         throw StateError('原播放会话正在切换窗口');
       }
@@ -232,6 +234,22 @@ class ActiveVideoSessionManager extends ChangeNotifier {
   }
 
   void _onControllerChanged() {
+    final state = _controller?.state;
+    final work = state?.currentWork;
+    final current = _activeRequest;
+    if (state != null &&
+        work != null &&
+        state.hasPlayableMedia &&
+        (current?.workId != work.id ||
+            current?.episodeId != state.currentEpisode.id ||
+            current?.variantId != state.currentVariant.id)) {
+      // 原地切集、换版与换季不会重建舞台路由，回弹目标须跟随已接纳的媒体。
+      _activeRequest = VideoLaunchRequest(
+        workId: work.id,
+        episodeId: state.currentEpisode.id,
+        variantId: state.currentVariant.id,
+      );
+    }
     _safeNotify();
   }
 

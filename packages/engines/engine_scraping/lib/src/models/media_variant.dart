@@ -89,6 +89,23 @@ class MediaVariant {
   /// 该文件在系列内的可见作用域是否已被人工锁定。
   final bool scopeLocked;
 
+  /// 远端查询返回时复核文件及归属，保护等待期间移动、重绑或锁定的版本。
+  bool hasSameScanIdentity(MediaVariant? other) =>
+      other != null &&
+      id == other.id &&
+      sourceId == other.sourceId &&
+      workId == other.workId &&
+      episodeId == other.episodeId &&
+      relativePath == other.relativePath &&
+      fileName == other.fileName &&
+      remoteFileId == other.remoteFileId &&
+      fileSize == other.fileSize &&
+      assetKind == other.assetKind &&
+      assetScope == other.assetScope &&
+      mappingLocked == other.mappingLocked &&
+      workLocked == other.workLocked &&
+      scopeLocked == other.scopeLocked;
+
   /// 复制并按需替换物理版本字段。
   MediaVariant copyWith({
     String? workId,
@@ -96,6 +113,8 @@ class MediaVariant {
     bool clearEpisodeId = false,
     String? relativePath,
     String? fileName,
+    int? fileSize,
+    String? remoteFileId,
     AssetKind? assetKind,
     bool? mappingLocked,
     bool? workLocked,
@@ -109,8 +128,8 @@ class MediaVariant {
       sourceId: sourceId,
       relativePath: relativePath ?? this.relativePath,
       fileName: fileName ?? this.fileName,
-      fileSize: fileSize,
-      remoteFileId: remoteFileId,
+      fileSize: fileSize ?? this.fileSize,
+      remoteFileId: remoteFileId ?? this.remoteFileId,
       assetKind: assetKind ?? this.assetKind,
       releaseGroup: releaseGroup,
       subtitleGroup: subtitleGroup,

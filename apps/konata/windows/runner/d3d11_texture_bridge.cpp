@@ -24,7 +24,6 @@ constexpr wchar_t kDcompHostClassName[] = L"KONATA_DCOMP_VIDEO_HOST";
 constexpr size_t kMinSurfaceExtent = 2;
 constexpr size_t kMaxSurfaceExtent = 8192;
 constexpr size_t kTripleBufferSlots = 3;
-constexpr size_t kPrimaryBufferSlots = 2;
 constexpr size_t kMetricsWindowCapacity = 512;
 constexpr DWORD kIdleD3D11DeviceTtlMs = 5000;
 
@@ -629,7 +628,8 @@ class D3D11TextureBridge::RenderSession
       }
       if (!initialized) {
         const bool prefer_10bit_fbo = (requested_backend == "d3d11_10bit");
-        initialized = InitializeD3D11HighBitDepthBackend(prefer_10bit_fbo);
+        initialized = InitializeD3D11HighBitDepthBackend(
+            prefer_10bit_fbo, target_width_, target_height_);
       }
     }
     if (!initialized) {
@@ -670,17 +670,17 @@ class D3D11TextureBridge::RenderSession
 
   // 在共享纹理模式下动态切换离屏高色深渲染目标：SDR 常态保持 10-bit（4 字节/像素），HDR 升档至 FP16（8 字节/像素）。
   bool SetHdrFboEnabled(bool enabled) {
-    if (is_software_ || backend_mode_ != BackendMode::kD3D11HighBitDepth ||
-        !device_ || !resolve_vs_ || !resolve_ps_ || !resolve_sampler_) {
+    // 平台线程只提交意图。显卡能力查询与设备重建在同一渲染线程进行。
+    if (backend_mode_ != BackendMode::kD3D11HighBitDepth ||
+        active_fbo_format_.load() == DXGI_FORMAT_B8G8R8A8_UNORM) {
       return false;
     }
-    const DXGI_FORMAT desired_fmt = NegotiateHighBitDepthFormat(!enabled);
     {
       std::lock_guard<std::mutex> lock(render_mutex_);
       if (stop_requested_ || disposed_) {
         return false;
       }
-      pending_hdr_fbo_format_ = desired_fmt;
+      pending_hdr_enabled_ = enabled;
       pending_hdr_fbo_change_ = true;
       force_render_ = true;
     }
@@ -816,16 +816,14 @@ class D3D11TextureBridge::RenderSession
       stop_requested_ = true;
     }
 
-    // 在 join 渲染线程之前先解绑 mpv 更新回调，防止对象销毁期间发生悬空回调访问。
-    if (render_ctx_ != nullptr && symbols_.set_update_callback != nullptr) {
-      symbols_.set_update_callback(render_ctx_, nullptr, nullptr);
-    }
+    // 更新回调看到停止标记后立即返回。先等渲染和设备恢复结束，再独占上下文解绑。
     render_cv_.notify_all();
     if (render_thread_.joinable()) {
       render_thread_.join();
     }
 
     if (render_ctx_ != nullptr && symbols_.free != nullptr) {
+      symbols_.set_update_callback(render_ctx_, nullptr, nullptr);
       symbols_.free(render_ctx_);
       render_ctx_ = nullptr;
     }
@@ -833,7 +831,7 @@ class D3D11TextureBridge::RenderSession
     UnregisterCurrentTexture();
     ReleaseDirectCompositionResources();
 
-    // 渲染上下文已销毁且渲染线程已汇合，将健康 D3D11 设备归还 8 秒短期复用池，释放会话私有着色器与 FBO。
+    // 渲染线程退出后只归还健康设备，不复用会话私有的着色器和离屏缓冲。
     Microsoft::WRL::ComPtr<ID3D11Device> recyclable_device;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> recyclable_context;
     std::string recyclable_adapter;
@@ -846,7 +844,7 @@ class D3D11TextureBridge::RenderSession
       resolve_sampler_.Reset();
       resolve_ps_.Reset();
       resolve_vs_.Reset();
-      if (!is_software_ && device_ && context_) {
+      if (backend_mode_ != BackendMode::kSoftware && device_ && context_) {
         recyclable_device = std::move(device_);
         recyclable_context = std::move(context_);
         recyclable_adapter = adapter_name_;
@@ -864,22 +862,22 @@ class D3D11TextureBridge::RenderSession
   int64_t native_window_handle() const {
     return reinterpret_cast<int64_t>(dcomp_hwnd_);
   }
-  std::string adapter_name() const { return adapter_name_; }
+  std::string adapter_name() const {
+    std::lock_guard<std::mutex> lock(adapter_mutex_);
+    return adapter_name_;
+  }
   int64_t color_bit_depth() const {
     return BitDepthForDxgi(active_fbo_format_.load(std::memory_order_acquire));
   }
   std::string surface_format() const {
-    return is_software_
+    return backend_mode_ == BackendMode::kSoftware
                ? "SW_RGBA8888"
                : FormatNameForDxgi(
                      active_fbo_format_.load(std::memory_order_acquire));
   }
 
   std::string backend() const {
-    if (is_software_) {
-      return "sw";
-    }
-    switch (backend_mode_) {
+    switch (backend_mode_.load()) {
       case BackendMode::kGpuNextUnderlay:
         return "gpu_next";
       case BackendMode::kDirectComposition10Bit:
@@ -904,10 +902,10 @@ class D3D11TextureBridge::RenderSession
   }
 
   bool IsDirectCompositionMode() const {
-    return !is_software_ &&
-           (backend_mode_ == BackendMode::kGpuNextUnderlay ||
-            backend_mode_ == BackendMode::kDirectComposition10Bit ||
-            backend_mode_ == BackendMode::kDirectCompositionFp16);
+    const auto mode = backend_mode_.load();
+    return mode == BackendMode::kGpuNextUnderlay ||
+           mode == BackendMode::kDirectComposition10Bit ||
+           mode == BackendMode::kDirectCompositionFp16;
   }
 
  private:
@@ -917,8 +915,17 @@ class D3D11TextureBridge::RenderSession
     HANDLE shared_handle = nullptr;
     size_t width = 0;
     size_t height = 0;
-    std::atomic<int> pinned_count{0};
   };
+
+  // 光栅线程归还帧后仍会读取描述符的尺寸。描述符随注册保活，归还时只释放帧引用。
+  template <typename Descriptor, typename Buffer>
+  static void RetainFrame(Descriptor& descriptor,
+                          const std::shared_ptr<Buffer>& frame) {
+    descriptor.release_context = new std::shared_ptr<Buffer>(frame);
+    descriptor.release_callback = [](void* data) {
+      delete static_cast<std::shared_ptr<Buffer>*>(data);
+    };
+  }
 
   static void OnMpvUpdate(void* ctx) {
     auto* self = static_cast<RenderSession*>(ctx);
@@ -935,12 +942,6 @@ class D3D11TextureBridge::RenderSession
     self->render_cv_.notify_one();
   }
 
-  static void OnSurfaceReleased(void* release_context) {
-    auto* alloc = static_cast<TextureAllocation*>(release_context);
-    if (alloc != nullptr) {
-      alloc->pinned_count.fetch_sub(1, std::memory_order_acq_rel);
-    }
-  }
 
   void RecordFrameRenderMicros(int64_t duration_us) {
     std::lock_guard<std::mutex> lock(metrics_mutex_);
@@ -1037,14 +1038,21 @@ class D3D11TextureBridge::RenderSession
     return true;
   }
 
-  bool InitializeD3D11HighBitDepthBackend(bool prefer_10bit) {
+  bool AcquireDevice() {
+    std::string name;
     const bool acquired =
-        acquire_device_
-            ? acquire_device_(&device_, &context_, &adapter_name_)
-            : CreateD3D11Device(engine_, &device_, &context_, &adapter_name_);
-    if (!acquired) {
-      return false;
+        acquire_device_ ? acquire_device_(&device_, &context_, &name)
+                        : CreateD3D11Device(engine_, &device_, &context_, &name);
+    if (acquired) {
+      std::lock_guard<std::mutex> lock(adapter_mutex_);
+      adapter_name_ = std::move(name);
     }
+    return acquired;
+  }
+
+  bool InitializeD3D11HighBitDepthBackend(bool prefer_10bit,
+                                          size_t width, size_t height) {
+    if (!AcquireDevice()) return false;
     DXGI_FORMAT chosen_fmt = NegotiateHighBitDepthFormat(prefer_10bit);
     if (chosen_fmt != DXGI_FORMAT_B8G8R8A8_UNORM) {
       if (!CompileResolveShaders(device_.Get(), &resolve_vs_, &resolve_ps_,
@@ -1055,10 +1063,13 @@ class D3D11TextureBridge::RenderSession
     }
     active_fbo_format_.store(chosen_fmt, std::memory_order_release);
     // 初始化期仅按需预创建 1 个共享纹理槽校验硬件链路，其余槽位待真实视口尺寸就绪后再按需分配，避免占位尺寸浪费显存。
-    if (!CreateSlotTextureLocked(0, target_width_, target_height_) ||
-        !EnsureHighBitDepthFboLocked(target_width_, target_height_)) {
-      ReleaseD3D11ResourcesLocked();
-      return false;
+    {
+      std::lock_guard<std::mutex> lock(surface_mutex_);
+      if (!CreateSlotTextureLocked(0, width, height) ||
+          !EnsureHighBitDepthFboLocked(width, height)) {
+        ReleaseD3D11ResourcesLocked();
+        return false;
+      }
     }
 
     mpv_d3d11_init_params d3d11_init{};
@@ -1074,16 +1085,25 @@ class D3D11TextureBridge::RenderSession
 
     mpv_render_context* ctx = nullptr;
     if (symbols_.create(&ctx, mpv_, params) < 0 || ctx == nullptr) {
+      std::lock_guard<std::mutex> lock(surface_mutex_);
       ReleaseD3D11ResourcesLocked();
       return false;
     }
 
     render_ctx_ = ctx;
-    is_software_ = false;
     backend_mode_ = BackendMode::kD3D11HighBitDepth;
-    RegisterGpuTexture();
+    // 同一共享纹理管线重建时沿用原注册。光栅回调会读取新设备的最新槽。
+    if (texture_id_ < 0) RegisterGpuTexture();
+    if (texture_id_ < 0) {
+      texture_variant_.reset();
+      symbols_.free(render_ctx_);
+      render_ctx_ = nullptr;
+      std::lock_guard<std::mutex> lock(surface_mutex_);
+      ReleaseD3D11ResourcesLocked();
+      return false;
+    }
     symbols_.set_update_callback(render_ctx_, &RenderSession::OnMpvUpdate, this);
-    return texture_id_ >= 0;
+    return true;
   }
 
   // 创建挂接于主窗口最底层（HWND_BOTTOM）的原生子窗口供 vo=gpu-next (libplacebo) 直接创建 10-bit/HDR 翻转交换链。
@@ -1116,7 +1136,6 @@ class D3D11TextureBridge::RenderSession
                              std::memory_order_release);
     backend_mode_ = BackendMode::kGpuNextUnderlay;
     texture_id_ = -1;
-    is_software_ = false;
     return true;
   }
 
@@ -1128,13 +1147,7 @@ class D3D11TextureBridge::RenderSession
         !IsWindow(parent_window_)) {
       return false;
     }
-    const bool acquired =
-        acquire_device_
-            ? acquire_device_(&device_, &context_, &adapter_name_)
-            : CreateD3D11Device(engine_, &device_, &context_, &adapter_name_);
-    if (!acquired) {
-      return false;
-    }
+    if (!AcquireDevice()) return false;
 
     DXGI_FORMAT swap_fmt = prefer_fp16 ? DXGI_FORMAT_R16G16B16A16_FLOAT
                                        : DXGI_FORMAT_R10G10B10A2_UNORM;
@@ -1251,7 +1264,6 @@ class D3D11TextureBridge::RenderSession
     dcomp_height_ = target_height_;
     active_fbo_format_.store(swap_fmt, std::memory_order_release);
     render_ctx_ = ctx;
-    is_software_ = false;
     backend_mode_ = (swap_fmt == DXGI_FORMAT_R16G16B16A16_FLOAT)
                         ? BackendMode::kDirectCompositionFp16
                         : BackendMode::kDirectComposition10Bit;
@@ -1300,14 +1312,22 @@ class D3D11TextureBridge::RenderSession
     }
 
     render_ctx_ = ctx;
-    is_software_ = true;
     backend_mode_ = BackendMode::kSoftware;
     active_fbo_format_.store(DXGI_FORMAT_B8G8R8A8_UNORM,
                              std::memory_order_release);
-    adapter_name_ = "Software Rasterizer (mpv sw)";
+    {
+      std::lock_guard<std::mutex> lock(adapter_mutex_);
+      adapter_name_ = "Software Rasterizer (mpv sw)";
+    }
     RegisterSoftwareTexture();
+    if (texture_id_ < 0) {
+      texture_variant_.reset();
+      symbols_.free(render_ctx_);
+      render_ctx_ = nullptr;
+      return false;
+    }
     symbols_.set_update_callback(render_ctx_, &RenderSession::OnMpvUpdate, this);
-    return texture_id_ >= 0;
+    return true;
   }
 
   void RegisterGpuTexture() {
@@ -1365,17 +1385,14 @@ class D3D11TextureBridge::RenderSession
         alloc->height == 0) {
       return nullptr;
     }
-    alloc->pinned_count.fetch_add(1, std::memory_order_acq_rel);
-    gpu_descriptor_.struct_size = sizeof(FlutterDesktopGpuSurfaceDescriptor);
-    gpu_descriptor_.handle = alloc->shared_handle;
-    gpu_descriptor_.width = alloc->width;
-    gpu_descriptor_.height = alloc->height;
-    gpu_descriptor_.visible_width = alloc->width;
-    gpu_descriptor_.visible_height = alloc->height;
-    gpu_descriptor_.format = kFlutterDesktopPixelFormatBGRA8888;
-    gpu_descriptor_.release_callback = &RenderSession::OnSurfaceReleased;
-    gpu_descriptor_.release_context = alloc.get();
-    return &gpu_descriptor_;
+    auto& desc = gpu_descriptor_;
+    RetainFrame(desc, alloc);
+    desc.struct_size = sizeof(FlutterDesktopGpuSurfaceDescriptor);
+    desc.handle = alloc->shared_handle;
+    desc.width = desc.visible_width = alloc->width;
+    desc.height = desc.visible_height = alloc->height;
+    desc.format = kFlutterDesktopPixelFormatBGRA8888;
+    return &desc;
   }
 
   const FlutterDesktopPixelBuffer* CopySoftwareBuffer(size_t /*w*/,
@@ -1385,29 +1402,23 @@ class D3D11TextureBridge::RenderSession
       return nullptr;
     }
     const auto& buf = sw_buffers_[sw_front_index_];
-    if (buf.size() < sw_front_width_ * sw_front_height_ * 4) {
+    if (!buf || buf->size() < sw_front_width_ * sw_front_height_ * 4) {
       return nullptr;
     }
-    sw_descriptor_.buffer = buf.data();
+    RetainFrame(sw_descriptor_, buf);
+    sw_descriptor_.buffer = buf->data();
     sw_descriptor_.width = sw_front_width_;
     sw_descriptor_.height = sw_front_height_;
-    sw_descriptor_.release_callback = nullptr;
-    sw_descriptor_.release_context = nullptr;
     return &sw_descriptor_;
   }
 
   bool CreateSlotTextureLocked(size_t index, size_t width, size_t height) {
     std::shared_ptr<TextureAllocation>& slot = slots_[index];
-    if (slot && slot->texture && slot->width == width &&
-        slot->height == height) {
+    if (slot && slot.use_count() == 1 && slot->texture &&
+        slot->width == width && slot->height == height) {
       return true;
     }
-    if (slot) {
-      if (slot->pinned_count.load(std::memory_order_acquire) > 0) {
-        retired_textures_.push_back(slot);
-      }
-      slot.reset();
-    }
+    slot.reset();
 
     // Flutter ANGLE 外部共享纹理通道仅接受 32-bit BGRA 句柄；上游高色深运算已在
     // `DXGI_FORMAT_R16G16B16A16_FLOAT` / `R10G10B10A2_UNORM` FBO 完成，此处仅作为
@@ -1456,25 +1467,9 @@ class D3D11TextureBridge::RenderSession
     return true;
   }
 
-  void PruneRetiredTexturesLocked() {
-    auto it = retired_textures_.begin();
-    while (it != retired_textures_.end()) {
-      if (!(*it) || (*it)->pinned_count.load(std::memory_order_acquire) <= 0) {
-        it = retired_textures_.erase(it);
-      } else {
-        ++it;
-      }
-    }
-  }
-
   void ReleaseD3D11ResourcesLocked() {
     latest_slot_ = -1;
-    for (auto& slot : slots_) {
-      if (slot && slot->pinned_count.load(std::memory_order_acquire) > 0) {
-        retired_textures_.push_back(slot);
-      }
-      slot.reset();
-    }
+    for (auto& slot : slots_) slot.reset();
     hdr_fbo_srv_.Reset();
     hdr_fbo_texture_.Reset();
     hdr_fbo_width_ = 0;
@@ -1488,71 +1483,27 @@ class D3D11TextureBridge::RenderSession
 
   int AcquireWritableD3D11Slot(size_t width, size_t height) {
     std::lock_guard<std::mutex> lock(surface_mutex_);
-    PruneRetiredTexturesLocked();
-    // 视口缩小时（如全屏切入悬浮小窗）立刻释放其余未被占用的旧大尺寸纹理槽，避免旧全屏显存滞留。
-    for (size_t i = 0; i < kTripleBufferSlots; ++i) {
-      if (static_cast<int>(i) == latest_slot_) {
-        continue;
-      }
+    // 只有持有表面锁才能借出最新帧。已借出的帧由归还回调独立保活。
+    for (size_t i = 0; i < slots_.size(); ++i) {
+      if (static_cast<int>(i) == latest_slot_) continue;
       auto& slot = slots_[i];
-      if (slot && (slot->width != width || slot->height != height) &&
-          slot->pinned_count.load(std::memory_order_acquire) <= 0) {
+      if (slot && (slot->width != width || slot->height != height ||
+                   (i == 2 && slot.use_count() == 1))) {
         slot.reset();
       }
     }
-    // 自适应双缓冲：第 3 弹性槽一旦不再为最新呈现帧且已解钉，立刻释放回归双槽驻留，常态节省 33% 共享纹理显存。
-    if (latest_slot_ != 2 && slots_[2] &&
-        slots_[2]->pinned_count.load(std::memory_order_acquire) <= 0) {
-      slots_[2].reset();
-    }
 
-    auto try_acquire = [&](int candidate) -> bool {
-      if (!CreateSlotTextureLocked(static_cast<size_t>(candidate), width,
-                                   height)) {
-        return false;
-      }
-      write_cursor_ = static_cast<size_t>(candidate);
-      return true;
-    };
-
-    // 优先在主双槽 [0, 1] 中选择非最新且未钉住的槽位，兼顾零撕裂与低显存。
-    const int first_primary = (latest_slot_ == 0) ? 1 : 0;
-    const std::array<int, kPrimaryBufferSlots> primaries = {
-        first_primary,
-        1 - first_primary,
-    };
-    for (int candidate : primaries) {
-      const auto& alloc = slots_[candidate];
-      const int pinned =
-          alloc ? alloc->pinned_count.load(std::memory_order_acquire) : 0;
-      if (candidate != latest_slot_ && pinned == 0) {
-        return try_acquire(candidate) ? candidate : -1;
+    // 常态双缓冲，忙时先启用第三槽。全部借出时替换非最新槽，绝不覆写读者持有的帧。
+    size_t candidate = latest_slot_ == 0 ? 1 : 0;
+    for (size_t i = 0; i < slots_.size(); ++i) {
+      if (static_cast<int>(i) != latest_slot_ && slots_[i].use_count() <= 1) {
+        candidate = i;
+        break;
       }
     }
-
-    // 主双槽同时被光栅线程钉住时按需临时启用第 3 弹性槽，保证高帧率零阻塞。
-    {
-      const auto& burst = slots_[2];
-      const int burst_pinned =
-          burst ? burst->pinned_count.load(std::memory_order_acquire) : 0;
-      if (latest_slot_ != 2 && burst_pinned == 0) {
-        return try_acquire(2) ? 2 : -1;
-      }
-    }
-
-    // 兜底：若存在任何未钉住槽位则复用，否则轮转下一个非最新槽。
-    for (int candidate = 0; candidate < static_cast<int>(kTripleBufferSlots);
-         ++candidate) {
-      const auto& alloc = slots_[candidate];
-      const int pinned =
-          alloc ? alloc->pinned_count.load(std::memory_order_acquire) : 0;
-      if (pinned == 0) {
-        return try_acquire(candidate) ? candidate : -1;
-      }
-    }
-    const int fallback =
-        static_cast<int>((write_cursor_ + 1) % kTripleBufferSlots);
-    return try_acquire(fallback) ? fallback : -1;
+    return CreateSlotTextureLocked(candidate, width, height)
+               ? static_cast<int>(candidate)
+               : -1;
   }
 
   void RenderThreadMain() {
@@ -1562,7 +1513,7 @@ class D3D11TextureBridge::RenderSession
       bool force_draw = false;
       bool stop_now = false;
       bool apply_hdr_fbo_change = false;
-      DXGI_FORMAT desired_hdr_fbo_fmt = DXGI_FORMAT_R10G10B10A2_UNORM;
+      bool enable_hdr = false;
 
       {
         std::unique_lock<std::mutex> lock(render_mutex_);
@@ -1579,7 +1530,7 @@ class D3D11TextureBridge::RenderSession
           force_render_ = false;
           if (pending_hdr_fbo_change_) {
             apply_hdr_fbo_change = true;
-            desired_hdr_fbo_fmt = pending_hdr_fbo_format_;
+            enable_hdr = pending_hdr_enabled_;
             pending_hdr_fbo_change_ = false;
           }
           render_w = target_width_;
@@ -1595,7 +1546,9 @@ class D3D11TextureBridge::RenderSession
         continue;
       }
 
-      if (apply_hdr_fbo_change && !is_software_ && !IsDirectCompositionMode()) {
+      if (apply_hdr_fbo_change && backend_mode_ == BackendMode::kD3D11HighBitDepth &&
+          device_ && resolve_vs_ && resolve_ps_ && resolve_sampler_) {
+        const auto desired_hdr_fbo_fmt = NegotiateHighBitDepthFormat(!enable_hdr);
         if (desired_hdr_fbo_fmt !=
             active_fbo_format_.load(std::memory_order_acquire)) {
           std::lock_guard<std::mutex> lock(surface_mutex_);
@@ -1617,7 +1570,7 @@ class D3D11TextureBridge::RenderSession
 
       const auto t0 = std::chrono::steady_clock::now();
       bool rendered_ok = false;
-      if (is_software_) {
+      if (backend_mode_ == BackendMode::kSoftware) {
         RenderSoftwareFrame(render_w, render_h);
         rendered_ok = true;
       } else if (IsDirectCompositionMode()) {
@@ -1792,7 +1745,11 @@ class D3D11TextureBridge::RenderSession
   void RenderSoftwareFrame(size_t width, size_t height) {
     const size_t back_idx = (sw_front_index_ + 1) % 2;
     const size_t stride = width * 4;
-    auto& back_buf = sw_buffers_[back_idx];
+    auto& slot = sw_buffers_[back_idx];
+    if (!slot || slot.use_count() > 1) {
+      slot = std::make_shared<SoftwareBuffer>();
+    }
+    auto& back_buf = *slot;
     back_buf.resize(stride * height);
 
     int size_arr[2] = {static_cast<int>(width), static_cast<int>(height)};
@@ -1835,6 +1792,10 @@ class D3D11TextureBridge::RenderSession
   }
 
   void RecoverOrFallbackFromD3D11Failure(size_t width, size_t height) {
+    {
+      std::lock_guard<std::mutex> lock(render_mutex_);
+      if (stop_requested_) return;
+    }
     if (render_ctx_ != nullptr) {
       symbols_.set_update_callback(render_ctx_, nullptr, nullptr);
       symbols_.free(render_ctx_);
@@ -1858,12 +1819,15 @@ class D3D11TextureBridge::RenderSession
     // 恢复方案 1：原地重建高色深 D3D11 共享纹理管线。
     if (!d3d11_recovery_attempted_) {
       d3d11_recovery_attempted_ = true;
-      if (InitializeD3D11HighBitDepthBackend(true)) {
+      const bool prefer_10bit =
+          active_fbo_format_.load() != DXGI_FORMAT_R16G16B16A16_FLOAT;
+      if (InitializeD3D11HighBitDepthBackend(prefer_10bit, width, height)) {
         if (RenderD3D11Frame(width, height)) {
-          if (was_dcomp && on_texture_changed_) {
-            on_texture_changed_(session_id_, texture_id_, backend(),
-                                surface_format(), color_bit_depth(),
-                                adapter_name_, "DCOMP_FALLBACK_TO_D3D11_10BIT");
+          if (on_texture_changed_) {
+            on_texture_changed_(
+                session_id_, texture_id_, backend(), surface_format(),
+                color_bit_depth(), adapter_name_,
+                was_dcomp ? "DCOMP_FALLBACK_TO_D3D11_10BIT" : "D3D11_RECOVERED");
           }
           return;
         }
@@ -1909,7 +1873,7 @@ class D3D11TextureBridge::RenderSession
   size_t hdr_fbo_height_ = 0;
   DXGI_FORMAT hdr_fbo_format_ = DXGI_FORMAT_B8G8R8A8_UNORM;
   std::atomic<DXGI_FORMAT> active_fbo_format_{DXGI_FORMAT_B8G8R8A8_UNORM};
-  BackendMode backend_mode_ = BackendMode::kD3D11HighBitDepth;
+  std::atomic<BackendMode> backend_mode_{BackendMode::kD3D11HighBitDepth};
 
   std::mutex dcomp_mutex_;
   HWND dcomp_hwnd_ = nullptr;
@@ -1930,13 +1894,12 @@ class D3D11TextureBridge::RenderSession
 
   std::mutex surface_mutex_;
   std::array<std::shared_ptr<TextureAllocation>, kTripleBufferSlots> slots_{};
-  std::vector<std::shared_ptr<TextureAllocation>> retired_textures_;
   FlutterDesktopGpuSurfaceDescriptor gpu_descriptor_{};
-  int latest_slot_ = -1;
-  size_t write_cursor_ = 0;
-
-  std::array<std::vector<uint8_t>, 2> sw_buffers_{};
   FlutterDesktopPixelBuffer sw_descriptor_{};
+  int latest_slot_ = -1;
+
+  using SoftwareBuffer = std::vector<uint8_t>;
+  std::array<std::shared_ptr<SoftwareBuffer>, 2> sw_buffers_{};
   size_t sw_front_index_ = 0;
   size_t sw_front_width_ = 0;
   size_t sw_front_height_ = 0;
@@ -1955,13 +1918,13 @@ class D3D11TextureBridge::RenderSession
   bool resize_requested_ = false;
   bool force_render_ = true;
   bool pending_hdr_fbo_change_ = false;
-  DXGI_FORMAT pending_hdr_fbo_format_ = DXGI_FORMAT_R10G10B10A2_UNORM;
+  bool pending_hdr_enabled_ = false;
   bool stop_requested_ = false;
   bool disposed_ = false;
-  bool is_software_ = false;
   bool d3d11_recovery_attempted_ = false;
 
-  int64_t texture_id_ = -1;
+  std::atomic<int64_t> texture_id_{-1};
+  mutable std::mutex adapter_mutex_;
   std::string adapter_name_;
 };
 
@@ -2017,18 +1980,14 @@ bool D3D11TextureBridge::AcquireReusableD3D11Device(
   Microsoft::WRL::ComPtr<ID3D11Device> dev;
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> ctx;
   std::string adapter;
-  HANDLE old_timer = nullptr;
   {
     std::lock_guard<std::mutex> lock(device_cache_mutex_);
-    old_timer = idle_device_timer_;
-    idle_device_timer_ = nullptr;
+    if (idle_device_timer_) {
+      SetThreadpoolTimer(idle_device_timer_, nullptr, 0, 0);
+    }
     dev = std::move(cached_device_);
     ctx = std::move(cached_context_);
     adapter = std::move(cached_adapter_name_);
-    cached_adapter_name_.clear();
-  }
-  if (old_timer != nullptr) {
-    DeleteTimerQueueTimer(nullptr, old_timer, nullptr);
   }
   if (dev && ctx && SUCCEEDED(dev->GetDeviceRemovedReason())) {
     *out_device = std::move(dev);
@@ -2048,90 +2007,80 @@ void D3D11TextureBridge::RecycleD3D11Device(
   if (!device || !context || FAILED(device->GetDeviceRemovedReason())) {
     return;
   }
-  {
-    std::lock_guard<std::mutex> lock(sessions_mutex_);
-    if (shutdown_called_) {
-      return;
-    }
-  }
   context->ClearState();
   context->Flush();
   TrimDxgiDevice(device.Get());
 
-  HANDLE old_timer = nullptr;
-  Microsoft::WRL::ComPtr<ID3D11Device> displaced_device;
-  Microsoft::WRL::ComPtr<ID3D11DeviceContext> displaced_context;
+  // 复用同一个计时器，确保退出时还能等到所有早先排队的回调。
   {
-    std::lock_guard<std::mutex> lock(device_cache_mutex_);
-    old_timer = idle_device_timer_;
-    idle_device_timer_ = nullptr;
-    displaced_device = std::move(cached_device_);
-    displaced_context = std::move(cached_context_);
-    cached_device_ = std::move(device);
-    cached_context_ = std::move(context);
+    std::scoped_lock lock(sessions_mutex_, device_cache_mutex_);
+    if (shutdown_called_) return;
+    if (!idle_device_timer_) {
+      idle_device_timer_ = CreateThreadpoolTimer(
+          &D3D11TextureBridge::OnIdleDeviceTimerCallback, this, nullptr);
+      if (!idle_device_timer_) return;
+    }
+    cached_device_.Swap(device);
+    cached_context_.Swap(context);
     cached_adapter_name_ = std::move(adapter_name);
-    cached_device_at_ = std::chrono::steady_clock::now();
-    CreateTimerQueueTimer(&idle_device_timer_, nullptr,
-                          &D3D11TextureBridge::OnIdleDeviceTimerCallback, this,
-                          kIdleD3D11DeviceTtlMs, 0, WT_EXECUTEONLYONCE);
+    const auto ttl = std::chrono::milliseconds(kIdleD3D11DeviceTtlMs);
+    device_deadline_ = std::chrono::steady_clock::now() + ttl;
+    ArmIdleTimerLocked(ttl);
   }
-  if (old_timer != nullptr) {
-    DeleteTimerQueueTimer(nullptr, old_timer, nullptr);
-  }
-  if (displaced_device) {
-    TrimDxgiDevice(displaced_device.Get());
-  }
+  if (device) TrimDxgiDevice(device.Get());
 }
 
-void D3D11TextureBridge::ClearCachedD3D11Device(bool wait_for_timer) {
-  HANDLE old_timer = nullptr;
+void D3D11TextureBridge::ArmIdleTimerLocked(
+    std::chrono::steady_clock::duration remaining) {
+  // 系统相对到期时间以负的一百纳秒为单位，向上取整避免提前到期。
+  using Tick = std::chrono::duration<int64_t, std::ratio<1, 10000000>>;
+  LARGE_INTEGER ticks{};
+  ticks.QuadPart = -std::chrono::ceil<Tick>(remaining).count();
+  FILETIME due{ticks.LowPart, static_cast<DWORD>(ticks.HighPart)};
+  SetThreadpoolTimer(idle_device_timer_, &due, 0, 0);
+}
+
+void D3D11TextureBridge::ClearCachedD3D11Device(bool shutdown) {
+  PTP_TIMER closing = nullptr;
   Microsoft::WRL::ComPtr<ID3D11Device> dev;
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> ctx;
   {
     std::lock_guard<std::mutex> lock(device_cache_mutex_);
-    old_timer = idle_device_timer_;
-    idle_device_timer_ = nullptr;
+    if (idle_device_timer_) {
+      SetThreadpoolTimer(idle_device_timer_, nullptr, 0, 0);
+      if (shutdown) closing = std::exchange(idle_device_timer_, nullptr);
+    }
     dev = std::move(cached_device_);
     ctx = std::move(cached_context_);
     cached_adapter_name_.clear();
   }
-  if (old_timer != nullptr) {
-    DeleteTimerQueueTimer(nullptr, old_timer,
-                          wait_for_timer ? INVALID_HANDLE_VALUE : nullptr);
+  // 回调会访问缓存锁，必须在锁外排空后再销毁桥接对象。
+  if (closing) {
+    WaitForThreadpoolTimerCallbacks(closing, TRUE);
+    CloseThreadpoolTimer(closing);
   }
-  if (dev) {
-    TrimDxgiDevice(dev.Get());
-  }
+  if (dev) TrimDxgiDevice(dev.Get());
 }
 
-VOID CALLBACK D3D11TextureBridge::OnIdleDeviceTimerCallback(
-    PVOID param,
-    BOOLEAN /*timer_or_wait_fired*/) {
+void CALLBACK D3D11TextureBridge::OnIdleDeviceTimerCallback(
+    PTP_CALLBACK_INSTANCE, void* param, PTP_TIMER timer) {
   auto* self = static_cast<D3D11TextureBridge*>(param);
-  if (self == nullptr) {
-    return;
-  }
   Microsoft::WRL::ComPtr<ID3D11Device> expired_dev;
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> expired_ctx;
   {
     std::lock_guard<std::mutex> lock(self->device_cache_mutex_);
-    if (!self->cached_device_) {
-      return;
-    }
-    const auto elapsed_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - self->cached_device_at_)
-            .count();
-    if (elapsed_ms + 1000 < static_cast<int64_t>(kIdleD3D11DeviceTtlMs)) {
+    if (!self->cached_device_ || timer != self->idle_device_timer_) return;
+    const auto remaining =
+        self->device_deadline_ - std::chrono::steady_clock::now();
+    if (remaining > std::chrono::steady_clock::duration::zero()) {
+      self->ArmIdleTimerLocked(remaining);
       return;
     }
     expired_dev = std::move(self->cached_device_);
     expired_ctx = std::move(self->cached_context_);
     self->cached_adapter_name_.clear();
   }
-  if (expired_dev) {
-    TrimDxgiDevice(expired_dev.Get());
-  }
+  TrimDxgiDevice(expired_dev.Get());
 }
 
 void D3D11TextureBridge::HandleMethodCall(
@@ -2242,14 +2191,17 @@ void D3D11TextureBridge::HandleCreateSession(
     return;
   }
 
+  bool closing = false;
   {
     std::lock_guard<std::mutex> lock(sessions_mutex_);
-    if (shutdown_called_) {
-      session->Dispose();
-      result->Error("BRIDGE_SHUTDOWN", "D3D11 视频桥接器正在关闭");
-      return;
-    }
-    sessions_.emplace(session_id, session);
+    closing = shutdown_called_;
+    if (!closing) sessions_.emplace(session_id, session);
+  }
+  if (closing) {
+    // 销毁会等待渲染线程并可能归还设备，不能持有会话锁。
+    session->Dispose();
+    result->Error("BRIDGE_SHUTDOWN", "视频桥接器正在关闭");
+    return;
   }
 
   flutter::EncodableMap payload;

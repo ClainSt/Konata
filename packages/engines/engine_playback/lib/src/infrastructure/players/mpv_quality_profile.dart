@@ -306,6 +306,7 @@ class MpvQualityProfile {
     bool? isAndroidOverride,
     int? desktopUnderlayHwnd,
     MpvPlatformProfileDelegate? desktopDelegate,
+    bool androidRgb10A2Supported = false,
     List<String>? verifiedShaderPaths,
     DiagnosticLogPort? logStore,
   }) {
@@ -337,7 +338,12 @@ class MpvQualityProfile {
       setter.setOption(client, 'gpu-context', 'android');
       setter.setOption(client, 'gpu-api', 'opengl');
       setter.setOption(client, 'opengl-es', 'yes');
-      setter.setOption(client, 'egl-output-format', 'rgb10_a2');
+      // 强制选择驱动未提供的格式会使整个视频输出初始化失败。
+      setter.setOption(
+        client,
+        'egl-output-format',
+        androidRgb10A2Supported ? 'rgb10_a2' : 'auto',
+      );
       setter.setOption(client, 'target-colorspace-hint', 'auto');
     } else {
       setter.setOption(client, 'vo', genericVideoDriver);

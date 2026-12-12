@@ -857,6 +857,185 @@ void main() {
       );
     });
 
+    group('WebDAV 目录清单完整性', () {
+      const self =
+          '<d:response><d:href>/dav/Show/</d:href>'
+          '<d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>'
+          '<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>';
+      const file =
+          '<d:response><d:href>/dav/Show/01.mkv</d:href>'
+          '<d:propstat><d:prop><d:getcontentlength>42</d:getcontentlength></d:prop>'
+          '<d:status>HTTP/1.1 200 OK</d:status></d:propstat>'
+          '<d:propstat><d:prop><d:getetag/></d:prop>'
+          '<d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>';
+      String listing(String body) =>
+          '<d:multistatus xmlns:d="DAV:">$body</d:multistatus>';
+      Future<List<RemoteEntry>> read(
+        String body, {
+        int status = 207,
+        String root = '/dav/',
+        String directory = 'Show',
+      }) async {
+        final client = MockClient((request) async {
+          expect(request.method, 'PROPFIND');
+          return http.Response.bytes(utf8.encode(body), status);
+        });
+        final gateway = WebDavSourceGateway(
+          rootUri: Uri.parse('https://example.invalid$root'),
+          httpClient: client,
+        );
+        try {
+          return await gateway.listDirectory(directory);
+        } finally {
+          await gateway.close();
+          client.close();
+        }
+      }
+
+      test('允许仅含目录自身的空清单、部分可选属性缺失及省略自身的正常文件列表', () async {
+        expect(await read(listing(self)), isEmpty);
+        for (final body in [file, '$self$file']) {
+          final entry = (await read(listing(body))).single;
+          expect(entry.relativePath, 'Show/01.mkv');
+          expect(entry.size, 42);
+          expect(entry.etag, isNull);
+        }
+      });
+
+      test('解析本目录相对路径和完整地址，文件名仅解码一次', () async {
+        for (final path in [
+          '01%20%23%252F.mkv',
+          './01%20%23%252F.mkv',
+          '/dav/Show/01%20%23%252F.mkv',
+          'https://example.invalid/dav/Show/01%20%23%252F.mkv',
+        ]) {
+          final body = file.replaceFirst('/dav/Show/01.mkv', path);
+          final result = (await read(listing('$self$body'))).single;
+          expect(result.relativePath, 'Show/01 #%2F.mkv');
+          expect(result.name, '01 #%2F.mkv');
+        }
+      });
+
+      test('站点根目录和含空格的多层子目录只保留源内路径', () async {
+        for (final (base, dir, encodedParent, expected) in [
+          ('/', '', '/', '01.mkv'),
+          ('/dav/', '', '/dav/', '01.mkv'),
+          (
+            '/dav/',
+            'Show A/第二季',
+            '/dav/Show%20A/%E7%AC%AC%E4%BA%8C%E5%AD%A3/',
+            'Show A/第二季/01.mkv',
+          ),
+        ]) {
+          final parent = self.replaceFirst('/dav/Show/', encodedParent);
+          final child = file.replaceFirst('/dav/Show/', encodedParent);
+          final result = await read(
+            listing('$parent$child'),
+            root: base,
+            directory: dir,
+          );
+          expect(result.single.relativePath, expected);
+        }
+      });
+
+      test('同目录下大小写不同的文件保持独立', () async {
+        final second = file.replaceFirst('01.mkv', '01.MKV');
+        final result = await read(listing('$file$second'));
+        expect(
+          result.map((v) => v.name),
+          unorderedEquals(['01.mkv', '01.MKV']),
+        );
+      });
+
+      for (final path in [
+        '01.mkv',
+        '/dav/Show/%30%31.mkv',
+        '/dav/Other/02.mkv',
+        '/other/Show/02.mkv',
+        '../Other/02.mkv',
+        'child/02.mkv',
+        'child%2F02.mkv',
+        'child%5C02.mkv',
+      ]) {
+        test('拒绝重复或超出当前目录的清单条目 $path', () async {
+          final second = file.replaceFirst('/dav/Show/01.mkv', path);
+          await expectLater(
+            read(listing('$self$file$second')),
+            throwsA(isA<SourceAccessException>()),
+          );
+        });
+      }
+
+      test('拒绝重复自身、多地址和资源类型不可读的条目', () async {
+        for (final body in [
+          '$self$self',
+          file.replaceFirst(
+            '</d:href>',
+            '</d:href><d:href>/dav/Show/02.mkv</d:href>',
+          ),
+          file
+              .replaceFirst('<d:getetag/>', '<d:resourcetype/>')
+              .replaceFirst('404 Not Found', '403 Forbidden'),
+        ]) {
+          await expectLater(
+            read(listing(body)),
+            throwsA(isA<SourceAccessException>()),
+          );
+        }
+      });
+
+      test('拒绝登录页、空信封和缺少路径的响应', () async {
+        for (final body in [
+          '<html><body>登录</body></html>',
+          listing(''),
+          listing('$self<d:response><d:propstat/></d:response>'),
+        ]) {
+          await expectLater(
+            read(body, status: 200),
+            throwsA(isA<SourceAccessException>()),
+          );
+        }
+      });
+
+      for (final code in [401, 403, 404, 429, 503]) {
+        test('列表中任一条目返回 $code 时拒绝部分清单并保留错误分类', () async {
+          final status = '<d:status>HTTP/1.1 $code Error</d:status>';
+          for (final failure in [
+            status,
+            '<d:propstat><d:prop><d:getetag/></d:prop>$status</d:propstat>',
+          ]) {
+            final body = listing(
+              '$self$file<d:response><d:href>/dav/Show/02.mkv</d:href>$failure</d:response>',
+            );
+            final kind = switch (code) {
+              401 => SourceAccessProblemKind.authentication,
+              403 => SourceAccessProblemKind.permission,
+              429 || 503 => SourceAccessProblemKind.rateLimited,
+              _ => SourceAccessProblemKind.unknown,
+            };
+            await expectLater(
+              read(body),
+              throwsA(
+                predicate<Object>(
+                  (error) =>
+                      SourceAccessErrorClassifier.classify(
+                        error,
+                        MediaSourceKind.webdav,
+                      ).kind ==
+                      kind,
+                ),
+              ),
+            );
+          }
+        });
+      }
+
+      test('自身权限错误不能伪装为空目录', () async {
+        final body = listing(self.replaceFirst('200 OK', '403 Forbidden'));
+        await expectLater(read(body), throwsA(isA<SourceAccessException>()));
+      });
+    });
+
     test('WebDAV 失效缓存直链回源更新并保留Range及凭据隔离', () async {
       final origin = Uri.parse('http://127.0.0.1:39861/dav/synthetic-clip.mkv');
       final cached = Uri.parse(
@@ -1018,9 +1197,83 @@ void main() {
         await server.close(force: true);
       }
     });
+    test('WebDAV 预读遇到明确拒绝时不重复请求同一分片', () async {
+      final ranges = <String>[];
+      const size = 20 * 1024 * 1024;
+      const first = RemoteWindowConfig.firstWindowBytes;
+      final gateway = WebDavSourceGateway(
+        rootUri: Uri.parse('http://127.0.0.1:29798/dav/'),
+        httpClient: MockClient((request) async {
+          ranges.add(request.headers['range']!);
+          if (ranges.length > 1) return http.Response('', 403);
+          return http.Response.bytes(
+            Uint8List(first),
+            206,
+            headers: {
+              'content-range': 'bytes 0-${first - 1}/$size',
+              'etag': '"same-file"',
+            },
+          );
+        }),
+      );
+      addTearDown(gateway.close);
+      final reader = RemoteWindowReader(
+        gateway: gateway,
+        relativePath: 'next.mkv',
+        totalLength: size,
+      );
+      var received = 0;
+      await expectLater(
+        reader
+            .read(start: 0, endInclusive: first + 99)
+            .forEach((chunk) => received += chunk.length),
+        throwsA(isA<TerminalSourceAuthException>()),
+      );
+      expect(received, first);
+      expect(ranges, ['bytes=0-${first - 1}', 'bytes=$first-${first + 99}']);
+    });
+
+    test('首个分片总长与媒体记录不一致时不交付字节，也不写入缓存', () async {
+      final client = MockClient((request) async {
+        expect(request.headers['range'], 'bytes=0-3');
+        return http.Response.bytes(
+          [1, 2, 3, 4],
+          206,
+          headers: const {'content-range': 'bytes 0-3/8', 'etag': '"version"'},
+        );
+      });
+      final gateway = WebDavSourceGateway(
+        rootUri: Uri.parse('http://127.0.0.1:29798/dav/'),
+        httpClient: client,
+      );
+      addTearDown(gateway.close);
+      final reader = RemoteWindowReader(
+        gateway: gateway,
+        relativePath: 'first.mkv',
+        totalLength: 4,
+      );
+      final bytes = <int>[];
+      await expectLater(
+        reader.read(start: 0, endInclusive: 3).forEach(bytes.addAll),
+        throwsA(isA<UpstreamRangeMismatchException>()),
+      );
+      expect(bytes, isEmpty);
+      expect(reader.cachedBytes, 0);
+      expect(reader.lockedStrongValidator, isNull);
+    });
+
     test('真实 HTTP 上游截断后强验证器续传，错误范围或版本变化拒绝拼接', () async {
       final bytes = Uint8List.fromList(List.generate(65536, (i) => i % 251));
-      for (final fault in ['same', 'offset', 'etag', 'missing-etag', 'whole']) {
+      for (final fault in [
+        'same',
+        'unknown-length',
+        'length',
+        'offset',
+        'etag',
+        'missing-etag',
+        'missing-on-resume',
+        'whole',
+      ]) {
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
         final requests = <({int start, String? validator})>[];
         final methods = <String>[];
@@ -1044,11 +1297,17 @@ void main() {
           final initial = requests.length == 1;
           final actualStart = !initial && fault == 'offset' ? 0 : start;
           res.statusCode = !initial && fault == 'whole' ? 200 : 206;
+          final total = switch (fault) {
+            'unknown-length' => '*',
+            'length' when !initial => '${bytes.length * 2}',
+            _ => '${bytes.length}',
+          };
           res.headers.set(
             HttpHeaders.contentRangeHeader,
-            'bytes $actualStart-$end/${bytes.length}',
+            'bytes $actualStart-$end/$total',
           );
-          if (fault != 'missing-etag') {
+          if (fault != 'missing-etag' &&
+              (initial || fault != 'missing-on-resume')) {
             res.headers.set(
               HttpHeaders.etagHeader,
               !initial && fault == 'etag' ? '"v2"' : '"v1"',
@@ -1074,7 +1333,7 @@ void main() {
               .read(start: 0, endInclusive: bytes.length - 1)
               .forEach(collected.addAll)
               .timeout(const Duration(seconds: 8));
-          if (fault == 'same') {
+          if (fault == 'same' || fault == 'unknown-length') {
             await future;
             expect(collected, bytes);
             expect(requests.length, 2);
@@ -1088,6 +1347,7 @@ void main() {
               reason: fault,
             );
             expect(collected, bytes.sublist(0, 32768), reason: fault);
+            expect(reader.cachedBytes, 0, reason: fault);
             expect(
               requests.length,
               fault == 'missing-etag' ? 1 : 2,

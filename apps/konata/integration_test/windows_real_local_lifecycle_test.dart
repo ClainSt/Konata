@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:engine_playback/engine_playback.dart'
+    show LibMpvSoftwareFrameSource;
 import 'package:engine_sources/engine_sources.dart';
 import 'package:feature_player_video/feature_player_video.dart';
 import 'package:flutter/widgets.dart';
@@ -439,7 +441,28 @@ void main() {
             final finalPosition = client.getPropertyDouble('time-pos')!;
             expect(controller.state.currentEpisode.id, episode(i));
             expect(controller.state.errorMessage, isNull);
-            expect(await sessions.closeActiveSession(), isTrue);
+            // 后台页面暂停订阅仍需及时退出，不能占住下一次播放的独占句柄。
+            if (resilience && lap == 0 && i < 2) {
+              final paused = i == 0
+                  ? client.events.listen((_) {})
+                  : (client as LibMpvSoftwareFrameSource).softwareRenderUpdates
+                        .listen((_) {});
+              paused.pause();
+              final closing = sessions.closeActiveSession();
+              try {
+                expect(
+                  await closing.timeout(const Duration(seconds: 10)),
+                  isTrue,
+                  reason: '暂停订阅时仍应完成原生播放器释放',
+                );
+                expect(client.isDisposed, isTrue);
+                expect(bootstrap.playbackEngine.liveNativeClientCount, 0);
+              } finally {
+                await paused.cancel();
+              }
+            } else {
+              expect(await sessions.closeActiveSession(), isTrue);
+            }
             expect(await navigator.pop(), isTrue);
             await route;
             await until(

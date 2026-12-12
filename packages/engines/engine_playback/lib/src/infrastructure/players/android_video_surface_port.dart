@@ -25,6 +25,9 @@ class AndroidSurfaceDescriptor {
 
 /// Android 10-bit 根窗口底层硬件表面控制端口（纯 Dart 抽象，由上层注入原生平台实现）。
 abstract interface class AndroidVideoSurfacePort {
+  /// 驱动可提供与视频输出匹配的十位定点窗口配置，未知时返回假。
+  Future<bool> supportsRgb10A2();
+
   /// 当前已知表面描述符（若已销毁或尚未创建则为 `null`）。
   AndroidSurfaceDescriptor? get current;
 

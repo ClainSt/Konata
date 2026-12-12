@@ -1096,10 +1096,12 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
 
   @override
   Future<void> pruneStaleSourceEntries({
-    required String sourceId,
+    required MediaSource source,
+    required List<MediaVariant> variantsBeforeScan,
     required Set<String> activeWorkIds,
     required Set<String> activeVariantIds,
     List<String> scopedRoots = const [],
+    bool Function()? isCancelled,
   }) async {
     final normalizedRoots = scopedRoots
         .map(
@@ -1120,67 +1122,95 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
       );
     }
 
+    final candidates = <String, MediaVariant>{
+      for (final v in variantsBeforeScan)
+        if (v.sourceId == source.id && inScope(v.relativePath)) v.id: v,
+    };
+    if (candidates.isEmpty || (isCancelled?.call() ?? false)) return;
+
     await runInTransaction(() async {
-      final existingVariants = await getVariantsBySource(sourceId);
+      if (!source.hasSameConnection(await findSourceById(source.id))) return;
       final staleVariantIds = <String>[];
-      final worksWithDeletedVariants = <String>{};
-      for (final v in existingVariants) {
-        if (!inScope(v.relativePath)) continue;
-        if (!activeVariantIds.contains(v.id)) {
-          staleVariantIds.add(v.id);
-          worksWithDeletedVariants.add(v.workId);
+      final affectedWorks = <String>{};
+      final orphanCandidates = <String>{};
+      final ids = candidates.keys.toList(growable: false);
+      const chunkSize = 400;
+      for (var i = 0; i < ids.length; i += chunkSize) {
+        final end = i + chunkSize < ids.length ? i + chunkSize : ids.length;
+        final chunk = ids.sublist(i, end);
+        final placeholders = List<String>.filled(chunk.length, '?').join(', ');
+        final rows = _lib.engine.select(
+          'SELECT * FROM ${MediaVariantsSchema.table} '
+          'WHERE ${MediaVariantsSchema.colId} IN ($placeholders) '
+          'AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL;',
+          chunk,
+        );
+        for (final row in rows) {
+          final current = _mapVariantRow(row);
+          final before = candidates[current.id]!;
+          if (activeVariantIds.contains(current.id)) {
+            // 重新归组可能已把同一文件移交给新卡，只核查原卡失去的关联。
+            if (current.sourceId != before.sourceId ||
+                current.relativePath != before.relativePath ||
+                !activeWorkIds.contains(current.workId) ||
+                (current.workId == before.workId &&
+                    current.episodeId == before.episodeId)) {
+              continue;
+            }
+          } else {
+            if (!before.hasSameScanIdentity(current)) continue;
+            staleVariantIds.add(current.id);
+          }
+          affectedWorks.add(before.workId);
+          if (before.episodeId != null) orphanCandidates.add(before.episodeId!);
         }
       }
-
+      if (affectedWorks.isEmpty || (isCancelled?.call() ?? false)) return;
       if (staleVariantIds.isNotEmpty) {
         await deleteMediaVariantsBatch(staleVariantIds);
       }
 
-      for (final workId in worksWithDeletedVariants.intersection(
-        activeWorkIds,
-      )) {
-        await deleteOrphanEpisodes(workId);
-      }
-
-      final occupiedRows = _lib.engine.select(
-        'SELECT DISTINCT ${MediaVariantsSchema.colWorkId} '
-        'FROM ${MediaVariantsSchema.table} '
-        'WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;',
-      );
-      final occupiedWorkIds = <String>{
-        for (final row in occupiedRows)
-          row[MediaVariantsSchema.colWorkId] as String,
-      };
-
-      final allWorkRows = _lib.engine.select(
-        'SELECT ${WorksSchema.colId} FROM ${WorksSchema.table} '
-        'WHERE ${WorksSchema.colDeletedAtMs} IS NULL;',
-      );
-      final emptyWorkIds = <String>[
-        for (final row in allWorkRows)
-          if (!activeWorkIds.contains(row[WorksSchema.colId] as String) &&
-              !occupiedWorkIds.contains(row[WorksSchema.colId] as String))
-            row[WorksSchema.colId] as String,
-      ];
-
-      const chunkSize = 400;
-      for (var i = 0; i < emptyWorkIds.length; i += chunkSize) {
-        final end = (i + chunkSize) > emptyWorkIds.length
-            ? emptyWorkIds.length
-            : i + chunkSize;
-        final chunk = emptyWorkIds.sublist(i, end);
+      // 跨目录、跨源共用的分集仍有其他实体文件时保留。无关作品及其空分集不参与清理。
+      final episodeIds = orphanCandidates.toList(growable: false);
+      for (var i = 0; i < episodeIds.length; i += chunkSize) {
+        final end = i + chunkSize < episodeIds.length
+            ? i + chunkSize
+            : episodeIds.length;
+        final chunk = episodeIds.sublist(i, end);
         final placeholders = List<String>.filled(chunk.length, '?').join(', ');
         _writeLibrarySql(
           'DELETE FROM ${EpisodesSchema.table} '
-          'WHERE ${EpisodesSchema.colWorkId} IN ($placeholders);',
+          'WHERE ${EpisodesSchema.colId} IN ($placeholders) '
+          'AND ${EpisodesSchema.colDeletedAtMs} IS NULL '
+          'AND NOT EXISTS (SELECT 1 FROM ${MediaVariantsSchema.table} '
+          'WHERE ${MediaVariantsSchema.colEpisodeId} = ${EpisodesSchema.table}.${EpisodesSchema.colId} '
+          'AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL);',
           chunk,
           const <String>{EpisodesSchema.table},
         );
+      }
+      final workIds = affectedWorks
+          .difference(activeWorkIds)
+          .toList(growable: false);
+      for (var i = 0; i < workIds.length; i += chunkSize) {
+        final end = i + chunkSize < workIds.length
+            ? i + chunkSize
+            : workIds.length;
+        final chunk = workIds.sublist(i, end);
+        final placeholders = List<String>.filled(chunk.length, '?').join(', ');
         _writeLibrarySql(
           'DELETE FROM ${WorksSchema.table} '
-          'WHERE ${WorksSchema.colId} IN ($placeholders);',
+          'WHERE ${WorksSchema.colId} IN ($placeholders) '
+          'AND ${WorksSchema.colDeletedAtMs} IS NULL '
+          'AND NOT EXISTS (SELECT 1 FROM ${MediaVariantsSchema.table} '
+          'WHERE ${MediaVariantsSchema.colWorkId} = ${WorksSchema.table}.${WorksSchema.colId} '
+          'AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL);',
           chunk,
-          const <String>{WorksSchema.table},
+          const <String>{
+            WorksSchema.table,
+            EpisodesSchema.table,
+            MediaVariantsSchema.table,
+          },
         );
       }
     });

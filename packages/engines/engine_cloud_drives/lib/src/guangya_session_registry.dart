@@ -200,6 +200,7 @@ final class _AccountSession {
     gateway = GuangYaGateway(
       protocol: _ProtocolLease(this, () => _gateways.remove(gateway)),
       rootId: root,
+      invalidateSharedDirectory: _directories.remove,
       directoryCacheTtl: Duration.zero,
       createHttpClient: createHttpClient,
     );

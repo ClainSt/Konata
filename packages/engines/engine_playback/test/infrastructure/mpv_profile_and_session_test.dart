@@ -9,6 +9,23 @@ import 'package:test/test.dart';
 
 import '../support/playback_test_fixtures.dart';
 
+class _FailOnReleaseSurface extends FakeAndroidVideoSurfacePort {
+  _FailOnReleaseSurface()
+    : super(
+        const AndroidSurfaceDescriptor(
+          wid: 62,
+          width: 1280,
+          height: 720,
+          hdrPeak: 0,
+        ),
+      );
+
+  final failure = StateError('模拟表面释放失败');
+
+  @override
+  Future<void> releaseSurface() async => throw failure;
+}
+
 void main() {
   group('MpvQualityProfile 与容错属性设置测试', () {
     late Directory tempRoot;
@@ -237,7 +254,7 @@ void main() {
             height: 1080,
             hdrPeak: 1000,
           ),
-        );
+        )..rgb10A2Supported = true;
         addTearDown(surface.dispose);
 
         const variant = MediaVariantRecord(
@@ -259,6 +276,7 @@ void main() {
         );
 
         await Future<void>.delayed(Duration.zero);
+        expect(client.options['egl-output-format'], 'rgb10_a2');
         expect(client.stringProps['vo'], equals('gpu'));
         expect(session.renderBackend, equals('gpu'));
         expect(backends, contains('gpu'));
@@ -385,6 +403,146 @@ void main() {
       });
     }
 
+    test('暂停界面订阅不阻塞会话关闭，恢复后仍能收到完成信号', () async {
+      final session = EmbeddedMpvSession(
+        storageRoot: PortableStorageRootService(
+          overrideRootPath: tempRoot.path,
+        ),
+        streamBridge: FakeLocalStreamBridge(),
+        clientFactory: FakeLibMpvClient.new,
+        isWindowsOverride: false,
+        isAndroidOverride: false,
+      );
+      final errors = <Object>[];
+      final completed = <String>[];
+      final streams = <String, Stream<Object?>>{
+        '纹理': session.textureIdChanges,
+        '底层窗口': session.underlayActiveChanges,
+        '后端': session.renderBackendChanges,
+        '显卡': session.adapterNameChanges,
+      };
+      final subs = [
+        for (final entry in streams.entries)
+          entry.value.listen(
+            (_) {},
+            onDone: () => completed.add(entry.key),
+            onError: errors.add,
+          )..pause(),
+      ];
+      final pending = session.dispose();
+      try {
+        await pending.timeout(const Duration(seconds: 2));
+        expect(completed, isEmpty);
+      } finally {
+        for (final sub in subs) {
+          sub.resume();
+        }
+        await pending;
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(completed, unorderedEquals(streams.keys));
+      expect(errors, isEmpty);
+    });
+
+    test('销毁同时到达必须等同一原生释放完成，并在表面报错后注销远程流', () async {
+      final client = FakeLibMpvClient();
+      final bridge = FakeLocalStreamBridge()
+        ..activeSessions['remote'] = '01.mkv';
+      final surface = _FailOnReleaseSurface();
+      final releaseStarted = Completer<void>();
+      final allowRelease = Completer<void>();
+      final session = EmbeddedMpvSession(
+        storageRoot: PortableStorageRootService(
+          overrideRootPath: tempRoot.path,
+        ),
+        streamBridge: bridge,
+        clientFactory: () => client,
+        nativeClientReleaser: (active) async {
+          releaseStarted.complete();
+          await allowRelease.future;
+          await active.dispose();
+        },
+        isWindowsOverride: false,
+        isAndroidOverride: true,
+      );
+      await session.initializeAndLoad(
+        request: const EmbeddedVideoLoadRequest(
+          workId: 'w_release',
+          variant: MediaVariantRecord(
+            id: VariantId.trusted('v_release'),
+            workId: WorkId.trusted('w_release'),
+            sourceId: SourceId.trusted('s_release'),
+            relativePath: '01.mkv',
+            fileName: '01.mkv',
+            fileSize: 2048,
+          ),
+          source: MediaSourceView(
+            id: SourceId.trusted('s_release'),
+            kind: MediaSourceKind.webdav,
+            label: '测试源',
+            location: 'https://example.invalid/dav',
+          ),
+          prewarmedStreamToken: 'remote',
+          prewarmedMediaTarget: 'http://127.0.0.1:49152/test',
+        ),
+        androidSurfaceSupplier: () async => surface,
+        qualityConfig: const PlaybackQualityConfig(),
+      );
+      var closed = false;
+      session.textureIdChanges.listen((_) {}, onDone: () => closed = true);
+      expect(bridge.activeSessionCount, 1);
+      final first = session.dispose();
+      await releaseStarted.future.timeout(const Duration(seconds: 2));
+      final second = session.dispose();
+      final observed = expectLater(first, throwsA(same(surface.failure)));
+      final shared = identical(first, second);
+      allowRelease.complete();
+      await observed;
+      expect(client.isDisposed, isTrue);
+      expect(bridge.activeSessionCount, 0);
+      expect(surface.isDisposed, isTrue);
+      expect(closed, isTrue);
+      expect(shared, isTrue);
+    });
+
+    test('暂停起播遇到硬解失败，自动重载仍保持暂停', () async {
+      final client = FakeLibMpvClient();
+      final session = EmbeddedMpvSession(
+        storageRoot: PortableStorageRootService(
+          overrideRootPath: tempRoot.path,
+        ),
+        streamBridge: FakeLocalStreamBridge(),
+        clientFactory: () => client,
+        isWindowsOverride: false,
+        isAndroidOverride: true,
+      );
+      addTearDown(session.dispose);
+      await session.initializeAndLoad(
+        request: const EmbeddedVideoLoadRequest(
+          workId: 'w_pause',
+          startPlaying: false,
+          variant: MediaVariantRecord(
+            id: VariantId.trusted('v_pause'),
+            workId: WorkId.trusted('w_pause'),
+            sourceId: SourceId.trusted('s_pause'),
+            relativePath: '01.mkv',
+            fileName: '01.mkv',
+            fileSize: 2048,
+          ),
+        ),
+        qualityConfig: const PlaybackQualityConfig(),
+      );
+      expect(client.boolProps['pause'], isTrue);
+      client.emitEvent(const MpvStartFileEvent(1));
+      client.emitEvent(
+        const MpvEndFileEvent(reason: 4, errorCode: -16, playlistEntryId: 1),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(client.commands.where((c) => c.first == 'loadfile'), hasLength(2));
+      expect(client.stringProps['hwdec'], 'no');
+      expect(client.boolProps['pause'], isTrue);
+    });
+
     test('关闭时在途 Android 表面事件不得重新挂载原生输出', () async {
       final client = FakeLibMpvClient();
       final surface = FakeAndroidVideoSurfacePort(
@@ -421,6 +579,8 @@ void main() {
         ),
         qualityConfig: const PlaybackQualityConfig(),
       );
+      expect(client.options['egl-output-format'], 'auto');
+      expect(client.stringProps['vo'], 'gpu-next');
       expect(client.stringProps['wid'], '88');
       surface.pushDescriptor(
         const AndroidSurfaceDescriptor(

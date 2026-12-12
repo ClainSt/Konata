@@ -35,6 +35,18 @@ final class AndroidVideoSurfaceAdapter implements AndroidVideoSurfacePort {
   AndroidSurfaceDescriptor? get current => _current;
 
   @override
+  Future<bool> supportsRgb10A2() async {
+    if (_disposed) return false;
+    try {
+      return await _channel.invokeMethod<bool>('supportsRgb10A2') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  @override
   Stream<AndroidSurfaceDescriptor?> get surfaceChanges =>
       _surfaceChanges.stream;
 

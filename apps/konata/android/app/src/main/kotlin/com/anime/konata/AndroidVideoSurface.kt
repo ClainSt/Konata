@@ -8,6 +8,8 @@ import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
+import android.opengl.EGL14
+import android.opengl.EGLConfig
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -38,6 +40,40 @@ class AndroidUnderlaySurfaceHost(
 ) : SurfaceHolder.Callback {
     companion object {
         const val CHANNEL_NAME = "konata/android_underlay_surface"
+    }
+
+    private val rgb10A2Supported by lazy { supportsRgb10A2() }
+
+    // EGL 按最小位数筛选，播放内核还要求四个通道位数完全一致。
+    private fun supportsRgb10A2(): Boolean {
+        val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        if (display == EGL14.EGL_NO_DISPLAY ||
+            !EGL14.eglInitialize(display, null, 0, null, 0)) return false
+        try {
+            val attributes = intArrayOf(
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_RED_SIZE, 10, EGL14.EGL_GREEN_SIZE, 10,
+                EGL14.EGL_BLUE_SIZE, 10, EGL14.EGL_ALPHA_SIZE, 2,
+                EGL14.EGL_NONE
+            )
+            val count = IntArray(1)
+            if (!EGL14.eglChooseConfig(display, attributes, 0, null, 0, 0, count, 0) ||
+                count[0] == 0) return false
+            val configs = arrayOfNulls<EGLConfig>(count[0])
+            if (!EGL14.eglChooseConfig(display, attributes, 0, configs, 0, configs.size, count, 0)) {
+                return false
+            }
+            val value = IntArray(1)
+            return configs.any { config ->
+                config != null && (4..10 step 2).all { index ->
+                    EGL14.eglGetConfigAttrib(display, config, attributes[index], value, 0) &&
+                        value[0] == attributes[index + 1]
+                }
+            }
+        } finally {
+            EGL14.eglTerminate(display)
+        }
     }
 
     private var surfaceView: SurfaceView? = null
@@ -94,6 +130,7 @@ class AndroidUnderlaySurfaceHost(
         // 严格惰性初始化：空载浏览期不创建 SurfaceView、不加载 mediakitandroidhelper 原生库、不注册显示监听。
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
+                "supportsRgb10A2" -> result.success(rgb10A2Supported)
                 "show" -> {
                     val v = ensureAttachedToRoot()
                     val args = call.arguments as? Map<*, *>

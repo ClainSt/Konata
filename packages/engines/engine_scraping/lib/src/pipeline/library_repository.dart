@@ -102,12 +102,14 @@ abstract interface class LibraryRepository {
   /// 删除指定媒体源。
   Future<void> deleteMediaSource(String sourceId);
 
-  /// 清理媒体源重新归组扫描后遗留的失效物理版本与无归属碎裂作品记录。
+  /// 仅清理扫描开始时已在范围内、写入时仍属原源和原作品的失效版本及其孤立记录。
   Future<void> pruneStaleSourceEntries({
-    required String sourceId,
+    required MediaSource source,
+    required List<MediaVariant> variantsBeforeScan,
     required Set<String> activeWorkIds,
     required Set<String> activeVariantIds,
     List<String> scopedRoots = const [],
+    bool Function()? isCancelled,
   });
 
   /// 在同一资料库事务内提交忽略目录和作品及子关系墓碑。

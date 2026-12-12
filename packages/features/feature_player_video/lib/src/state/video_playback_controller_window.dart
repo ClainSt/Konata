@@ -3,10 +3,7 @@ part of 'video_playback_controller.dart';
 /// 视频控制器进度落盘、完播事件发布、宿主窗口与外置播放器接力扩展。
 extension VideoPlaybackControllerWindowAndPersistence
     on VideoPlaybackController {
-  void _recordWatchedCompletion(
-    double position,
-    _WatchCompletion completion,
-  ) {
+  void _recordWatchedCompletion(double position, _WatchCompletion completion) {
     _watchCompletion = completion;
     _hasCompletedCurrentEpisode = true;
     _syncWatchTimer();
@@ -14,6 +11,7 @@ extension VideoPlaybackControllerWindowAndPersistence
   }
 
   double _positionForPersistence() =>
+      _relayPosition ??
       (_state.hasFirstFrame ? _session?.readPositionForPersistence() : null) ??
       positionNotifier.value.inMilliseconds / 1000.0;
 
@@ -37,21 +35,27 @@ extension VideoPlaybackControllerWindowAndPersistence
             .round();
     final computedCompleted = _hasCompletedCurrentEpisode;
     // 同一物理媒体已有实测完播时长时，未知或旧界面时长不能覆盖它。
-    final completion = _closing ? closingCompletion : _verifiedWatchCompletion();
+    final completion = _closing
+        ? closingCompletion
+        : _verifiedWatchCompletion();
     final durInt =
-        (computedCompleted && completion != null && completion == _watchCompletion
+        (computedCompleted &&
+                    completion != null &&
+                    completion == _watchCompletion
                 ? completion.durationSeconds
                 : _state.durationSeconds)
             .round();
-    if (!computedCompleted && (_lastSavedPosSeconds - posInt).abs() < 1.0) {
+    // 已存过的完播也须去重，避免后台清空历史后由静止会话重新写回。
+    if (computedCompleted == _state.isCompletedCurrentEpisode &&
+        (_lastSavedPosSeconds - posInt).abs() < 1.0) {
       return;
     }
-    _lastSavedPosSeconds = posInt.toDouble();
-
     final now = (env.nowMs ?? () => DateTime.now().millisecondsSinceEpoch)();
-    final recordId = '${work.id.value}::${episode.id.value}';
+    final existing = env.databases.userState.playbackRecords
+        .findLatestByEpisode(episode.id);
     final entity = PlaybackRecordEntity(
-      id: recordId,
+      id: existing?.id ?? '${work.id.value}::${episode.id.value}',
+      canonicalKey: existing?.canonicalKey ?? episode.canonicalKey,
       workId: work.id,
       episodeId: episode.id,
       variantId: variant.id,
@@ -73,11 +77,17 @@ extension VideoPlaybackControllerWindowAndPersistence
     );
 
     env.databases.userState.playbackRecords.upsert(entity);
+    _lastSavedPosSeconds = posInt.toDouble();
 
     if (computedCompleted && _emittedCompletedEpisodes.add(episode.id.value)) {
       _hasCompletedCurrentEpisode = true;
       if (!_state.isCompletedCurrentEpisode) {
-        _setState(_state.copyWith(isCompletedCurrentEpisode: true));
+        _setState(
+          _state.copyWith(
+            currentBundle: _state.currentBundle?.withPlayback(entity),
+            isCompletedCurrentEpisode: true,
+          ),
+        );
       }
       env.domainEventBus.publish(
         EpisodeCompletionChangedEvent(
@@ -96,33 +106,40 @@ extension VideoPlaybackControllerWindowAndPersistence
     bool completed = true,
   }) async {
     final work = _state.currentWork;
-    if (work == null) return;
-
-    final targetEp =
-        _state.currentBundle?.episodes.cast<EpisodeRecord?>().firstWhere(
-          (e) => e?.id == episodeId,
-          orElse: () => null,
-        ) ??
-        _state.currentEpisode;
-    final targetVariant =
-        _state.currentBundle?.variantsForEpisode(episodeId).firstOrNull ??
-        _state.currentVariant;
+    final bundle = _state.currentBundle;
+    if (_disposed || _closing || work == null || bundle == null) return;
+    final isCurrent = episodeId == _state.currentEpisode.id;
+    final targetEp = isCurrent
+        ? _state.currentEpisode
+        : bundle.episodes.where((ep) => ep.id == episodeId).firstOrNull;
+    if (targetEp == null) return;
     final existing = env.databases.userState.playbackRecords
         .findLatestByEpisode(episodeId);
     final now = (env.nowMs ?? () => DateTime.now().millisecondsSinceEpoch)();
 
-    final posInt = episodeId == _state.currentEpisode.id
-        ? (positionNotifier.value.inMilliseconds / 1000.0).round()
+    final variants = bundle.variantsForEpisode(episodeId);
+    final targetVariant = isCurrent
+        ? _state.currentVariant
+        : variants.where((v) => v.id == existing?.variantId).firstOrNull ??
+              variants.firstOrNull;
+    final posInt = isCurrent
+        ? _positionForPersistence().round()
         : (existing?.positionSeconds ?? 0);
-    final durInt = episodeId == _state.currentEpisode.id
-        ? _state.durationSeconds.round()
+    final durInt = isCurrent
+        ? (_verifiedWatchCompletion()?.durationSeconds ??
+                  _state.durationSeconds)
+              .round()
         : (existing?.durationSeconds ?? 0);
 
     final entity = PlaybackRecordEntity(
-      id: '${work.id.value}::${episodeId.value}',
+      id: existing?.id ?? '${work.id.value}::${episodeId.value}',
+      canonicalKey: existing?.canonicalKey ?? targetEp.canonicalKey,
       workId: work.id,
       episodeId: episodeId,
-      variantId: targetVariant.id,
+      variantId:
+          targetVariant?.id ??
+          existing?.variantId ??
+          VariantId.trusted('pending:${episodeId.value}'),
       seasonNumber: targetEp.seasonNumber,
       episodeNumber: targetEp.episodeNumber,
       episodeTitle: EpisodeTitleFormatter.formatCardTitle(
@@ -132,7 +149,8 @@ extension VideoPlaybackControllerWindowAndPersistence
         mainEpisodeCount: _state.currentBundle?.mainEpisodes.length,
       ),
       sourceKind:
-          _state.currentBundle?.sourcesById[targetVariant.sourceId]?.kind ??
+          bundle.sourcesById[targetVariant?.sourceId]?.kind ??
+          existing?.sourceKind ??
           MediaSourceKind.local,
       playedAtMs: now,
       positionSeconds: posInt,
@@ -149,12 +167,18 @@ extension VideoPlaybackControllerWindowAndPersistence
       _emittedCompletedEpisodes.remove(episodeId.value);
     }
 
-    if (episodeId == _state.currentEpisode.id) {
+    if (isCurrent) {
+      _lastSavedPosSeconds = posInt.toDouble();
       _hasCompletedCurrentEpisode = completed;
       if (!completed) _resetWatchTimeline();
       _syncWatchTimer();
-      _setState(_state.copyWith(isCompletedCurrentEpisode: completed));
     }
+    _setState(
+      _state.copyWith(
+        currentBundle: _state.currentBundle?.withPlayback(entity),
+        isCompletedCurrentEpisode: _hasCompletedCurrentEpisode,
+      ),
+    );
 
     env.domainEventBus.publish(
       EpisodeCompletionChangedEvent(
@@ -459,10 +483,7 @@ extension VideoPlaybackControllerWindowAndPersistence
     if (_disposed || _closing || work == null || !_state.hasPlayableMedia) {
       return;
     }
-    final nativePosition = _session?.readCurrentPositionSeconds();
-    final posInt =
-        (nativePosition ?? positionNotifier.value.inMilliseconds / 1000.0)
-            .round();
+    final posInt = _positionForPersistence().round();
     final now = (env.nowMs ?? () => DateTime.now().millisecondsSinceEpoch)();
     await env.pipRecoveryStore.saveSnapshot(
       PipPlaybackRecoverySnapshot(
@@ -593,14 +614,23 @@ extension VideoPlaybackControllerWindowAndPersistence
   }) async {
     final relay = env.desktopRelayGateway;
     final work = _state.currentWork;
-    if (relay == null || work == null || !_state.hasPlayableMedia) {
+    if (_disposed ||
+        _closing ||
+        relay == null ||
+        work == null ||
+        !_state.hasPlayableMedia) {
       return const LaunchPlaybackResult(
         launched: false,
         message: '当前平台未配置桌面外部播放器接力服务',
       );
     }
+    final epoch = ++_relayEpoch;
+    bool stillCurrent() => !_disposed && !_closing && epoch == _relayEpoch;
+    final posSec = _positionForPersistence().round();
     await setPlaying(false);
-    final posSec = (positionNotifier.value.inMilliseconds / 1000.0).round();
+    if (!stillCurrent()) {
+      return const LaunchPlaybackResult(launched: false, message: '播放目标已变更');
+    }
     final variant = _state.currentVariant;
     final source = _state.currentBundle?.sourcesById[variant.sourceId];
 
@@ -615,14 +645,19 @@ extension VideoPlaybackControllerWindowAndPersistence
       mainEpisodeCount: _state.currentBundle?.mainEpisodes.length,
       onProgressUpdate:
           (positionSeconds, durationSeconds, {required isFinal}) async {
+            if (!stillCurrent() || positionSeconds < 0) return;
+            // 接力期间原生播放器停在交接点，不能用旧时间覆盖外部播放器回报。
+            _relayPosition = positionSeconds.toDouble();
             handleDurationUpdate(durationSeconds.toDouble());
-            handlePositionUpdate(positionSeconds.toDouble());
+            positionNotifier.value = Duration(seconds: positionSeconds);
             if (isFinal) {
-              await persistProgressNow();
+              await persistProgressNow(positionSeconds: _relayPosition);
             }
           },
     );
-    showTransientNotice(result.message, isError: !result.launched);
+    if (stillCurrent()) {
+      showTransientNotice(result.message, isError: !result.launched);
+    }
     return result;
   }
 
@@ -681,7 +716,10 @@ extension VideoPlaybackControllerWindowAndPersistence
         if (session != null) session.dispose(),
       ]);
     } finally {
-      env.playbackEngine.resetSession();
+      env.playbackEngine.resetSession(
+        stage: PlaybackStageKind.video,
+        nativeInstanceId: _ownedNativeInstanceId,
+      );
       final setup = _windowSetup;
       await _runWindowCleanup([
         if (setup != null) () => setup,

@@ -51,6 +51,7 @@ class D3D11TextureBridge {
   void Shutdown();
 
  private:
+  friend class D3D11TextureBridgeTest;
   class RenderSession;
 
   void HandleMethodCall(
@@ -105,14 +106,15 @@ class D3D11TextureBridge {
       Microsoft::WRL::ComPtr<ID3D11DeviceContext>* out_context,
       std::string* out_adapter_name);
 
-  // 会话释放后将健康 D3D11 设备归还短期复用池，闲置满 8 秒后由系统线程池定时器彻底回收零驻留。
+  // 短期复用健康设备，闲置满五秒后由线程池归还缓存引用。
   void RecycleD3D11Device(Microsoft::WRL::ComPtr<ID3D11Device> device,
                           Microsoft::WRL::ComPtr<ID3D11DeviceContext> context,
                           std::string adapter_name);
 
-  void ClearCachedD3D11Device(bool wait_for_timer);
-  static VOID CALLBACK OnIdleDeviceTimerCallback(PVOID param,
-                                                 BOOLEAN timer_or_wait_fired);
+  void ClearCachedD3D11Device(bool shutdown);
+  void ArmIdleTimerLocked(std::chrono::steady_clock::duration remaining);
+  static void CALLBACK OnIdleDeviceTimerCallback(PTP_CALLBACK_INSTANCE,
+                                                 void* param, PTP_TIMER timer);
 
   HWND window_handle_ = nullptr;
   flutter::FlutterEngine* engine_;
@@ -130,8 +132,8 @@ class D3D11TextureBridge {
   Microsoft::WRL::ComPtr<ID3D11Device> cached_device_;
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> cached_context_;
   std::string cached_adapter_name_;
-  std::chrono::steady_clock::time_point cached_device_at_{};
-  HANDLE idle_device_timer_ = nullptr;
+  std::chrono::steady_clock::time_point device_deadline_{};
+  PTP_TIMER idle_device_timer_ = nullptr;
 };
 
 #endif  // RUNNER_D3D11_TEXTURE_BRIDGE_H_

@@ -311,6 +311,10 @@ class ScrapePipeline {
         );
       }
 
+      // 枚举目录期间可能已有其他同步任务补录新集，旧目录结果无权删除这些新增记录。
+      final variantsBeforeScan = await _repository.getVariantsBySource(
+        source.id,
+      );
       DirectoryScanResult scanResult;
       try {
         scanResult = await scan(previousSnapshot);
@@ -330,6 +334,39 @@ class ScrapePipeline {
           context: <String, Object?>{'sourceId': source.id},
         );
         scanResult = await scan(null);
+      }
+
+      var listingsConsistent = true;
+      if (source.kind != MediaSourceKind.local &&
+          !scanResult.cancelled &&
+          !scanResult.resumedFromCheckpoint &&
+          !(isCancelled?.call() ?? false) &&
+          variantsBeforeScan.isNotEmpty) {
+        // 远端偶尔把整段目录返回为空。先绕过快照复查，再允许收尾修剪。
+        final roots = DirectoryScanner.normalizeScanRoots(effectiveRoots);
+        final occupied = {
+          for (final file in scanResult.files)
+            p.posix.dirname(file.relativePath),
+        };
+        // 兄弟目录仍有文件不能证明本目录清单完整，按旧文件的直接父目录核对。
+        final needsConfirmation = variantsBeforeScan.any((v) {
+          final path = v.relativePath.replaceAll('\\', '/');
+          return !occupied.contains(p.posix.dirname(path)) &&
+              roots.any((root) => root.isEmpty || path.startsWith('$root/'));
+        });
+        if (needsConfirmation) {
+          final initial = {
+            for (final file in scanResult.files) file.relativePath,
+          };
+          scanResult = await scan(null);
+          // 复查时文件消失或只恢复部分文件均无法证明目录稳定。
+          final confirmed = {
+            for (final file in scanResult.files) file.relativePath,
+          };
+          listingsConsistent =
+              initial.length == confirmed.length &&
+              initial.containsAll(confirmed);
+        }
       }
 
       if (scanResult.cancelled || (isCancelled?.call() ?? false)) {
@@ -354,6 +391,11 @@ class ScrapePipeline {
         ),
       );
 
+      if (!source.hasSameConnection(
+        await _repository.findSourceById(source.id),
+      )) {
+        throw StateError('扫描期间媒体源已移除或连接已更改，请重新扫描');
+      }
       final existingSourceVariants = await _repository.getVariantsBySource(
         source.id,
       );
@@ -364,6 +406,9 @@ class ScrapePipeline {
       final sourceVariantById = <String, MediaVariant>{
         for (final v in existingSourceVariants) v.id: v,
       };
+      final sourceVariantByPath = ScrapeWorkPersister.indexVariantsByPath(
+        existingSourceVariants,
+      );
       final workIdByRelPath = <String, String>{};
       final unlockedVariantsByWorkId = <String, List<MediaVariant>>{};
       final lockedByNormalizedPath = <String, MediaVariant>{};
@@ -383,6 +428,7 @@ class ScrapePipeline {
 
       final lockedActiveWorkIds = <String>{};
       final lockedActiveVariantIds = <String>{};
+      final refreshedLocked = <String, ScannedFileInput>{};
       final unlockedScanFiles = <ScannedFileInput>[];
       for (final file in scanResult.files) {
         final norm = _normalizeSourceRelPath(file.relativePath);
@@ -390,6 +436,11 @@ class ScrapePipeline {
         if (lockedVariant != null) {
           lockedActiveWorkIds.add(lockedVariant.workId);
           lockedActiveVariantIds.add(lockedVariant.id);
+          // 手动锁定仅保护作品归属及作用域，同一路径换源文件仍需使用最新云盘标识。
+          if (file.remoteFileId != null &&
+              file.remoteFileId != lockedVariant.remoteFileId) {
+            refreshedLocked[lockedVariant.id] = file;
+          }
         } else {
           unlockedScanFiles.add(file);
         }
@@ -495,6 +546,7 @@ class ScrapePipeline {
         worksById: worksById,
         workIdByRelPath: workIdByRelPath,
         sourceVariantById: sourceVariantById,
+        sourceVariantByPath: sourceVariantByPath,
         unlockedVariantsByWorkId: unlockedVariantsByWorkId,
         conflictingSplitWorkIdsByRoot: conflictingSplitWorkIdsByRoot,
         persistMutex: _AsyncMutex(),
@@ -555,10 +607,10 @@ class ScrapePipeline {
           activeWorkIds.addAll(result.extraWorkIds);
           workIdByFolderPath[folder.folderRelativePath] = result.workId;
           for (final v in folder.variants) {
+            final key = '${v.sourceId}::${v.relativePath}';
             activeVariantIds.add(
-              ScrapeWorkPersister.deterministicId(
-                '${v.sourceId}::${v.relativePath}',
-              ),
+              sourceVariantByPath[key]?.id ??
+                  ScrapeWorkPersister.deterministicId(key),
             );
           }
           if (result.didPersist) {
@@ -618,7 +670,8 @@ class ScrapePipeline {
 
       // 支持全量与局部 scanRoots 范围修剪：非空 scopedRoots 仅清理对应目录前缀下的失联条目，绝不误删未选目录作品。
       // 断点续扫期间已完成目录可能被单作品自动同步更新，留待后续校验确认缺失项。
-      final canPruneStale = !scanResult.resumedFromCheckpoint;
+      final canPruneStale =
+          listingsConsistent && !scanResult.resumedFromCheckpoint;
       final normalizedScopedRoots = effectiveRoots
           .map(_normalizeSourceRelPath)
           .where((r) => r.isNotEmpty)
@@ -638,9 +691,36 @@ class ScrapePipeline {
                 withinScopedRoots(v.relativePath) &&
                 !activeVariantIds.contains(v.id),
           );
+      if (canPruneStale && refreshedLocked.isNotEmpty) {
+        final original = {
+          for (final v in variantsBeforeScan)
+            if (refreshedLocked.containsKey(v.id)) v.id: v,
+        };
+        await _repository.runInTransaction(() async {
+          if (!source.hasSameConnection(
+            await _repository.findSourceById(source.id),
+          )) {
+            return;
+          }
+          final current = await _repository.getVariantsBySource(source.id);
+          if (isCancelled?.call() ?? false) return;
+          await _repository.upsertMediaVariantsBatch([
+            for (final v in current)
+              if (refreshedLocked.containsKey(v.id) &&
+                  v.hasSameScanIdentity(original[v.id]) &&
+                  v.hasSameScanIdentity(sourceVariantById[v.id]))
+                v.copyWith(
+                  remoteFileId: refreshedLocked[v.id]!.remoteFileId,
+                  fileSize: refreshedLocked[v.id]!.fileSize,
+                ),
+          ]);
+        });
+      }
       if (canPruneStale) {
         await _repository.pruneStaleSourceEntries(
-          sourceId: source.id,
+          source: source,
+          variantsBeforeScan: variantsBeforeScan,
+          isCancelled: isCancelled,
           activeWorkIds: activeWorkIds,
           activeVariantIds: activeVariantIds,
           scopedRoots: effectiveRoots,
@@ -676,14 +756,14 @@ class ScrapePipeline {
       }
 
       // 当局部扫描新入库的作品在同源范围外存在同身份/同名旧副本，且旧目录已在源端消失时，自动清除该幽灵重复作品。
-      if (effectiveRoots.isNotEmpty &&
+      if (canPruneStale &&
+          effectiveRoots.isNotEmpty &&
           activeWorkIds.isNotEmpty &&
           !(isCancelled?.call() ?? false)) {
         await pruneMovedOutOfScopeGhostWorks(
           repository: _repository,
           gateway: gateway,
-          sourceId: source.id,
-          sourceKind: source.kind,
+          source: source,
           newlyActiveWorkIds: activeWorkIds,
           scopedRoots: effectiveRoots,
           isCancelled: isCancelled,
@@ -1841,6 +1921,12 @@ class ScrapePipeline {
     return true;
   }
 
+  static String _fileSignature(MediaVariant v) {
+    final subs = List<String>.of(v.externalSubtitles)..sort();
+    return '${v.sourceId}\u0000${v.relativePath}\u0000${v.fileSize}\u0000'
+        '${v.assetKind.index}\u0000${v.remoteFileId ?? ''}\u0000${subs.join('\u0001')}';
+  }
+
   static ({
     bool isSplit,
     bool canFastSkip,
@@ -1856,12 +1942,6 @@ class ScrapePipeline {
     final orderedIds = <String>[];
     final workIdByBangumiId = <int, String>{};
     var allAssignedToSplitOwners = folder.variants.isNotEmpty;
-
-    String signatureOf(MediaVariant v) {
-      final subs = List<String>.of(v.externalSubtitles)..sort();
-      return '${v.sourceId}\u0000${v.relativePath}\u0000${v.fileSize}\u0000'
-          '${v.assetKind.index}\u0000${subs.join('\u0001')}';
-    }
 
     var allSignaturesUnchanged = true;
     for (final v in folder.variants) {
@@ -1883,13 +1963,11 @@ class ScrapePipeline {
         orderedIds.add(owner.id);
       }
       workIdByBangumiId.putIfAbsent(owner.bangumiId!, () => owner.id);
-      final vId = ScrapeWorkPersister.deterministicId(
-        '${v.sourceId}::${v.relativePath}',
-      );
-      final existingVariant = scanContext.sourceVariantById[vId];
+      final existingVariant =
+          scanContext.sourceVariantByPath['${v.sourceId}::${v.relativePath}'];
       if (existingVariant == null ||
           existingVariant.workId != owner.id ||
-          signatureOf(existingVariant) != signatureOf(v)) {
+          _fileSignature(existingVariant) != _fileSignature(v)) {
         allSignaturesUnchanged = false;
       }
     }
@@ -1959,18 +2037,12 @@ class ScrapePipeline {
       return false;
     }
 
-    String signatureOf(MediaVariant v) {
-      final subs = List<String>.of(v.externalSubtitles)..sort();
-      return '${v.sourceId}\u0000${v.relativePath}\u0000${v.fileSize}\u0000'
-          '${v.assetKind.index}\u0000${subs.join('\u0001')}';
-    }
-
-    final existingSigs = {for (final v in scopedExisting) signatureOf(v)};
+    final existingSigs = {for (final v in scopedExisting) _fileSignature(v)};
     if (existingSigs.length != scopedExisting.length) {
       return false;
     }
     for (final v in folder.variants) {
-      if (!existingSigs.contains(signatureOf(v))) {
+      if (!existingSigs.contains(_fileSignature(v))) {
         return false;
       }
     }
@@ -3753,6 +3825,7 @@ class _ScanBatchContext {
     required this.worksById,
     required this.workIdByRelPath,
     required this.sourceVariantById,
+    required this.sourceVariantByPath,
     required this.unlockedVariantsByWorkId,
     required this.conflictingSplitWorkIdsByRoot,
     required this.persistMutex,
@@ -3762,6 +3835,7 @@ class _ScanBatchContext {
   final Map<String, Work> worksById;
   final Map<String, String> workIdByRelPath;
   final Map<String, MediaVariant> sourceVariantById;
+  final Map<String, MediaVariant> sourceVariantByPath;
   final Map<String, List<MediaVariant>> unlockedVariantsByWorkId;
   final Map<String, Set<String>> conflictingSplitWorkIdsByRoot;
   final _AsyncMutex persistMutex;

@@ -669,6 +669,11 @@ class FakeLocalStreamBridge implements LocalStreamBridgePort {
 class FakeAndroidVideoSurfacePort implements AndroidVideoSurfacePort {
   FakeAndroidVideoSurfacePort([this._current]);
 
+  bool rgb10A2Supported = false;
+
+  @override
+  Future<bool> supportsRgb10A2() async => rgb10A2Supported;
+
   AndroidSurfaceDescriptor? _current;
   final StreamController<AndroidSurfaceDescriptor?> _changes =
       StreamController<AndroidSurfaceDescriptor?>.broadcast();

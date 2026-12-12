@@ -396,6 +396,28 @@ class ScrapeWorkPersister {
     );
   }
 
+  /// 扫描收尾与写库共用同源路径索引，防止已沿用的导入主键被误判为失效。
+  static Map<String, MediaVariant> indexVariantsByPath(
+    Iterable<MediaVariant> variants,
+  ) {
+    // 同源同路径已有索引（含旧版或导入 ID）应沿用原身份，避免重复创建文件。
+    final sourceVariantByPath = <String, MediaVariant>{};
+    for (final variant in variants) {
+      final key = '${variant.sourceId}::${variant.relativePath}';
+      final previous = sourceVariantByPath[key];
+      if (previous == null ||
+          (!previous.mappingLocked &&
+              !previous.workLocked &&
+              !previous.scopeLocked &&
+              (variant.mappingLocked ||
+                  variant.workLocked ||
+                  variant.scopeLocked))) {
+        sourceVariantByPath[key] = variant;
+      }
+    }
+    return sourceVariantByPath;
+  }
+
   /// 计算稳定的确定性 UUID 风格标识，避免重复扫描生成重复记录。
   static String deterministicId(String seed) {
     final digest = sha1.convert(utf8.encode(seed)).toString();
@@ -551,6 +573,7 @@ class ScrapeWorkPersister {
   ///
   /// 全部剧集与物理文件写入收口至单一 SQLite 事务批量提交；当提供 [preloadedSourceVariantsById]
   /// 时直接复用内存中的源级变体索引并同步维护更新，消除批量扫描期间重复反序列化整源数据。
+  /// 若调用方持有外层事务，传入 [deferredStillCleanup]，提交成功后再清理本地抽帧。
   Future<void> syncEpisodesAndVariants({
     required Work work,
     required GroupedWorkFolder folder,
@@ -560,6 +583,7 @@ class ScrapeWorkPersister {
     String? seasonName,
     bool resetManualLocks = false,
     Map<String, MediaVariant>? preloadedSourceVariantsById,
+    List<String>? deferredStillCleanup,
   }) async {
     final tmdbByKey = <String, TmdbEpisodeDetail>{
       for (final ep in tmdbEpisodes)
@@ -605,21 +629,7 @@ class ScrapeWorkPersister {
         }
       }
     }
-    // 同源同路径已有索引（含旧版或导入 ID）应沿用原身份，避免重复创建文件。
-    final sourceVariantByPath = <String, MediaVariant>{};
-    for (final variant in sourceVariantById.values) {
-      final key = '${variant.sourceId}::${variant.relativePath}';
-      final previous = sourceVariantByPath[key];
-      if (previous == null ||
-          (!previous.mappingLocked &&
-              !previous.workLocked &&
-              !previous.scopeLocked &&
-              (variant.mappingLocked ||
-                  variant.workLocked ||
-                  variant.scopeLocked))) {
-        sourceVariantByPath[key] = variant;
-      }
-    }
+    final sourceVariantByPath = indexVariantsByPath(sourceVariantById.values);
     String resolveVariantId(MediaVariant variant) {
       final key = '${variant.sourceId}::${variant.relativePath}';
       return sourceVariantByPath[key]?.id ?? deterministicId(key);
@@ -629,6 +639,19 @@ class ScrapeWorkPersister {
     final episodeById = <String, Episode>{
       for (final ep in existingEpisodes) ep.id: ep,
     };
+    // 导入和跨设备同步的分集主键可能与本机计算值不同。仅在同季正片集号及范围唯一时复用。
+    final mainIds = <(int, int, int?), String?>{};
+    for (final ep in existingEpisodes) {
+      final number = ep.episodeNumber;
+      if (ep.category != EpisodeCategory.main ||
+          ep.extraType != null ||
+          ep.seasonNumber <= 0 ||
+          number == null) {
+        continue;
+      }
+      final slot = (ep.seasonNumber, number, ep.episodeNumberEnd);
+      mainIds[slot] = mainIds.containsKey(slot) ? null : ep.id;
+    }
 
     final parsedByVariantId = <String, ParsedBdripRelease>{};
     final strongMainEpisodes = <int>{};
@@ -970,7 +993,20 @@ class ScrapeWorkPersister {
                         : extraTagDisambiguator));
         final key =
             '${resolved.category.name}:${resolved.seasonNumber}:${resolved.episodeNumber ?? 'unnumbered'}${resolved.episodeEnd == null ? '' : '-${resolved.episodeEnd}'}:${resolved.extraType?.name ?? ''}:$stemKey';
-        final epId = keptExistingEp?.id ?? deterministicId('${work.id}::$key');
+        final number = resolved.episodeNumber;
+        final knownId =
+            resolved.category == EpisodeCategory.main &&
+                number != null &&
+                resolved.extraType == null &&
+                resolved.fractionalLabel == null &&
+                specialMapping == null &&
+                stemKey.isEmpty
+            ? mainIds[(resolved.seasonNumber, number, resolved.episodeEnd)]
+            : null;
+        final epId =
+            keptExistingEp?.id ??
+            knownId ??
+            deterministicId('${work.id}::$key');
 
         var episode = episodeById[epId];
         final metaOverride =
@@ -1175,21 +1211,33 @@ class ScrapeWorkPersister {
       await _repository.deleteOrphanEpisodes(work.id);
     });
 
-    for (final staleStill in supersededLocalStills) {
+    if (deferredStillCleanup != null) {
+      deferredStillCleanup.addAll(supersededLocalStills);
+    } else if (supersededLocalStills.isNotEmpty) {
+      await deleteSupersededStills(work.id, supersededLocalStills);
+    }
+
+    if (preloadedSourceVariantsById != null) {
+      for (final variant in variantsToUpsert) {
+        preloadedSourceVariantsById[variant.id] = variant;
+      }
+    }
+  }
+
+  /// 仅在剧照替换已提交后回收托管文件，避免事务回滚后剧照丢失。
+  Future<void> deleteSupersededStills(
+    String workId,
+    Iterable<String> paths,
+  ) async {
+    for (final staleStill in paths) {
       try {
-        await _photosStorage?.deleteManagedStill(work.id, staleStill);
+        await _photosStorage?.deleteManagedStill(workId, staleStill);
       } catch (error) {
         developer.log(
           '清理已被官方剧照替换的本地抽帧文件失败已忽略',
           name: 'konata.scrape_work_persister',
           error: error,
         );
-      }
-    }
-
-    if (preloadedSourceVariantsById != null) {
-      for (final variant in variantsToUpsert) {
-        preloadedSourceVariantsById[variant.id] = variant;
       }
     }
   }

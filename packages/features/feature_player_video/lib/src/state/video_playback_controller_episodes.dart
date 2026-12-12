@@ -47,7 +47,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     final bundle = _state.currentBundle;
     if (_disposed || _closing || bundle == null) return;
 
-    await persistProgressNow();
+    await persistProgressNow(positionSeconds: _positionForPersistence());
     if (_disposed || _closing) return;
 
     final variants = bundle.variantsForEpisode(episode.id);
@@ -56,20 +56,29 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
       return;
     }
 
-    final variant = preferredVariant ?? variants.first;
+    final record = env.databases.userState.playbackRecords.findLatestByEpisode(
+      episode.id,
+    );
+    final cached = bundle.playbackByEpisodeId[episode.id.value];
+    final historyChanged = cached?.isCompleted != record?.isCompleted;
+    final preferredId = preferredVariant?.id ?? record?.variantId;
+    final variant = variants.firstWhere(
+      (v) => v.id == preferredId,
+      orElse: () => variants.first,
+    );
     final source = bundle.sourcesById[variant.sourceId];
-    final record =
-        bundle.playbackByEpisodeId[episode.id.value] ??
-        env.databases.userState.playbackRecords.findLatestByEpisode(episode.id);
     final completed = record?.isCompleted ?? false;
     final startSec =
         (record != null && !completed && record.positionSeconds >= 6)
         ? record.positionSeconds.toDouble()
         : 0.0;
 
+    _cancelAutoNext();
     _hasCompletedCurrentEpisode = completed;
     if (completed) {
       _emittedCompletedEpisodes.add(episode.id.value);
+    } else {
+      _emittedCompletedEpisodes.remove(episode.id.value);
     }
     _resetWatchMedia();
     _skipPlan = null;
@@ -92,8 +101,15 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
 
     _setState(
       _state.copyWith(
+        currentBundle: historyChanged
+            ? VideoBundleLoader.refreshHistory(
+                bundle,
+                env.databases.userState.playbackRecords,
+              )
+            : bundle,
         currentEpisode: episode,
         currentVariant: variant,
+        clearError: true,
         isBuffering: env.libMpvClientFactory != null,
         hasFirstFrame: env.libMpvClientFactory == null,
         durationSeconds: durationNotifier.value.inSeconds.toDouble(),
@@ -133,9 +149,22 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
   Future<void> switchVariant(MediaVariantRecord variant) async {
     final bundle = _state.currentBundle;
     if (_disposed || _closing || bundle == null) return;
-    if (variant.id == _state.currentVariant.id) return;
+    if (variant.id == _state.currentVariant.id ||
+        !bundle
+            .variantsForEpisode(_state.currentEpisode.id)
+            .any((v) => v.id == variant.id)) {
+      return;
+    }
 
-    final currentSec = positionNotifier.value.inMilliseconds / 1000.0;
+    _cancelAutoNext();
+    final currentSec = _positionForPersistence();
+    if (_state.hasFirstFrame) {
+      unawaited(persistProgressNow(positionSeconds: currentSec));
+    }
+    positionNotifier.value = Duration(
+      milliseconds: (currentSec * 1000).round(),
+    );
+    bufferedNotifier.value = Duration.zero;
     final source = bundle.sourcesById[variant.sourceId];
     final prefs = env.preferencesStore.read();
     final quality = _resolveEffectiveQualityConfig(
@@ -147,6 +176,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     _setState(
       _state.copyWith(
         currentVariant: variant,
+        clearError: true,
         isBuffering: env.libMpvClientFactory != null,
         hasFirstFrame: env.libMpvClientFactory == null,
       ),
@@ -171,7 +201,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
   /// 在播放器内直接切换至同系列另一季或剧场版作品。
   Future<void> switchSeriesWork(WorkId workId) async {
     if (_disposed || _closing || workId == _state.currentWork?.id) return;
-    await persistProgressNow();
+    await persistProgressNow(positionSeconds: _positionForPersistence());
     if (_disposed || _closing) return;
     await initialize(VideoLaunchRequest(workId: workId));
   }
@@ -263,13 +293,29 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
   /// 显式设定播放进行状态。
   Future<void> setPlaying(bool playing) async {
     if (_disposed || _closing) return;
+    if (_state.errorMessage != null) {
+      if (playing) await retryPlayback();
+      return;
+    }
+    if (playing) {
+      final relayPosition = _relayPosition;
+      _invalidateRelay();
+      if (relayPosition != null) _session?.seekAbsolute(relayPosition);
+    }
     _session?.setPlaying(playing);
     _handlePlayingChanged(playing);
   }
 
   /// 跳转至指定绝对时间点（秒）。
   Future<void> seekToSeconds(double targetSeconds) async {
-    if (_disposed || _closing || !targetSeconds.isFinite) return;
+    if (_disposed ||
+        _closing ||
+        !targetSeconds.isFinite ||
+        _session?.canSeek == false) {
+      return;
+    }
+    _cancelAutoNext();
+    _invalidateRelay();
     final dur = _state.durationSeconds;
     final clamped = dur > 0
         ? targetSeconds.clamp(0.0, dur).toDouble()
@@ -282,10 +328,21 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
 
   /// 按相对偏移秒数快进或快退。
   Future<void> seekRelativeSeconds(double deltaSeconds) async {
-    if (_disposed || _closing || !deltaSeconds.isFinite) return;
+    if (_disposed ||
+        _closing ||
+        !deltaSeconds.isFinite ||
+        _session?.canSeek == false) {
+      return;
+    }
+    if (_relayPosition != null) {
+      await seekToSeconds(_relayPosition! + deltaSeconds);
+      return;
+    }
+    _cancelAutoNext();
+    _invalidateRelay();
     _watchedTracker?.notifySeek();
+    final currentSec = _positionForPersistence();
     _session?.seekRelative(deltaSeconds);
-    final currentSec = positionNotifier.value.inMilliseconds / 1000.0;
     final dur = _state.durationSeconds;
     final nextSec = dur > 0
         ? (currentSec + deltaSeconds).clamp(0.0, dur).toDouble()
@@ -336,6 +393,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
   void setVolume(double volume100) {
     final clamped = volume100.clamp(0.0, 100.0).toDouble();
     final muted = clamped <= 0.001 ? _state.isMuted : false;
+    _microFadeDriver.cancel();
     _session?.setVolume(clamped * _audioFocusGain);
     if (muted != _state.isMuted) {
       _session?.setMute(muted);
@@ -350,6 +408,8 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
   /// 切换静音状态并保存至配置仓储。
   void toggleMute() {
     final nextMuted = !_state.isMuted;
+    _microFadeDriver.cancel();
+    if (!nextMuted) _session?.setVolume(_state.volume * _audioFocusGain);
     _session?.setMute(nextMuted);
     _setState(_state.copyWith(isMuted: nextMuted));
     env.preferencesStore.setVolumeAndMute(isMuted: nextMuted);

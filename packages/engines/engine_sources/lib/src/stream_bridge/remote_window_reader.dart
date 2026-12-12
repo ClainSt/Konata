@@ -217,16 +217,16 @@ class RemoteWindowReader {
         endInclusive: windowEnd,
         expectedStrongValidator: expectedValidator,
       );
-      if ((gateway is CloudDriveGateway &&
-              (!validated.isPartialContent ||
-                  validated.start != segmentStart ||
-                  validated.endInclusive != windowEnd ||
-                  validated.totalLength != totalLength)) ||
-          (isMidStreamResume &&
-              (!validated.isPartialContent ||
-                  validated.start != segmentStart))) {
+      // 云盘必须声明完整范围，其他来源可以省略总长，但已声明的值不能与当前流冲突。
+      final requireBounds = gateway is CloudDriveGateway;
+      if (!validated.isPartialContent ||
+          validated.start != segmentStart ||
+          ((requireBounds || validated.endInclusive != null) &&
+              validated.endInclusive != windowEnd) ||
+          ((requireBounds || validated.totalLength != null) &&
+              validated.totalLength != totalLength)) {
         await _discardUpstream(validated.stream);
-        throw const UpstreamRangeMismatchException('断流续传未返回精确 206 续接起点，拒绝错位拼接');
+        throw const UpstreamRangeMismatchException('上游分片范围或文件总长不一致，拒绝错位拼接');
       }
       final incomingValidator = validated.strongValidator;
       if (_lockedStrongValidator == null &&
@@ -234,7 +234,6 @@ class RemoteWindowReader {
           incomingValidator.isNotEmpty) {
         _lockedStrongValidator = incomingValidator;
       } else if (_lockedStrongValidator != null &&
-          incomingValidator != null &&
           incomingValidator != _lockedStrongValidator) {
         await _discardUpstream(validated.stream);
         throw const UpstreamRangeMismatchException('远程文件版本已变更，终止当前流并重新装载');
@@ -392,11 +391,19 @@ class RemoteWindowReader {
               nextStart,
               effectiveEnd,
             );
-            final prefetchFuture = _openUpstreamSegment(
-              segmentStart: nextStart,
-              windowEnd: nextEnd,
-              isMidStreamResume: false,
-            ).then<Stream<List<int>>?>((s) => s, onError: (_) => null);
+            final prefetchFuture =
+                _openUpstreamSegment(
+                  segmentStart: nextStart,
+                  windowEnd: nextEnd,
+                  isMidStreamResume: false,
+                ).then<Stream<List<int>>?>(
+                  (stream) => stream,
+                  // 预读遇到终态错误时由该分片的消费者接收，不能退回普通读取再请求一次。
+                  onError: (Object error, StackTrace stack) =>
+                      _isNonRetryableError(error)
+                      ? Stream<List<int>>.error(error, stack)
+                      : null,
+                );
             pendingPrefetch = _PrefetchedSegment(
               start: nextStart,
               endInclusive: nextEnd,

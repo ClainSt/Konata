@@ -9,6 +9,36 @@ import 'package:test/test.dart';
 
 import '../support/playback_test_fixtures.dart';
 
+class _RetryNativeClient extends FakeLibMpvClient {
+  final failure = StateError('模拟原生销毁未开始');
+  final retryStarted = Completer<void>();
+  final allowDispose = Completer<void>();
+  int calls = 0;
+
+  @override
+  Future<void> dispose() async {
+    if (++calls == 1) throw failure;
+    retryStarted.complete();
+    await allowDispose.future;
+    await super.dispose();
+  }
+}
+
+class _ClosingNativeClient extends FakeLibMpvClient {
+  final started = Completer<void>();
+  final finish = Completer<void>();
+  Future<void>? closing;
+
+  @override
+  Future<void> dispose() => closing ??= _terminate();
+
+  Future<void> _terminate() async {
+    await super.dispose();
+    started.complete();
+    await finish.future;
+  }
+}
+
 void main() {
   group('UnifiedPlaybackEngine 四维代数隔离、租约与熔断器', () {
     test('CUE 跨轨与音频路由重载均不中断物理媒体代数与主流租约', () {
@@ -97,6 +127,227 @@ void main() {
       engine.recordManualSelection();
       expect(engine.consecutiveBadFiles, 0);
       expect(engine.isCircuitBreakerTripped, isFalse);
+    });
+
+    for (final fail in [false, true]) {
+      test('已停止接收指令的客户端仍须等到原生销毁结束，终止失败为$fail', () async {
+        final engine = UnifiedPlaybackEngine();
+        final previous = _ClosingNativeClient();
+        await engine.acquireExclusiveNativeClient(
+          stage: PlaybackStageKind.video,
+          factoryOverride: () => previous,
+        );
+        final closing = previous.dispose();
+        await previous.started.future;
+        expect(previous.isDisposed, isTrue);
+        var created = false;
+        final pending = engine.acquireExclusiveNativeClient(
+          stage: PlaybackStageKind.audio,
+          factoryOverride: () {
+            created = true;
+            return FakeLibMpvClient();
+          },
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(created, isFalse);
+        expect(engine.activeNativeClient, same(previous));
+        if (fail) {
+          final error = StateError('后台终止失败');
+          final first = expectLater(closing, throwsA(same(error)));
+          final second = expectLater(pending, throwsA(same(error)));
+          previous.finish.completeError(error);
+          await Future.wait([first, second]);
+          await expectLater(
+            engine.releaseNativeClient(previous),
+            throwsA(same(error)),
+          );
+          expect(created, isFalse);
+          expect(engine.activeNativeClient, same(previous));
+        } else {
+          previous.finish.complete();
+          await closing;
+          final acquired = await pending;
+          expect(created, isTrue);
+          await engine.releaseNativeClient(acquired.client);
+        }
+      });
+    }
+
+    test('驱逐失败后必须重试解绑，后续排队申请不得绕过原生独占', () async {
+      final engine = UnifiedPlaybackEngine();
+      final first = FakeLibMpvClient();
+      final second = FakeLibMpvClient();
+      final failure = StateError('解绑失败');
+      final order = <String>[];
+      var attempts = 0;
+      await engine.acquireExclusiveNativeClient(
+        stage: PlaybackStageKind.video,
+        factoryOverride: () => first,
+        onEvicted: () async {
+          order.add('解绑');
+          if (++attempts == 1) throw failure;
+        },
+      );
+      Future<void> replace() async {
+        await engine.acquireExclusiveNativeClient(
+          stage: PlaybackStageKind.audio,
+          factoryOverride: () {
+            order.add(first.isDisposed ? '已释放' : '旧客户端仍在');
+            return second;
+          },
+        );
+      }
+
+      final rejected = expectLater(replace(), throwsA(same(failure)));
+      final retry = replace();
+      await rejected;
+      await retry;
+      expect(order, ['解绑', '解绑', '已释放']);
+      expect(engine.activeNativeClient, same(second));
+      await engine.releaseNativeClient(second);
+      expect(engine.liveNativeClientCount, 0);
+    });
+
+    for (final direct in [true, false]) {
+      test('原生销毁报错保留所有权并等待重试完成，显式关闭为$direct', () async {
+        final engine = UnifiedPlaybackEngine();
+        final original = _RetryNativeClient();
+        final next = FakeLibMpvClient();
+        var evictions = 0;
+        await engine.acquireExclusiveNativeClient(
+          stage: PlaybackStageKind.video,
+          factoryOverride: () => original,
+          onEvicted: () async {
+            evictions++;
+          },
+        );
+        Future<void> replace() async {
+          await engine.acquireExclusiveNativeClient(
+            stage: PlaybackStageKind.audio,
+            factoryOverride: () {
+              expect(original.isDisposed, isTrue);
+              return next;
+            },
+          );
+        }
+
+        await expectLater(
+          direct ? engine.releaseNativeClient(original) : replace(),
+          throwsA(same(original.failure)),
+        );
+        expect(engine.liveNativeClientCount, 1);
+        expect(engine.activeNativeClient, same(original));
+        final retry = replace();
+        await original.retryStarted.future.timeout(const Duration(seconds: 2));
+        expect(engine.liveNativeClientCount, 1);
+        original.allowDispose.complete();
+        await retry;
+        expect(original.calls, 2);
+        expect(evictions, 1);
+        await engine.releaseNativeClient(original);
+        expect(engine.activeNativeClient, same(next));
+        await engine.releaseNativeClient(next);
+      });
+    }
+
+    for (final mode in ['重置', '解绑', '迟到的绑定']) {
+      test('逻辑$mode不能丢失独占托管的客户端', () async {
+        final engine = UnifiedPlaybackEngine();
+        final first = FakeLibMpvClient();
+        final lateClient = FakeLibMpvClient();
+        await engine.acquireExclusiveNativeClient(
+          stage: PlaybackStageKind.video,
+          factoryOverride: () => first,
+        );
+        if (mode == '重置') {
+          engine.resetSession();
+        } else {
+          engine.bindActiveNativeClient(
+            mode == '解绑' ? null : lateClient,
+            stage: PlaybackStageKind.video,
+          );
+        }
+        final replacement = await engine.acquireExclusiveNativeClient(
+          stage: PlaybackStageKind.audio,
+          factoryOverride: FakeLibMpvClient.new,
+        );
+        expect(first.isDisposed, isTrue);
+        expect(lateClient.isDisposed, isFalse);
+        await engine.releaseNativeClient(replacement.client);
+        await lateClient.dispose();
+      });
+    }
+
+    test('同一播放阶段的旧实例迟到关闭不改变新实例代数和流租约', () {
+      final engine = UnifiedPlaybackEngine();
+      final first = engine.attachNativeInstance(stage: PlaybackStageKind.video);
+      final next = engine.attachNativeInstance(stage: PlaybackStageKind.video);
+      final epoch = engine.beginPhysicalMedia(nativeInstanceId: next);
+      engine.bindMainStreamLease('new');
+      final token = engine.acquireTaskToken(
+        PlaybackTaskDomain.rawSubtitleFetch,
+      );
+      expect(
+        engine.resetSession(
+          stage: PlaybackStageKind.video,
+          nativeInstanceId: first,
+        ),
+        isEmpty,
+      );
+      expect(engine.physicalMediaEpoch, epoch);
+      expect(engine.isTaskAlive(token), isTrue);
+      expect(
+        engine.resetSession(
+          stage: PlaybackStageKind.video,
+          nativeInstanceId: next,
+        ),
+        ['new'],
+      );
+      expect(engine.isTaskAlive(token), isFalse);
+    });
+
+    test('挂起后恢复旧编号不会给后续创建的句柄重复发号', () {
+      final engine = UnifiedPlaybackEngine();
+      final video = engine.attachNativeInstance(stage: PlaybackStageKind.video);
+      final audio = engine.attachNativeInstance(stage: PlaybackStageKind.audio);
+      engine.resumeOrRebindStage(
+        PlaybackStageKind.video,
+        nativeInstanceId: video,
+      );
+      expect(engine.nativeInstanceId, video);
+      expect(
+        engine.attachNativeInstance(stage: PlaybackStageKind.audio),
+        greaterThan(audio),
+      );
+    });
+
+    test('重绑或登记其他客户端不得覆盖尚未销毁的原生句柄', () async {
+      final engine = UnifiedPlaybackEngine();
+      final lease = await engine.acquireExclusiveNativeClient(
+        stage: PlaybackStageKind.video,
+        factoryOverride: FakeLibMpvClient.new,
+      );
+      final late = FakeLibMpvClient();
+      addTearDown(late.dispose);
+      addTearDown(() => engine.releaseNativeClient(lease.client));
+      expect(
+        () => engine.attachNativeInstance(
+          stage: PlaybackStageKind.audio,
+          client: late,
+        ),
+        throwsStateError,
+      );
+      expect(
+        () => engine.resumeOrRebindStage(
+          PlaybackStageKind.audio,
+          nativeInstanceId: 33,
+          client: late,
+        ),
+        throwsStateError,
+      );
+      expect(engine.activeStage, PlaybackStageKind.video);
+      expect(engine.nativeInstanceId, lease.nativeInstanceId);
+      expect(engine.activeNativeClient, same(lease.client));
     });
 
     test('独占唯一 LibMpvClient 互斥托管与暂挂会话重绑隔离', () async {

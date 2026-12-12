@@ -13,6 +13,7 @@ final class GuangYaGateway
   GuangYaGateway({
     required this.protocol,
     required this.rootId,
+    this.invalidateSharedDirectory,
     HttpClient Function()? createHttpClient,
     Duration directoryCacheTtl = const Duration(seconds: 30),
     Duration listingHintTtl = const Duration(minutes: 2),
@@ -25,12 +26,14 @@ final class GuangYaGateway
   }
   final GuangYaProtocol protocol;
   final String rootId;
+  final void Function(String id)? invalidateSharedDirectory;
   final HttpClient Function() _createHttpClient;
   HttpClient? _http;
   bool _closed = false;
   final Duration _directoryCacheTtl;
   final Stopwatch _directoryClock = Stopwatch()..start();
-  final _directories = <String, ({List<GuangYaFile> files, int expiresAtMs})>{};
+  final _directories =
+      <String, ({List<GuangYaFile> files, int expiresAtMs, bool listed})>{};
   final _pending = <String, Future<List<GuangYaFile>>>{};
   final _links = <String, _FileUpstream>{};
   // 单网关遍历期间保留已列出的直接子目录标识；不用于文件播放或跨会话缓存。
@@ -100,13 +103,21 @@ final class GuangYaGateway
     return parts;
   }
 
-  Future<List<GuangYaFile>> _children(String id) async {
+  Future<List<GuangYaFile>> _children(String id, {bool listing = false}) async {
     _check();
     final existing = _directories.remove(id);
-    if (existing != null &&
-        _directoryClock.elapsedMilliseconds < existing.expiresAtMs) {
-      _directories[id] = existing;
-      return existing.files;
+    if (existing != null) {
+      // 同一网关再次主动列举是复查，不能用第一次的结果确认删除。路径解析仍复用缓存。
+      if (listing && existing.listed) {
+        invalidateSharedDirectory?.call(id);
+      } else if (_directoryClock.elapsedMilliseconds < existing.expiresAtMs) {
+        _directories[id] = (
+          files: existing.files,
+          expiresAtMs: existing.expiresAtMs,
+          listed: listing || existing.listed,
+        );
+        return existing.files;
+      }
     }
     final active = _pending[id];
     if (active != null) return active;
@@ -117,6 +128,7 @@ final class GuangYaGateway
       _check();
       _directories[id] = (
         files: List<GuangYaFile>.unmodifiable(files),
+        listed: listing || existing?.listed == true,
         expiresAtMs:
             _directoryClock.elapsedMilliseconds +
             _directoryCacheTtl.inMilliseconds,
@@ -209,7 +221,7 @@ final class GuangYaGateway
       }
       id = folder.id;
     }
-    final files = await _children(id);
+    final files = await _children(id, listing: true);
     _rememberChildren(relativePath, files);
     return [
       for (final file in files)

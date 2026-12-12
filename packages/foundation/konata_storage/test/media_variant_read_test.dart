@@ -1,0 +1,155 @@
+import 'package:konata_contracts/konata_contracts.dart';
+import 'package:konata_storage/konata_storage.dart';
+import 'package:test/test.dart';
+
+void main() {
+  const source = SourceId.trusted('source');
+  const own = WorkId.trusted('own');
+  const other = WorkId.trusted('other');
+  const shared = SupplementaryAssetScope.seriesShared;
+  late LibraryDatabase db;
+  late MediaVariantDao variants;
+
+  setUp(() {
+    db = LibraryDatabase.openInMemory();
+    addTearDown(db.close);
+    variants = db.mediaVariants;
+    db.mediaSources.upsert(
+      const MediaSourceRecord(
+        id: source,
+        kind: MediaSourceKind.local,
+        label: '测试',
+        location: 'D:/测试',
+      ),
+    );
+    for (final work in [own, other]) {
+      db.works.upsert(WorkRecord(id: work, title: work.value));
+    }
+  });
+
+  void add(
+    String id,
+    String path,
+    AssetKind kind, {
+    WorkId work = own,
+    SupplementaryAssetScope scope = SupplementaryAssetScope.workExclusive,
+    bool deleted = false,
+  }) {
+    variants.upsert(
+      MediaVariantRecord(
+        id: VariantId(id),
+        workId: work,
+        sourceId: source,
+        relativePath: path,
+        fileName: path,
+        fileSize: 1024,
+        assetKind: kind,
+        assetScope: scope,
+        deletedAtMs: deleted ? 21 : null,
+      ),
+    );
+  }
+
+  test('分类与全量解码一致，保留未知视频、同路径版本和墓碑选项', () async {
+    add('old', 'movie.mkv', AssetKind.video);
+    add('b', 'movie.mkv', AssetKind.video);
+    add('a', 'movie.mkv', AssetKind.video);
+    add('cd', 'album.flac', AssetKind.cdAlbum);
+    add('cue', 'album.cue', AssetKind.cdAlbum);
+    add('image', 'book.jpg', AssetKind.scanGallery);
+    add('gone', 'old.flac', AssetKind.cdAlbum, deleted: true);
+    add('other', 'other.flac', AssetKind.cdAlbum, work: other);
+    db.engine.execute('UPDATE media_variants SET asset_kind = ? WHERE id = ?', [
+      'unknown',
+      'old',
+    ]);
+    for (final deleted in [false, true]) {
+      final all = variants.listByWork(own, includeDeleted: deleted);
+      expect(all, hasLength(deleted ? 7 : 6));
+      for (final kind in AssetKind.values) {
+        final filtered = variants.listByWork(
+          own,
+          assetKind: kind,
+          includeDeleted: deleted,
+        );
+        expect(
+          filtered.map((v) => v.id),
+          all.where((v) => v.assetKind == kind).map((v) => v.id),
+        );
+      }
+    }
+    expect(
+      variants
+          .listByWork(own, assetKind: AssetKind.video)
+          .map((v) => v.id.value),
+      ['a', 'b', 'old'],
+    );
+    expect(
+      variants
+          .listByWork(own, assetKind: AssetKind.cdAlbum)
+          .map((v) => v.id.value),
+      ['cue', 'cd'],
+    );
+    final watched = await variants.watchByWork(own).first;
+    expect(watched, hasLength(6));
+    expect(watched.map((v) => v.assetKind).toSet(), AssetKind.values.toSet());
+  });
+
+  test('三种扫图查询跨批去重，独享授权不扩展查询范围', () {
+    final ids = [
+      own,
+      for (var i = 1; i < 500; i++) WorkId('missing-$i'),
+      other,
+      own,
+      other,
+    ];
+    add('local', 'a.jpg', AssetKind.scanGallery);
+    add('video', 'b.mkv', AssetKind.video, scope: shared);
+    add('album', 'c.cue', AssetKind.cdAlbum, work: other, scope: shared);
+    add(
+      'deleted',
+      'd.jpg',
+      AssetKind.scanGallery,
+      work: other,
+      scope: shared,
+      deleted: true,
+    );
+    add('private', 'e.jpg', AssetKind.scanGallery, work: other);
+    db.engine.execute(
+      'UPDATE media_variants SET asset_scope = ? WHERE id = ?',
+      ['unknown', 'private'],
+    );
+    for (final members in [<WorkId>[], ids]) {
+      expect(variants.hasScansForWorks(members), isFalse);
+      expect(variants.scanPathsForWorks(members), isEmpty);
+      expect(variants.scansByWork(members), isEmpty);
+    }
+    expect(
+      variants.hasScansForWorks([other], includeExclusiveFor: own),
+      isFalse,
+    );
+    expect(
+      variants.hasScansForWorks([other], includeExclusiveFor: other),
+      isTrue,
+    );
+    add('second', 'f.jpg', AssetKind.scanGallery, work: other, scope: shared);
+    add('first', 'f.jpg', AssetKind.scanGallery, work: other, scope: shared);
+    expect(variants.hasScansForWorks(ids), isTrue);
+    expect(
+      variants.scanPathsForWorks(ids, includeExclusiveFor: own),
+      unorderedEquals([
+        (sourceId: source, relativePath: 'a.jpg'),
+        for (var i = 0; i < 2; i++) (sourceId: source, relativePath: 'f.jpg'),
+      ]),
+    );
+    final groups = variants.scansByWork(ids, includeExclusiveFor: own);
+    expect(groups.keys, unorderedEquals([own, other]));
+    expect(groups[own]!.single.id.value, 'local');
+    expect(groups[other]!.map((v) => v.id.value), ['first', 'second']);
+    for (final id in ['first', 'second']) {
+      variants.softDelete(VariantId(id), deletedAtMs: 32);
+    }
+    expect(variants.hasScansForWorks(ids), isFalse);
+    expect(variants.scansByWork(ids, includeExclusiveFor: own).keys, [own]);
+  });
+}

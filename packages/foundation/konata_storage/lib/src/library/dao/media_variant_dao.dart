@@ -112,6 +112,8 @@ final class MediaVariantRecord {
   bool get isDeleted => deletedAtMs != null;
 }
 
+enum _ScanProjection { exists, paths, records }
+
 /// `media_variants` 标准 SQL 响应式 DAO。
 final class MediaVariantDao {
   /// 创建物理版本 DAO。
@@ -291,12 +293,94 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
     };
   }
 
-  /// 查询指定作品的全部物理版本记录。
+  /// 按需限定资产分类，保留路径和主键顺序以便稳定选择默认版本。
   List<MediaVariantRecord> listByWork(
     WorkId workId, {
     bool includeDeleted = false,
+    AssetKind? assetKind,
   }) {
-    return _queryByWork(_engine.select, workId, includeDeleted: includeDeleted);
+    return _queryByWork(
+      _engine.select,
+      workId,
+      includeDeleted: includeDeleted,
+      assetKind: assetKind,
+    );
+  }
+
+  /// 默认只查共享扫图，指定作品在查询范围内时也纳入其独享扫图。
+  bool hasScansForWorks(Iterable<WorkId> ids, {WorkId? includeExclusiveFor}) =>
+      _scanRows(ids, includeExclusiveFor, _ScanProjection.exists).isNotEmpty;
+
+  /// 只读取扫图去重需要的来源和路径，不解析文件规格与外挂字幕。
+  Iterable<({SourceId sourceId, String relativePath})> scanPathsForWorks(
+    Iterable<WorkId> ids, {
+    WorkId? includeExclusiveFor,
+  }) sync* {
+    for (final row in _scanRows(
+      ids,
+      includeExclusiveFor,
+      _ScanProjection.paths,
+    )) {
+      yield (
+        sourceId: SourceId.trusted(
+          row[MediaVariantsSchema.colSourceId] as String,
+        ),
+        relativePath: row[MediaVariantsSchema.colRelativePath] as String,
+      );
+    }
+  }
+
+  /// 按归属分组，每组保留单作品查询的版本顺序，系列成员优先级由调用方决定。
+  Map<WorkId, List<MediaVariantRecord>> scansByWork(
+    Iterable<WorkId> ids, {
+    WorkId? includeExclusiveFor,
+  }) {
+    final result = <WorkId, List<MediaVariantRecord>>{};
+    for (final row in _scanRows(
+      ids,
+      includeExclusiveFor,
+      _ScanProjection.records,
+    )) {
+      final record = _mapRow(row);
+      (result[record.workId] ??= []).add(record);
+    }
+    return result;
+  }
+
+  Iterable<Row> _scanRows(
+    Iterable<WorkId> ids,
+    WorkId? includeExclusiveFor,
+    _ScanProjection projection,
+  ) sync* {
+    const owner = MediaVariantsSchema.colWorkId;
+    const path = MediaVariantsSchema.colRelativePath;
+    final columns = switch (projection) {
+      _ScanProjection.exists => '1',
+      _ScanProjection.paths => '${MediaVariantsSchema.colSourceId}, $path',
+      _ScanProjection.records => '*',
+    };
+    final suffix = switch (projection) {
+      _ScanProjection.exists => ' LIMIT 1',
+      _ScanProjection.paths => '',
+      _ScanProjection.records =>
+        ' ORDER BY $owner, $path, ${MediaVariantsSchema.colId}',
+    };
+    for (final batch in SqlIdBatch.split(ids.map((id) => id.value))) {
+      final own = includeExclusiveFor == null ? '' : ' OR $owner = ?';
+      yield* _engine.select(
+        'SELECT $columns FROM ${MediaVariantsSchema.table} '
+        'WHERE $owner IN (${batch.placeholders}) '
+        'AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL '
+        'AND ${MediaVariantsSchema.colAssetKind} = ? '
+        'AND (${MediaVariantsSchema.colAssetScope} = ?$own)$suffix;',
+        [
+          ...batch.values,
+          AssetKind.scanGallery.name,
+          SupplementaryAssetScope.seriesShared.name,
+          if (includeExclusiveFor != null) includeExclusiveFor.value,
+        ],
+      );
+    }
   }
 
   /// 响应式监听指定作品的物理版本列表变化。
@@ -336,15 +420,30 @@ WHERE ${MediaVariantsSchema.colId} = ?;
     ResultSet Function(String, [List<Object?>]) selectFn,
     WorkId workId, {
     required bool includeDeleted,
+    AssetKind? assetKind,
   }) {
     final deletedClause = includeDeleted
         ? ''
         : ' AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL';
+    // 未知枚举与完整记录解码保持一致，仍按视频处理。
+    const kind = MediaVariantsSchema.colAssetKind;
+    final kindClause = switch (assetKind) {
+      null => '',
+      AssetKind.video => ' AND $kind NOT IN (?, ?)',
+      AssetKind.cdAlbum || AssetKind.scanGallery => ' AND $kind = ?',
+    };
     final rs = selectFn(
       'SELECT * FROM ${MediaVariantsSchema.table} '
-      'WHERE ${MediaVariantsSchema.colWorkId} = ?$deletedClause '
+      'WHERE ${MediaVariantsSchema.colWorkId} = ?$deletedClause$kindClause '
       'ORDER BY ${MediaVariantsSchema.colRelativePath} ASC, ${MediaVariantsSchema.colId} ASC;',
-      <Object?>[workId.value],
+      <Object?>[
+        workId.value,
+        if (assetKind == AssetKind.video) ...[
+          AssetKind.cdAlbum.name,
+          AssetKind.scanGallery.name,
+        ] else if (assetKind != null)
+          assetKind.name,
+      ],
     );
     return <MediaVariantRecord>[for (final row in rs) _mapRow(row)];
   }

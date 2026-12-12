@@ -179,6 +179,21 @@ final class KonataSqliteEngine {
   /// 底层 `TableChangeBus` 实例（仅承载低频表级提交通知）。
   TableChangeBus get changeBus => _changeBus;
 
+  /// 用于核对两次读取间的库变更，仅在同一连接的自动提交状态下可比较。
+  /// 事务内或后台写入中返回空值，此时既不能复用结果，也不能保存为后续快照。
+  Object? get readSnapshotToken {
+    _ensureOpen();
+    if (!_db.autocommit || _pendingBackgroundWrites != 0) return null;
+    // 当前连接的写入、其他连接的提交和表结构变化分别检查，不依赖调用方登记表名。
+    return (
+      this,
+      _db.select('SELECT total_changes();').single.columnAt(0) as int,
+      _db.select('PRAGMA main.data_version;').single.columnAt(0) as int,
+      _db.select('PRAGMA main.schema_version;').single.columnAt(0) as int,
+      _db.select('PRAGMA temp.schema_version;').single.columnAt(0) as int,
+    );
+  }
+
   /// 当前数据库 `PRAGMA user_version` 版本号。
   int get userVersion {
     _ensureOpen();

@@ -3,6 +3,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import '../../engine/konata_sqlite_engine.dart';
 import '../../engine/row_codec.dart';
+import '../../engine/sql_id_batch.dart';
 import '../schema/playback_records_schema.dart';
 
 /// `playback_records` 强类型持久化记录模型。
@@ -228,6 +229,48 @@ WHERE ${PlaybackRecordsSchema.colId} = ?
     return _mapRow(rs.first);
   }
 
+  /// 按剧集取最近的有效记录。作品重新归属后仍可找回原有断点。
+  Map<EpisodeId, PlaybackRecordEntity> findLatestByEpisodes(
+    Iterable<EpisodeId> ids,
+  ) {
+    final result = <EpisodeId, PlaybackRecordEntity>{};
+    for (final row in _latestEpisodeRows(ids, completionOnly: false)) {
+      final record = _mapRow(row);
+      result[record.episodeId] = record;
+    }
+    return result;
+  }
+
+  /// 仅取最新有效记录已完播的剧集，避免追番统计解码整行断点。
+  Set<EpisodeId> completedEpisodeIds(Iterable<EpisodeId> ids) => {
+    for (final row in _latestEpisodeRows(ids, completionOnly: true))
+      if (SqliteRowCodec.decodeBool(row[PlaybackRecordsSchema.colIsCompleted]))
+        EpisodeId.trusted(row[PlaybackRecordsSchema.colEpisodeId] as String),
+  };
+
+  Iterable<Row> _latestEpisodeRows(
+    Iterable<EpisodeId> ids, {
+    required bool completionOnly,
+  }) sync* {
+    const table = PlaybackRecordsSchema.table;
+    const episode = PlaybackRecordsSchema.colEpisodeId;
+    final columns = completionOnly
+        ? 'p.$episode, p.${PlaybackRecordsSchema.colIsCompleted}'
+        : 'p.*';
+    // 每个候选只沿剧集索引取一行，并列时间与单集查询使用相同的排序。
+    for (final batch in SqlIdBatch.split(ids.map((id) => id.value))) {
+      final values = List.filled(batch.values.length, '(?)').join(',');
+      yield* _engine.select(
+        'WITH wanted(ep) AS (VALUES $values) '
+        'SELECT $columns FROM wanted w JOIN $table p ON p.rowid = ('
+        'SELECT h.rowid FROM $table h WHERE h.$episode = w.ep '
+        'AND h.${PlaybackRecordsSchema.colDeletedAtMs} IS NULL '
+        'ORDER BY h.${PlaybackRecordsSchema.colPlayedAtMs} DESC LIMIT 1);',
+        batch.values,
+      );
+    }
+  }
+
   /// 按最近播放时间倒序查询播放历史时间轴。
   List<PlaybackRecordEntity> listRecent({
     int limit = 100,
@@ -240,11 +283,16 @@ WHERE ${PlaybackRecordsSchema.colId} = ?
     );
   }
 
+  /// 首次订阅及播放记录表变更时发送通知，由调用方按当前窗口读取。
+  Stream<void> watchChanges() =>
+      _engine.watchQuery<void>(tables: _tables, query: (_) {});
+
   /// 响应式监听最近播放记录时间轴变化。
   Stream<List<PlaybackRecordEntity>> watchRecent({int limit = 100}) {
     return _engine.watchQuery<List<PlaybackRecordEntity>>(
       tables: _tables,
-      query: (db) => _queryRecent(db.select, limit: limit, includeDeleted: false),
+      query: (db) =>
+          _queryRecent(db.select, limit: limit, includeDeleted: false),
     );
   }
 
@@ -332,8 +380,10 @@ WHERE ${PlaybackRecordsSchema.colId} = ?;
         MediaSourceKind.local,
       ),
       playedAtMs: row[PlaybackRecordsSchema.colPlayedAtMs] as int? ?? 0,
-      positionSeconds: row[PlaybackRecordsSchema.colPositionSeconds] as int? ?? 0,
-      durationSeconds: row[PlaybackRecordsSchema.colDurationSeconds] as int? ?? 0,
+      positionSeconds:
+          row[PlaybackRecordsSchema.colPositionSeconds] as int? ?? 0,
+      durationSeconds:
+          row[PlaybackRecordsSchema.colDurationSeconds] as int? ?? 0,
       isCompleted: SqliteRowCodec.decodeBool(
         row[PlaybackRecordsSchema.colIsCompleted],
       ),

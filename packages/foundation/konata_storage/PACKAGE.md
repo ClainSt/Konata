@@ -11,6 +11,7 @@
 - **响应式 SQLite 引擎**：`KonataSqliteEngine`、`SqliteTransaction`、`SqliteMigration`、`TableChangeBus`、`KonataDatabaseBundle`。
 - **媒体资产库（`library.db`）**：`LibraryDatabase`、`MediaSourceDao`、`SeriesGroupDao`、`WorkDao`、`EpisodeDao`、`MediaVariantDao`、`IgnoredFolderDao`、`StorageLibraryReadAdapter` 及全部独立 `*_schema.dart` 列常量与记录模型。
 - **用户态库（`user_state.db`）**：`UserStateDatabase`、`PlaybackRecordDao`、`ScopedPrefsDao`、`LyricUserOverrideDao`、`SyncMetaDao`、`TrackerSyncQueueDao`、`StoragePlaybackReadAdapter`。
+- **历史窗口**按主键批量读取作品、剧集和物理版本，正片总数按作品独立统计。批量断点与完播查询按剧集查最新有效记录，跨作品迁移仍沿用原断点。同步与备份继续读取含墓碑的完整历史。
 - **惰性缓存库（`cache.db`）**：`CacheDatabase`（支持冷启动惰性打开与一键删库重建）、`ScrapeCandidateDao`、`LyricCacheDao`、`ArtworkNegativeCacheDao`、`CloudDriveEntryDao`（仅非敏感云盘目录快照，按媒体源隔离）。
 - **配置、日志与路径服务**：`ScopedPrefsStore`、`TypedPrefsSlice`、`DiagnosticLogStore`、`PortableStorageRootService`、`InMemorySecureStorage`。普通配置读取保留损坏时的默认值回退；安全敏感配置可通过 `ScopedPrefsStore.readStrict` 区分未写入与已存在记录损坏，保留解析异常并由调用方脱敏处理，不修改原记录。设备本地整行配置可通过 `readDeviceLocalSnapshot` 获取严格读取的原始行与解析值，再由 `writeDeviceLocalIfUnchanged` 在同一 SQLite 写事务中比较完整行并发布；若其他连接已变更则返回 false，不写入、不广播。仅支持 `deviceLocal` 非逐字段合并切片，禁止用于便携配置。
 

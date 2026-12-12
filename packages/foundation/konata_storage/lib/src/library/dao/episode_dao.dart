@@ -3,6 +3,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import '../../engine/konata_sqlite_engine.dart';
 import '../../engine/row_codec.dart';
+import '../../engine/sql_id_batch.dart';
 import '../schema/episodes_schema.dart';
 
 /// `episodes` 强类型持久化记录模型。
@@ -164,6 +165,43 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
     );
     if (rs.isEmpty) return null;
     return _mapRow(rs.first);
+  }
+
+  /// 按主键批量查询剧集，默认跳过软删除记录。
+  Map<EpisodeId, EpisodeRecord> findByIds(
+    Iterable<EpisodeId> ids, {
+    bool includeDeleted = false,
+  }) => SqlIdBatch.findByIds<EpisodeId, EpisodeRecord>(
+    _engine,
+    ids.map((id) => id.value),
+    table: EpisodesSchema.table,
+    idColumn: EpisodesSchema.colId,
+    deletedColumn: EpisodesSchema.colDeletedAtMs,
+    includeDeleted: includeDeleted,
+    decode: _mapRow,
+    key: (record) => record.id,
+  );
+
+  /// 按作品统计正季有效正片数，零集作品不占条目。未知分类按读取模型回退为正片。
+  Map<WorkId, int> countMainByWorkIds(Iterable<WorkId> ids) {
+    final counts = <WorkId, int>{};
+    for (final batch in SqlIdBatch.split(ids.map((id) => id.value))) {
+      final rows = _engine.select(
+        'SELECT ${EpisodesSchema.colWorkId}, COUNT(*) AS total '
+        'FROM ${EpisodesSchema.table} '
+        'WHERE ${EpisodesSchema.colWorkId} IN (${batch.placeholders}) '
+        'AND ${EpisodesSchema.colDeletedAtMs} IS NULL '
+        'AND ${EpisodesSchema.colSeasonNumber} > 0 '
+        'AND ${EpisodesSchema.colCategory} <> ? '
+        'GROUP BY ${EpisodesSchema.colWorkId};',
+        [...batch.values, EpisodeCategory.extra.name],
+      );
+      for (final row in rows) {
+        final work = WorkId.trusted(row[EpisodesSchema.colWorkId] as String);
+        counts[work] = row['total'] as int;
+      }
+    }
+    return counts;
   }
 
   /// 批量读取全部剧集，供完整目录快照使用；可包含软删除墓碑。

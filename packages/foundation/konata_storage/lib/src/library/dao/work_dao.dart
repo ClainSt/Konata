@@ -3,6 +3,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import '../../engine/konata_sqlite_engine.dart';
 import '../../engine/row_codec.dart';
+import '../../engine/sql_id_batch.dart';
 import '../schema/episodes_schema.dart';
 import '../schema/media_variants_schema.dart';
 import '../schema/works_schema.dart';
@@ -294,6 +295,21 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
     if (rs.isEmpty) return null;
     return _mapRow(rs.first);
   }
+
+  /// 按主键批量查询作品，默认跳过软删除记录。
+  Map<WorkId, WorkRecord> findByIds(
+    Iterable<WorkId> ids, {
+    bool includeDeleted = false,
+  }) => SqlIdBatch.findByIds<WorkId, WorkRecord>(
+    _engine,
+    ids.map((id) => id.value),
+    table: WorksSchema.table,
+    idColumn: WorksSchema.colId,
+    deletedColumn: WorksSchema.colDeletedAtMs,
+    includeDeleted: includeDeleted,
+    decode: _mapRow,
+    key: (record) => record.id,
+  );
 
   /// 按跨设备规范键查询作品。
   WorkRecord? findByCanonicalKey(

@@ -3,6 +3,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import '../../engine/konata_sqlite_engine.dart';
 import '../../engine/row_codec.dart';
+import '../../engine/sql_id_batch.dart';
 import '../schema/media_variants_schema.dart';
 
 /// `media_variants` 强类型持久化记录模型。
@@ -225,6 +226,21 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
     if (rs.isEmpty) return null;
     return _mapRow(rs.first);
   }
+
+  /// 按主键批量查询物理版本，默认跳过软删除记录。
+  Map<VariantId, MediaVariantRecord> findByIds(
+    Iterable<VariantId> ids, {
+    bool includeDeleted = false,
+  }) => SqlIdBatch.findByIds<VariantId, MediaVariantRecord>(
+    _engine,
+    ids.map((id) => id.value),
+    table: MediaVariantsSchema.table,
+    idColumn: MediaVariantsSchema.colId,
+    deletedColumn: MediaVariantsSchema.colDeletedAtMs,
+    includeDeleted: includeDeleted,
+    decode: _mapRow,
+    key: (record) => record.id,
+  );
 
   /// 查询指定媒体源下的全部物理版本记录。
   List<MediaVariantRecord> listBySource(

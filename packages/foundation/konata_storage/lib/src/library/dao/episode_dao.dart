@@ -100,7 +100,15 @@ final class EpisodeDao {
 
   /// 在事务内写入一条逻辑剧集记录。
   void upsertInTx(SqliteTransaction tx, EpisodeRecord record) {
-    tx.execute(
+    tx.execute(_upsertSql, _parameters(record), _tables);
+  }
+
+  /// 在已有事务内按顺序写入分集，相同主键沿用单条写入的覆盖规则。
+  void upsertBatchInTx(SqliteTransaction tx, Iterable<EpisodeRecord> records) {
+    tx.executeBatch(_upsertSql, records.map(_parameters), _tables);
+  }
+
+  static const _upsertSql =
       '''
 INSERT INTO ${EpisodesSchema.table} (
   ${EpisodesSchema.colId},
@@ -132,26 +140,24 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
   ${EpisodesSchema.colUpdatedAtMs} = excluded.${EpisodesSchema.colUpdatedAtMs},
   ${EpisodesSchema.colSourceDeviceId} = excluded.${EpisodesSchema.colSourceDeviceId},
   ${EpisodesSchema.colDeletedAtMs} = excluded.${EpisodesSchema.colDeletedAtMs};
-''',
-      <Object?>[
-        record.id.value,
-        record.canonicalKey,
-        record.workId.value,
-        record.seasonNumber,
-        record.episodeNumber,
-        record.episodeNumberEnd,
-        record.category.name,
-        record.extraType?.name,
-        record.title,
-        record.overview,
-        record.stillPath,
-        record.updatedAtMs,
-        record.sourceDeviceId,
-        record.deletedAtMs,
-      ],
-      _tables,
-    );
-  }
+''';
+
+  static List<Object?> _parameters(EpisodeRecord record) => <Object?>[
+    record.id.value,
+    record.canonicalKey,
+    record.workId.value,
+    record.seasonNumber,
+    record.episodeNumber,
+    record.episodeNumberEnd,
+    record.category.name,
+    record.extraType?.name,
+    record.title,
+    record.overview,
+    record.stillPath,
+    record.updatedAtMs,
+    record.sourceDeviceId,
+    record.deletedAtMs,
+  ];
 
   /// 按主键查询单条逻辑剧集记录。
   EpisodeRecord? findById(EpisodeId id, {bool includeDeleted = false}) {

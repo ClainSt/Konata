@@ -130,7 +130,18 @@ final class MediaVariantDao {
 
   /// 在事务内写入一条物理版本记录。
   void upsertInTx(SqliteTransaction tx, MediaVariantRecord record) {
-    tx.execute(
+    tx.execute(_upsertSql, _parameters(record), _tables);
+  }
+
+  /// 在已有事务内按顺序写入物理版本，相同主键沿用单条写入的覆盖规则。
+  void upsertBatchInTx(
+    SqliteTransaction tx,
+    Iterable<MediaVariantRecord> records,
+  ) {
+    tx.executeBatch(_upsertSql, records.map(_parameters), _tables);
+  }
+
+  static const _upsertSql =
       '''
 INSERT INTO ${MediaVariantsSchema.table} (
   ${MediaVariantsSchema.colId},
@@ -184,36 +195,34 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
   ${MediaVariantsSchema.colUpdatedAtMs} = excluded.${MediaVariantsSchema.colUpdatedAtMs},
   ${MediaVariantsSchema.colSourceDeviceId} = excluded.${MediaVariantsSchema.colSourceDeviceId},
   ${MediaVariantsSchema.colDeletedAtMs} = excluded.${MediaVariantsSchema.colDeletedAtMs};
-''',
-      <Object?>[
-        record.id.value,
-        record.canonicalKey,
-        record.workId.value,
-        record.episodeId?.value,
-        record.sourceId.value,
-        record.relativePath,
-        record.remoteFileId,
-        record.fileName,
-        record.fileSize,
-        record.assetKind.name,
-        record.releaseGroup,
-        record.subtitleGroup,
-        record.videoCodec,
-        record.bitDepth,
-        record.resolution,
-        record.audioCodec,
-        SqliteRowCodec.encodeStringList(record.externalSubtitles),
-        SqliteRowCodec.encodeBool(record.mappingLocked),
-        SqliteRowCodec.encodeBool(record.workLocked),
-        record.assetScope.name,
-        SqliteRowCodec.encodeBool(record.scopeLocked),
-        record.updatedAtMs,
-        record.sourceDeviceId,
-        record.deletedAtMs,
-      ],
-      _tables,
-    );
-  }
+''';
+
+  static List<Object?> _parameters(MediaVariantRecord record) => <Object?>[
+    record.id.value,
+    record.canonicalKey,
+    record.workId.value,
+    record.episodeId?.value,
+    record.sourceId.value,
+    record.relativePath,
+    record.remoteFileId,
+    record.fileName,
+    record.fileSize,
+    record.assetKind.name,
+    record.releaseGroup,
+    record.subtitleGroup,
+    record.videoCodec,
+    record.bitDepth,
+    record.resolution,
+    record.audioCodec,
+    SqliteRowCodec.encodeStringList(record.externalSubtitles),
+    SqliteRowCodec.encodeBool(record.mappingLocked),
+    SqliteRowCodec.encodeBool(record.workLocked),
+    record.assetScope.name,
+    SqliteRowCodec.encodeBool(record.scopeLocked),
+    record.updatedAtMs,
+    record.sourceDeviceId,
+    record.deletedAtMs,
+  ];
 
   /// 按主键查询单条物理版本记录。
   MediaVariantRecord? findById(VariantId id, {bool includeDeleted = false}) {

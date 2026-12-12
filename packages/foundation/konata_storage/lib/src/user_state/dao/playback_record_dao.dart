@@ -107,7 +107,18 @@ final class PlaybackRecordDao {
 
   /// 在事务内写入播放记录。
   void upsertInTx(SqliteTransaction tx, PlaybackRecordEntity record) {
-    tx.execute(
+    tx.execute(_upsertSql, _parameters(record), _tables);
+  }
+
+  /// 在已有事务内按顺序写入播放历史，相同主键沿用单条写入的覆盖规则。
+  void upsertBatchInTx(
+    SqliteTransaction tx,
+    Iterable<PlaybackRecordEntity> records,
+  ) {
+    tx.executeBatch(_upsertSql, records.map(_parameters), _tables);
+  }
+
+  static const _upsertSql =
       '''
 INSERT INTO ${PlaybackRecordsSchema.table} (
   ${PlaybackRecordsSchema.colId},
@@ -143,28 +154,26 @@ ON CONFLICT(${PlaybackRecordsSchema.colId}) DO UPDATE SET
   ${PlaybackRecordsSchema.colUpdatedAtMs} = excluded.${PlaybackRecordsSchema.colUpdatedAtMs},
   ${PlaybackRecordsSchema.colSourceDeviceId} = excluded.${PlaybackRecordsSchema.colSourceDeviceId},
   ${PlaybackRecordsSchema.colDeletedAtMs} = excluded.${PlaybackRecordsSchema.colDeletedAtMs};
-''',
-      <Object?>[
-        record.id,
-        record.canonicalKey,
-        record.workId.value,
-        record.episodeId.value,
-        record.variantId.value,
-        record.seasonNumber,
-        record.episodeNumber,
-        record.episodeTitle,
-        record.sourceKind.name,
-        record.playedAtMs,
-        record.positionSeconds,
-        record.durationSeconds,
-        SqliteRowCodec.encodeBool(record.isCompleted),
-        record.updatedAtMs,
-        record.sourceDeviceId,
-        record.deletedAtMs,
-      ],
-      _tables,
-    );
-  }
+''';
+
+  static List<Object?> _parameters(PlaybackRecordEntity record) => <Object?>[
+    record.id,
+    record.canonicalKey,
+    record.workId.value,
+    record.episodeId.value,
+    record.variantId.value,
+    record.seasonNumber,
+    record.episodeNumber,
+    record.episodeTitle,
+    record.sourceKind.name,
+    record.playedAtMs,
+    record.positionSeconds,
+    record.durationSeconds,
+    SqliteRowCodec.encodeBool(record.isCompleted),
+    record.updatedAtMs,
+    record.sourceDeviceId,
+    record.deletedAtMs,
+  ];
 
   /// 按选择时的稳定主键更新仍有效的记录，不受最近列表窗口影响。
   int markCompletedInTx(

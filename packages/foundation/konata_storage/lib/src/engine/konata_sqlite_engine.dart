@@ -46,6 +46,27 @@ final class SqliteTransaction {
     }
   }
 
+  /// 在当前事务内逐行绑定，按输入顺序执行同一条写语句。空批次不登记变更。
+  void executeBatch(
+    String sql,
+    Iterable<List<Object?>> rows,
+    Set<String> affectedTables,
+  ) {
+    final iterator = rows.iterator;
+    if (!iterator.moveNext()) return;
+    final statement = _db.prepare(sql, checkNoTail: true);
+    try {
+      statement.execute(iterator.current);
+      // 调用方可能自行捕获后续某行的错误，第一行成功后就应记录已发生的写入。
+      _dirtyTables.addAll(affectedTables);
+      while (iterator.moveNext()) {
+        statement.execute(iterator.current);
+      }
+    } finally {
+      statement.close();
+    }
+  }
+
   /// 手动登记本次事务已改动的表名（用于批量多句写入统一声明）。
   void markTablesChanged(Iterable<String> tables) {
     _dirtyTables.addAll(tables);

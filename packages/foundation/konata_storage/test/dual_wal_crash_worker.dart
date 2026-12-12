@@ -52,6 +52,15 @@ Future<void> main(List<String> args) async {
         "UPDATE sync_meta SET meta_value=X'070809' WHERE meta_key='blob';",
       );
       user.execute(
+        "UPDATE sync_meta SET meta_value=X'00' WHERE meta_key='short';",
+      );
+      user.execute(
+        "UPDATE sync_meta SET meta_value='普通文本' WHERE meta_key='text';",
+      );
+      user.execute(
+        "UPDATE playback_records SET canonical_key='保留文字', episode_number=4, position_seconds=42 WHERE id='next';",
+      );
+      user.execute(
         "INSERT INTO scoped_prefs(namespace,sync_policy,payload_json) VALUES ('fixture.portable','portable','{}');",
       );
     }

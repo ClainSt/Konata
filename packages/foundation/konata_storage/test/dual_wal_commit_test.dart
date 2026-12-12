@@ -412,7 +412,7 @@ void main() {
   });
 
   test('真实进程退出后恢复跨表新增、删除、NULL 和二进制行镜像', () async {
-    for (final id in ['update', 'delete']) {
+    for (final id in ['update', 'delete', 'next']) {
       bundle.userState.engine.execute(
         "INSERT INTO playback_records(id,canonical_key,work_id,episode_id,variant_id,episode_number) VALUES (?,'old','work','e1','v1',7);",
         [id],
@@ -420,6 +420,9 @@ void main() {
     }
     bundle.userState.engine.execute(
       "INSERT INTO sync_meta(meta_key,meta_value) VALUES ('blob',X'010203');",
+    );
+    bundle.userState.engine.execute(
+      "INSERT INTO sync_meta(meta_key,meta_value) VALUES ('short','长文本'),('text',X'01020304');",
     );
     bundle.userState.engine.execute(
       "INSERT INTO scoped_prefs(namespace,sync_policy,payload_json) VALUES ('fixture.local','deviceLocal','{}');",
@@ -431,7 +434,10 @@ void main() {
     final rows = bundle.userState.engine.select(
       'SELECT id,canonical_key,episode_number,position_seconds FROM playback_records ORDER BY id;',
     );
-    expect(rows.map((row) => row['id']), ['insert', 'update']);
+    expect(rows.map((row) => row['id']), ['insert', 'next', 'update']);
+    expect(rows[1]['canonical_key'], '保留文字');
+    expect(rows[1]['episode_number'], 4);
+    expect(rows[1]['position_seconds'], 42);
     expect(rows.last['canonical_key'], isNull);
     expect(rows.last['episode_number'], isNull);
     expect(rows.last['position_seconds'], 20);
@@ -440,6 +446,21 @@ void main() {
           .select("SELECT meta_value FROM sync_meta WHERE meta_key='blob';")
           .single['meta_value'],
       [7, 8, 9],
+    );
+    expect(
+      bundle.userState.engine
+          .select(
+            "SELECT meta_key,typeof(meta_value),meta_value FROM sync_meta WHERE meta_key IN ('short','text') ORDER BY meta_key",
+          )
+          .rows,
+      [
+        [
+          'short',
+          'blob',
+          [0],
+        ],
+        ['text', 'text', '普通文本'],
+      ],
     );
     expect(
       bundle.userState.engine

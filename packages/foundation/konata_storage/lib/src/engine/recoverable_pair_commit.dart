@@ -73,7 +73,11 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
         'SELECT token FROM $appliedTable WHERE slot=1;',
       );
       if (marker.isEmpty || marker.single['token'] != pending.token) {
-        _apply(user, schema, changes);
+        try {
+          _apply(user, schema, changes);
+        } finally {
+          schema.closeStatements();
+        }
         _writeMarker(user, pending.token);
       }
       user.execute('COMMIT;');
@@ -146,24 +150,29 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
       final keys = _changedKeys(userSchema, session.changeset().bytes);
       session.delete();
       session = null;
-      final after = {
-        for (final key in keys)
-          key: _readRow(user, userSchema.tables[key.table]!, key.key),
-      };
-
-      // 先在原写锁下撤销用户库原始操作，再走与崩溃恢复相同的重放路径。
-      // 若变化集不可重放，媒体库决策尚未提交，两边都可完整回滚。
-      user.execute('ROLLBACK TO konata_pair_prepare;');
-      user.execute('RELEASE konata_pair_prepare;');
       final changes = <_RowChange>[];
-      for (final key in keys) {
-        final before = _readRow(user, userSchema.tables[key.table]!, key.key);
-        final next = after[key];
-        if (!_sameRow(before, next)) {
-          changes.add(_RowChange(key: key, before: before, after: next));
+      try {
+        final after = {
+          for (final key in keys)
+            key: userSchema.tables[key.table]!.read(key.key),
+        };
+
+        // 先在原写锁下撤销用户库原始操作，再走与崩溃恢复相同的重放路径。
+        // 若变化集不可重放，媒体库决策尚未提交，两边都可完整回滚。
+        user.execute('ROLLBACK TO konata_pair_prepare;');
+        user.execute('RELEASE konata_pair_prepare;');
+
+        for (final key in keys) {
+          final before = userSchema.tables[key.table]!.read(key.key);
+          final next = after[key];
+          if (!_sameRow(before, next)) {
+            changes.add(_RowChange(key: key, before: before, after: next));
+          }
         }
+        _apply(user, userSchema, changes);
+      } finally {
+        userSchema.closeStatements();
       }
-      _apply(user, userSchema, changes);
       final token =
           library
                   .select('SELECT lower(hex(randomblob(16))) AS token;')
@@ -286,6 +295,7 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
         throw StateError('用户状态表缺少可靠的非空文本主键');
       }
       tables[name] = _ReplayTable(
+        user: user,
         name: name,
         columns: columns
             .map((row) => row['name'] as String)
@@ -328,23 +338,6 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
       if (!exhausted) iterator.finalize();
     }
     return keys;
-  }
-
-  static List<Object?>? _readRow(
-    Database user,
-    _ReplayTable table,
-    String key,
-  ) {
-    final rows = user.select(
-      'SELECT ${table.columnList} FROM ${table.sqlName} WHERE ${table.sqlPrimary}=?;',
-      [key],
-    );
-    if (rows.isEmpty) return null;
-    return List<Object?>.generate(
-      table.columns.length,
-      rows.single.columnAt,
-      growable: false,
-    );
   }
 
   static bool _sameRow(List<Object?>? left, List<Object?>? right) {
@@ -469,33 +462,17 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
           throw StateError('双库同步禁止修改设备本地配置');
         }
       }
-      if (!_sameRow(_readRow(user, table, key), before)) {
+      if (!_sameRow(table.read(key), before)) {
         throw StateError('用户状态记录已变化，拒绝覆盖冲突数据');
       }
       if (after == null) {
-        user.execute(
-          'DELETE FROM ${table.sqlName} WHERE ${table.sqlPrimary}=?;',
-          [key],
-        );
+        table.delete.execute([key]);
       } else if (before == null) {
-        user.execute(
-          'INSERT INTO ${table.sqlName} (${table.columnList}) '
-          'VALUES (${List.filled(after.length, '?').join(',')});',
-          after,
-        );
+        table.insert.execute(after);
       } else {
-        final positions = [
-          for (var i = 0; i < table.columns.length; i++)
-            if (i != table.primaryIndex) i,
-        ];
-        user.execute(
-          'UPDATE ${table.sqlName} SET '
-          '${positions.map((i) => '${_ReplayTable.quote(table.columns[i])}=?').join(',')} '
-          'WHERE ${table.sqlPrimary}=?;',
-          [for (final i in positions) after[i], key],
-        );
+        table.update.execute([for (final i in table.positions) after[i], key]);
       }
-      if (!_sameRow(_readRow(user, table, key), after)) {
+      if (!_sameRow(table.read(key), after)) {
         throw StateError('重放结果与持久决策不一致');
       }
     }
@@ -564,10 +541,17 @@ final class _UserSchema {
   const _UserSchema({required this.signature, required this.tables});
   final String signature;
   final Map<String, _ReplayTable> tables;
+
+  void closeStatements() {
+    for (final table in tables.values) {
+      table.closeStatements();
+    }
+  }
 }
 
 final class _ReplayTable {
-  const _ReplayTable({
+  _ReplayTable({
+    required this.user,
     required this.name,
     required this.columns,
     required this.primaryIndex,
@@ -575,9 +559,49 @@ final class _ReplayTable {
   final String name;
   final List<String> columns;
   final int primaryIndex;
+  final Database user;
 
   static String quote(String value) => '"${value.replaceAll('"', '""')}"';
   String get sqlName => quote(name);
   String get sqlPrimary => quote(columns[primaryIndex]);
   String get columnList => columns.map(quote).join(',');
+
+  // 每次提交或恢复均重新验证实际表结构并创建本次专属的语句，避免跨连接复用。
+  final _statements = <PreparedStatement>[];
+
+  PreparedStatement _prepare(String sql) {
+    final statement = user.prepare(sql, checkNoTail: true);
+    _statements.add(statement);
+    return statement;
+  }
+
+  void closeStatements() {
+    for (final statement in _statements) {
+      statement.close();
+    }
+  }
+
+  late final _select = _prepare(
+    'SELECT $columnList FROM $sqlName WHERE $sqlPrimary=?;',
+  );
+
+  List<Object?>? read(String key) {
+    final rows = _select.select([key]).rows;
+    return rows.isEmpty ? null : rows.single;
+  }
+
+  late final delete = _prepare('DELETE FROM $sqlName WHERE $sqlPrimary=?;');
+  late final insert = _prepare(
+    'INSERT INTO $sqlName ($columnList) '
+    'VALUES (${List.filled(columns.length, '?').join(',')});',
+  );
+  late final positions = [
+    for (var i = 0; i < columns.length; i++)
+      if (i != primaryIndex) i,
+  ];
+  late final update = _prepare(
+    'UPDATE $sqlName SET '
+    '${positions.map((i) => '${quote(columns[i])}=?').join(',')} '
+    'WHERE $sqlPrimary=?;',
+  );
 }

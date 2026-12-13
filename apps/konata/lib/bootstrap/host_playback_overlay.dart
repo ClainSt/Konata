@@ -66,12 +66,11 @@ class _HostDesktopAudioSurfaceState extends State<_HostDesktopAudioSurface> {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<AudioPlaybackSnapshot>(
-      valueListenable: widget.controller.snapshotListenable,
-      builder: (context, snap, _) => LayoutBuilder(
+    return ValueListenableBuilder<bool>(
+      valueListenable: widget.controller.desktopMiniLayoutListenable,
+      builder: (context, mini, _) => LayoutBuilder(
         builder: (context, constraints) {
           final viewport = constraints.biggest;
-          final mini = snap.layoutDesktopMiniWindow;
           // 恢复时原生尺寸事件可能晚于会话状态，继续保留正常布局直至尺寸到位。
           final compactWindow =
               viewport.width < KonataAdaptiveTokens.compactContentWidth ||
@@ -460,10 +459,11 @@ final class _HostFloatingPlaybackOverlayState
                       widget.videoStageOpen) {
                     return const SizedBox.shrink();
                   }
-                  return ValueListenableBuilder<AudioPlaybackSnapshot>(
-                    valueListenable: audioController.snapshotListenable,
-                    builder: (context, snap, _) {
-                      if (snap.layoutDesktopMiniWindow) {
+                  return ValueListenableBuilder<bool>(
+                    valueListenable:
+                        audioController.desktopMiniLayoutListenable,
+                    builder: (context, mini, _) {
+                      if (mini) {
                         return const SizedBox.shrink();
                       }
                       return MiniAudioBar(

@@ -317,7 +317,8 @@ final class LibraryCatalogSyncSlice
     final localEpById = <String, SyncLibraryEpisodeItem>{
       for (final e in localCatalog.episodes) e.id: e,
     };
-    final localEpBySlot = <String, SyncLibraryEpisodeItem>{
+    // 分集标识与作品归属都命中时，无需构造整库的分集槽位键。
+    late final localEpBySlot = <String, SyncLibraryEpisodeItem>{
       for (final e in localCatalog.episodes) _episodeSlotKey(e.workId, e): e,
     };
     final episodeRemap = <String, String>{};
@@ -326,8 +327,10 @@ final class LibraryCatalogSyncSlice
     for (final ep in remoteCatalog.episodes) {
       final targetWorkId = workRemap[ep.workId];
       if (targetWorkId == null) continue;
-      final incoming = ep.copyWith(workId: targetWorkId);
-      final slotKey = _episodeSlotKey(targetWorkId, incoming);
+      final incoming = ep.workId == targetWorkId
+          ? ep
+          : ep.copyWith(workId: targetWorkId);
+      late final slotKey = _episodeSlotKey(targetWorkId, incoming);
       final existingById = localEpById[incoming.id];
       final matched =
           (existingById != null && existingById.workId == targetWorkId)
@@ -370,12 +373,13 @@ final class LibraryCatalogSyncSlice
     final localVarById = <String, SyncLibraryVariantItem>{
       for (final v in localCatalog.variants) v.id: v,
     };
-    final localVarIdsByPath = <(String, String), Set<String>>{};
+    // 解析与派生标识均已验证唯一性。同一路径只需顺序遍历，无需为每个文件分配集合。
+    final localVarIdsByPath = <(String, String), List<String>>{};
     (String, String) variantPathKey(SyncLibraryVariantItem variant) =>
         (variant.sourceId, variant.normalizedRelativePath.toLowerCase());
     for (final variant in localCatalog.variants) {
       localVarIdsByPath
-          .putIfAbsent(variantPathKey(variant), () => {})
+          .putIfAbsent(variantPathKey(variant), () => [])
           .add(variant.id);
     }
     final variantsToUpsert = <SyncLibraryVariantItem>[];
@@ -387,43 +391,24 @@ final class LibraryCatalogSyncSlice
       final targetEpId = v.episodeId == null
           ? null
           : (episodeRemap[v.episodeId!] ?? v.episodeId);
-      final incoming = v.copyWith(
-        workId: targetWorkId,
-        episodeId: targetEpId,
-        clearEpisodeId: targetEpId == null,
-        sourceId: targetSourceId,
-      );
+      final incoming =
+          v.workId == targetWorkId &&
+              v.sourceId == targetSourceId &&
+              v.episodeId == targetEpId
+          ? v
+          : v.copyWith(
+              workId: targetWorkId,
+              episodeId: targetEpId,
+              clearEpisodeId: targetEpId == null,
+              sourceId: targetSourceId,
+            );
       final pathKey = variantPathKey(incoming);
-      final existingById = localVarById[incoming.id];
-      final exact = existingById?.sourceId == targetSourceId
-          ? existingById
-          : null;
-      final pathCandidates = [
-        for (final id in localVarIdsByPath[pathKey] ?? const <String>{})
-          localVarById[id]!,
-      ];
-      final activeCandidates = pathCandidates
-          .where(
-            (candidate) =>
-                !candidate.isDeleted &&
-                localWorkById[candidate.workId]?.isDeleted != true,
-          )
-          .toList(growable: false);
-      final SyncLibraryVariantItem? matched;
-      if (exact != null) {
-        if (!incoming.isDeleted &&
-            activeCandidates.any((candidate) => candidate.id != exact.id)) {
-          throw const FormatException('变体标识与活跃物理路径交叉冲突');
-        }
-        matched = exact;
-      } else if (pathCandidates.length <= 1) {
-        matched = pathCandidates.firstOrNull;
-      } else if (!incoming.isDeleted && activeCandidates.length == 1) {
-        // 无精确标识时，活跃更新优先对齐唯一活跃文件；墓碑歧义不得猜测。
-        matched = activeCandidates.single;
-      } else {
-        throw const FormatException('物理路径对应多个历史身份，无法安全合并');
-      }
+      final matched = _matchVariant(
+        incoming,
+        localVarIdsByPath[pathKey] ?? const [],
+        localVarById,
+        localWorkById,
+      );
 
       if (matched == null) {
         final safeId = localVarById.containsKey(incoming.id)
@@ -434,7 +419,7 @@ final class LibraryCatalogSyncSlice
         }
         final created = incoming.copyWith(id: safeId);
         localVarById[safeId] = created;
-        localVarIdsByPath.putIfAbsent(pathKey, () => {}).add(safeId);
+        localVarIdsByPath.putIfAbsent(pathKey, () => []).add(safeId);
         if (!created.isDeleted && !droppedRemoteWorkIds.contains(v.workId)) {
           insertCount++;
         } else {
@@ -540,16 +525,17 @@ final class LibraryCatalogSyncSlice
 
     // 用合并后的最终归属计算父墓碑级联；预览与实际写入采用同一批作品。
     final reconcileWorkIds = <String>{};
-    final activeLocalEpisodes = <String>{
+    // 只有遇到已删除作品下的活跃子项，才需要核对原始状态并修正计数。
+    late final activeLocalEpisodes = <String>{
       for (final ep in localCatalog.episodes)
         if (!ep.isDeleted) ep.id,
     };
-    final activeLocalVariants = <String>{
+    late final activeLocalVariants = <String>{
       for (final v in localCatalog.variants)
         if (!v.isDeleted) v.id,
     };
-    final changedEpisodes = episodesToUpsert.map((e) => e.id).toSet();
-    final changedVariants = variantsToUpsert.map((v) => v.id).toSet();
+    late final changedEpisodes = episodesToUpsert.map((e) => e.id).toSet();
+    late final changedVariants = variantsToUpsert.map((v) => v.id).toSet();
     for (final ep in localEpById.values) {
       if (ep.isDeleted || localWorkById[ep.workId]?.isDeleted != true) continue;
       reconcileWorkIds.add(ep.workId);
@@ -812,7 +798,11 @@ final class LibraryCatalogSyncSlice
       final ids = <String>{};
       for (final item in raw) {
         if (item is! Map) continue;
-        final parsed = parser(SyncSanitizer.coerceStringKeyMap(item));
+        final parsed = parser(
+          item is Map<String, Object?>
+              ? item
+              : SyncSanitizer.coerceStringKeyMap(item),
+        );
         if (parsed == null) continue;
         if (!ids.add(idOf(parsed))) {
           throw const FormatException('目录同类实体标识重复');
@@ -1091,6 +1081,49 @@ final class LibraryCatalogSyncSlice
     );
   }
 
+  static SyncLibraryVariantItem? _matchVariant(
+    SyncLibraryVariantItem incoming,
+    List<String> pathIds,
+    Map<String, SyncLibraryVariantItem> variants,
+    Map<String, SyncLibraryWorkItem> works,
+  ) {
+    final exact = variants[incoming.id];
+    if (exact != null && exact.sourceId == incoming.sourceId) {
+      // 标识命中后仍须检查同路径的其他活跃文件，不能把冲突当成重命名。
+      if (!incoming.isDeleted) {
+        for (final id in pathIds) {
+          if (id == exact.id) continue;
+          final other = variants[id]!;
+          if (!other.isDeleted && works[other.workId]?.isDeleted != true) {
+            throw const FormatException('变体标识与活跃物理路径交叉冲突');
+          }
+        }
+      }
+      return exact;
+    }
+    if (pathIds.isEmpty) return null;
+    if (pathIds.length == 1) return variants[pathIds.single]!;
+
+    // 多个历史身份中只有活跃更新可对齐唯一活跃文件，墓碑歧义不得猜测。
+    SyncLibraryVariantItem? active;
+    if (!incoming.isDeleted) {
+      for (final id in pathIds) {
+        final candidate = variants[id]!;
+        if (candidate.isDeleted || works[candidate.workId]?.isDeleted == true) {
+          continue;
+        }
+        if (active != null) {
+          throw const FormatException('物理路径对应多个历史身份，无法安全合并');
+        }
+        active = candidate;
+      }
+    }
+    if (active == null) {
+      throw const FormatException('物理路径对应多个历史身份，无法安全合并');
+    }
+    return active;
+  }
+
   static SyncLibraryVariantItem _mergeVariant(
     SyncLibraryVariantItem local,
     SyncLibraryVariantItem remote,
@@ -1206,6 +1239,7 @@ final class LibraryCatalogSyncSlice
     }
     final versionOrder = _compareVariantRelationVersion(a, b);
     if (versionOrder != 0) return versionOrder;
+    if (a.episodeId == b.episodeId) return 0;
     // 同时刻、同来源的冲突优先用语义槽位，避免本机分集主键差异影响裁决。
     String slot(SyncLibraryVariantItem variant) {
       final id = variant.episodeId;

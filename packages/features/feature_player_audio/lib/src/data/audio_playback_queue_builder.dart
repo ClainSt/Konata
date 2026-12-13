@@ -46,7 +46,10 @@ abstract final class AudioPlaybackQueueBuilder {
 
   /// 剥离音轨文件名前置曲目编号（例如 `01. Track` -> `Track`）。
   static String stripAudioTrackNumberPrefix(String fileName) {
-    final stem = p.basenameWithoutExtension(fileName).trim();
+    return _stripTrackPrefix(p.basenameWithoutExtension(fileName).trim());
+  }
+
+  static String _stripTrackPrefix(String stem) {
     final stripped = stem.replaceFirst(_trackNumPrefixRegex, '').trim();
     return stripped.isEmpty ? stem : stripped;
   }
@@ -64,18 +67,24 @@ abstract final class AudioPlaybackQueueBuilder {
     required String fallbackAlbumTitle,
   }) {
     final normalized = normalizeQueuePath(relativePath);
-    final dirPath = p.posix.dirname(normalized);
+    return _albumFromDirectory(p.posix.dirname(normalized), fallbackAlbumTitle);
+  }
+
+  static AudioAlbumGroupInfo _albumFromDirectory(
+    String dirPath,
+    String fallbackAlbumTitle,
+  ) {
     if (dirPath.isEmpty || dirPath == '.') {
       return AudioAlbumGroupInfo(
         albumKey: 'root',
         chipLabel: fallbackAlbumTitle,
       );
     }
-    final segments = dirPath
+    final trimmed = dirPath
         .split('/')
         .where((s) => s.trim().isNotEmpty)
         .toList();
-    if (segments.isEmpty) {
+    if (trimmed.isEmpty) {
       return AudioAlbumGroupInfo(
         albumKey: 'root',
         chipLabel: fallbackAlbumTitle,
@@ -83,7 +92,6 @@ abstract final class AudioPlaybackQueueBuilder {
     }
 
     String? discLabel;
-    final trimmed = List<String>.from(segments);
     final discMatch = _discFolderRegex.firstMatch(trimmed.last.trim());
     if (discMatch != null && trimmed.length >= 2) {
       discLabel = 'Disc ${discMatch.group(1)}';
@@ -115,19 +123,19 @@ abstract final class AudioPlaybackQueueBuilder {
     required String relativePath,
     required String albumTitle,
     String? cueTrackTitle,
+    AudioAlbumGroupInfo? resolvedGroup,
   }) {
     if (cueTrackTitle != null && cueTrackTitle.trim().isNotEmpty) {
       return cueTrackTitle.trim();
     }
     final baseStem = p.basenameWithoutExtension(fileName);
-    final stripped = stripAudioTrackNumberPrefix(fileName);
+    final stripped = _stripTrackPrefix(baseStem.trim());
     if (!isGenericTrackStem(stripped)) {
       return stripped;
     }
-    final group = resolveAlbumGroup(
-      relativePath,
-      fallbackAlbumTitle: albumTitle,
-    );
+    final group =
+        resolvedGroup ??
+        resolveAlbumGroup(relativePath, fallbackAlbumTitle: albumTitle);
     return group.discLabel != null
         ? '${group.chipLabel} · ${group.discLabel} · $baseStem'
         : baseStem;
@@ -185,157 +193,137 @@ abstract final class AudioPlaybackQueueBuilder {
     int? initialCueTrackIndex,
     String? activeAlbumKey,
   }) {
-    final cdVariants = variants
-        .where((v) => v.assetKind == AssetKind.cdAlbum)
-        .toList();
-    if (cdVariants.isEmpty) return const [];
+    final files = [
+      for (final v in variants)
+        if (v.assetKind == AssetKind.cdAlbum) _QueueFile(v),
+    ];
+    if (files.isEmpty) return const [];
 
-    final filtered = _filterVariantsByAlbumKey(
-      work: work,
-      cdVariants: cdVariants,
-      activeAlbumKey: activeAlbumKey,
-    );
-    final sorted = List<MediaVariantRecord>.from(filtered)
-      ..sort(
-        (a, b) => a.relativePath.toLowerCase().compareTo(
-          b.relativePath.toLowerCase(),
-        ),
-      );
+    final albums = <String, AudioAlbumGroupInfo>{};
+    AudioAlbumGroupInfo albumOf(_QueueFile file) => albums[file.directory] ??=
+        _albumFromDirectory(file.directory, work.title);
 
-    final pairedCueByAudioPath = <String, MediaVariantRecord>{};
-    final orphanCueVariants = <MediaVariantRecord>[];
-    final playableAudioVariants = <MediaVariantRecord>[];
+    var sorted = files;
+    final selected = activeAlbumKey?.trim().toLowerCase();
+    if (selected != null && selected.isNotEmpty) {
+      final matched = files
+          .where((f) => albumOf(f).albumKey == selected)
+          .toList();
+      if (matched.isNotEmpty) sorted = matched;
+    }
+    // 排序使用原始路径。清单匹配单独统一斜杠，保留原有同路径顺序。
+    sorted.sort((a, b) => a.sortKey.compareTo(b.sortKey));
 
-    final cues = <MediaVariantRecord>[];
-    final audios = <MediaVariantRecord>[];
-    for (final v in sorted) {
-      if (p.extension(v.fileName).toLowerCase() == '.cue') {
-        cues.add(v);
-      } else {
-        audios.add(v);
-      }
+    final cues = <_QueueFile>[];
+    final audios = <_QueueFile>[];
+    for (final file in sorted) {
+      (file.isCue ? cues : audios).add(file);
     }
 
-    final audioByLowerPath = <String, MediaVariantRecord>{
-      for (final a in audios)
-        normalizeQueuePath(a.relativePath).toLowerCase(): a,
-    };
-
-    for (final cue in cues) {
-      final pair = _findPairedAudioVariant(cue, audios, audioByLowerPath);
-      if (pair != null) {
-        pairedCueByAudioPath.putIfAbsent(
-          normalizeQueuePath(pair.relativePath).toLowerCase(),
-          () => cue,
-        );
-      } else {
-        orphanCueVariants.add(cue);
+    final paired = <(SourceId, String), String>{};
+    final orphans = <_QueueFile>[];
+    if (cues.isNotEmpty) {
+      final byPath = {for (final audio in audios) audio.key: audio};
+      // 同名配对失败时才建立目录索引。来源独立，多个候选保持歧义。
+      late final unique = _uniqueAudioByDirectory(audios);
+      for (final cue in cues) {
+        final source = cue.variant.sourceId;
+        final directory = cue.directory.toLowerCase();
+        final pair =
+            _findSameNameAudio(source, cue.path, directory, byPath) ??
+            unique[(source, directory)];
+        if (pair == null) {
+          orphans.add(cue);
+        } else {
+          paired[pair.key] ??= cue.variant.relativePath;
+        }
       }
     }
-    playableAudioVariants.addAll(audios);
-
-    final initialRelLower = initialVariant == null
-        ? null
-        : normalizeQueuePath(initialVariant.relativePath).toLowerCase();
 
     final items = <AudioQueueItem>[];
-    for (final v in playableAudioVariants) {
+    for (final file in audios.followedBy(orphans)) {
+      final v = file.variant;
       final source = sourceById[v.sourceId.value];
       if (source == null) continue;
-      final relLower = normalizeQueuePath(v.relativePath).toLowerCase();
-      final pairedCue = pairedCueByAudioPath[relLower];
-      final group = resolveAlbumGroup(
-        v.relativePath,
-        fallbackAlbumTitle: work.title,
-      );
-
-      final isSingleAutoExpandCue =
-          pairedCue != null &&
-          initialCueSheet != null &&
-          initialCueSheet.tracks.isNotEmpty &&
-          (initialRelLower == relLower ||
-              initialRelLower ==
-                  normalizeQueuePath(pairedCue.relativePath).toLowerCase());
-
-      if (isSingleAutoExpandCue) {
-        items.addAll(
-          _buildExpandedCueTrackItems(
-            work: work,
-            audioVariant: v,
-            audioSource: source,
-            cueRelativePath: pairedCue.relativePath,
-            sheet: initialCueSheet,
-            albumTitle: group.chipLabel,
-            albumKey: group.albumKey,
-          ),
-        );
-      } else {
-        items.add(
-          AudioQueueItem(
-            itemId: v.id.value,
-            workId: work.id,
-            sourceId: v.sourceId,
-            variantId: v.id,
-            title: resolveAudioTrackTitle(
-              fileName: v.fileName,
-              relativePath: v.relativePath,
-              albumTitle: group.chipLabel,
-            ),
-            artist: '',
-            album: group.chipLabel,
-            albumKey: group.albumKey,
-            fileName: v.fileName,
-            relativePath: v.relativePath,
-            source: source,
-            variant: v,
-            cueSheetPath: pairedCue?.relativePath,
-            knownFileSize: v.fileSize,
-            posterRef: work.posterRef,
-            posterFallback: work.posterFallback,
-            bangumiSubjectId: work.bangumiId,
-          ),
-        );
-      }
-    }
-
-    for (final orphanCue in orphanCueVariants) {
-      final source = sourceById[orphanCue.sourceId.value];
-      if (source == null) continue;
-      final group = resolveAlbumGroup(
-        orphanCue.relativePath,
-        fallbackAlbumTitle: work.title,
-      );
+      final group = albumOf(file);
       items.add(
         AudioQueueItem(
-          itemId: orphanCue.id.value,
+          itemId: v.id.value,
           workId: work.id,
-          sourceId: orphanCue.sourceId,
-          variantId: orphanCue.id,
+          sourceId: v.sourceId,
+          variantId: v.id,
           title: resolveAudioTrackTitle(
-            fileName: orphanCue.fileName,
-            relativePath: orphanCue.relativePath,
+            fileName: v.fileName,
+            relativePath: v.relativePath,
             albumTitle: group.chipLabel,
+            resolvedGroup: group,
           ),
           artist: '',
           album: group.chipLabel,
           albumKey: group.albumKey,
-          fileName: orphanCue.fileName,
-          relativePath: orphanCue.relativePath,
+          fileName: v.fileName,
+          relativePath: v.relativePath,
           source: source,
-          variant: orphanCue,
-          cueSheetPath: orphanCue.relativePath,
-          knownFileSize: orphanCue.fileSize,
+          variant: v,
+          cueSheetPath: file.isCue
+              ? v.relativePath
+              : paired.isEmpty
+              ? null
+              : paired[file.key],
+          knownFileSize: v.fileSize,
           posterRef: work.posterRef,
           posterFallback: work.posterFallback,
           bangumiSubjectId: work.bangumiId,
         ),
       );
     }
+    if (initialVariant == null || initialCueSheet == null) return items;
+    return expandInitialCue(
+      queue: items,
+      work: work,
+      initialVariant: initialVariant,
+      sheet: initialCueSheet,
+    );
+  }
 
-    if (initialCueTrackIndex != null && items.isNotEmpty) {
-      // 仅用于确认分轨定位；实际下标由 resolveTargetQueueIndex 处理。
+  /// 直接在已配对的队列上展开首播清单。轨号只用于后续定位，孤立清单仍需另行解析宿主。
+  static List<AudioQueueItem> expandInitialCue({
+    required List<AudioQueueItem> queue,
+    required WorkRecord work,
+    required MediaVariantRecord initialVariant,
+    required CueSheet sheet,
+  }) {
+    if (sheet.tracks.isEmpty) return queue;
+    final target = normalizeQueuePath(
+      initialVariant.relativePath,
+    ).toLowerCase();
+    List<AudioQueueItem>? expanded;
+    for (var i = 0; i < queue.length; i++) {
+      final item = queue[i];
+      final cue = item.cueSheetPath;
+      if (cue == null ||
+          item.isCueTrack ||
+          item.sourceId != initialVariant.sourceId ||
+          p.extension(item.fileName).toLowerCase() == '.cue' ||
+          (normalizeQueuePath(item.relativePath).toLowerCase() != target &&
+              normalizeQueuePath(cue).toLowerCase() != target)) {
+        expanded?.add(item);
+        continue;
+      }
+      expanded ??= queue.sublist(0, i);
+      expanded.addAll(
+        _buildExpandedCueTrackItems(
+          work: work,
+          audioVariant: item.variant,
+          audioSource: item.source,
+          cueRelativePath: cue,
+          sheet: sheet,
+          albumTitle: item.album,
+          albumKey: item.albumKey,
+        ),
+      );
     }
-    return items;
+    return expanded ?? queue;
   }
 
   /// 在队列中定位初始起播索引（优先匹配目标轨号、其次匹配初始变体）。
@@ -349,25 +337,20 @@ abstract final class AudioPlaybackQueueBuilder {
       final targetLower = normalizeQueuePath(
         initialVariant.relativePath,
       ).toLowerCase();
-      if (initialCueTrackIndex != null) {
-        final trackHit = queue.indexWhere(
-          (item) =>
-              item.cueTrackIndex == initialCueTrackIndex &&
-              (item.variantId == initialVariant.id ||
-                  normalizeQueuePath(item.cueSheetPath ?? '').toLowerCase() ==
+      bool matches(AudioQueueItem item) =>
+          item.variantId == initialVariant.id ||
+          (item.sourceId == initialVariant.sourceId &&
+              (normalizeQueuePath(item.cueSheetPath ?? '').toLowerCase() ==
                       targetLower ||
                   normalizeQueuePath(item.relativePath).toLowerCase() ==
-                      targetLower),
+                      targetLower));
+      if (initialCueTrackIndex != null) {
+        final trackHit = queue.indexWhere(
+          (item) => item.cueTrackIndex == initialCueTrackIndex && matches(item),
         );
         if (trackHit >= 0) return trackHit;
       }
-      final exactHit = queue.indexWhere(
-        (item) =>
-            item.variantId == initialVariant.id ||
-            normalizeQueuePath(item.cueSheetPath ?? '').toLowerCase() ==
-                targetLower ||
-            normalizeQueuePath(item.relativePath).toLowerCase() == targetLower,
-      );
+      final exactHit = queue.indexWhere(matches);
       if (exactHit >= 0) return exactHit;
     }
     return 0;
@@ -381,16 +364,37 @@ abstract final class AudioPlaybackQueueBuilder {
     math.Random? random,
   }) {
     if (length <= 0) return const [];
-    final indices = List<int>.generate(length, (i) => i);
-    if (!shuffle) return indices;
+    if (!shuffle) return List<int>.generate(length, (i) => i);
     final rng = random ?? math.Random();
-    if (currentIndex >= 0 && currentIndex < length) {
-      final rest = List<int>.from(indices)..remove(currentIndex);
-      rest.shuffle(rng);
-      return [currentIndex, ...rest];
+    if (currentIndex < 0 || currentIndex >= length) {
+      return List<int>.generate(length, (i) => i)..shuffle(rng);
     }
-    indices.shuffle(rng);
-    return indices;
+    // 首位固定，余下元素保持原始顺序后原地洗牌，随机数的取值范围和次数不变。
+    final order = List<int>.generate(
+      length,
+      (i) => i == 0 ? currentIndex : (i <= currentIndex ? i - 1 : i),
+    );
+    for (var last = length - 1; last > 1; last--) {
+      final pick = 1 + rng.nextInt(last);
+      final tail = order[last];
+      order[last] = order[pick];
+      order[pick] = tail;
+    }
+    return order;
+  }
+
+  /// 播放顺序是队列下标的排列。优先核对已知游标、顺序位置和随机起点。
+  static int playOrderPosition(List<int> order, int index, {int? hint}) {
+    if (index < 0 || index >= order.length) return -1;
+    if (hint != null &&
+        hint >= 0 &&
+        hint < order.length &&
+        order[hint] == index) {
+      return hint;
+    }
+    if (order[index] == index) return index;
+    if (order.first == index) return 0;
+    return order.indexOf(index);
   }
 
   /// 针对队列中的未展开 `.cue` 清单头或伴随清单，就地替换展开虚拟分轨列表。
@@ -432,30 +436,47 @@ abstract final class AudioPlaybackQueueBuilder {
     );
   }
 
-  /// 收起某 `.cue` 清单已展开的所有子轨并还原单个代表清单项（非当前播放碟片安全折叠）。
+  /// 同一清单路径可能存在于不同来源或对应多份物理音轨，不能跨版本合并。
+  static bool sameCueGroup(AudioQueueItem a, AudioQueueItem b) {
+    if (!a.isCueTrack ||
+        !b.isCueTrack ||
+        a.sourceId != b.sourceId ||
+        a.variantId != b.variantId) {
+      return false;
+    }
+    final left = a.cueSheetPath ?? a.relativePath;
+    final right = b.cueSheetPath ?? b.relativePath;
+    return left == right ||
+        normalizeQueuePath(left).toLowerCase() ==
+            normalizeQueuePath(right).toLowerCase();
+  }
+
+  /// 仅折叠指定版本的连续子轨，未指定位置时选中首个匹配组。
   static ({List<AudioQueueItem> queue, int newCurrentIndex})
   collapseCueTracksInQueue({
     required List<AudioQueueItem> queue,
     required int currentIndex,
     required String cueRelativePath,
+    int? groupIndex,
   }) {
     final normTarget = normalizeQueuePath(cueRelativePath).toLowerCase();
-    final firstIdx = queue.indexWhere(
-      (item) =>
-          item.isCueTrack &&
-          normalizeQueuePath(item.cueSheetPath ?? '').toLowerCase() ==
-              normTarget,
-    );
-    if (firstIdx < 0) {
+    bool matches(AudioQueueItem item) =>
+        item.isCueTrack &&
+        normalizeQueuePath(item.cueSheetPath ?? '').toLowerCase() == normTarget;
+    final index = groupIndex ?? queue.indexWhere(matches);
+    if (index < 0 || index >= queue.length || !matches(queue[index])) {
       return (queue: queue, newCurrentIndex: currentIndex);
     }
-    final lastIdx = queue.lastIndexWhere(
-      (item) =>
-          item.isCueTrack &&
-          normalizeQueuePath(item.cueSheetPath ?? '').toLowerCase() ==
-              normTarget,
-    );
-
+    var firstIdx = index;
+    var lastIdx = index;
+    final selected = queue[index];
+    while (firstIdx > 0 && sameCueGroup(queue[firstIdx - 1], selected)) {
+      firstIdx--;
+    }
+    while (lastIdx + 1 < queue.length &&
+        sameCueGroup(queue[lastIdx + 1], selected)) {
+      lastIdx++;
+    }
     final firstTrack = queue[firstIdx];
     final currentWasInsideGroup =
         currentIndex >= firstIdx && currentIndex <= lastIdx;
@@ -502,7 +523,7 @@ abstract final class AudioPlaybackQueueBuilder {
     required int currentIndex,
   }) {
     final rows = <AudioQueueDisplayRow>[];
-    String? activeCueGroup;
+    AudioQueueItem? activeCueGroup;
     var ordinal = 0;
     for (var i = 0; i < queue.length; i++) {
       final item = queue[i];
@@ -522,11 +543,8 @@ abstract final class AudioPlaybackQueueBuilder {
         continue;
       }
 
-      final cueGroupKey = normalizeQueuePath(
-        item.cueSheetPath ?? item.relativePath,
-      ).toLowerCase();
-      if (cueGroupKey != activeCueGroup) {
-        activeCueGroup = cueGroupKey;
+      if (activeCueGroup == null || !sameCueGroup(activeCueGroup, item)) {
+        activeCueGroup = item;
         rows.add(
           AudioQueueDisplayRow(
             kind: AudioQueueDisplayRowKind.cueHeader,
@@ -550,49 +568,33 @@ abstract final class AudioPlaybackQueueBuilder {
     return rows;
   }
 
-  static List<MediaVariantRecord> _filterVariantsByAlbumKey({
-    required WorkRecord work,
-    required List<MediaVariantRecord> cdVariants,
-    required String? activeAlbumKey,
-  }) {
-    if (activeAlbumKey == null || activeAlbumKey.trim().isEmpty) {
-      return cdVariants;
+  static Map<(SourceId, String), _QueueFile?> _uniqueAudioByDirectory(
+    List<_QueueFile> audios,
+  ) {
+    final unique = <(SourceId, String), _QueueFile?>{};
+    for (final audio in audios) {
+      final directory = (audio.variant.sourceId, audio.directory.toLowerCase());
+      unique[directory] = unique.containsKey(directory) ? null : audio;
     }
-    final targetKey = activeAlbumKey.trim().toLowerCase();
-    final matched = cdVariants.where((v) {
-      final group = resolveAlbumGroup(
-        v.relativePath,
-        fallbackAlbumTitle: work.title,
-      );
-      return group.albumKey == targetKey;
-    }).toList();
-    return matched.isNotEmpty ? matched : cdVariants;
+    return unique;
   }
 
-  static MediaVariantRecord? _findPairedAudioVariant(
-    MediaVariantRecord cue,
-    List<MediaVariantRecord> audios,
-    Map<String, MediaVariantRecord> audioByLowerPath,
+  static _QueueFile? _findSameNameAudio(
+    SourceId sourceId,
+    String cueNorm,
+    String cueDir,
+    Map<(SourceId, String), _QueueFile> audioByLowerPath,
   ) {
-    final cueNorm = normalizeQueuePath(cue.relativePath);
-    final cueDir = p.posix.dirname(cueNorm);
     final cueStem = p.basenameWithoutExtension(cueNorm).toLowerCase();
 
     for (final ext in const ['.flac', '.wav', '.ape', '.wv', '.m4a', '.mp3']) {
       final exactCandidate = cueDir == '.'
           ? '$cueStem$ext'
-          : '${cueDir.toLowerCase()}/$cueStem$ext';
-      final exact = audioByLowerPath[exactCandidate];
+          : '$cueDir/$cueStem$ext';
+      final exact = audioByLowerPath[(sourceId, exactCandidate)];
       if (exact != null) return exact;
     }
 
-    final sameDirAudios = audios.where((a) {
-      final aDir = p.posix.dirname(normalizeQueuePath(a.relativePath));
-      return aDir.toLowerCase() == cueDir.toLowerCase();
-    }).toList();
-    if (sameDirAudios.length == 1) {
-      return sameDirAudios.first;
-    }
     return null;
   }
 
@@ -659,4 +661,20 @@ abstract final class AudioPlaybackQueueBuilder {
     }
     return items;
   }
+}
+
+// 仅在一次建队中保留每个文件用到的路径形式。分碟标题使用原大小写。
+final class _QueueFile {
+  _QueueFile(this.variant);
+  final MediaVariantRecord variant;
+  late final isCue = p.extension(variant.fileName).toLowerCase() == '.cue';
+  late final sortKey = variant.relativePath.toLowerCase();
+  late final path = AudioPlaybackQueueBuilder.normalizeQueuePath(
+    variant.relativePath,
+  );
+  late final directory = p.posix.dirname(path);
+  late final key = (
+    variant.sourceId,
+    identical(path, variant.relativePath) ? sortKey : path.toLowerCase(),
+  );
 }

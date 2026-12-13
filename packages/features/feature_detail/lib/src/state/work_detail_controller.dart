@@ -54,7 +54,7 @@ final class WorkDetailController extends ChangeNotifier {
       tables,
     ) {
       if (tables.contains('playback_records')) {
-        _scheduleReload();
+        _scheduleReload(playbackOnly: true);
       }
     });
     _domainEventSub = _domainEventBus.on<LibraryWorkChangedEvent>().listen((
@@ -114,6 +114,14 @@ final class WorkDetailController extends ChangeNotifier {
   Timer? _rescrapeDismissTimer;
 
   WorkDetailBundle? _bundle;
+  Object? _catalogToken;
+  int _catalogGeneration = 0;
+  bool _manualRequested = false;
+  late final _catalogEngine = switch (_repository) {
+    StorageScrapeRepository repo when repo.usesDatabases(_databases) =>
+      _databases.library.engine,
+    _ => null,
+  };
   late DetailDisplayPreferences _displayPreferences;
   WorkRescrapeState _rescrapeState = const WorkRescrapeIdle();
   bool _isLoading = true;
@@ -148,14 +156,36 @@ final class WorkDetailController extends ChangeNotifier {
   UrlOpenerPort get urlOpener => _urlOpener;
 
   /// 加载或强制刷新作品详情聚合数据，并同步解析动态挂载标签与动作。
-  Future<WorkDetailBundle?> load() async {
+  Future<WorkDetailBundle?> load() {
+    _reloadDebounceTimer?.cancel();
+    _invalidateCatalog();
+    _manualRequested = true;
+    return _load();
+  }
+
+  void _invalidateCatalog() {
+    _catalogToken = null;
+    _catalogGeneration++;
+  }
+
+  Future<WorkDetailBundle?> _load() async {
     if (_disposed) return null;
     if (_isLoadingNow) {
       _reloadPending = true;
       return _bundle;
     }
     _isLoadingNow = true;
+    final manual = _manualRequested;
+    _manualRequested = false;
     try {
+      final generation = _catalogGeneration;
+      final token = _catalogEngine?.readSnapshotToken;
+      // 自动刷新不能发布未提交的临时状态。回滚不会发通知，必须主动等到事务结束再读。
+      if (!manual && _catalogEngine != null && token == null) {
+        _scheduleReload(playbackOnly: true);
+        return _bundle;
+      }
+      final reuse = token != null && token == _catalogToken ? _bundle : null;
       final nextBundle = await DetailBundleLoader.loadBundle(
         workId: workId,
         repository: _repository,
@@ -163,8 +193,19 @@ final class WorkDetailController extends ChangeNotifier {
         detailTabs: _detailTabs,
         detailActions: _detailActions,
         isCancelled: () => _disposed,
+        unchangedCatalog: reuse,
       );
       if (_disposed) return null;
+      final stable =
+          generation == _catalogGeneration &&
+          token != null &&
+          token == _catalogEngine?.readSnapshotToken;
+      _catalogToken = stable && nextBundle != null ? token : null;
+      if (!manual && _catalogEngine != null && !stable) {
+        // 等待扩展期间发生了写入。已有排队请求时由它重读，否则沿用防抖间隔重试。
+        if (!_reloadPending) _scheduleReload(playbackOnly: true);
+        return _bundle;
+      }
       _bundle = nextBundle;
       _isLoading = false;
       _loadError = null;
@@ -182,6 +223,7 @@ final class WorkDetailController extends ChangeNotifier {
         stackTrace: stackTrace,
       );
       if (!_disposed) {
+        _catalogToken = null;
         _isLoading = false;
         _loadError = error;
         notifyListeners();
@@ -191,7 +233,8 @@ final class WorkDetailController extends ChangeNotifier {
       _isLoadingNow = false;
       if (_reloadPending && !_disposed) {
         _reloadPending = false;
-        unawaited(load());
+        _reloadDebounceTimer?.cancel();
+        unawaited(_load());
       }
     }
   }
@@ -832,12 +875,14 @@ final class WorkDetailController extends ChangeNotifier {
     _displayPreferencesStore.setShowMainHeroBackdrop(enabled);
   }
 
-  void _scheduleReload() {
+  void _scheduleReload({bool playbackOnly = false}) {
     if (_disposed) return;
+    // 通知到达时立即失效，后续进度事件即使重置防抖或排队也不能覆盖完整刷新。
+    if (!playbackOnly) _invalidateCatalog();
     _reloadDebounceTimer?.cancel();
     _reloadDebounceTimer = Timer(const Duration(milliseconds: 80), () {
       if (!_disposed) {
-        unawaited(load());
+        unawaited(_load());
       }
     });
   }

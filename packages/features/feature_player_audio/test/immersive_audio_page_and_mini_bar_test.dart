@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -18,6 +19,30 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 import 'test_fakes.dart';
+
+class _QueueTestController implements AudioPlaybackController {
+  _QueueTestController(this.snapshot, this.playingListenable);
+
+  @override
+  final AudioPlaybackSnapshot snapshot;
+  @override
+  final ValueListenable<bool> playingListenable;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _CountedQueue extends UnmodifiableListView<AudioQueueItem> {
+  _CountedQueue(super.source);
+
+  int reads = 0;
+
+  @override
+  AudioQueueItem operator [](int index) {
+    reads++;
+    return super[index];
+  }
+}
 
 Widget _wrapWithApp(Widget child, {ThemeData? theme}) {
   return MaterialApp(
@@ -230,6 +255,43 @@ void main() {
           .positionSeconds,
       17,
     );
+  });
+
+  test('直接接力仅选同源同专辑的普通音轨，编号保留在原队列中的位置', () async {
+    final relay = _RelaySpy()..missing = false;
+    final h = createHarness(relay: relay);
+    addTearDown(() async {
+      h.controller.dispose();
+      await h.db.close();
+    });
+    final variants = [
+      makeTestCdVariant(id: 'other', relativePath: 'CD/A/01.flac'),
+      makeTestCdVariant(id: 'first', relativePath: 'CD/B/01.flac'),
+      makeTestCdVariant(
+        id: 'remote',
+        relativePath: 'CD/B/02.flac',
+        sourceId: 'other',
+      ),
+      makeTestCdVariant(id: 'cue', relativePath: 'CD/B/03.cue'),
+      makeTestCdVariant(id: 'paired', relativePath: 'CD/B/03.flac'),
+      makeTestCdVariant(id: 'last', relativePath: 'CD/B/04.flac'),
+    ];
+    final result = await h.controller.relayCdCollectionToDesktop(
+      work: makeTestWork(),
+      variants: variants,
+      sources: [
+        makeTestSource(),
+        makeTestSource(id: 'other'),
+      ],
+      initialVariant: variants.last,
+    );
+    expect(result?.launched, isTrue);
+    final request = relay.requests.single;
+    expect(request.tracks.map((t) => t.variant.id.value), ['first', 'last']);
+    expect(request.tracks.map((t) => t.trackNumber), [2, 5]);
+    expect(request.initialTrackIndex, 1);
+    expect(request.initialTrack.recordId, endsWith('::last'));
+    expect(h.clients, isEmpty);
   });
 
   test('默认外部音频缺组件及启动失败不创建新解码会话', () async {
@@ -1081,6 +1143,483 @@ FILE "album.flac" WAVE
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text(title, findRichText: true), findsNWidgets(2));
   });
+  testWidgets('桌面音量和静音单独更新，码率不重建舞台，采样率变化仍更新音频规格', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final h = createHarness();
+    addTearDown(() async {
+      h.controller.dispose();
+      await h.db.close();
+    });
+    await h.controller.playCdCollection(
+      work: makeTestWork(),
+      variants: [
+        makeTestCdVariant(id: 'v1', relativePath: 'CD/01. First Song.flac'),
+      ],
+      sources: [makeTestSource()],
+    );
+    await tester.pumpWidget(
+      _wrapWithApp(
+        ImmersiveAudioPage(
+          controller: h.controller,
+          paletteCache: ArtworkPaletteCache(),
+          alignmentCache: SmartCoverAlignmentCache(),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    AudioPlaybackCapsule capsule() =>
+        tester.widget(find.byType(AudioPlaybackCapsule));
+    KonataVolumeControl level() =>
+        tester.widget(find.byType(KonataVolumeControl));
+    final before = capsule();
+    final beforeBody = tester.widget<DesktopAudioDualStage>(
+      find.byType(DesktopAudioDualStage),
+    );
+    level().onVolumeChanged(0.37);
+    await tester.pump();
+    expect(level().volume, closeTo(0.37, 0.001));
+    level().onToggleMute();
+    await tester.pump();
+    expect(level().isMuted, isTrue);
+    expect(capsule(), same(before));
+    final client = h.clients.single;
+    client.emitEvent(
+      const MpvPropertyChangeEvent(
+        name: 'audio-bitrate',
+        replyUserdata: 16,
+        format: MpvFormat.int64,
+        intValue: 726000,
+      ),
+    );
+    await tester.pump();
+    expect(h.controller.snapshotListenable.value.bitrateKbps, 726);
+    expect(capsule(), same(before));
+    client.properties['audio-params/samplerate'] = 96000;
+    client.emitEvent(const MpvAudioReconfigEvent());
+    await tester.pump();
+    await tester.pump();
+    expect(capsule().snapshot.formattedAudioSpec, contains('96 kHz'));
+    expect(
+      tester.widget<DesktopAudioDualStage>(find.byType(DesktopAudioDualStage)),
+      same(beforeBody),
+    );
+    expect(level().isMuted, isTrue);
+    expect(level().volume, closeTo(0.37, 0.001));
+  });
+
+  testWidgets('横屏时长晚到时按显示位数改排双时钟，播放位置仍由独立叶子更新', (tester) async {
+    final h = createHarness();
+    addTearDown(() async {
+      h.controller.dispose();
+      await h.db.close();
+    });
+    await h.controller.playCdCollection(
+      work: makeTestWork(),
+      variants: [
+        makeTestCdVariant(id: 'v1', relativePath: 'CD/01. First Song.flac'),
+      ],
+      sources: [makeTestSource()],
+    );
+    await tester.pumpWidget(
+      _wrapWithApp(
+        Center(
+          child: SizedBox(
+            width: 700,
+            child: AudioPlaybackCapsule(
+              controller: h.controller,
+              snapshot: h.controller.snapshot,
+              platform: KonataPlatform.windows,
+              sidePanels: const [],
+              onToggleQueue: () {},
+              onOpenSidePanel: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    final client = h.clients.single;
+    final line = find.byKey(const ValueKey('salt_smoke_top_progress_line'));
+    Future<void> tick() async {
+      await tester.pump();
+      await tester.pump();
+    }
+
+    client.emitDuration(3599.499);
+    client.emitTimePos(59.001);
+    await tick();
+    expect(find.text('59:59'), findsOneWidget);
+    final previous = tester.widget<Text>(find.text('00:59'));
+    final original = tester.widget<GestureDetector>(line);
+    client.emitTimePos(59.499);
+    await tick();
+    expect(tester.widget<Text>(find.text('00:59')), same(previous));
+    client.emitTimePos(59.5);
+    await tick();
+    expect(find.text('01:00'), findsOneWidget);
+    expect(tester.widget<GestureDetector>(line), same(original));
+    client.emitDuration(3599.5);
+    await tick();
+    expect(find.text('/ 01:00:00'), findsOneWidget);
+    client.emitDuration(240);
+    await tick();
+    expect(find.text('04:00'), findsOneWidget);
+    final rect = tester.getRect(line);
+    final gesture = await tester.startGesture(
+      rect.centerLeft + const Offset(30, 0),
+    );
+    await gesture.moveBy(const Offset(80, 0));
+    await gesture.moveTo(rect.center);
+    await tick();
+    client.emitTimePos(61.5);
+    await tick();
+    expect(find.text('01:02'), findsOneWidget);
+    final commands = client.commands.where((c) => c.first == 'seek');
+    final count = commands.length;
+    await gesture.cancel();
+    await tick();
+    expect(commands, hasLength(count));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('同一控制器切换音轨后丢弃旧拖动，小窗只随曲名和封面更新', (tester) async {
+    final h = createHarness();
+    final c = h.controller;
+    addTearDown(() async {
+      c.dispose();
+      await h.db.close();
+    });
+    await c.playCdCollection(
+      work: makeTestWork(),
+      variants: [
+        makeTestCdVariant(id: 'v1', relativePath: 'CD/01. First Song.flac'),
+        makeTestCdVariant(id: 'v2', relativePath: 'CD/02. Second Song.flac'),
+      ],
+      sources: [makeTestSource()],
+    );
+    c.setLoopMode(AudioLoopMode.loopOne);
+    final client = h.clients.single;
+    client.emitDuration(240);
+    Future<void> tick() async {
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await tester.pumpWidget(
+      _wrapWithApp(
+        Center(
+          child: SizedBox(
+            width: 700,
+            child: ListenableBuilder(
+              listenable: c.stageListenable,
+              builder: (_, _) => AudioPlaybackCapsule(
+                controller: c,
+                snapshot: c.snapshot,
+                platform: KonataPlatform.windows,
+                sidePanels: const [],
+                onToggleQueue: () {},
+                onOpenSidePanel: (_) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tick();
+    final line = find.byKey(const ValueKey('salt_smoke_top_progress_line'));
+    final finger = await tester.startGesture(tester.getCenter(line));
+    await finger.moveBy(const Offset(60, 0));
+    await tick();
+    await c.playQueueIndex(1);
+    client.emitDuration(200);
+    await tick();
+    expect(c.snapshot.currentItem!.itemId, 'v2');
+    final seeks = client.commands.where((cmd) => cmd.first == 'seek');
+    final previousCount = seeks.length;
+    await finger.moveBy(const Offset(70, 0));
+    await finger.up();
+    await tick();
+    expect(seeks, hasLength(previousCount));
+    await tester.tap(line);
+    await tick();
+    expect(seeks.last, contains('100.000'));
+
+    await tester.pumpWidget(
+      _wrapWithApp(
+        MiniAudioBar(
+          controller: c,
+          initialVisualState: FloatingMiniVisualState.expanded,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tick();
+    final title = find.byKey(const ValueKey('mini_audio_track_title'));
+    final label = tester.widget<Text>(title);
+    expect(label.data, 'Second Song');
+    client.properties['audio-params/samplerate'] = 96000;
+    client.emitEvent(const MpvAudioReconfigEvent());
+    await tick();
+    expect(c.snapshot.sampleRateHz, 96000);
+    expect(tester.widget<Text>(title), same(label));
+    await c.setPlaying(false);
+    await tick();
+    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+    await c.playQueueIndex(0);
+    await tick();
+    expect(tester.widget<Text>(title).data, 'First Song');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('补齐标签只刷新相应曲目，跨曲目合并帧仍展示各自最新内容', (tester) async {
+    final h = createHarness();
+    final controller = h.controller;
+    addTearDown(() async {
+      controller.dispose();
+      await h.db.close();
+    });
+    await controller.playCdCollection(
+      work: makeTestWork(),
+      variants: [
+        makeTestCdVariant(id: 'v1', relativePath: 'CD/01. First Song.flac'),
+        makeTestCdVariant(id: 'v2', relativePath: 'CD/02. Second Song.flac'),
+      ],
+      sources: [makeTestSource()],
+    );
+    controller.setLoopMode(AudioLoopMode.loopOne);
+    final client = h.clients.single;
+    await tester.pumpWidget(
+      _wrapWithApp(
+        ListenableBuilder(
+          listenable: controller.stageListenable,
+          builder: (context, _) => AudioQueueListView(
+            controller: controller,
+            snapshot: controller.snapshot,
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    final initial = controller.snapshot;
+    final second = find.text(initial.queue[1].title);
+    final before = tester.widget<Text>(second);
+    Future<void> reportAlbum(String album) async {
+      client.properties['metadata/by-key/album'] = album;
+      client.emitEvent(const MpvFileLoadedEvent());
+      await Future<void>.value();
+    }
+
+    await reportAlbum('初版专辑');
+    await tester.pump();
+    expect(find.text('初版专辑'), findsOneWidget);
+    expect(tester.widget<Text>(second), same(before));
+    final firstUpdate = controller.snapshot;
+    expect(firstUpdate.queue[1], same(initial.queue[1]));
+    await reportAlbum('首曲修订版');
+    await controller.playQueueIndex(1, manualSelection: true);
+    await reportAlbum('次曲修订版');
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('初版专辑'), findsNothing);
+    expect(find.text('首曲修订版'), findsOneWidget);
+    expect(find.text('次曲修订版'), findsOneWidget);
+    expect(firstUpdate.queue.first.album, '初版专辑');
+    expect(initial.queue.first.album, isNot('初版专辑'));
+    expect(controller.snapshot.currentIndex, 1);
+    await tester.tap(find.text('首曲修订版'));
+    await tester.pump();
+    expect(controller.snapshot.currentIndex, 0);
+  });
+
+  testWidgets('同路径清单按点击行独立展开和收起，不切换正在播放的另一来源', (tester) async {
+    const cue = '''
+FILE "album.flac" WAVE
+  TRACK 01 AUDIO
+    TITLE "Opening"
+    INDEX 01 00:00:00
+  TRACK 02 AUDIO
+    TITLE "Ending"
+    INDEX 01 00:30:00
+''';
+    final h = createHarness(
+      extraFiles: {
+        'CD/album.cue': Uint8List.fromList(cue.codeUnits),
+        'CD/album.flac': Uint8List.fromList([1, 2, 3]),
+      },
+    );
+    addTearDown(() async {
+      h.controller.dispose();
+      await h.db.close();
+    });
+    final variants = [
+      for (final id in ['a', 'b']) ...[
+        makeTestCdVariant(id: id, sourceId: id, relativePath: 'CD/album.flac'),
+        makeTestCdVariant(
+          id: 'cue$id',
+          sourceId: id,
+          relativePath: 'CD/album.cue',
+        ),
+      ],
+    ];
+    await h.controller.playCdCollection(
+      work: makeTestWork(),
+      variants: variants,
+      sources: [
+        makeTestSource(id: 'a'),
+        makeTestSource(id: 'b'),
+      ],
+      initialVariant: variants.first,
+      initialCueTrackIndex: 1,
+    );
+    h.controller.setLoopMode(AudioLoopMode.loopOne);
+    await tester.pumpWidget(
+      _wrapWithApp(
+        ListenableBuilder(
+          listenable: h.controller.stageListenable,
+          builder: (context, _) => AudioQueueListView(
+            controller: h.controller,
+            snapshot: h.controller.snapshot,
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('收起'), findsOneWidget);
+    expect(find.text('展开'), findsOneWidget);
+    await tester.tap(find.text('展开'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('收起'), findsNWidgets(2));
+    expect(find.text('Opening'), findsNWidgets(2));
+    final firstGroup = h.controller.snapshot.queue.first.sourceId.value;
+    await tester.tap(
+      firstGroup == 'a' ? find.text('收起').last : find.text('收起').first,
+    );
+    await tester.pump();
+    expect(find.text('展开'), findsOneWidget);
+    expect(find.text('Opening'), findsOneWidget);
+    expect(h.controller.snapshot.currentItem!.itemId, 'a#cue:1');
+    expect(
+      h.controller.snapshot.queue
+          .singleWhere((q) => !q.isCueTrack)
+          .sourceId
+          .value,
+      'b',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('音量和切歌复用只读队列，展开头不抢首轨高亮，同长度替换立即生效', (tester) async {
+    final h = createHarness();
+    addTearDown(() async {
+      h.controller.dispose();
+      await h.db.close();
+    });
+    final source = makeTestSource();
+    final audio = makeTestCdVariant(id: 'album', relativePath: 'CD/album.flac');
+    final tracks = AudioPlaybackQueueBuilder.buildInitialQueue(
+      work: makeTestWork(),
+      variants: [
+        audio,
+        makeTestCdVariant(id: 'cue', relativePath: 'CD/album.cue'),
+        makeTestCdVariant(id: 'bonus', relativePath: 'CD/bonus.flac'),
+      ],
+      sourceById: {source.id.value: source},
+      initialVariant: audio,
+      initialCueSheet: const CueSheet(
+        title: '专辑',
+        tracks: [
+          CueTrack(trackNumber: 1, title: '开场', fileName: 'album.flac'),
+          CueTrack(
+            trackNumber: 2,
+            title: '终幕',
+            fileName: 'album.flac',
+            startSeconds: 60,
+          ),
+        ],
+      ),
+    );
+    final queue = _CountedQueue(tracks);
+    const expanded = {'cd/album.cue'};
+    final controller = _QueueTestController(
+      AudioPlaybackSnapshot(queue: queue, expandedCuePaths: expanded),
+      h.controller.playingListenable,
+    );
+    Future<void> show(
+      List<AudioQueueItem> items,
+      int index, {
+      bool open = true,
+      Set<String>? paths,
+      double volume = 82,
+    }) async {
+      await tester.pumpWidget(
+        _wrapWithApp(
+          AudioQueueListView(
+            controller: controller,
+            snapshot: AudioPlaybackSnapshot(
+              queue: items,
+              currentIndex: index,
+              volume: volume,
+              expandedCuePaths: paths ?? (open ? expanded : const {}),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    final bars = find.byKey(const ValueKey('audio_playing_bars'));
+    void expectActive(String title) {
+      expect(bars, findsOneWidget);
+      expect(
+        (tester.getCenter(bars).dy - tester.getCenter(find.text(title)).dy)
+            .abs(),
+        lessThan(18),
+      );
+    }
+
+    await show(queue, 0);
+    expectActive('开场');
+    expect(find.text('01'), findsOneWidget);
+    expect(find.text('收起'), findsOneWidget);
+    queue.reads = 0;
+    await show(queue, 0, volume: 60);
+    await show(queue, 1);
+    expectActive('终幕');
+    expect(queue.reads, 0);
+    await show(queue, -1);
+    expect(bars, findsNothing);
+    await show(queue, queue.length);
+    expect(bars, findsNothing);
+    final paths = {...expanded};
+    await show(queue, 0, paths: paths);
+    paths.clear();
+    await show(queue, 0, paths: paths);
+    expect(find.text('展开'), findsOneWidget);
+    final external = [tracks.first.copyWith(title: '新开场'), ...tracks.skip(1)];
+    final renamed = _CountedQueue(external);
+    await show(renamed, 0);
+    expect(find.text('开场'), findsNothing);
+    expectActive('新开场');
+    external[0] = external[0].copyWith(title: '更新开场');
+    await show(renamed, 0, open: false);
+    expectActive('更新开场');
+    expect(find.text('展开'), findsOneWidget);
+    final collapsed = AudioPlaybackQueueBuilder.collapseCueTracksInQueue(
+      queue: tracks,
+      currentIndex: 2,
+      cueRelativePath: 'CD/album.cue',
+    ).queue;
+    await show(collapsed, 0, open: false);
+    expectActive('展开');
+    expect(find.text('终幕'), findsNothing);
+    collapsed[1] = collapsed[1].copyWith(title: '赠曲');
+    await show(collapsed, 1, open: false);
+    expectActive('赠曲');
+    await show(const [], -1);
+    expect(find.text('当前播放队列为空'), findsOneWidget);
+  });
+
   testWidgets('长队列定位当前曲目，普通重建不抢占滚动，换曲重新定位且边缘渐隐', (tester) async {
     final h = createHarness();
     addTearDown(() async {
@@ -2330,10 +2869,7 @@ FILE "album.flac" WAVE
     expect(find.textContaining('作品详情'), findsNothing);
     final titleRect = tester.getRect(find.text('First Song'));
     void expectOrdinarySpec(Finder badge) {
-      expect(
-        tester.widget<KonataSpecBadge>(badge).label,
-        'FLAC · 96 kHz',
-      );
+      expect(tester.widget<KonataSpecBadge>(badge).label, 'FLAC · 96 kHz');
       final tooltip = find
           .ancestor(of: badge, matching: find.byType(KonataTooltip))
           .first;
@@ -2410,13 +2946,28 @@ FILE "album.flac" WAVE
       findsOneWidget,
     );
     expect(find.textContaining('源编码：FLAC'), findsOneWidget);
-    expect(
-      find.textContaining('解码采样率：96 kHz'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('解码采样率：96 kHz'), findsOneWidget);
     expect(find.textContaining('输出模式：'), findsOneWidget);
     expect(find.textContaining('726 kbps'), findsNothing);
     expect(find.textContaining('32 bit'), findsNothing);
+    final embedded = find.byKey(const ValueKey('embedded_lyrics_menu_slot'));
+    final menuBefore = tester.widget<Column>(embedded);
+    for (final rate in [48000, 96000]) {
+      mpv.emitEvent(
+        MpvPropertyChangeEvent(
+          name: 'audio-params/samplerate',
+          replyUserdata: 12,
+          format: MpvFormat.int64,
+          intValue: rate,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      final label = '${rate ~/ 1000} kHz';
+      expect(find.textContaining('解码采样率：$label'), findsOneWidget);
+      expect(find.text('FLAC · $label'), findsOneWidget);
+      expect(tester.widget<Column>(embedded), same(menuBefore));
+    }
     expect(
       find.byKey(const ValueKey('embedded_lyrics_menu_slot')),
       findsOneWidget,
@@ -2478,9 +3029,9 @@ FILE "album.flac" WAVE
         ),
         findsOneWidget,
       );
-      final mountedBadge = find.byKey(ValueKey(
-        wide ? 'audio_format_badge' : 'audio_portrait_format_badge',
-      ));
+      final mountedBadge = find.byKey(
+        ValueKey(wide ? 'audio_format_badge' : 'audio_portrait_format_badge'),
+      );
       expect(mountedBadge, findsOneWidget);
       expectOrdinarySpec(mountedBadge);
       expect(h.controller.snapshot.currentItem!.itemId, rotationTrack);

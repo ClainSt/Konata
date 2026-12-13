@@ -20,6 +20,103 @@ MediaVariant _variant(
 
 void main() {
   group('特典 / CD / Scan 二级分类与双决策规则测试', () {
+    test('同名专辑在重复的变体标识覆盖首组时仍按原始路径计数，保留最后的映射', () {
+      final tracks = [
+        _variant('same', 'A/OST/1.flac'),
+        _variant('same', 'B/OST/2.flac'),
+      ];
+      final summary = SupplementarySubclassifier.groupCdVariants(tracks);
+      expect(summary.chips.map((chip) => chip.count), [1, 1]);
+      expect(summary.chips.map((chip) => chip.label).toSet(), hasLength(2));
+      expect(tracks.map(summary.albumKeyFor), summary.chips.map((c) => c.key));
+      expect(summary.albumKeyFor(_variant('unknown', 'C/OST/3.flac')), isNull);
+      expect(
+        summary.byVariantId.values.single.albumKey,
+        summary.chips.last.key,
+      );
+    });
+
+    test('同专辑多碟保留各碟短名，不同批次独立处理日期、规格与重名', () {
+      final tracks = [
+        _variant('a', 'A/CDs/[241218] OST (flac)/CD1/01.flac'),
+        _variant('b', 'B/CDs/[241218] OST (24bit_48kHz)/CD1/01.flac'),
+        _variant('c', 'A/CDs/[241218] OST (flac)/Disc 2/02.flac'),
+        _variant('d', r'A\CDs\[241218] OST (flac)\CD1\03.flac'),
+        _variant('e', 'B/CDs/[241219] OST (flac)/Disc 1/01.flac'),
+      ];
+      final summary = SupplementarySubclassifier.groupCdVariants(tracks);
+      expect(summary.chips.map((chip) => chip.count), [3, 1, 1]);
+      expect(summary.chips.map((chip) => chip.label).toSet(), hasLength(3));
+      expect(summary.byVariantId.keys, ['a', 'b', 'c', 'd', 'e']);
+      expect(summary.byVariantId['a']?.chipLabel, 'OST');
+      expect(summary.byVariantId['b']?.versionTag, '24bit/48kHz');
+      expect(summary.byVariantId['b']?.chipLabel, contains('24bit/48kHz'));
+      expect(summary.byVariantId['c']?.discLabel, 'Disc 2');
+      expect(summary.byVariantId['c']?.directSubdirShort, 'Disc 2');
+      expect(summary.byVariantId['d']?.directSubdirShort, 'CD1');
+      expect(summary.byVariantId['e']?.chipLabel, 'OST (241219)');
+      final single = SupplementarySubclassifier.groupCdVariants([tracks.last]);
+      expect(single.chips.single.label, 'OST');
+      expect(single.hasMultipleSubdirs, isFalse);
+    });
+
+    test('扫图目录按本批季壳规则分卷，混合斜杠和末尾空段与逐条提取一致', () {
+      final paths = [
+        'Work/Scans/S1/Vol.1/a.png',
+        r'Work\Scans\S2\Vol.1\b.png',
+        'Work/Scans/S1/VOL.1/c.png',
+        'Work/Scans/S1/Vol.1/',
+        'Work/Scans/S1/Vol.1/  ',
+        'Work/Scans// S1 /Vol.1/d.png',
+        r'Work\Scans\S1\Vol.1\e.png',
+        'Work/Scans/S1/Vol.1/Booklet/sub.png',
+        'Work/Scans/Scans/file.png',
+        'single.jpg',
+      ];
+      final scans = [
+        for (var i = 0; i < paths.length; i++)
+          _variant('v$i', paths[i], kind: AssetKind.scanGallery),
+      ];
+      final summary = SupplementarySubclassifier.groupScanVariants(scans);
+      expect(summary.byVariantId.keys, scans.map((v) => v.id));
+      for (final scan in scans) {
+        final one = SupplementarySubclassifier.extractScanVolumeGroup(
+          scan.relativePath,
+          keepSeasonShell: true,
+        );
+        final actual = summary.byVariantId[scan.id]!;
+        expect(actual.volumeKey, one.volumeKey);
+        expect(actual.chipLabel, one.chipLabel);
+        expect(actual.directSubdirShort, one.directSubdirShort);
+      }
+      expect(summary.chips.first.count, 4);
+      expect(summary.chips.first.label, summary.byVariantId['v0']!.chipLabel);
+      final single = SupplementarySubclassifier.groupScanVariants([
+        scans.first,
+        scans[6],
+      ]);
+      expect(single.chips.single.count, 2);
+      expect(single.chips.single.key, isNot(summary.chips.first.key));
+    });
+
+    test('重复扫图标识按输入累计分卷，最终所属卷及跨目录标记取最后一次映射', () {
+      final scans = [
+        for (final path in [
+          'Work/Scans/Vol.1/a.png',
+          'Work/Scans/Vol.2/b.png',
+          'Work/Scans/Vol.1/c.png',
+        ])
+          _variant('same', path, kind: AssetKind.scanGallery),
+      ];
+      final result = SupplementarySubclassifier.groupScanVariants(scans);
+      expect(result.chips.map((c) => c.count), [2, 1]);
+      expect(
+        result.byVariantId.values.single.volumeKey,
+        result.chips.first.key,
+      );
+      expect(result.hasMultipleSubdirs, isFalse);
+    });
+
     test('专辑下平铺的 Scans 保留专辑分类，不与作品根扫图混淆', () {
       final scans = [
         _variant(
@@ -141,12 +238,14 @@ void main() {
         (fileName: 'Making_Video.mkv', relativePath: namedVideo),
       ];
 
+      final videoIndex = CdBundledVideoIndex(rawEntries);
+
       // 单张碟仅 1 个无意义流文件 -> "<单曲短名> · 特典映像"
       expect(
         SupplementarySubclassifier.formatCdBundledExtraTitleFromRaw(
           fileName: '00000.m2ts',
           relativePath: singlePathA,
-          workVideoEntries: rawEntries,
+          videoIndex: videoIndex,
         ),
         'TVアニメ「鬼滅の刃」OPテーマ「紅蓮華」- LiSA · 特典映像',
       );
@@ -154,7 +253,7 @@ void main() {
         SupplementarySubclassifier.formatCdBundledExtraTitleFromRaw(
           fileName: 'VTS_01_1.vob',
           relativePath: singlePathB,
-          workVideoEntries: rawEntries,
+          videoIndex: videoIndex,
         ),
         'ED「from the edge」 · 特典映像',
       );
@@ -164,7 +263,7 @@ void main() {
         SupplementarySubclassifier.formatCdBundledExtraTitleFromRaw(
           fileName: '00000.m2ts',
           relativePath: multiDiscVideo1,
-          workVideoEntries: rawEntries,
+          videoIndex: videoIndex,
         ),
         'Single「炎」 / 00000',
       );
@@ -172,7 +271,7 @@ void main() {
         SupplementarySubclassifier.formatCdBundledExtraTitleFromRaw(
           fileName: '00001.m2ts',
           relativePath: multiDiscVideo2,
-          workVideoEntries: rawEntries,
+          videoIndex: videoIndex,
         ),
         'Single「炎」 / 00001',
       );
@@ -182,7 +281,7 @@ void main() {
         SupplementarySubclassifier.formatCdBundledExtraTitleFromRaw(
           fileName: 'Making_Video.mkv',
           relativePath: namedVideo,
-          workVideoEntries: rawEntries,
+          videoIndex: videoIndex,
         ),
         '紅蓮華 / Making_Video',
       );
@@ -195,7 +294,7 @@ void main() {
           '00000.m2ts',
           relativePath: singlePathA,
         ),
-        workVideoEntries: rawEntries,
+        videoIndex: videoIndex,
       );
       final slotB = resolveExtraSlotAssignment(
         fileName: '00000.m2ts',
@@ -204,11 +303,56 @@ void main() {
           '00000.m2ts',
           relativePath: multiDiscVideo1,
         ),
-        workVideoEntries: rawEntries,
+        videoIndex: videoIndex,
       );
       expect(slotA.extraTitleHint, 'TVアニメ「鬼滅の刃」OPテーマ「紅蓮華」- LiSA · 特典映像');
       expect(slotB.extraTitleHint, 'Single「炎」 / 00000');
       expect(slotA.unnumberedStemKey, isNot(equals(slotB.unnumberedStemKey)));
+    });
+
+    test('附赠视频仅首次遇到流名时按作品统计，同目录重复计数且保留专辑大小写', () {
+      const folder = 'CDs/[241218] Album [FLAC+BD]/BDMV/STREAM';
+      const other = 'CDs/[241218] Other [FLAC+BD]/BDMV/STREAM';
+      const first = (
+        fileName: '00000.m2ts',
+        relativePath: '$folder/00000.m2ts',
+      );
+      var reads = 0;
+      Iterable<({String fileName, String relativePath})> videos() sync* {
+        reads++;
+        yield first;
+        yield (
+          fileName: '00001.m2ts',
+          relativePath:
+              folder.toLowerCase().replaceAll('/', '\\') + r'\alias.m2ts',
+        );
+        yield (fileName: '00000.m2ts', relativePath: '$other/00000.m2ts');
+        yield (fileName: 'Making.mkv', relativePath: '$other/00001.m2ts');
+      }
+
+      String? title(
+        CdBundledVideoIndex index,
+        String dir, [
+        String name = '00000.m2ts',
+      ]) => SupplementarySubclassifier.formatCdBundledExtraTitleFromRaw(
+        fileName: name,
+        relativePath: '$dir/$name',
+        videoIndex: index,
+      );
+
+      final index = CdBundledVideoIndex(videos());
+      expect(title(index, folder, 'Making.mkv'), 'Album / Making');
+      expect(title(index, 'Extras'), isNull);
+      expect(reads, 0);
+      expect(title(index, folder), 'Album / 00000');
+      expect(title(index, folder.toLowerCase()), 'album / 00000');
+      expect(title(index, other), 'Other · 特典映像');
+      expect(reads, 1);
+      expect(title(CdBundledVideoIndex([first]), folder), 'Album · 特典映像');
+      expect(
+        title(CdBundledVideoIndex([first, first]), folder),
+        'Album / 00000',
+      );
     });
 
     test('CD EAC 专辑短名提炼、多碟子目录穿透与 Scan 平铺/分卷二级筛选判断', () {

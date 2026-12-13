@@ -329,7 +329,10 @@ final class _HostAudioStageRouteState
     if (databases == null) return;
     final work = databases.library.works.findById(targetWorkId);
     if (work == null) return;
-    final variants = databases.library.mediaVariants.listByWork(targetWorkId);
+    final variants = databases.library.mediaVariants.listByWork(
+      targetWorkId,
+      assetKind: AssetKind.cdAlbum,
+    );
     final sources = await databases.library.createReadPort().listMediaSources();
     MediaVariantRecord? initialVariant;
     if (widget.variantId != null) {

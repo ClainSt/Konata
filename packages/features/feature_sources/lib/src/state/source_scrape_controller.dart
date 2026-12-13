@@ -124,27 +124,7 @@ class SourceScrapeController extends ChangeNotifier {
     try {
       final sources = await _repository.getMediaSources();
       if (sources.isEmpty) return 0;
-      final works = await _repository.getAllWorks();
-      if (works.isEmpty) return 0;
-      final recentPlaybacks = await _repository.getPlaybackHistory(limit: 40);
-      final allVariants = await _repository.getAllVariants();
-      final episodeSetByWork = <String, Set<String>>{};
-      for (final v in allVariants) {
-        if (v.assetKind != AssetKind.video) continue;
-        final epId = v.episodeId;
-        if (epId == null || epId.isEmpty) continue;
-        episodeSetByWork.putIfAbsent(v.workId, () => <String>{}).add(epId);
-      }
-      final mainCountByWork = <String, int>{
-        for (final entry in episodeSetByWork.entries)
-          entry.key: entry.value.length,
-      };
-      final targetIds = OngoingWorkAutoSyncPlanner.selectCandidateWorkIds(
-        works: works,
-        recentPlaybacks: recentPlaybacks,
-        mainEpisodeCountByWorkId: mainCountByWork,
-        now: now,
-      );
+      final targetIds = await _repository.selectOngoingWorkIds(now: now);
       if (targetIds.isEmpty) return 0;
 
       final mappingIndex = await _resolveMappingIndexSafely();
@@ -281,46 +261,58 @@ class SourceScrapeController extends ChangeNotifier {
     _setPhase(const ScrapeIdlePhase());
   }
 
-  /// 持续监听归属于指定媒体源的待复核作品摘要，供本包进度弹窗独立展示。
+  /// 作品匹配状态、版本归属和软删除都能改变当前来源的待复核队列。
   Stream<List<SourcePendingReviewWork>> watchNeedsReviewForSource(
     String sourceId,
   ) {
-    return databases.library.works.watchNeedsReview().asyncMap(
-      (_) => listNeedsReviewForSource(sourceId),
+    // 多次提交可能在同一轮事件里依次送达。每次都通知，但同一订阅只读取一次稳定快照。
+    Object? snapshot;
+    List<SourcePendingReviewWork>? previous;
+    return databases.library.engine.watchQuery(
+      tables: const {WorksSchema.table, MediaVariantsSchema.table},
+      query: (_) {
+        final before = _reviewSnapshot();
+        final cached = previous;
+        if (before != null && before == snapshot && cached != null) {
+          return cached;
+        }
+        previous = null;
+        final items = _readPendingReview(sourceId);
+        if (before != null && before == _reviewSnapshot()) {
+          snapshot = before;
+          previous = items;
+        }
+        return items;
+      },
     );
   }
 
-  /// 查询归属于指定媒体源的待复核作品摘要（按最新或标题稳定排序）。
+  // 作品包含徽标冷却状态。未打开缓存库时不为了核对标记而开库。
+  Object? _reviewSnapshot() {
+    final catalog = databases.library.engine.readSnapshotToken;
+    if (catalog == null) return null;
+    if (!databases.isCacheOpen) return (catalog, null);
+    final cache = databases.cache.engine.readSnapshotToken;
+    return cache == null ? null : (catalog, cache);
+  }
+
+  /// 查询本源待复核作品，按更新时间降序、同一时间按作品主键升序排列。
   Future<List<SourcePendingReviewWork>> listNeedsReviewForSource(
     String sourceId,
-  ) async {
-    final variants = await _repository.getVariantsBySource(sourceId);
-    if (variants.isEmpty) return const <SourcePendingReviewWork>[];
+  ) async => _readPendingReview(sourceId);
 
-    final variantsByWork = <String, List<MediaVariant>>{};
-    for (final v in variants) {
-      variantsByWork.putIfAbsent(v.workId, () => <MediaVariant>[]).add(v);
-    }
-
-    final works = await _repository.getAllWorks();
-    final items = <SourcePendingReviewWork>[];
-    for (final w in works) {
-      if (w.scrapeStatus != ScrapeStatus.needsReview) {
-        continue;
-      }
-      final workVariants = variantsByWork[w.id];
-      if (workVariants == null || workVariants.isEmpty) {
-        continue;
-      }
-      items.add(
-        SourcePendingReviewWork(
-          work: w,
-          variantCount: workVariants.length,
-          sampleRelativePath: workVariants.first.relativePath,
-        ),
-      );
-    }
-    return List<SourcePendingReviewWork>.unmodifiable(items);
+  List<SourcePendingReviewWork> _readPendingReview(String sourceId) {
+    return List<SourcePendingReviewWork>.unmodifiable(
+      _repository
+          .getPendingReviewForSource(sourceId)
+          .map(
+            (entry) => SourcePendingReviewWork(
+              work: entry.work,
+              variantCount: entry.variantCount,
+              sampleRelativePath: entry.sampleRelativePath,
+            ),
+          ),
+    );
   }
 
   Future<ScrapeTaskPhase> _runSingleSource(

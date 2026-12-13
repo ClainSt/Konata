@@ -69,10 +69,13 @@ class LibraryController extends ChangeNotifier {
   bool _disposed = false;
   bool _reloadRequested = false;
   Future<void>? _reloadFuture;
+  ({Object catalog, Object cache})? _loadedSnapshot;
 
   List<WorkLibraryItem> _allVisibleItems = const <WorkLibraryItem>[];
   List<WorkLibraryItem> _displayedItems = const <WorkLibraryItem>[];
   List<WorkLibraryItem> _filteredSortedItems = const <WorkLibraryItem>[];
+  // 仅严格按入库序排列的快照可反转。偏好写入或通知中断后，旧快照不能套用新筛选。
+  LibraryPrefsState? _reversiblePrefs;
   LibrarySearchIndex<WorkLibraryItem>? _searchIndex;
   List<Work> _reviewWorks = const <Work>[];
   List<int>? _cachedYears;
@@ -148,7 +151,7 @@ class LibraryController extends ChangeNotifier {
     unawaited(reload());
   }
 
-  /// 主动从存储层全量重算可见作品墙与待复核列表。
+  /// 核对存储变更，必要时重算可见作品墙与待复核列表。
   Future<void> reload() {
     if (_disposed) return Future<void>.value();
     _reloadRequested = true;
@@ -170,20 +173,70 @@ class LibraryController extends ChangeNotifier {
     }
   }
 
+  // 作品的徽标负缓存来自独立缓存库，任一连接处于事务中都不能复用。
+  ({Object catalog, Object cache})? _readSnapshot() {
+    final catalog = databases.library.engine.readSnapshotToken;
+    if (catalog == null) return null;
+    final cache = databases.cache.engine.readSnapshotToken;
+    return cache == null ? null : (catalog: catalog, cache: cache);
+  }
+
+  // 缓存库只影响徽标负缓存，不改变作品归属、排序键或版本统计。
+  void _applyLogoChanges(Map<String, Work> changes) {
+    if (changes.isEmpty) return;
+    if (_reviewWorks.any((work) => changes.containsKey(work.id))) {
+      _reviewWorks = List<Work>.unmodifiable(
+        _reviewWorks.map((work) => changes[work.id] ?? work),
+      );
+    }
+    if (_allVisibleItems.any((item) => changes.containsKey(item.work.id))) {
+      _allVisibleItems = List<WorkLibraryItem>.unmodifiable(
+        _allVisibleItems.map((item) {
+          final updated = changes[item.work.id];
+          return updated == null ? item : item.withUpdatedWork(updated);
+        }),
+      );
+      _recomputeDisplayedItems();
+    }
+  }
+
   Future<void> _reloadOnce() async {
     if (_disposed) return;
     try {
+      final before = _readSnapshot();
+      final previous = _loadedSnapshot;
+      if (before != null &&
+          previous != null &&
+          before.catalog == previous.catalog) {
+        // 让本轮排队的写入先执行，再核对快照。保持显式刷新时的界面通知。
+        await Future<void>.value();
+        if (_disposed) return;
+        final changes = before.cache == previous.cache
+            ? null
+            : _repository.changedLogoNegatives(
+                _allVisibleItems
+                    .map((item) => item.work)
+                    .followedBy(_reviewWorks),
+              );
+        if (before == _readSnapshot()) {
+          if (changes != null) _applyLogoChanges(changes);
+          _loadedSnapshot = before;
+          notifyListeners();
+          return;
+        }
+      }
+      _loadedSnapshot = null;
       final results = await Future.wait<Object>(<Future<Object>>[
         _repository.getAllWorks(),
         _repository.getAllVariants(),
-        _repository.getAllEpisodes(),
+        _repository.getMainEpisodeIdsByWork(),
         _repository.getMediaSources(),
       ]);
       if (_disposed) return;
 
       final allWorks = results[0] as List<Work>;
       final allVariants = results[1] as List<MediaVariant>;
-      final allEpisodes = results[2] as List<Episode>;
+      final mainIdsByWork = results[2] as Map<String, Set<String>>;
       final sources = results[3] as List<MediaSource>;
       final orderMetadata = databases.library.works.listOrderMetadata();
       if (!ReleaseGroups.isLoaded &&
@@ -201,11 +254,6 @@ class LibraryController extends ChangeNotifier {
             .putIfAbsent(variant.workId, () => <MediaVariant>[])
             .add(variant);
       }
-      final episodesByWork = <String, List<Episode>>{};
-      for (final ep in allEpisodes) {
-        episodesByWork.putIfAbsent(ep.workId, () => <Episode>[]).add(ep);
-      }
-
       final rawWall = <WorkLibraryItem>[];
       for (final work in allWorks) {
         final eligible =
@@ -213,12 +261,11 @@ class LibraryController extends ChangeNotifier {
         if (!eligible) continue;
 
         final workVariants = variantsByWork[work.id] ?? const <MediaVariant>[];
-        final workEpisodes = episodesByWork[work.id] ?? const <Episode>[];
         rawWall.add(
           _buildLibraryItem(
             work: work,
             variants: workVariants,
-            episodes: workEpisodes,
+            mainEpisodeIds: mainIdsByWork[work.id] ?? const <String>{},
             sourcesById: sourcesById,
           ),
         );
@@ -249,14 +296,16 @@ class LibraryController extends ChangeNotifier {
       };
       _sources = List<MediaSource>.unmodifiable(sources);
       _reviewWorks = reviewWorks;
-      _allVisibleItems = visibleItems;
+      _allVisibleItems = List<WorkLibraryItem>.unmodifiable(visibleItems);
       _cachedYears = null;
       _cachedReleaseGroups = null;
       _recomputeDisplayedItems();
+      if (before != null && before == _readSnapshot()) _loadedSnapshot = before;
       _hasSuccessfulRead = true;
       _readFailure = null;
     } catch (error) {
       if (_disposed) return;
+      _loadedSnapshot = null;
       _readFailure = _hasSuccessfulRead
           ? LibraryReadFailure.refresh
           : LibraryReadFailure.initial;
@@ -293,7 +342,7 @@ class LibraryController extends ChangeNotifier {
   /// 切换排序升降序并持久化。
   void setSortOrder(LibrarySortOrder order) {
     if (_prefs.sortOrder == order) return;
-    _updatePrefs(_prefs.copyWith(sortOrder: order));
+    _updatePrefs(_prefs.copyWith(sortOrder: order), directionOnly: true);
   }
 
   /// 翻转当前排序升降方向。
@@ -301,7 +350,7 @@ class LibraryController extends ChangeNotifier {
     final nextOrder = _prefs.sortOrder == LibrarySortOrder.ascending
         ? LibrarySortOrder.descending
         : LibrarySortOrder.ascending;
-    _updatePrefs(_prefs.copyWith(sortOrder: nextOrder));
+    setSortOrder(nextOrder);
   }
 
   /// 设置或清除按发行年份筛选条件。
@@ -361,7 +410,8 @@ class LibraryController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _updatePrefs(LibraryPrefsState next) {
+  void _updatePrefs(LibraryPrefsState next, {bool directionOnly = false}) {
+    final previous = _prefs;
     _prefs = next;
     scopedPrefs.write(LibraryFilterPrefs.slice, next);
     eventBus.publish(
@@ -370,7 +420,14 @@ class LibraryController extends ChangeNotifier {
         occurredAtMs: _nowMs(),
       ),
     );
-    _recomputeDisplayedItems();
+    if (directionOnly &&
+        identical(_prefs, next) &&
+        identical(previous, _reversiblePrefs)) {
+      // 搜索相关性分层不随方向反转，需用反转后的候选重新匹配。
+      _replaceFilteredItems(_filteredSortedItems.reversed, reversible: true);
+    } else {
+      _recomputeDisplayedItems();
+    }
     notifyListeners();
   }
 
@@ -380,9 +437,29 @@ class LibraryController extends ChangeNotifier {
         if (_matchesPrefsFilters(item)) item,
     ];
 
-    filtered.sort(_compareItems);
-    // 数据或筛选偏好变化时重建有序快照，输入搜索词仅复用该快照。
-    _filteredSortedItems = List<WorkLibraryItem>.unmodifiable(filtered);
+    final byEntry = _prefs.sortMode == LibrarySortMode.libraryOrder;
+    final placed = byEntry && _placeByEntryOrder(filtered);
+    if (!placed) filtered.sort(_compareItems);
+    _replaceFilteredItems(
+      filtered,
+      reversible: placed || (byEntry && _hasStrictOrder(filtered)),
+    );
+  }
+
+  // 缺失的入库序号可能与首项并列，此时仍按原比较器处理，不反转并列项。
+  bool _hasStrictOrder(List<WorkLibraryItem> items) {
+    for (var i = 1; i < items.length; i++) {
+      if (_compareItems(items[i - 1], items[i]) == 0) return false;
+    }
+    return true;
+  }
+
+  void _replaceFilteredItems(
+    Iterable<WorkLibraryItem> items, {
+    required bool reversible,
+  }) {
+    _filteredSortedItems = List<WorkLibraryItem>.unmodifiable(items);
+    _reversiblePrefs = reversible ? _prefs : null;
     _searchIndex = null;
     _applySearch();
   }
@@ -395,6 +472,28 @@ class LibraryController extends ChangeNotifier {
             workOf: (item) => item.work,
             releaseGroupsOf: (item) => item.releaseGroups,
           )).search(_searchQuery);
+  }
+
+  // 入库序号来自同一次读取的有序行号。过滤结果稀疏或元数据缺失时仍走比较排序。
+  bool _placeByEntryOrder(List<WorkLibraryItem> items) {
+    final count = _insertionOrder.length;
+    if (items.length < 2) return true;
+    // 每个命中项最多分摊八个临时槽位，少量命中时直接比较排序。
+    if (count > items.length * 8) return false;
+    final slots = List<WorkLibraryItem?>.filled(count, null);
+    final ascending = _prefs.sortOrder == LibrarySortOrder.ascending;
+    for (final item in items) {
+      final position = _insertionOrder[item.work.id];
+      if (position == null || position >= count) return false;
+      final slot = ascending ? position : count - 1 - position;
+      if (slots[slot] != null) return false;
+      slots[slot] = item;
+    }
+    var next = 0;
+    for (final item in slots) {
+      if (item != null) items[next++] = item;
+    }
+    return true;
   }
 
   bool _matchesPrefsFilters(WorkLibraryItem item) {
@@ -471,19 +570,14 @@ class LibraryController extends ChangeNotifier {
   WorkLibraryItem _buildLibraryItem({
     required Work work,
     required List<MediaVariant> variants,
-    required List<Episode> episodes,
+    required Set<String> mainEpisodeIds,
     required Map<String, MediaSource> sourcesById,
   }) {
     final groups = <String>[];
     final seenGroups = <String>{};
     final sourceIds = <String>[];
     final seenSources = <String>{};
-    final mainEpisodeIds = <String>{
-      for (final episode in episodes)
-        if (episode.category == EpisodeCategory.main) episode.id,
-    };
-    final mainEpisodeVersions =
-        <String, Map<(String, String, String), _EditionGroupEvidence>>{};
+    final mainVideos = <String, List<MediaVariant>>{};
     var videoCount = 0;
 
     for (final v in variants) {
@@ -495,27 +589,9 @@ class LibraryController extends ChangeNotifier {
 
       final epId = v.episodeId;
       if (epId != null && epId.isNotEmpty && mainEpisodeIds.contains(epId)) {
-        // 只合并同源且身份明确的同一物理文件，播放列表保留所有原记录。
-        final remoteId = v.remoteFileId;
-        final identity = remoteId != null && remoteId.trim().isNotEmpty
-            ? (v.sourceId, 'remote', remoteId)
-            : v.relativePath.trim().isNotEmpty
-            ? (v.sourceId, 'path', v.relativePath)
-            : (v.sourceId, 'variant', v.id);
-        (mainEpisodeVersions[epId] ??= {})
-            .putIfAbsent(identity, _EditionGroupEvidence.new)
-            .add(v);
+        (mainVideos[epId] ??= []).add(v);
       }
-      final parsed = BdripParser.parseFileName(
-        v.fileName,
-        relativePath: v.relativePath,
-        folderTitle: work.title,
-        // 海报墙仅消费压制组，跳过已由入库数据提供的季集与分类解析。
-        resolveEpisode: false,
-        resolveExtraClassification: false,
-        resolveTitleAndSeason: false,
-      );
-      final group = parsed.releaseGroup?.trim() ?? '';
+      final group = BdripParser.extractReleaseGroup(v.fileName)?.trim() ?? '';
       if (group.isNotEmpty && seenGroups.add(group.toLowerCase())) {
         groups.add(group);
       }
@@ -525,7 +601,20 @@ class LibraryController extends ChangeNotifier {
         ? videoCount
         : mainEpisodeIds.length;
     var maxEpVariants = 1;
-    for (final versions in mainEpisodeVersions.values) {
+    for (final videos in mainVideos.values) {
+      // 单文件不可能产生多版本，只有同集存在多个文件时才收集版本证据。
+      if (videos.length < 2) continue;
+      final versions = <(String, String, String), _EditionGroupEvidence>{};
+      for (final v in videos) {
+        // 只合并同源且身份明确的同一物理文件，播放列表保留所有原记录。
+        final remoteId = v.remoteFileId;
+        final identity = remoteId != null && remoteId.trim().isNotEmpty
+            ? (v.sourceId, 'remote', remoteId)
+            : v.relativePath.trim().isNotEmpty
+            ? (v.sourceId, 'path', v.relativePath)
+            : (v.sourceId, 'variant', v.id);
+        versions.putIfAbsent(identity, _EditionGroupEvidence.new).add(v);
+      }
       final provenCount = _minimumDistinctEditions(versions.values);
       if (provenCount > maxEpVariants) maxEpVariants = provenCount;
     }

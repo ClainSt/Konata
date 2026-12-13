@@ -108,6 +108,8 @@ class _KaraokeSweepGeometryCache {
     required this.segments,
     required this.usesRealSeconds,
     required this.isStrictlyMonotonic,
+    required this.canFilterPauses,
+    required this.hasInnerPause,
     required this.prefixLitWidths,
     required this.totalLineWidth,
   });
@@ -125,6 +127,12 @@ class _KaraokeSweepGeometryCache {
 
   /// 所有分段是否按起始时间单调且彼此无重叠（支持二分与前缀宽度直取）。
   final bool isStrictlyMonotonic;
+
+  /// 只对严格有序的时间片过滤重绘，绘制算法容许的微小重叠仍按原路径更新。
+  final bool canFilterPauses;
+
+  /// 相邻时间片之间存在空档，连续演唱的行沿用时钟直连。
+  final bool hasInnerPause;
 
   /// 各分段之前全部唱完后各视觉行的累计点亮宽度。
   final List<Float64List> prefixLitWidths;
@@ -273,9 +281,15 @@ class _KaraokeSweepGeometryCache {
     }
 
     var monotonic = segments.isNotEmpty && lineCount > 0;
+    var canFilterPauses = usesRealSeconds && monotonic;
+    var hasInnerPause = false;
     for (var i = 1; i < segments.length && monotonic; i++) {
       final prev = segments[i - 1];
       final cur = segments[i];
+      if (!(prev.startTime <= prev.endTime && prev.endTime <= cur.startTime)) {
+        canFilterPauses = false;
+      }
+      if (prev.endTime < cur.startTime) hasInnerPause = true;
       if (cur.startTime + 1e-5 < prev.startTime ||
           prev.endTime > cur.startTime + 1e-3) {
         monotonic = false;
@@ -305,14 +319,49 @@ class _KaraokeSweepGeometryCache {
       segments: List<_CachedSweepSegment>.unmodifiable(segments),
       usesRealSeconds: usesRealSeconds,
       isStrictlyMonotonic: monotonic,
+      canFilterPauses:
+          canFilterPauses && segments.last.endTime >= segments.last.startTime,
+      hasInnerPause: hasInnerPause,
       prefixLitWidths: prefixLitWidths,
       totalLineWidth: totalLineWidth,
     );
   }
 }
 
+/// 主唱和和声共用时钟，分别按上一次绘制得到的静止区间过滤无变化的通知。
+class _SweepRepaintSignal extends ChangeNotifier {
+  _SweepRepaintSignal(this.source, this.start, this.duration) {
+    source.addListener(_onTick);
+  }
+
+  final ValueListenable<double> source;
+  final double start;
+  final double duration;
+  double from = double.infinity;
+  double until = double.negativeInfinity;
+
+  void _onTick() {
+    if (from < until) {
+      final progress = source.value;
+      // 首尾进度会直接清空或完整点亮，不受最后一个片段字形宽度限制。
+      if (progress > 0 && progress < 1) {
+        final time = start + progress * duration;
+        if (time >= from && time < until) return;
+      }
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    source.removeListener(_onTick);
+    super.dispose();
+  }
+}
+
 class _ImmersiveKaraokeSweepTextState extends State<ImmersiveKaraokeSweepText> {
   TextPainter? _cachedPainter;
+  _SweepRepaintSignal? _signal;
   _KaraokeSweepGeometryCache? _cachedGeometry;
   Float64List _scratchWidths = Float64List(0);
 
@@ -328,6 +377,7 @@ class _ImmersiveKaraokeSweepTextState extends State<ImmersiveKaraokeSweepText> {
 
   @override
   void dispose() {
+    _signal?.dispose();
     _cachedPainter?.dispose();
     _cachedPainter = null;
     _cachedGeometry = null;
@@ -371,6 +421,8 @@ class _ImmersiveKaraokeSweepTextState extends State<ImmersiveKaraokeSweepText> {
     );
     _cachedPainter = painter;
     _cachedGeometry = geometry;
+    _signal?.dispose();
+    _signal = null;
     if (_scratchWidths.length != geometry.metrics.length) {
       _scratchWidths = Float64List(geometry.metrics.length);
     }
@@ -401,10 +453,30 @@ class _ImmersiveKaraokeSweepTextState extends State<ImmersiveKaraokeSweepText> {
           textScaler: textScaler,
           textDirection: textDirection,
         );
+        final geometry = _cachedGeometry!;
+        final start = widget.windowStartSeconds;
+        final duration = math.max(0.01, widget.windowEndSeconds - start);
+        final signal = _signal;
+        if (geometry.canFilterPauses &&
+            (geometry.hasInnerPause ||
+                geometry.segments.first.startTime > start ||
+                geometry.segments.last.endTime < start + duration)) {
+          if (signal == null ||
+              !identical(signal.source, widget.progress) ||
+              signal.start != start ||
+              signal.duration != duration) {
+            signal?.dispose();
+            _signal = _SweepRepaintSignal(widget.progress, start, duration);
+          }
+        } else if (signal != null) {
+          signal.dispose();
+          _signal = null;
+        }
         return CustomPaint(
           foregroundPainter: _KaraokeSweepForegroundPainter(
             litPainter: _cachedPainter!,
-            geometry: _cachedGeometry!,
+            geometry: geometry,
+            signal: _signal,
             scratchWidths: _scratchWidths,
             progress: widget.progress,
             windowStartSeconds: widget.windowStartSeconds,
@@ -424,14 +496,16 @@ class _ImmersiveKaraokeSweepTextState extends State<ImmersiveKaraokeSweepText> {
 
 class _KaraokeSweepForegroundPainter extends CustomPainter {
   _KaraokeSweepForegroundPainter({
+    required this.signal,
     required this.litPainter,
     required this.geometry,
     required this.scratchWidths,
     required this.progress,
     required this.windowStartSeconds,
     required this.windowEndSeconds,
-  }) : super(repaint: progress);
+  }) : super(repaint: signal ?? progress);
 
+  final _SweepRepaintSignal? signal;
   final TextPainter litPainter;
   final _KaraokeSweepGeometryCache geometry;
   final Float64List scratchWidths;
@@ -446,6 +520,7 @@ class _KaraokeSweepForegroundPainter extends CustomPainter {
   );
 
   void _fillLineLitWidths() {
+    signal?.from = double.infinity;
     final count = geometry.metrics.length;
     if (count == 0) return;
 
@@ -486,6 +561,8 @@ class _KaraokeSweepForegroundPainter extends CustomPainter {
     final segments = geometry.segments;
     final count = geometry.metrics.length;
     if (targetTime < segments.first.startTime) {
+      signal?.from = double.negativeInfinity;
+      signal?.until = segments.first.startTime;
       for (var i = 0; i < count; i++) {
         scratchWidths[i] = 0.0;
       }
@@ -509,7 +586,16 @@ class _KaraokeSweepForegroundPainter extends CustomPainter {
     for (var i = 0; i < count; i++) {
       scratchWidths[i] = prefix[i];
     }
-    _applySegmentPartialLit(segments[activeIdx], targetTime);
+    final segment = segments[activeIdx];
+    _applySegmentPartialLit(segment, targetTime);
+    if (signal != null &&
+        segment.endTime > segment.startTime &&
+        targetTime >= segment.endTime) {
+      signal!.from = segment.endTime;
+      signal!.until = activeIdx + 1 < segments.length
+          ? segments[activeIdx + 1].startTime
+          : double.infinity;
+    }
   }
 
   /// 缓存几何线性扫描（兼容重叠时间戳片段）。
@@ -532,7 +618,10 @@ class _KaraokeSweepForegroundPainter extends CustomPainter {
     } else if (targetTime >= seg.endTime || seg.invDuration <= 0.0) {
       segProg = 1.0;
     } else {
-      segProg = ((targetTime - seg.startTime) * seg.invDuration).clamp(0.0, 1.0);
+      segProg = ((targetTime - seg.startTime) * seg.invDuration).clamp(
+        0.0,
+        1.0,
+      );
     }
 
     if (segProg >= 1.0) {
@@ -629,7 +718,7 @@ class _KaraokeSweepForegroundPainter extends CustomPainter {
   bool shouldRepaint(covariant _KaraokeSweepForegroundPainter oldDelegate) {
     return !identical(oldDelegate.litPainter, litPainter) ||
         !identical(oldDelegate.geometry, geometry) ||
-        oldDelegate.progress != progress ||
+        !identical(oldDelegate.progress, progress) ||
         oldDelegate.windowStartSeconds != windowStartSeconds ||
         oldDelegate.windowEndSeconds != windowEndSeconds;
   }

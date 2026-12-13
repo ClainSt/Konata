@@ -9,9 +9,11 @@ import 'package:konata_design_system/konata_design_system.dart';
 import '../state/lyric_display_controller.dart';
 import 'immersive_lyric_line_leaf.dart';
 
+part 'immersive_lyrics_rows.dart';
+
 /// 独立自托管滚动歌词视口组件（桌面与移动端共享，零外部状态框架依赖）。
 ///
-/// 每次挂载独立持有专属滚动控制器与行索引键列表，在首次挂载、切歌、
+/// 每次挂载独立持有滚动控制器与已挂载行的位置索引，在首次挂载、切歌、
 /// 歌词晚到与长距离跳转时自动执行多轮收敛精确居中至当前播放句；
 /// 逐字扫白渲染直连外部或控制器暴露的播放进度与状态监听句柄。
 class ImmersiveLyricsViewport extends StatefulWidget {
@@ -54,9 +56,15 @@ class ImmersiveLyricsViewport extends StatefulWidget {
 }
 
 class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
-  final ScrollController _scrollCtrl = ScrollController();
+  final ScrollController _scrollCtrl = ScrollController(
+    keepScrollOffset: false,
+  );
   final GlobalKey _viewportKey = GlobalKey();
-  List<GlobalKey> _lineKeys = const [];
+  final _mountedLines = <int, BuildContext>{};
+  _LineContent? _lineContent;
+  Widget? _lineList;
+  int _origin = 0;
+  int _listGeneration = 0;
 
   bool _isUserScrolling = false;
   bool _activelyDragging = false;
@@ -65,7 +73,6 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
   int _lastActiveLyricIndex = -1;
   LrcDocument? _lastLrc;
   int _centerGeneration = 0;
-  double _lastAnchorY = 200.0;
 
   Timer? _scrollResetTimer;
   Timer? _scrollIdleTimer;
@@ -84,7 +91,6 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
     final st = widget.controller.state;
     _lastLrc = st.lrcDocument;
     _lastActiveLyricIndex = st.activeLyricIndex;
-    _syncLineKeys(st.lrcDocument);
     _scheduleCenterActiveLyric(animated: false, refineAttemptsLeft: 3);
   }
 
@@ -98,9 +104,6 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
     final st = widget.controller.state;
     final itemChanged = oldWidget.itemId != widget.itemId;
     final lrcChanged = !identical(_lastLrc, st.lrcDocument);
-    if (lrcChanged) {
-      _syncLineKeys(st.lrcDocument);
-    }
     if (itemChanged || (lrcChanged && _lastLrc == null)) {
       _lastLrc = st.lrcDocument;
       _scrollResetTimer?.cancel();
@@ -111,6 +114,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
       _lastActiveLyricIndex = st.activeLyricIndex;
       _scheduleCenterActiveLyric(animated: false, refineAttemptsLeft: 3);
     } else if (lrcChanged) {
+      _refreshScrubDocument(st.lrcDocument);
       _lastLrc = st.lrcDocument;
       _lastActiveLyricIndex = st.activeLyricIndex;
       if (!_isUserScrolling) {
@@ -136,8 +140,8 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
     final lrcChanged = !identical(_lastLrc, st.lrcDocument);
     final prevHadLrc = _lastLrc != null;
     if (lrcChanged) {
+      _refreshScrubDocument(st.lrcDocument);
       _lastLrc = st.lrcDocument;
-      _syncLineKeys(st.lrcDocument);
     }
     final activeChanged = st.activeLyricIndex != _lastActiveLyricIndex;
     _lastActiveLyricIndex = st.activeLyricIndex;
@@ -154,11 +158,24 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
     }
   }
 
-  void _syncLineKeys(LrcDocument? doc) {
-    final len = doc?.lines.length ?? 0;
-    if (_lineKeys.length != len) {
-      _lineKeys = List<GlobalKey>.generate(len, (_) => GlobalKey());
+  bool get _hasScrollActivity =>
+      _scrollCtrl.positions.length == 1 &&
+      _scrollCtrl.position.isScrollingNotifier.value;
+
+  // 手动定位期间歌词可能升级或替换，旧文档的拖拽计时器不能覆盖新焦点。
+  void _refreshScrubDocument(LrcDocument? doc) {
+    if (!_isUserScrolling) return;
+    _scrollIdleTimer?.cancel();
+    _scrollResetTimer?.cancel();
+    if (doc == null || doc.lines.isEmpty) {
+      _isUserScrolling = false;
+      _activelyDragging = false;
+      _scrubTargetIndex = null;
+      return;
     }
+    _scrubTargetIndex = _scrubTargetIndex?.clamp(0, doc.lines.length - 1);
+    _activelyDragging = _hasScrollActivity;
+    if (!_activelyDragging) _scheduleLyricScrollResetTimer();
   }
 
   double _resolveAnchorY(double viewportH) {
@@ -181,17 +198,16 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
     if (vpObj is RenderBox && vpObj.hasSize && vpObj.size.height > 1.0) {
       var bestIdx = -1;
       var bestDist = double.infinity;
-      final limit = math.min(total, _lineKeys.length);
-      for (var i = 0; i < limit; i++) {
-        final ctx = _lineKeys[i].currentContext;
-        if (ctx == null) continue;
-        final box = ctx.findRenderObject();
-        if (box is! RenderBox || !box.hasSize) continue;
+      for (final entry in _mountedLines.entries) {
+        final i = entry.key;
+        if (i >= total) continue;
+        final box = entry.value.findRenderObject();
+        if (box is! RenderBox || !box.attached || !box.hasSize) continue;
         final centerY = box
             .localToGlobal(Offset(0, box.size.height * 0.5), ancestor: vpObj)
             .dy;
         final dist = (centerY - anchorY).abs();
-        if (dist < bestDist) {
+        if (dist < bestDist || (dist == bestDist && i < bestIdx)) {
           bestDist = dist;
           bestIdx = i;
         }
@@ -199,9 +215,11 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
       if (bestIdx >= 0) return bestIdx;
     }
     if (_scrollCtrl.positions.length == 1) {
-      final maxExtent = _scrollCtrl.position.maxScrollExtent;
-      if (maxExtent > 1.0) {
-        final ratio = (_scrollCtrl.offset / maxExtent).clamp(0.0, 1.0);
+      final pos = _scrollCtrl.position;
+      final extent = pos.maxScrollExtent - pos.minScrollExtent;
+      if (extent > 1.0) {
+        final ratio = ((_scrollCtrl.offset - pos.minScrollExtent) / extent)
+            .clamp(0.0, 1.0);
         return (ratio * (total - 1)).round().clamp(0, total - 1);
       }
     }
@@ -248,7 +266,9 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
       _scrollIdleTimer = Timer(
         KonataPlaybackTokens.lyricScrollIdleSettleDelay,
         () {
-          if (!mounted || !_isUserScrolling) return;
+          if (!mounted || !_isUserScrolling || !identical(_lastLrc, lrc)) {
+            return;
+          }
           final settledIdx = _resolveCenterLyricIndex(lrc, anchorY);
           if (_activelyDragging || _scrubTargetIndex != settledIdx) {
             setState(() {
@@ -276,7 +296,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
     }
     _scheduleLyricScrollResetTimer();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_isUserScrolling) return;
+      if (!mounted || !_isUserScrolling || !identical(_lastLrc, lrc)) return;
       final refined = _resolveCenterLyricIndex(lrc, anchorY);
       if (_scrubTargetIndex != refined) {
         setState(() => _scrubTargetIndex = refined);
@@ -296,11 +316,13 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
     }
   }
 
-  void _commitScrubSeek(LrcDocument lrc) {
-    final idx = _scrubTargetIndex;
-    if (idx == null || idx < 0 || idx >= lrc.lines.length) return;
+  void _commitScrubSeek(LrcDocument lrc, LrcCueLine line) {
+    if (!_isUserScrolling ||
+        !identical(lrc, widget.controller.state.lrcDocument)) {
+      return;
+    }
     final offsetSec = widget.controller.state.offsetSnapshot.totalOffsetSeconds;
-    final targetSec = math.max(0.0, lrc.lines[idx].startSeconds - offsetSec);
+    final targetSec = math.max(0.0, line.startSeconds - offsetSec);
     _scrollResetTimer?.cancel();
     _scrollIdleTimer?.cancel();
     setState(() {
@@ -338,116 +360,73 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
       _centerActiveLyric(
         animated: animated,
         refineAttemptsLeft: refineAttemptsLeft,
-        gen: gen,
       );
     });
   }
 
-  /// 将当前激活歌词句精确收敛对齐至视口锚点。
+  // 直接测量换行、译文和字号变化后的实际高度，播放与手动定位使用同一基准线。
+  bool _alignMountedLine(int index, {required bool animated}) {
+    if (_scrollCtrl.positions.length != 1) return false;
+    final box = _mountedLines[index]?.findRenderObject();
+    final viewport = _viewportKey.currentContext?.findRenderObject();
+    if (box is! RenderBox ||
+        !box.attached ||
+        !box.hasSize ||
+        viewport is! RenderBox ||
+        !viewport.hasSize ||
+        viewport.size.height <= 1) {
+      return false;
+    }
+    final centerY = box
+        .localToGlobal(Offset(0, box.size.height * 0.5), ancestor: viewport)
+        .dy;
+    final delta = centerY - _resolveAnchorY(viewport.size.height);
+    if (delta.abs() <= 1.5) return true;
+    final pos = _scrollCtrl.position;
+    final target = (pos.pixels + delta).clamp(
+      pos.minScrollExtent,
+      pos.maxScrollExtent,
+    );
+    if (target == pos.pixels) return true;
+    _beginProgrammaticScroll(animated: animated);
+    if (animated) {
+      unawaited(
+        _scrollCtrl.animateTo(
+          target,
+          duration: KonataTheme.motionEmphasis,
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    } else {
+      _scrollCtrl.jumpTo(target);
+    }
+    return true;
+  }
+
   void _centerActiveLyric({
     required bool animated,
     required int refineAttemptsLeft,
-    required int gen,
   }) {
-    if (!mounted || gen != _centerGeneration || _isUserScrolling) return;
-    if (_scrollCtrl.positions.length != 1) return;
-    final total = _lineKeys.length;
-    if (total == 0) return;
-
-    final pos = _scrollCtrl.position;
-    final idx = _lastActiveLyricIndex;
-    // 前奏期将第 0 句对齐至中央锚点，开唱切换时零垂直跳动。
-    final clampedIdx = (idx < 0 ? 0 : idx).clamp(0, total - 1);
-    final vpObj = _viewportKey.currentContext?.findRenderObject();
-    final hasVp = vpObj is RenderBox && vpObj.hasSize && vpObj.size.height > 1;
-    final anchorY = hasVp ? _resolveAnchorY(vpObj.size.height) : _lastAnchorY;
-
-    final targetCtx = _lineKeys[clampedIdx].currentContext;
-    if (targetCtx != null && hasVp) {
-      final box = targetCtx.findRenderObject();
-      if (box is RenderBox && box.hasSize) {
-        final centerY = box
-            .localToGlobal(Offset(0, box.size.height * 0.5), ancestor: vpObj)
-            .dy;
-        final delta = centerY - anchorY;
-        if (delta.abs() > 1.5) {
-          final targetOffset = (_scrollCtrl.offset + delta).clamp(
-            0.0,
-            pos.maxScrollExtent,
-          );
-          _beginProgrammaticScroll(animated: animated);
-          if (animated) {
-            unawaited(
-              _scrollCtrl.animateTo(
-                targetOffset,
-                duration: KonataTheme.motionEmphasis,
-                curve: Curves.easeOutCubic,
-              ),
-            );
-          } else {
-            _scrollCtrl.jumpTo(targetOffset);
-          }
-        }
-        return;
-      }
+    final total = _lastLrc?.lines.length ?? 0;
+    if (total == 0 || _scrollCtrl.positions.length != 1) return;
+    // 前奏期先对齐第一句，开唱切换时不产生垂直跳动。
+    final index = _lastActiveLyricIndex.clamp(0, total - 1);
+    if (_alignMountedLine(index, animated: animated) ||
+        refineAttemptsLeft <= 0) {
+      return;
     }
+    // 远跳或手动拖离播放句后，从目标句向两侧铺排，避免估算行高并沿途逐行构建。
+    setState(() => _resetOrigin(index));
+    _scheduleCenterActiveLyric(
+      animated: false,
+      refineAttemptsLeft: refineAttemptsLeft - 1,
+    );
+  }
 
-    var builtCount = 0;
-    var heightSum = 0.0;
-    var nearestIdx = -1;
-    var nearestDist = total + 1;
-    var nearestCenterY = anchorY;
-    if (hasVp) {
-      for (var i = 0; i < total; i++) {
-        final ctx = _lineKeys[i].currentContext;
-        if (ctx == null) continue;
-        final box = ctx.findRenderObject();
-        if (box is! RenderBox || !box.hasSize) continue;
-        builtCount++;
-        heightSum += box.size.height;
-        final d = (i - clampedIdx).abs();
-        if (d < nearestDist) {
-          nearestDist = d;
-          nearestIdx = i;
-          nearestCenterY = box
-              .localToGlobal(Offset(0, box.size.height * 0.5), ancestor: vpObj)
-              .dy;
-        }
-      }
-    }
-
-    final double targetOffset;
-    if (nearestIdx >= 0 && builtCount > 0) {
-      final avgHeight = (heightSum / builtCount).clamp(32.0, 200.0);
-      final estDelta =
-          (nearestCenterY - anchorY) + (clampedIdx - nearestIdx) * avgHeight;
-      targetOffset = (_scrollCtrl.offset + estDelta).clamp(
-        0.0,
-        pos.maxScrollExtent,
-      );
-    } else {
-      final estRatio = total <= 1 ? 0.0 : clampedIdx / (total - 1);
-      targetOffset = (estRatio * pos.maxScrollExtent).clamp(
-        0.0,
-        pos.maxScrollExtent,
-      );
-    }
-
-    if ((targetOffset - pos.pixels).abs() > 1.0) {
-      _beginProgrammaticScroll(animated: false);
-      _scrollCtrl.jumpTo(targetOffset);
-    }
-
-    if (refineAttemptsLeft > 0) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || gen != _centerGeneration || _isUserScrolling) return;
-        _centerActiveLyric(
-          animated: false,
-          refineAttemptsLeft: refineAttemptsLeft - 1,
-          gen: gen,
-        );
-      });
-    }
+  void _resetOrigin(int index) {
+    _origin = index;
+    _listGeneration++;
+    _lineList = null;
   }
 
   @override
@@ -462,6 +441,8 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
         final spanLines = st.activeSpanLines;
 
         if (lrc == null || lrc.lines.isEmpty) {
+          _lineContent = null;
+          _lineList = null;
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onTapEmptyArea,
@@ -489,8 +470,6 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
           );
         }
 
-        _syncLineKeys(lrc);
-
         return LayoutBuilder(
           builder: (context, constraints) {
             final viewportH = constraints.maxHeight.isFinite
@@ -500,11 +479,13 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                 ? KonataPlaybackTokens.lyricScrubCompactGuideHeight
                 : KonataPlaybackTokens.lyricScrubGuideHeight;
             final anchorY = _resolveAnchorY(viewportH);
-            _lastAnchorY = anchorY;
-            final topSpacer = math.max(12.0, anchorY - guideH * 0.5);
+            // 非激活单行的半高更小，预留定位空间，手势开始时保持顶部间距不变。
+            final edgeInset = widget.compact ? 16.0 : 22.0;
+            final topSpacer = math.max(12.0, anchorY - edgeInset);
+            final lastActive = st.activeLyricIndex == lrc.lines.length - 1;
             final bottomSpacer = math.max(
               24.0,
-              viewportH - anchorY - guideH * 0.5,
+              viewportH - anchorY - (lastActive ? guideH * 0.5 : edgeInset),
             );
             final scrubIdx = _isUserScrolling
                 ? (_scrubTargetIndex ??
@@ -580,6 +561,73 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                   middleTrackWidth,
                 );
               }
+            }
+
+            final content = (
+              itemId: widget.itemId,
+              document: lrc,
+              spans: spanLines,
+              showRomaji: showRomaji,
+              showTranslation: showTranslation,
+              offset: st.offsetSnapshot.totalOffsetSeconds,
+              compact: widget.compact,
+              centerAligned: widget.centerAligned,
+              position: _effectivePositionListenable,
+              playing: _effectiveIsPlayingListenable,
+              viewportSize: Size(viewportW, viewportH),
+              textScaler: MediaQuery.textScalerOf(context),
+              padding: EdgeInsets.fromLTRB(
+                listPadLeft,
+                topSpacer,
+                listPadRight,
+                bottomSpacer,
+              ),
+            );
+            final previous = _lineContent;
+            final changed =
+                previous?.itemId != content.itemId ||
+                !identical(previous?.document, lrc);
+            if (changed && scrubIdx != null && _hasScrollActivity) {
+              // 同曲歌词更新时保留正在接收手势的滚动组件，由松手事件校准焦点。
+              _origin = math.min(_origin, lrc.lines.length - 1);
+            } else if (changed) {
+              _resetOrigin(
+                scrubIdx ?? st.activeLyricIndex.clamp(0, lrc.lines.length - 1),
+              );
+              if (scrubIdx != null) {
+                final generation = _listGeneration;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (!mounted ||
+                      generation != _listGeneration ||
+                      !_isUserScrolling ||
+                      _activelyDragging ||
+                      _scrubTargetIndex != scrubIdx) {
+                    return;
+                  }
+                  _alignMountedLine(scrubIdx, animated: false);
+                });
+              }
+            } else if (!_isUserScrolling &&
+                previous != null &&
+                (previous.viewportSize != content.viewportSize ||
+                    previous.textScaler != content.textScaler ||
+                    previous.compact != content.compact ||
+                    previous.centerAligned != content.centerAligned ||
+                    previous.showRomaji != showRomaji ||
+                    previous.showTranslation != showTranslation)) {
+              _scheduleCenterActiveLyric(animated: false);
+            }
+            if (content != _lineContent || _lineList == null) {
+              _lineContent = content;
+              _lineList = KeyedSubtree(
+                key: ValueKey(_listGeneration),
+                child: _buildLyricsList(
+                  content: content,
+                  controller: _scrollCtrl,
+                  mountedLines: _mountedLines,
+                  origin: _origin,
+                ),
+              );
             }
 
             return SizedBox(
@@ -665,51 +713,10 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                                 stops: [0.0, 0.10, 0.88, 1.0],
                               ).createShader(bounds),
                               blendMode: BlendMode.dstIn,
-                              child: ListView.builder(
-                                key: const ValueKey('immersive_lyrics_list'),
-                                controller: _scrollCtrl,
-                                padding: EdgeInsets.fromLTRB(
-                                  listPadLeft,
-                                  topSpacer,
-                                  listPadRight,
-                                  bottomSpacer,
-                                ),
-                                itemCount: lrc.lines.length,
-                                itemBuilder: (context, index) {
-                                  final line = lrc.lines[index];
-                                  final nextStart = index + 1 < lrc.lines.length
-                                      ? lrc.lines[index + 1].startSeconds
-                                      : null;
-                                  final spanLine = index < spanLines.length
-                                      ? spanLines[index]
-                                      : null;
-                                  return KeyedSubtree(
-                                    key: _lineKeys[index],
-                                    child: ImmersiveLyricLineLeaf(
-                                      index: index,
-                                      line: line,
-                                      activeLyricIndex: st.activeLyricIndex,
-                                      positionListenable:
-                                          _effectivePositionListenable,
-                                      isPlayingListenable:
-                                          _effectiveIsPlayingListenable,
-                                      showRomaji: showRomaji,
-                                      showTranslation: showTranslation,
-                                      lyricOffsetSeconds:
-                                          st.offsetSnapshot.totalOffsetSeconds,
-                                      nextLineStartSeconds: nextStart,
-                                      activeSpanLine: spanLine,
-                                      estimatedSecondsPerChar:
-                                          lrc.estimatedSecondsPerChar,
-                                      secondsPerMora: lrc.secondsPerMora,
-                                      isJapaneseSong: lrc.isJapaneseSong,
-                                      compact: widget.compact,
-                                      centerAligned: widget.centerAligned,
-                                      userScrolling: _isUserScrolling,
-                                      isScrubFocused: scrubIdx == index,
-                                    ),
-                                  );
-                                },
+                              child: _LyricFocus(
+                                active: st.activeLyricIndex,
+                                scrub: scrubIdx,
+                                child: _lineList!,
                               ),
                             ),
                           ),
@@ -777,7 +784,8 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                                       'lyric_timeline_seek_band',
                                     ),
                                     behavior: HitTestBehavior.translucent,
-                                    onTap: () => _commitScrubSeek(lrc),
+                                    onTap: () =>
+                                        _commitScrubSeek(lrc, scrubLine),
                                     child: const SizedBox.expand(),
                                   ),
                               ],
@@ -790,7 +798,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                                 'lyric_timeline_seek_play_button',
                               ),
                               behavior: HitTestBehavior.opaque,
-                              onTap: () => _commitScrubSeek(lrc),
+                              onTap: () => _commitScrubSeek(lrc, scrubLine),
                               child: SizedBox.square(
                                 dimension: playButtonSize,
                                 child: Center(

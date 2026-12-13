@@ -6,6 +6,13 @@ class _EpisodesSection extends StatelessWidget {
   final VideoPlaybackController controller;
   final VideoPlaybackState state;
 
+  bool matches(VideoPlaybackState next) =>
+      identical(state.currentBundle, next.currentBundle) &&
+      identical(state.currentWork, next.currentWork) &&
+      state.currentEpisode.id == next.currentEpisode.id &&
+      state.currentVariant.id == next.currentVariant.id &&
+      state.isCompletedCurrentEpisode == next.isCompletedCurrentEpisode;
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
@@ -26,115 +33,111 @@ class _EpisodesSection extends StatelessWidget {
         bundle?.variantsForEpisode(state.currentEpisode.id) ??
         const <MediaVariantRecord>[];
 
-    return KonataDraggableScrollbar(
-      builder: (context, scrollController) {
-        return ListView(
-          controller: scrollController,
-          padding: EdgeInsets.zero,
+    final mainCount = episodes
+        .where((ep) => ep.category == EpisodeCategory.main)
+        .length;
+    final headers = <Widget>[
+      if (members.length > 1) ...[
+        Text(
+          '所属系列季度',
+          style: TextStyle(
+            color: p.textSecondary,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
           children: [
-            if (members.length > 1) ...[
-              Text(
-                '所属系列季度',
-                style: TextStyle(
-                  color: p.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
+            for (var i = 0; i < members.length; i++)
+              KonataPillButton.secondary(
+                compact: true,
+                label: VideoSeriesHelper.formatMemberLabel(
+                  members[i],
+                  members,
+                  seriesGroup: bundle?.seriesGroup,
+                  fallbackOrder: i + 1,
                 ),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (var i = 0; i < members.length; i++)
-                    KonataPillButton.secondary(
-                      compact: true,
-                      label: VideoSeriesHelper.formatMemberLabel(
-                        members[i],
-                        members,
-                        seriesGroup: bundle?.seriesGroup,
-                        fallbackOrder: i + 1,
-                      ),
-                      borderColor: members[i].id == state.currentWork?.id
-                          ? p.accent
-                          : null,
-                      onPressed: () =>
-                          unawaited(controller.switchSeriesWork(members[i].id)),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (sameEpVariants.length > 1) ...[
-              Text(
-                '当前分集版本切换',
-                style: TextStyle(
-                  color: p.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 6),
-              for (final variant in sameEpVariants)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: _SelectableOptionRow(
-                    title: VideoSeriesHelper.formatVariantSummary(variant),
-                    selected: variant.id == state.currentVariant.id,
-                    onTap: () => unawaited(controller.switchVariant(variant)),
-                  ),
-                ),
-              const SizedBox(height: 10),
-            ],
-            for (final ep in episodes)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: _SelectableOptionRow(
-                  title: EpisodeTitleFormatter.formatCardTitle(
-                    episode: ep.toSummaryView(),
-                    workTitle: state.currentWork?.title,
-                    workMediaType: state.currentWork?.tmdbMediaType,
-                    mainEpisodeCount: bundle?.mainEpisodes.length,
-                  ),
-                  subtitle:
-                      (bundle?.playbackByEpisodeId[ep.id.value]?.isCompleted ??
-                          false)
-                      ? '已看完'
-                      : null,
-                  selected: ep.id == state.currentEpisode.id,
-                  trailing: KonataCapsuleIconButton(
-                    icon:
-                        (ep.id == state.currentEpisode.id
-                            ? state.isCompletedCurrentEpisode
-                            : (bundle
-                                      ?.playbackByEpisodeId[ep.id.value]
-                                      ?.isCompleted ??
-                                  false))
-                        ? Icons.check_circle_rounded
-                        : Icons.check_circle_outline_rounded,
-                    tooltip: '标记完播',
-                    size: 18,
-                    color: p.accent,
-                    onTap: () {
-                      final currentlyCompleted =
-                          ep.id == state.currentEpisode.id
-                          ? state.isCompletedCurrentEpisode
-                          : (bundle
-                                    ?.playbackByEpisodeId[ep.id.value]
-                                    ?.isCompleted ??
-                                false);
-                      unawaited(
-                        controller.markEpisodeCompleted(
-                          ep.id,
-                          completed: !currentlyCompleted,
-                        ),
-                      );
-                    },
-                  ),
-                  onTap: () => unawaited(controller.switchEpisode(ep)),
-                ),
+                borderColor: members[i].id == state.currentWork?.id
+                    ? p.accent
+                    : null,
+                onPressed: () =>
+                    unawaited(controller.switchSeriesWork(members[i].id)),
               ),
           ],
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (sameEpVariants.length > 1) ...[
+        Text(
+          '当前分集版本切换',
+          style: TextStyle(
+            color: p.textSecondary,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        for (final variant in sameEpVariants)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: _SelectableOptionRow(
+              title: VideoSeriesHelper.formatVariantSummary(variant),
+              selected: variant.id == state.currentVariant.id,
+              onTap: () => unawaited(controller.switchVariant(variant)),
+            ),
+          ),
+        const SizedBox(height: 10),
+      ],
+    ];
+    return KonataDraggableScrollbar(
+      builder: (context, scrollController) {
+        return ListView.builder(
+          controller: scrollController,
+          padding: EdgeInsets.zero,
+          itemCount: headers.length + episodes.length,
+          itemBuilder: (context, index) {
+            if (index < headers.length) return headers[index];
+            final ep = episodes[index - headers.length];
+            final watched =
+                bundle?.playbackByEpisodeId[ep.id.value]?.isCompleted ?? false;
+            final selected = ep.id == state.currentEpisode.id;
+            final completed = selected
+                ? state.isCompletedCurrentEpisode
+                : watched;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: _SelectableOptionRow(
+                title: EpisodeTitleFormatter.formatCardTitle(
+                  episode: ep.toSummaryView(),
+                  workTitle: state.currentWork?.title,
+                  workMediaType: state.currentWork?.tmdbMediaType,
+                  mainEpisodeCount: mainCount,
+                ),
+                subtitle: watched ? '已看完' : null,
+                selected: selected,
+                trailing: KonataCapsuleIconButton(
+                  icon: completed
+                      ? Icons.check_circle_rounded
+                      : Icons.check_circle_outline_rounded,
+                  tooltip: '标记完播',
+                  size: 18,
+                  color: p.accent,
+                  onTap: () {
+                    unawaited(
+                      controller.markEpisodeCompleted(
+                        ep.id,
+                        completed: !completed,
+                      ),
+                    );
+                  },
+                ),
+                onTap: () => unawaited(controller.switchEpisode(ep)),
+              ),
+            );
+          },
         );
       },
     );

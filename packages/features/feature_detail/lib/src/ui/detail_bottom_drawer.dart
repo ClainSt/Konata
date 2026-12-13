@@ -104,6 +104,7 @@ class DetailBottomDrawer extends StatefulWidget {
 class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
   final ScrollController _trackScrollCtrl = ScrollController();
   late String _activeTabId;
+  late DetailListIndex _index = DetailListIndex(widget.bundle);
   late bool _localExpanded;
   String? _activeSeasonFilterId;
   String? _activeExtraKindFilterId;
@@ -138,7 +139,6 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
     required bool hasCds,
     required bool hasSeasonFilter,
     required bool hasExtraFilter,
-    required bool hasCdFilter,
     required List<DetailTabContribution> externalTabs,
   }) {
     double total(double content, bool filtered) =>
@@ -150,7 +150,8 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
       total(_emptyRailHeight, false),
       if (hasMain) total(_episodeRailHeight, hasSeasonFilter),
       if (hasExtras) total(_episodeRailHeight, hasExtraFilter),
-      if (hasCds) total(_cdRailHeight, hasCdFilter),
+      // 即使只有一张专辑，也会显示「全部」和专辑标签，无需预先解析曲目。
+      if (hasCds) total(_cdRailHeight, true),
       for (final tab in externalTabs) total(_externalRailHeight(tab), false),
     ].reduce(math.max);
   }
@@ -166,6 +167,21 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
   @override
   void didUpdateWidget(covariant DetailBottomDrawer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.bundle, widget.bundle)) {
+      _index = DetailListIndex(widget.bundle);
+      final kind = _activeExtraKindFilterId;
+      if (kind != null &&
+          kind != 'all' &&
+          !_index.extrasByKind.containsKey(kind)) {
+        _activeExtraKindFilterId = 'all';
+      }
+      final season = _activeSeasonFilterId;
+      if (season != null &&
+          season != 'all' &&
+          !_index.seasonGroups.any((g) => 's_${g.seasonNumber}' == season)) {
+        _activeSeasonFilterId = 'all';
+      }
+    }
     if (oldWidget.bundle.work.id != widget.bundle.work.id ||
         oldWidget.initialTabId != widget.initialTabId) {
       _localExpanded = widget.initialTabId?.trim().isNotEmpty ?? false;
@@ -192,17 +208,14 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
   }
 
   bool _isTabCurrentlyAvailable(String tabId) {
-    final b = widget.bundle;
     final visibleCds = _visibleCdVariants();
     final visibleTabs = _visibleExternalTabs();
     if (tabId == DetailDrawerTabIds.episodes) {
-      return b.mainEpisodes.isNotEmpty ||
-          (b.extraEpisodes.isEmpty &&
-              visibleCds.isEmpty &&
-              visibleTabs.isEmpty);
+      return _index.mains.isNotEmpty ||
+          (_index.extras.isEmpty && visibleCds.isEmpty && visibleTabs.isEmpty);
     }
     if (tabId == DetailDrawerTabIds.extras) {
-      return b.extraEpisodes.isNotEmpty;
+      return _index.extras.isNotEmpty;
     }
     if (tabId == DetailDrawerTabIds.cd) {
       return visibleCds.isNotEmpty;
@@ -218,10 +231,10 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
         _isTabCurrentlyAvailable(requested)) {
       return requested;
     }
-    if (widget.bundle.mainEpisodes.isNotEmpty) {
+    if (_index.mains.isNotEmpty) {
       return DetailDrawerTabIds.episodes;
     }
-    if (widget.bundle.extraEpisodes.isNotEmpty) {
+    if (_index.extras.isNotEmpty) {
       return DetailDrawerTabIds.extras;
     }
     if (visibleCds.isNotEmpty) {
@@ -234,9 +247,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
   }
 
   void _syncDefaultSubFilters() {
-    final seasons = DetailSupplementaryHelper.groupMainBySeason(
-      widget.bundle.mainEpisodes,
-    );
+    final seasons = _index.seasonGroups;
     _activeSeasonFilterId = seasons.isNotEmpty
         ? 's_${seasons.first.seasonNumber}'
         : null;
@@ -285,18 +296,12 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
 
   @override
   Widget build(BuildContext context) {
-    final b = widget.bundle;
-    final mains = b.mainEpisodes;
-    final extras = b.extraEpisodes;
+    final mains = _index.mains;
+    final extras = _index.extras;
     final cds = _visibleCdVariants();
     final externalTabs = _visibleExternalTabs();
-    final seasonGroups = DetailSupplementaryHelper.groupMainBySeason(mains);
+    final seasonGroups = _index.seasonGroups;
     final multiSeason = seasonGroups.length > 1;
-    final extrasByKind = <ExtraKind, List<Episode>>{};
-    for (final episode in extras) {
-      final kind = DetailSupplementaryHelper.resolvedExtraKind(b, episode);
-      extrasByKind.putIfAbsent(kind, () => <Episode>[]).add(episode);
-    }
 
     final subFilters = <({String id, String label, int count})>[];
     String? activeSubId;
@@ -311,10 +316,10 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
       }
       activeSubId = _activeSeasonFilterId ?? 'all';
     } else if (_activeTabId == DetailDrawerTabIds.extras && extras.isNotEmpty) {
-      if (extrasByKind.length > 1) {
+      if (_index.extrasByKind.length > 1) {
         subFilters.add((id: 'all', label: '全部特典', count: extras.length));
         for (final kind in SupplementarySubclassifier.extraKindDisplayOrder) {
-          final items = extrasByKind[kind];
+          final items = _index.extrasByKind[kind.name];
           if (items == null) continue;
           subFilters.add((
             id: kind.name,
@@ -326,7 +331,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
       }
     }
 
-    final cdGroups = SupplementarySubclassifier.groupCdVariants(cds);
+    late final cdGroups = _index.cdGroups;
     if (_activeTabId == DetailDrawerTabIds.cd && cdGroups.chips.isNotEmpty) {
       subFilters.add((id: 'all', label: '全部', count: cds.length));
       for (final chip in cdGroups.chips) {
@@ -336,15 +341,10 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
           ? _activeCdGroup
           : 'all';
     }
-    final visibleCds =
-        _activeCdGroup == 'all' ||
-            !cdGroups.chips.any((c) => c.key == _activeCdGroup)
-        ? cds
-        : cds
-              .where(
-                (v) => cdGroups.byVariantId[v.id]?.albumKey == _activeCdGroup,
-              )
-              .toList();
+    late final visibleCds =
+        _activeTabId == DetailDrawerTabIds.cd && cds.isNotEmpty
+        ? _index.tracksForAlbum(activeSubId ?? 'all')
+        : cds;
 
     final canOpenFullList =
         _findExternalTab(_activeTabId) != null ||
@@ -362,7 +362,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
           extraEpisodeCount: extras.length,
           cdCount: cds.length,
           externalTabs: externalTabs,
-          scanCount: b.visibleScanCount,
+          scanCount: _index.scanCount,
           expanded: _isExpanded,
           canOpenFullList: canOpenFullList,
           onOpenFullList: canOpenFullList
@@ -386,8 +386,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
                           hasExtras: extras.isNotEmpty,
                           hasCds: cds.isNotEmpty,
                           hasSeasonFilter: multiSeason,
-                          hasExtraFilter: extrasByKind.length > 1,
-                          hasCdFilter: cdGroups.chips.isNotEmpty,
+                          hasExtraFilter: _index.extrasByKind.length > 1,
                           externalTabs: externalTabs,
                         ),
                   child: Column(
@@ -477,16 +476,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
       final filter = _activeExtraKindFilterId;
       displayed = (filter == null || filter == 'all')
           ? extras
-          : extras
-                .where(
-                  (e) =>
-                      DetailSupplementaryHelper.resolvedExtraKind(
-                        widget.bundle,
-                        e,
-                      ).name ==
-                      filter,
-                )
-                .toList(growable: false);
+          : _index.extrasByKind[filter] ?? const <Episode>[];
     } else {
       final filter = _activeSeasonFilterId;
       if (filter == null || filter == 'all' || !multiSeason) {

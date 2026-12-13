@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:feature_history/feature_history.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -297,6 +298,310 @@ void main() {
 
   tearDown(() async {
     await db.close();
+  });
+
+  test('同步首屏只构建一次，作品变更与新记录沿用当前窗口大小', () async {
+    final controller = HistoryController(
+      databases: db,
+      navigator: navigator,
+      diagnosticLog: _StubLog(),
+      clock: () => fixedNow,
+      recentLimit: 2,
+    );
+    addTearDown(controller.dispose);
+    var changes = 0;
+    controller.addListener(() => changes++);
+    expect(controller.totalCount, 2);
+    await Future<void>.delayed(Duration.zero);
+    expect(changes, 0);
+    controller.refresh(limit: 1);
+    expect(() => controller.refresh(limit: -1), throwsRangeError);
+    expect(controller.totalCount, 1);
+    HistoryEntryView first() =>
+        controller.dayGroups.single.works.single.items.single;
+    expect(first().episode?.title, '冒险的终点');
+    expect(first().variant?.fileName, 'Frieren.E01.mkv');
+    db.library.works.softDelete(
+      const WorkId.trusted('w_frieren'),
+      deletedAtMs: 1,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(first().work?.isDeleted, isTrue);
+    expect(first().workTitle, '葬送的芙莉莲');
+    expect(first().episode, isNull);
+    expect(first().variant, isNull);
+    expect(first().record.episodeTitle, '冒险的终点');
+    db.userState.playbackRecords.upsert(
+      PlaybackRecordEntity(
+        id: 'moved',
+        workId: const WorkId.trusted('w_frieren'),
+        episodeId: const EpisodeId.trusted('ep_moved'),
+        variantId: const VariantId.trusted('v_b_ost'),
+        episodeTitle: '播放时的标题',
+        playedAtMs: fixedNow.millisecondsSinceEpoch,
+      ),
+    );
+    db.library.episodes.upsert(
+      const EpisodeRecord(
+        id: EpisodeId.trusted('ep_moved'),
+        workId: WorkId.trusted('w_bocchi'),
+        seasonNumber: 1,
+        title: '迁移后的标题',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(first().record.id, 'moved');
+    expect(first().episode, isNull);
+    expect(first().variant?.fileName, '青春コンプレックス.flac');
+    expect(controller.audioCount, 1);
+    controller.setSearchQuery('迁移后的标题');
+    expect(controller.dayGroups, isEmpty);
+    controller.setSearchQuery('播放时的标题');
+    expect(first().record.id, 'moved');
+    controller.refresh(limit: 0);
+    db.userState.playbackRecords.softDelete('moved', deletedAtMs: 2);
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.totalCount, 0);
+    expect(controller.dayGroups, isEmpty);
+  });
+
+  test('分组软删除只移除当日选项，另一端的墓碑和窗口外选项保留各自语义', () async {
+    final controller = HistoryController(
+      databases: db,
+      navigator: navigator,
+      diagnosticLog: _StubLog(),
+      clock: () => fixedNow,
+      sourceDeviceId: 'local',
+    );
+    addTearDown(controller.dispose);
+    controller.selectAllVisible();
+    final today = controller.dayGroups.first.works.single;
+    controller.toggleGroupExpanded(today.groupKey);
+    final records = db.userState.playbackRecords;
+    records.softDelete('rec_1', deletedAtMs: 90, sourceDeviceId: 'other');
+    controller.softDeleteGroup(today);
+    expect(controller.isGroupExpanded(today.groupKey), isFalse);
+    expect(controller.selectedRecordIds, {'rec_old', 'rec_cd'});
+    expect(controller.totalCount, 2);
+    controller.refresh(limit: 1);
+    expect(controller.totalCount, 1);
+    controller.softDeleteSelected();
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.totalCount, 0);
+    expect(controller.isSelectionMode, isFalse);
+    final all = records.listAllWithTombstones();
+    expect(
+      all.where((r) => r.isDeleted && r.sourceDeviceId == 'local'),
+      hasLength(3),
+    );
+    final other = all.singleWhere((r) => r.id == 'rec_1');
+    expect(other.deletedAtMs, 90);
+    expect(other.sourceDeviceId, 'other');
+  });
+
+  test('批量移除最近一百条后回填窗口，保留全部同步墓碑', () async {
+    const limit = 100;
+    final records = db.userState.playbackRecords;
+    final now = fixedNow.millisecondsSinceEpoch;
+    final samples = <int>[];
+    final changes = <int>[];
+    for (var round = 0; round <= 5; round++) {
+      db.userState.engine.runTransaction((tx) {
+        for (var i = 0; i < limit * 2; i++) {
+          records.upsertInTx(
+            tx,
+            PlaybackRecordEntity(
+              id: 'batch-$i',
+              workId: const WorkId.trusted('w_frieren'),
+              episodeId: const EpisodeId.trusted('ep_f1'),
+              variantId: const VariantId.trusted('v_f1'),
+              episodeNumber: 1,
+              episodeTitle: '冒险的终点',
+              positionSeconds: i,
+              durationSeconds: 1440,
+              playedAtMs: now + i,
+            ),
+          );
+        }
+      });
+      final controller = HistoryController(
+        databases: db,
+        navigator: navigator,
+        diagnosticLog: _StubLog(),
+        recentLimit: limit,
+        clock: () => fixedNow,
+        sourceDeviceId: 'local',
+      );
+      try {
+        await Future<void>.delayed(Duration.zero);
+        controller.selectAllVisible();
+        expect(controller.selectedRecordIds.length, limit);
+        var count = 0;
+        controller.addListener(() => count++);
+        final timer = Stopwatch()..start();
+        controller.softDeleteSelected();
+        await Future<void>.delayed(Duration.zero);
+        if (round > 0) {
+          samples.add(timer.elapsedMicroseconds);
+          changes.add(count);
+        }
+        expect(controller.totalCount, limit);
+        expect(count, 2);
+        expect(controller.isSelectionMode, isFalse);
+        expect(
+          controller.dayGroups.single.works.single.items.map(
+            (e) => e.record.id,
+          ),
+          List.generate(limit, (i) => 'batch-${limit - i - 1}'),
+        );
+        final deleted = records.listAllWithTombstones().where(
+          (r) => r.isDeleted,
+        );
+        expect(deleted, hasLength(limit));
+        expect(
+          deleted.every(
+            (r) => r.deletedAtMs == now && r.sourceDeviceId == 'local',
+          ),
+          isTrue,
+        );
+      } finally {
+        controller.dispose();
+      }
+    }
+    stdout.writeln('批量移除 $limit 条并回填耗时（微秒）$samples，通知次数$changes');
+  });
+
+  test('大库刷新只展示最近窗口，保留正片总数与文件名检索', () {
+    final now = fixedNow.millisecondsSinceEpoch;
+    db.library.engine.runTransaction((tx) {
+      for (var i = 0; i < 200; i++) {
+        final work = WorkId.trusted('work_$i');
+        db.library.works.upsertInTx(tx, WorkRecord(id: work, title: '作品$i'));
+        for (var j = 0; j < 12; j++) {
+          final index = i * 12 + j;
+          final episode = EpisodeId.trusted('episode_$index');
+          db.library.episodes.upsertInTx(
+            tx,
+            EpisodeRecord(
+              id: episode,
+              workId: work,
+              seasonNumber: 1,
+              episodeNumber: j + 1,
+            ),
+          );
+          db.library.mediaVariants.upsertInTx(
+            tx,
+            MediaVariantRecord(
+              id: VariantId.trusted('variant_$index'),
+              workId: work,
+              episodeId: episode,
+              sourceId: const SourceId.trusted('src_1'),
+              relativePath: '/$i/视频$index.mkv',
+              fileName: '视频$index.mkv',
+              fileSize: 1024,
+              assetKind: AssetKind.video,
+            ),
+          );
+        }
+      }
+    });
+    db.userState.engine.runTransaction((tx) {
+      for (var i = 0; i < 2400; i++) {
+        db.userState.playbackRecords.upsertInTx(
+          tx,
+          PlaybackRecordEntity(
+            id: 'record_$i',
+            workId: WorkId.trusted('work_${i ~/ 12}'),
+            episodeId: EpisodeId.trusted('episode_$i'),
+            variantId: VariantId.trusted('variant_$i'),
+            playedAtMs: now + i,
+            deletedAtMs: i.isOdd ? now + 3000 : null,
+          ),
+        );
+      }
+    });
+    final controller = HistoryController(
+      databases: db,
+      navigator: navigator,
+      diagnosticLog: _StubLog(),
+      clock: () => fixedNow,
+    );
+    addTearDown(controller.dispose);
+    for (final limit in [100, 500]) {
+      controller.refresh(limit: limit);
+      final samples = <int>[];
+      for (var i = 0; i < 5; i++) {
+        final timer = Stopwatch()..start();
+        controller.refresh(limit: limit);
+        samples.add(timer.elapsedMicroseconds);
+        final groups = controller.dayGroups.single.works;
+        expect(groups.every((group) => group.mainEpisodeCount == 12), isTrue);
+        expect(
+          groups.expand((group) => group.items).map((item) => item.record.id),
+          List.generate(limit, (j) => 'record_${2398 - 2 * j}'),
+        );
+      }
+      stdout.writeln('历史刷新 $limit 条耗时（微秒）$samples');
+    }
+    controller.setSearchQuery('视频2398.mkv');
+    expect(
+      controller.dayGroups.single.works.single.items.single.record.id,
+      'record_2398',
+    );
+  });
+
+  test('五百条历史从折叠到完整展开保持时间、标题与进度', () {
+    const work = WorkId.trusted('w_frieren');
+    final now = fixedNow.millisecondsSinceEpoch;
+    final entries = List.generate(
+      500,
+      (i) => PlaybackRecordEntity(
+        id: 'p$i',
+        workId: work,
+        episodeId: EpisodeId('ep$i'),
+        variantId: VariantId('v$i'),
+        playedAtMs: now - i * 1000,
+        episodeNumber: i + 1,
+        episodeTitle: '第 ${i + 1} 集 章节$i',
+        durationSeconds: 1000,
+        positionSeconds: 500,
+      ),
+    );
+    final works = {work: db.library.works.findById(work)!};
+    final collapsed = <int>[];
+    final expanded = <int>[];
+    for (var i = 0; i <= 5; i++) {
+      final timer = Stopwatch()..start();
+      final group = HistoryTimelineGrouper.buildGroups(
+        records: entries,
+        worksById: works,
+        episodesById: const {},
+        variantsById: const {},
+        mainEpisodeCounts: const {work: 500},
+        now: fixedNow,
+      ).single.works.single;
+      final summary = group.collapsedSummary;
+      if (i > 0) collapsed.add(timer.elapsedMicroseconds);
+      final rows = [
+        for (final row in group.items)
+          (
+            row.playedTimeLabel,
+            row.episodeSubtitle,
+            row.progressLabel,
+            row.progressRatio,
+          ),
+      ];
+      if (i > 0) expanded.add(timer.elapsedMicroseconds);
+      expect(summary, contains('20:00'));
+      expect(rows.first.$1, '20:00');
+      expect(rows.last.$1, '19:51');
+      expect(rows.last.$2, contains('章节499'));
+      expect(
+        rows.every((r) => r.$3 == '看到 08:20 / 16:40' && r.$4 == 0.5),
+        isTrue,
+      );
+    }
+    stdout.writeln('历史 500 条折叠与全部展开总耗时（微秒）$collapsed，$expanded');
   });
 
   test('按今天/昨天/具体日期二级分组并正确过滤检索和续播路由', () async {

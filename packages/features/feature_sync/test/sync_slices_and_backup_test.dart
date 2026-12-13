@@ -591,6 +591,22 @@ void main() {
     });
   });
 
+  test('同步目录仅移除首尾斜杠和外围空白，保留路径内部内容', () {
+    for (final (raw, expected) in [
+      ('', ''),
+      ('   ', ''),
+      (r'///\\/', ''),
+      (' \t//动画/第 1 季\\特典///\n', '动画/第 1 季/特典'),
+      (r'\\A\\B///C\', 'A//B///C'),
+      ('/ 保留空白 /', ' 保留空白 '),
+      ('\u3000／目录／\u3000', '／目录／'),
+      (' //🎬/01.mkv// ', '🎬/01.mkv'),
+      ('单个文件.mkv', '单个文件.mkv'),
+    ]) {
+      expect(SyncSanitizer.normalizeRelativePath(raw), expected, reason: raw);
+    }
+  });
+
   group('LibraryCatalogSyncSlice 媒体库完整同步与 ArtworkRef 安全铁律', () {
     late KonataDatabaseBundle dbA;
     late KonataDatabaseBundle dbB;
@@ -613,6 +629,85 @@ void main() {
     tearDown(() async {
       await dbA.close();
       await dbB.close();
+    });
+
+    test('先匹配相同分集标识，再对齐已有和本次新建的分集，变体指向最终本机分集', () async {
+      const work = WorkId.trusted('work');
+      const source = SourceId.trusted('source');
+      for (final db in [dbA.library, dbB.library]) {
+        db.mediaSources.upsert(
+          const MediaSourceRecord(
+            id: source,
+            kind: MediaSourceKind.local,
+            label: '本地',
+            location: 'D:/fixture',
+          ),
+        );
+        db.works.upsert(const WorkRecord(id: work, title: '作品'));
+      }
+      void episode(LibraryDatabase db, String id, int number) {
+        db.episodes.upsert(
+          EpisodeRecord(
+            id: EpisodeId.trusted(id),
+            workId: work,
+            seasonNumber: 1,
+            episodeNumber: number,
+          ),
+        );
+      }
+
+      episode(dbB.library, 'a', 1);
+      episode(dbB.library, 'b-local', 2);
+      for (final (id, number) in [
+        ('a', 1),
+        ('b-remote', 2),
+        ('c', 3),
+        ('d', 3),
+      ]) {
+        episode(dbA.library, id, number);
+        dbA.library.mediaVariants.upsert(
+          MediaVariantRecord(
+            id: VariantId.trusted('file-$id'),
+            workId: work,
+            episodeId: EpisodeId.trusted(id),
+            sourceId: source,
+            relativePath: ' \\正片\\$id.mkv// ',
+            fileName: '$id.mkv',
+            fileSize: 1,
+          ),
+        );
+      }
+      final local = await sliceB.exportSlice(localDeviceId: 'b');
+      final remote = await sliceA.exportSlice(localDeviceId: 'a');
+      final plan = sliceB.planMerge(local: local, remote: remote);
+      expect(plan.planData.episodesToUpsert.map((e) => e.id), ['c']);
+      expect(
+        {
+          for (final v in plan.planData.variantsToUpsert)
+            v.relativePath: v.episodeId,
+        },
+        {
+          '正片/a.mkv': 'a',
+          '正片/b-remote.mkv': 'b-local',
+          '正片/c.mkv': 'c',
+          '正片/d.mkv': 'c',
+        },
+      );
+      dbB.library.engine.runTransaction((tx) {
+        sliceB.applyMergePlan(
+          DatabaseBundleSyncTransactionContext(
+            localDeviceId: 'b',
+            appliedAtMs: 5000,
+            libraryTx: tx,
+          ),
+          plan,
+        );
+      });
+      final applied = await sliceB.exportSlice(localDeviceId: 'b');
+      expect(
+        sliceB.planMerge(local: applied, remote: remote).hasChanges,
+        isFalse,
+      );
     });
 
     for (final oldWorkLocked in [false, true]) {

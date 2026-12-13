@@ -84,7 +84,14 @@ class WorkLibraryItem {
   final String? crossSourceBadgeLabel;
 
   /// 返回附带跨来源角标文案的新展示副本。
-  WorkLibraryItem withCrossSourceBadge(String? badgeLabel) {
+  WorkLibraryItem withCrossSourceBadge(String? badgeLabel) =>
+      _copy(work, badgeLabel);
+
+  /// 仅更新作品缓存字段，保留版本、分集统计及跨来源角标。
+  WorkLibraryItem withUpdatedWork(Work updated) =>
+      _copy(updated, crossSourceBadgeLabel);
+
+  WorkLibraryItem _copy(Work work, String? badgeLabel) {
     return WorkLibraryItem(
       work: work,
       variants: variants,
@@ -336,6 +343,21 @@ abstract final class MediaDisplayFormatter {
   static String summarizeWorkFolderLabel(
     List<MediaVariant> variants, {
     Map<String, MediaSource> sourcesById = const <String, MediaSource>{},
+  }) => summarizeReviewFolderLabel(
+    variants.map(
+      (v) => (
+        sourceId: v.sourceId,
+        relativePath: v.relativePath,
+        fileName: v.fileName,
+      ),
+    ),
+    sourcesById: sourcesById,
+  );
+
+  /// 沿用完整版本的最短目录规则，同长时保留查询顺序靠前的来源。
+  static String summarizeReviewFolderLabel(
+    Iterable<ReviewVariantPath> variants, {
+    required Map<String, MediaSource> sourcesById,
   }) {
     if (variants.isEmpty) return '未记录目录';
     String? bestDir;

@@ -50,6 +50,7 @@ class CdAlbumGroupSummary {
     required this.chips,
     required this.byVariantId,
     required this.hasMultipleSubdirs,
+    this._albumKeyOverrides,
   });
 
   /// 按自然序排列的 `(albumKey, chipLabel, count)` 列表。
@@ -57,6 +58,12 @@ class CdAlbumGroupSummary {
 
   /// 每个 CD `MediaVariant.id` 对应的分组详情。
   final Map<String, CdAlbumGroupingResult> byVariantId;
+
+  final Map<MediaVariant, String>? _albumKeyOverrides;
+
+  /// 按本批音轨取筛选键，重复标识分属不同目录时与各专辑计数保持一致。
+  String? albumKeyFor(MediaVariant track) =>
+      _albumKeyOverrides?[track] ?? byVariantId[track.id]?.albumKey;
 
   /// 当前作品 CD 资产是否跨多个子目录/分碟存放。
   final bool hasMultipleSubdirs;
@@ -371,16 +378,14 @@ abstract final class SupplementarySubclassifier {
     }
     final primaryVariant = episodeVariants.first;
     final relPath = primaryVariant.relativePath.replaceAll('\\', '/');
-    if (!isCdBundledExtraVideo(relPath, allWorkVariants: allWorkVariants)) {
-      return defaultFormattedTitle ?? (episode.title ?? '特典');
-    }
-
     return _formatCdBundledTitleCore(
       fileName: primaryVariant.fileName,
       relativePath: relPath,
-      workVideoEntries: allWorkVariants
-          .where((v) => v.assetKind == AssetKind.video)
-          .map((v) => (fileName: v.fileName, relativePath: v.relativePath)),
+      videoIndex: CdBundledVideoIndex(
+        allWorkVariants
+            .where((v) => v.assetKind == AssetKind.video)
+            .map((v) => (fileName: v.fileName, relativePath: v.relativePath)),
+      ),
       cdAlbumPaths: allWorkVariants
           .where((v) => v.assetKind == AssetKind.cdAlbum)
           .map((v) => v.relativePath),
@@ -394,14 +399,13 @@ abstract final class SupplementarySubclassifier {
   static String? formatCdBundledExtraTitleFromRaw({
     required String fileName,
     required String relativePath,
-    Iterable<({String fileName, String relativePath})> workVideoEntries =
-        const <({String fileName, String relativePath})>[],
+    CdBundledVideoIndex? videoIndex,
     Iterable<String> cdAlbumPaths = const <String>[],
   }) {
     return _formatCdBundledTitleCore(
       fileName: fileName,
       relativePath: relativePath,
-      workVideoEntries: workVideoEntries,
+      videoIndex: videoIndex,
       cdAlbumPaths: cdAlbumPaths,
       fallbackTitle: null,
     );
@@ -410,8 +414,7 @@ abstract final class SupplementarySubclassifier {
   static String? _formatCdBundledTitleCore({
     required String fileName,
     required String relativePath,
-    required Iterable<({String fileName, String relativePath})>
-    workVideoEntries,
+    required CdBundledVideoIndex? videoIndex,
     required Iterable<String> cdAlbumPaths,
     required String? fallbackTitle,
   }) {
@@ -420,8 +423,9 @@ abstract final class SupplementarySubclassifier {
       return fallbackTitle;
     }
 
-    final albumGroup = extractCdAlbumGroup(relativePath: relPath);
-    final albumShort = albumGroup.chipLabel.trim();
+    final albumShort =
+        videoIndex?._albumLabel(relPath) ??
+        extractCdAlbumGroup(relativePath: relPath).chipLabel.trim();
     if (albumShort.isEmpty || albumShort == 'CD') {
       return fallbackTitle;
     }
@@ -429,18 +433,8 @@ abstract final class SupplementarySubclassifier {
     final stem = _stripExtension(fileName);
     final isMeaninglessStream = _meaninglessStreamStem.hasMatch(stem.trim());
 
-    final discDir = _parentDirKey(relPath);
     if (isMeaninglessStream) {
-      var meaninglessCountInDisc = 0;
-      for (final candidate in workVideoEntries) {
-        final cPath = candidate.relativePath.replaceAll('\\', '/');
-        if (_parentDirKey(cPath) != discDir) continue;
-        final cStem = _stripExtension(candidate.fileName);
-        if (_meaninglessStreamStem.hasMatch(cStem.trim())) {
-          meaninglessCountInDisc++;
-        }
-      }
-      if (meaninglessCountInDisc <= 1) {
+      if ((videoIndex?._counts[_parentDirKey(relPath)] ?? 0) <= 1) {
         return '$albumShort · 特典映像';
       }
       return '$albumShort / $stem';
@@ -708,39 +702,58 @@ abstract final class SupplementarySubclassifier {
       );
     }
 
+    // 只在本次分组中复用完整父目录。同一专辑里的不同碟仍各自保留碟号和短名。
+    final initialByParent = <String, CdAlbumGroupingResult>{};
     final firstPass = <String, CdAlbumGroupingResult>{};
-    final baseCounts = <String, Set<String>>{};
-    final rawFolderByAlbumKey = <String, String>{};
-
+    final samples = <String, ({String path, String label})>{};
+    final firstKeyByBase = <String, String>{};
+    final duplicates = <String>{};
     for (final v in cdVariants) {
-      final g = extractCdAlbumGroup(relativePath: v.relativePath);
-      firstPass[v.id] = g;
-      rawFolderByAlbumKey.putIfAbsent(
-        g.albumKey,
-        () => _rawAlbumFolderForPath(v.relativePath),
-      );
-      final base = _normalizedBaseTitleForDisambig(g.chipLabel);
-      baseCounts.putIfAbsent(base, () => <String>{}).add(g.albumKey);
+      final parent = _groupParentKey(v.relativePath);
+      var group = initialByParent[parent];
+      if (group == null) {
+        group = extractCdAlbumGroup(relativePath: v.relativePath);
+        initialByParent[parent] = group;
+        samples[group.albumKey] ??= (
+          path: v.relativePath,
+          label: group.chipLabel,
+        );
+        final base = _normalizedBaseTitleForDisambig(group.chipLabel);
+        final first = firstKeyByBase[base] ??= group.albumKey;
+        if (first != group.albumKey) duplicates.add(base);
+      }
+      firstPass[v.id] = group;
     }
 
-    final duplicates = <String>{
-      for (final e in baseCounts.entries)
-        if (e.value.length > 1) e.key,
-    };
-
     final resolvedByVariantId = <String, CdAlbumGroupingResult>{};
+    Map<MediaVariant, String>? albumKeyOverrides;
+    final repeatedIds = firstPass.length != cdVariants.length;
     final chipMeta = <String, String>{};
     final chipCount = <String, int>{};
-
+    // 只有重名专辑才需要重新提取带日期的标签，每个目录最多重算一次。
+    if (duplicates.isNotEmpty) {
+      initialByParent.removeWhere(
+        (_, group) => duplicates.contains(
+          _normalizedBaseTitleForDisambig(group.chipLabel),
+        ),
+      );
+    }
     for (final v in cdVariants) {
-      final g = duplicates.isEmpty
-          ? firstPass[v.id]!
-          : extractCdAlbumGroup(
-              relativePath: v.relativePath,
-              duplicateBaseNames: duplicates,
-            );
+      final CdAlbumGroupingResult g;
+      if (duplicates.isEmpty) {
+        g = firstPass[v.id]!;
+      } else {
+        final parent = _groupParentKey(v.relativePath);
+        g = initialByParent[parent] ??= extractCdAlbumGroup(
+          relativePath: v.relativePath,
+          duplicateBaseNames: duplicates,
+        );
+        if (repeatedIds && firstPass[v.id]!.albumKey != g.albumKey) {
+          (albumKeyOverrides ??= Map.identity())[v] = g.albumKey;
+        }
+      }
       resolvedByVariantId[v.id] = g;
-      chipMeta.putIfAbsent(g.albumKey, () => g.chipLabel);
+      chipMeta[g.albumKey] ??= g.chipLabel;
       chipCount[g.albumKey] = (chipCount[g.albumKey] ?? 0) + 1;
     }
 
@@ -753,18 +766,23 @@ abstract final class SupplementarySubclassifier {
     final refinedLabelByKey = <String, String>{};
     final refinedVersionByKey = <String, String>{};
 
+    // 重复标识会覆盖首次映射。优先沿用覆盖后的首个标签，整组被覆盖时仍能回退到原始样本。
+    final firstLabels = <String, String>{};
+    if (repeatedIds) {
+      for (final g in firstPass.values) {
+        firstLabels[g.albumKey] ??= g.chipLabel;
+      }
+    }
+
     for (final collision in keysByChipLabel.entries) {
       final collidingKeys = collision.value;
       if (collidingKeys.length < 2) continue;
 
-      final sampleFirst = firstPass.values.firstWhere(
-        (e) => e.albumKey == collidingKeys.first,
-      );
-      final cleanBase = sampleFirst.chipLabel;
-
+      final firstKey = collidingKeys.first;
+      final cleanBase = firstLabels[firstKey] ?? samples[firstKey]!.label;
       final extractedTags = <String, String?>{
         for (final k in collidingKeys)
-          k: extractCdVersionTag(rawFolderByAlbumKey[k] ?? ''),
+          k: extractCdVersionTag(_rawAlbumFolderForPath(samples[k]!.path)),
       };
       final hasHiResOrEditionSibling = extractedTags.values.any(
         (t) =>
@@ -814,21 +832,28 @@ abstract final class SupplementarySubclassifier {
       }
     }
 
-    final distinctSubdirs = <String>{};
-    for (final v in cdVariants) {
-      var g = resolvedByVariantId[v.id]!;
-      final refinedLabel = refinedLabelByKey[g.albumKey];
-      final refinedVer = refinedVersionByKey[g.albumKey];
-      if (refinedLabel != null) {
-        g = g.copyWith(
-          chipLabel: refinedLabel,
-          directSubdirShort: refinedVer ?? g.directSubdirShort,
-          versionTag: refinedVer ?? g.versionTag,
+    if (refinedLabelByKey.isNotEmpty) {
+      final refined =
+          Map<CdAlbumGroupingResult, CdAlbumGroupingResult>.identity();
+      resolvedByVariantId.updateAll((_, g) {
+        final label = refinedLabelByKey[g.albumKey];
+        if (label == null) return g;
+        final version = refinedVersionByKey[g.albumKey];
+        return refined[g] ??= g.copyWith(
+          chipLabel: label,
+          directSubdirShort: version ?? g.directSubdirShort,
+          versionTag: version ?? g.versionTag,
         );
-        resolvedByVariantId[v.id] = g;
-      }
-      if (g.directSubdirShort != null && g.directSubdirShort!.isNotEmpty) {
-        distinctSubdirs.add(g.directSubdirShort!.toLowerCase());
+      });
+    }
+
+    final distinctSubdirs = <String>{};
+    if (chipMeta.length < 2) {
+      for (final g in resolvedByVariantId.values) {
+        final short = g.directSubdirShort;
+        if (short == null || short.isEmpty) continue;
+        distinctSubdirs.add(short.toLowerCase());
+        if (distinctSubdirs.length >= 2) break;
       }
     }
 
@@ -839,6 +864,7 @@ abstract final class SupplementarySubclassifier {
     return CdAlbumGroupSummary(
       chips: chips,
       byVariantId: resolvedByVariantId,
+      albumKeyOverrides: albumKeyOverrides,
       hasMultipleSubdirs: distinctSubdirs.length >= 2 || chips.length >= 2,
     );
   }
@@ -868,7 +894,13 @@ abstract final class SupplementarySubclassifier {
     String relativePath, {
     bool keepSeasonShell = false,
   }) {
-    final segs = _parentSegments(relativePath);
+    return _scanGroupFromParent(_parentSegments(relativePath), keepSeasonShell);
+  }
+
+  static ScanVolumeGroupingResult _scanGroupFromParent(
+    List<String> segs,
+    bool keepSeasonShell,
+  ) {
     if (segs.isEmpty) return const ScanVolumeGroupingResult();
 
     var containerIdx = -1;
@@ -973,15 +1005,24 @@ abstract final class SupplementarySubclassifier {
       );
     }
 
-    // 检查是否在 Scan 容器内部存在多个不同季壳（如同条目下既有 S1/Vol1 又有 S2/Vol1）
-    final seasonShells = <String>{};
+    // 同一目录只拆分一次。保留原始大小写和输入顺序，避免改变同名卷的标签与计数。
+    final directories = <String, _ScanDirectory>{};
+    final parents = <_ScanDirectory>[];
     for (final v in scanVariants) {
-      final segs = _parentSegments(v.relativePath);
+      final path = v.relativePath;
+      final key = _groupParentKey(path);
+      parents.add(directories[key] ??= _ScanDirectory(_parentSegments(path)));
+    }
+
+    final seasonShells = <String>{};
+    for (final directory in directories.values) {
+      final segs = directory.segments;
       final idx = segs.lastIndexWhere(_scanContainerSeg.hasMatch);
       if (idx >= 0 && idx + 1 < segs.length) {
         final candidate = segs[idx + 1];
         if (_seasonShellSeg.hasMatch(candidate)) {
           seasonShells.add(candidate.trim().toLowerCase());
+          if (seasonShells.length == 2) break;
         }
       }
     }
@@ -991,12 +1032,13 @@ abstract final class SupplementarySubclassifier {
     final chipMeta = <String, String>{};
     final chipCount = <String, int>{};
 
-    for (final v in scanVariants) {
-      final g = extractScanVolumeGroup(
-        v.relativePath,
-        keepSeasonShell: keepSeason,
+    for (var i = 0; i < scanVariants.length; i++) {
+      final parent = parents[i];
+      final g = parent.group ??= _scanGroupFromParent(
+        parent.segments,
+        keepSeason,
       );
-      byVariantId[v.id] = g;
+      byVariantId[scanVariants[i].id] = g;
       if (g.volumeKey != null && g.chipLabel != null) {
         chipMeta.putIfAbsent(g.volumeKey!, () => g.chipLabel!);
         chipCount[g.volumeKey!] = (chipCount[g.volumeKey!] ?? 0) + 1;
@@ -1033,6 +1075,15 @@ abstract final class SupplementarySubclassifier {
   }
 
   // ===== 内部清洗辅助 =====
+
+  // 保留大小写以免改变展示标签。尾部分隔符后的空段不算文件名，沿用逐段清理规则。
+  static String _groupParentKey(String relativePath) {
+    final path = relativePath.replaceAll('\\', '/').trimRight();
+    final end = path.lastIndexOf('/');
+    if (end < 0) return '';
+    if (end == path.length - 1) return _parentSegments(path).join('/');
+    return path.substring(0, end);
+  }
 
   static List<String> _parentSegments(String relativePath) {
     final norm = relativePath.replaceAll('\\', '/').trim();
@@ -1754,4 +1805,49 @@ abstract final class SupplementarySubclassifier {
     r'^(?:pv|cm|teaser|trailer|preview|spot|ncop|nced|menu|sp)\d*$',
   );
   static final RegExp _leadingWorkDelimTrim = RegExp(r'^[\s._\-–—_:：]*');
+}
+
+// 仅在一次画廊分组中共享，切换作品或季壳策略时重新判定。
+final class _ScanDirectory {
+  _ScanDirectory(this.segments);
+
+  final List<String> segments;
+  ScanVolumeGroupingResult? group;
+}
+
+/// 单个作品或拆分分组内共享的附赠视频索引，只在遇到无意义流名时遍历一次视频。
+final class CdBundledVideoIndex {
+  CdBundledVideoIndex(this._entries);
+
+  final Iterable<({String fileName, String relativePath})> _entries;
+  final _albumLabels = <String, String>{};
+  late final _counts = _countStreams();
+
+  // 展示标签须保留大小写，不能复用忽略大小写的流计数键。
+  String _albumLabel(String path) {
+    final parent = SupplementarySubclassifier._groupParentKey(path);
+    return _albumLabels[parent] ??=
+        SupplementarySubclassifier.extractCdAlbumGroup(
+          relativePath: path,
+        ).chipLabel.trim();
+  }
+
+  Map<String, int> _countStreams() {
+    final counts = <String, int>{};
+    for (final entry in _entries) {
+      final stem = SupplementarySubclassifier._stripExtension(entry.fileName);
+      if (!SupplementarySubclassifier._meaninglessStreamStem.hasMatch(
+        stem.trim(),
+      )) {
+        continue;
+      }
+      final dir = SupplementarySubclassifier._parentDirKey(
+        entry.relativePath.replaceAll('\\', '/'),
+      );
+      // 标题只区分单流和多流，保留重复记录的计数语义。
+      final count = counts[dir] ?? 0;
+      if (count < 2) counts[dir] = count + 1;
+    }
+    return counts;
+  }
 }

@@ -8,6 +8,8 @@ import 'package:engine_sources/engine_sources.dart';
 import 'package:http/http.dart' as http;
 import 'package:konata_contracts/konata_contracts.dart';
 
+import 'sync_json_decoder.dart';
+import 'sync_json_encoder.dart';
 import 'sync_models.dart';
 
 /// WebDAV 同步传输异常（错误文本已自动经过凭据脱敏清洗）。
@@ -394,22 +396,12 @@ final class WebDavSyncTransport {
       throw _buildHttpException('读取同步清单失败', res.statusCode);
     }
 
-    final String bodyText;
-    try {
-      bodyText = utf8.decode(res.bodyBytes);
-    } catch (_) {
-      throw const WebDavSyncException('远端 manifest.json 编码无效');
-    }
-    if (bodyText.trim().isEmpty) {
-      throw const WebDavSyncException('远端 manifest.json 内容为空，已终止同步');
-    }
-
-    final dynamic decoded;
-    try {
-      decoded = jsonDecode(bodyText);
-    } catch (_) {
-      throw const WebDavSyncException('远端 manifest.json 格式损坏');
-    }
+    final decoded = decodeSyncJson(
+      res.bodyBytes,
+      invalidEncoding: const WebDavSyncException('远端 manifest.json 编码无效'),
+      empty: const WebDavSyncException('远端 manifest.json 内容为空，已终止同步'),
+      invalidJson: const WebDavSyncException('远端 manifest.json 格式损坏'),
+    );
     if (decoded is! Map) {
       throw const WebDavSyncException('远端 manifest.json 结构无效');
     }
@@ -428,10 +420,15 @@ final class WebDavSyncTransport {
   }) async {
     expected.requireWritable();
     final uri = resolveRelativeUri(config, manifestFileName);
-    final body = utf8.encode(jsonEncode(manifest.toJson()));
-    if (body.length > maxManifestBytes) {
-      throw const WebDavSyncException('同步清单超过 4 MiB 安全上限');
-    }
+    const exceeded = WebDavSyncException('同步清单超过 4 MiB 安全上限');
+    final body = encodeSyncJson(
+      manifest.toJson(),
+      compress: false,
+      maxDecodedBytes: maxManifestBytes,
+      decodedTooLarge: exceeded,
+      maxBytes: maxManifestBytes,
+      tooLarge: exceeded,
+    );
     final res = await _sendWithAuth(
       config: config,
       method: 'PUT',
@@ -491,12 +488,10 @@ final class WebDavSyncTransport {
       jsonBytes = res.bodyBytes;
     }
 
-    final dynamic decoded;
-    try {
-      decoded = jsonDecode(utf8.decode(jsonBytes));
-    } catch (_) {
-      throw WebDavSyncException('远端切片 `${watermark.sliceId}` JSON 解析失败');
-    }
+    final decoded = decodeSyncJson(
+      jsonBytes,
+      invalidJson: WebDavSyncException('远端切片 `${watermark.sliceId}` JSON 解析失败'),
+    );
     if (decoded is! Map) {
       throw WebDavSyncException('远端切片 `${watermark.sliceId}` 结构无效');
     }
@@ -549,14 +544,14 @@ final class WebDavSyncTransport {
       ...payload.toJson(),
       'sha256': watermark.sha256,
     };
-    final rawBytes = utf8.encode(jsonEncode(envelope));
-    if (rawBytes.length > maxDecodedShardBytes) {
-      throw const WebDavSyncException('同步分片解压后超过 128 MiB 安全上限');
-    }
-    final gzBytes = gzip.encode(rawBytes);
-    if (gzBytes.length > maxShardBytes) {
-      throw const WebDavSyncException('同步分片超过 32 MiB 安全上限');
-    }
+    final gzBytes = encodeSyncJson(
+      envelope,
+      compress: true,
+      maxDecodedBytes: maxDecodedShardBytes,
+      decodedTooLarge: const WebDavSyncException('同步分片解压后超过 128 MiB 安全上限'),
+      maxBytes: maxShardBytes,
+      tooLarge: const WebDavSyncException('同步分片超过 32 MiB 安全上限'),
+    );
     final res = await _sendWithAuth(
       config: config,
       method: 'PUT',

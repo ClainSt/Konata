@@ -22,7 +22,7 @@ enum HistoryMediaFilter {
 /// 单条已关联作品/剧集元数据的播放记录视图。
 final class HistoryEntryView {
   /// 创建单条播放记录展示视图。
-  const HistoryEntryView({
+  HistoryEntryView({
     required this.record,
     required this.work,
     required this.episode,
@@ -30,11 +30,11 @@ final class HistoryEntryView {
     required this.isAudio,
     required this.workTitle,
     required this.workOriginalTitle,
-    required this.episodeSubtitle,
     required this.playedTimeLabel,
-    required this.progressLabel,
-    required this.progressRatio,
+    required this._mainEpisodeCount,
   });
+
+  final int? _mainEpisodeCount;
 
   /// 底层持久化播放记录实体。
   final PlaybackRecordEntity record;
@@ -57,17 +57,29 @@ final class HistoryEntryView {
   /// 作品原始标题（用于补充搜索匹配与副标题提示）。
   final String? workOriginalTitle;
 
-  /// 单集或音轨副标题（由 [EpisodeTitleFormatter] 统一生成）。
-  final String episodeSubtitle;
+  /// 首次展示明细时再按当前记录快照生成副标题，折叠卡片无需格式化整组。
+  late final String episodeSubtitle =
+      EpisodeTitleFormatter.formatHistorySubtitleFields(
+        episodeTitle: record.episodeTitle,
+        isAudioRecord: record.isAudioRecord,
+        seasonNumber: record.seasonNumber,
+        episodeNumber: record.episodeNumber,
+        workTitle: work?.title ?? workTitle,
+        workMediaType: work?.tmdbMediaType,
+        mainEpisodeCount: _mainEpisodeCount,
+      );
 
   /// 24 小时制播放时间文案（`HH:mm`）。
   final String playedTimeLabel;
 
   /// 进度文字摘要（如 `已看完`、`看到 12:34 / 24:00`）。
-  final String progressLabel;
+  late final String progressLabel = HistoryTimelineGrouper.formatProgressLabel(
+    record,
+    isAudio: isAudio,
+  );
 
   /// 进度比例（0.0 ~ 1.0）。
-  final double progressRatio;
+  double get progressRatio => record.progressRatio;
 
   /// 关联剧集的横版剧照相对路径或地址（视频分组展开卡使用）。
   String? get stillPath => episode?.stillPath;
@@ -266,27 +278,16 @@ abstract final class HistoryTimelineGrouper {
                 final mainEpCount = mainEpisodeCounts[group.workId] ?? 0;
                 final fallbackTitle = _fallbackTitle(
                   work: work,
-                  records: group.records,
+                  latest: group.latestRecord,
                   variantsById: variantsById,
                 );
 
-                final itemViews = group.records
-                    .map((rec) {
+                final itemViews = group.entries
+                    .map((entry) {
+                      final rec = entry.record;
                       final ep = episodesById[rec.episodeId];
                       final variant = variantsById[rec.variantId];
                       final isAudio = resolveIsAudio(rec, variant);
-                      final subtitle =
-                          EpisodeTitleFormatter.formatHistorySubtitleFields(
-                            episodeTitle: rec.episodeTitle,
-                            isAudioRecord: rec.isAudioRecord,
-                            seasonNumber: rec.seasonNumber,
-                            episodeNumber: rec.episodeNumber,
-                            workTitle: work?.title ?? fallbackTitle,
-                            workMediaType: work?.tmdbMediaType,
-                            mainEpisodeCount: mainEpCount > 0
-                                ? mainEpCount
-                                : null,
-                          );
                       return HistoryEntryView(
                         record: rec,
                         work: work,
@@ -295,16 +296,11 @@ abstract final class HistoryTimelineGrouper {
                         isAudio: isAudio,
                         workTitle: fallbackTitle,
                         workOriginalTitle: work?.originalTitle,
-                        episodeSubtitle: subtitle,
                         playedTimeLabel:
                             PlaybackHistoryTimelineBuilder.formatClockHm(
-                              rec.playedAt,
+                              entry.localTime,
                             ),
-                        progressLabel: formatProgressLabel(
-                          rec,
-                          isAudio: isAudio,
-                        ),
-                        progressRatio: rec.progressRatio,
+                        mainEpisodeCount: mainEpCount > 0 ? mainEpCount : null,
                       );
                     })
                     .toList(growable: false);
@@ -358,19 +354,19 @@ abstract final class HistoryTimelineGrouper {
 
   static String _fallbackTitle({
     required WorkRecord? work,
-    required List<PlaybackRecordEntity> records,
+    required PlaybackRecordEntity latest,
     required Map<VariantId, MediaVariantRecord> variantsById,
   }) {
     final workTitle = work?.title.trim();
     if (workTitle != null && workTitle.isNotEmpty) {
       return workTitle;
     }
-    final firstVariant = variantsById[records.first.variantId];
+    final firstVariant = variantsById[latest.variantId];
     final fileName = firstVariant?.fileName.trim();
     if (fileName != null && fileName.isNotEmpty) {
       return fileName;
     }
-    final epTitle = records.first.episodeTitle.trim();
+    final epTitle = latest.episodeTitle.trim();
     if (epTitle.isNotEmpty) {
       return epTitle;
     }

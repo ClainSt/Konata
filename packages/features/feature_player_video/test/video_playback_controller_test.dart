@@ -1029,6 +1029,132 @@ void main() {
       });
     });
 
+    for (final action in [
+      '暂停',
+      '关闭',
+      '向后跳转',
+      '更换分集',
+      '单秒采样',
+      '跳转后唤醒',
+      '快退后唤醒',
+      '跳转后恢复采样',
+    ]) {
+      test('普通章节隐藏后原生时间暂不可用，$action时保留最近有效进度', () async {
+        final harness = await VideoTestHarness.create();
+        addTearDown(harness.dispose);
+        final seeded = await harness.seedSampleAnime();
+        final clock = _WatchTestClock();
+        final clients = <FakeLibMpvClient>[];
+        await clock.run(() async {
+          final controller = harness.createController(
+            libMpvClientFactory: () {
+              final native = FakeLibMpvClient()
+                ..chapterList = const [
+                  PlaybackChapter(
+                    index: 0,
+                    title: '上半场',
+                    startSeconds: 0,
+                    endSeconds: 700,
+                  ),
+                  PlaybackChapter(
+                    index: 1,
+                    title: '下半场',
+                    startSeconds: 700,
+                    endSeconds: 1400,
+                  ),
+                ];
+              clients.add(native);
+              return native;
+            },
+          );
+          addTearDown(controller.dispose);
+          await controller.initialize(
+            VideoLaunchRequest(workId: seeded.work.id),
+          );
+          final native = clients.first;
+          await _readyWatchFixture(controller, native, 1400);
+          await Future<void>.delayed(Duration.zero);
+          controller.handlePositionUpdate(123);
+          controller.setHudVisible(false);
+          expect(native.observedProperties.contains(201), isFalse);
+          expect(clock.active(const Duration(seconds: 1)), hasLength(1));
+          expect(clock.active(const Duration(seconds: 10)), hasLength(1));
+          final records = harness.databases.userState.playbackRecords;
+          for (var second = 296; second <= 305; second++) {
+            native.properties['time-pos'] = second.toDouble();
+            clock.second();
+          }
+          expect(
+            records.findLatestByEpisode(seeded.ep1.id)?.positionSeconds,
+            305,
+          );
+          expect(controller.positionNotifier.value.inSeconds, 123);
+          if (action == '单秒采样') {
+            native.properties['time-pos'] = 306.125;
+            clock.second();
+            expect(
+              records.findLatestByEpisode(seeded.ep1.id)?.positionSeconds,
+              305,
+            );
+            expect(controller.positionNotifier.value.inSeconds, 123);
+          }
+          native.properties.remove('time-pos');
+          if (action == '向后跳转') {
+            // 回到与旧界面完全相同的值，也必须让主动选择覆盖隐藏时钟。
+            await controller.seekToSeconds(123);
+            native.properties['seeking'] = true;
+          }
+          if (action == '跳转后唤醒' || action == '快退后唤醒' || action == '跳转后恢复采样') {
+            if (action == '快退后唤醒') {
+              await controller.seekRelativeSeconds(-182);
+            } else {
+              await controller.seekToSeconds(123);
+            }
+            expect(controller.positionNotifier.value.inSeconds, 123);
+            native.emitEvent(const MpvSeekEvent());
+            native.emitEvent(const MpvPlaybackRestartEvent());
+            await Future<void>.delayed(Duration.zero);
+            if (action == '跳转后恢复采样') {
+              native.properties['time-pos'] = 124.25;
+            }
+            controller.setHudVisible(true);
+            expect(native.observedProperties.contains(201), isTrue);
+            expect(
+              controller.positionNotifier.value.inMilliseconds,
+              action == '跳转后恢复采样' ? 124250 : 123000,
+            );
+            await controller.closeSession();
+          } else if (action == '关闭') {
+            await controller.closeSession();
+          } else if (action == '更换分集') {
+            await controller.switchEpisode(seeded.ep2);
+            expect(controller.positionNotifier.value, Duration.zero);
+            expect(controller.readSeekOriginSeconds(), 0);
+            expect(records.findLatestByEpisode(seeded.ep2.id), isNull);
+          } else {
+            await controller.setPlaying(false);
+            expect(
+              controller.positionNotifier.value.inMilliseconds,
+              switch (action) {
+                '向后跳转' => 123000,
+                '单秒采样' => 306125,
+                _ => 305000,
+              },
+            );
+          }
+          expect(
+            records.findLatestByEpisode(seeded.ep1.id)?.positionSeconds,
+            switch (action) {
+              '向后跳转' || '跳转后唤醒' || '快退后唤醒' => 123,
+              '跳转后恢复采样' => 124,
+              '单秒采样' => 306,
+              _ => 305,
+            },
+          );
+        });
+      });
+    }
+
     test('ORD-WATCH-TRUTH 高频叶子与隐藏 HUD 的真实连续完播只记一次', () async {
       final harness = await VideoTestHarness.create();
       addTearDown(harness.dispose);

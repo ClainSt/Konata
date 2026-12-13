@@ -337,6 +337,10 @@ abstract final class DirectoryAnalyzer {
     bool anchoredRoot = false,
   }) {
     final normalizedFolder = folder.replaceAll('\\', '/');
+    // 片名遮蔽、剧集分组与搜索提示都要读原文件名，缓存只在本次目录分析内有效。
+    final keywords = <String, String>{};
+    String keywordOf(String file) => keywords[file] ??=
+        PersonalFilenameParser.extractAnimeSearchKeyword(file);
     final name = p.posix.basename(normalizedFolder);
     final supplementaryFolder =
         !anchoredRoot &&
@@ -366,9 +370,9 @@ abstract final class DirectoryAnalyzer {
     } else {
       final titleTokens = _pervasiveTitleTokens([
         for (final v in videoEntries) p.posix.basename(v.path),
-      ]);
+      ], keywordOf);
       final provenCompanions = specialCollectionTitle == null
-          ? _provenCompanionSpPaths(videoEntries)
+          ? _provenCompanionSpPaths(videoEntries, keywordOf)
           : const <String>{};
       final suppDirCache = <String, bool>{};
       for (final entry in videoEntries) {
@@ -399,7 +403,7 @@ abstract final class DirectoryAnalyzer {
         final cleanFile = CloudMediaFileClassifier.stripTechnicalNoise(
           maskedFile,
         );
-        final plainFile = _plain(maskedFile);
+        final plainFile = _plainFromClean(cleanFile);
         if (_unambiguousExtra.hasMatch(plainFile) ||
             CloudMediaFileClassifier.isPreviewClean(cleanFile) ||
             CloudMediaFileClassifier.isNoCreditClean(cleanFile)) {
@@ -417,6 +421,7 @@ abstract final class DirectoryAnalyzer {
             directory,
             file,
             path,
+            keywordOf: keywordOf,
             preCleanFile: titleTokens.isEmpty ? cleanFile : null,
           );
         }
@@ -434,12 +439,20 @@ abstract final class DirectoryAnalyzer {
         final directory = p.posix.dirname(item.path) == '.'
             ? ''
             : p.posix.dirname(item.path);
-        _add(main, directory, file, item.path, promoted: true);
+        _add(
+          main,
+          directory,
+          file,
+          item.path,
+          keywordOf: keywordOf,
+          promoted: true,
+        );
       }
     } else {
       soft = _protectContiguousMainEpisodes(
         main,
         soft,
+        keywordOf: keywordOf,
         supplementaryFolder: supplementaryFolder,
       );
       // 独立 OVA / 特别版 / Extra Stage 目录：其中“特别篇”即为该作品主体；
@@ -460,6 +473,7 @@ abstract final class DirectoryAnalyzer {
             directory,
             p.posix.basename(item.path),
             item.path,
+            keywordOf: keywordOf,
             promoted: true,
           );
         }
@@ -775,6 +789,7 @@ abstract final class DirectoryAnalyzer {
         for (final candidate in _fileTitles(
           p.posix.basename(file),
           item.episode,
+          keywordOf,
         )) {
           counts.update(candidate, (n) => n + 1, ifAbsent: () => 1);
           final normKey = normalize(candidate);
@@ -831,7 +846,7 @@ abstract final class DirectoryAnalyzer {
     // 若每集文件名带有逐集副标题（如 `小哥斯拉的逆袭 黑多老师...`、`Saint Seiya ... chapter 1/2`）
     // 导致无单一完整词干覆盖 >= 80%，则提取跨 >= 80% 条目的最长公共片名前缀作为一致文件主干。
     final commonPrefixStem = consistentFileStem == null && items.length >= 3
-        ? _extractDominantCommonPrefix(items)
+        ? _extractDominantCommonPrefix(items, keywordOf)
         : null;
     consistentFileStem ??= commonPrefixStem;
     final useConsistentFileAsPrimary =
@@ -1070,6 +1085,7 @@ abstract final class DirectoryAnalyzer {
   /// 不向相邻季度或独立子目录传递。不得在标题去标点后判断或以文件体积推断。
   static Set<String> _provenCompanionSpPaths(
     List<({String path, int? size})> videos,
+    String Function(String) keywordOf,
   ) {
     final candidates =
         <({String path, String owner, String title, int episode})>[];
@@ -1113,11 +1129,7 @@ abstract final class DirectoryAnalyzer {
       );
       final episode = span.start;
       if (episode == null || span.end != null) continue;
-      final baseTitle = seriesTitle(
-        PersonalFilenameParser.extractAnimeSearchKeyword(file),
-        episode,
-        rawFile: file,
-      );
+      final baseTitle = seriesTitle(keywordOf(file), episode, rawFile: file);
       final qualifier = PersonalFilenameParser.bracketSeriesQualifier(file);
       final title = TitleNormalizer.foldForMatching(
         '$baseTitle $qualifier',
@@ -1157,6 +1169,7 @@ abstract final class DirectoryAnalyzer {
   _protectContiguousMainEpisodes(
     Map<String, LogicalItem> main,
     List<({String path, int? size, bool ambiguous})> soft, {
+    required String Function(String) keywordOf,
     required bool supplementaryFolder,
   }) {
     if (supplementaryFolder || soft.isEmpty || main.isEmpty) return soft;
@@ -1249,6 +1262,7 @@ abstract final class DirectoryAnalyzer {
           entry.value.dir,
           entry.value.file,
           entry.value.path,
+          keywordOf: keywordOf,
           promoted: true,
           episodeOverride: ep,
         );
@@ -1289,7 +1303,10 @@ abstract final class DirectoryAnalyzer {
   /// 片名自带的英文特典词：在不少于 70% 的视频片名关键词中出现、且单独即会触发特典判定的英文词元
   /// （至少 3 个视频时才统计）。只遮蔽单个特典词，不拆散 `True Birth Edition` 这类特典短语。
   /// 基于鸽巢原理剪枝：当剩余文件数已不足阈值且当前仍无任何可能达标的候选特典词时立即提前结束。
-  static Set<String> _pervasiveTitleTokens(List<String> fileNames) {
+  static Set<String> _pervasiveTitleTokens(
+    List<String> fileNames,
+    String Function(String) keywordOf,
+  ) {
     final total = fileNames.length;
     if (total < 3) return const {};
     final threshold = total * 0.7;
@@ -1297,9 +1314,7 @@ abstract final class DirectoryAnalyzer {
     final checkedQualifies = <String, bool>{};
     for (var i = 0; i < total; i++) {
       final remaining = total - 1 - i;
-      final keyword = PersonalFilenameParser.extractAnimeSearchKeyword(
-        fileNames[i],
-      ).toLowerCase();
+      final keyword = keywordOf(fileNames[i]).toLowerCase();
       final seenInFile = <String>{};
       for (final token in keyword.split(_reHot24)) {
         if (token.length < 2 || !seenInFile.add(token)) continue;
@@ -1657,12 +1672,8 @@ abstract final class DirectoryAnalyzer {
 
   /// 编号正片的系列主干键：片名主干 + 全方括号命名中的衍生副标题块，
   /// 片名以两个及以上感叹号收尾时保留感叹号（`Working!!`、`Hataraku Maou-sama!!` 等以此区分续季）。
-  static String _seriesStem(String file, int episode) {
-    final series = seriesTitle(
-      PersonalFilenameParser.extractAnimeSearchKeyword(file),
-      episode,
-      rawFile: file,
-    );
+  static String _seriesStem(String file, int episode, String keyword) {
+    final series = seriesTitle(keyword, episode, rawFile: file);
     final qualifier = PersonalFilenameParser.bracketSeriesQualifier(file);
     final bangs = _trailingBangs(series);
     return normalize('$series $qualifier') + (bangs >= 2 ? '!' * bangs : '');
@@ -1684,6 +1695,7 @@ abstract final class DirectoryAnalyzer {
     String directory,
     String file,
     String path, {
+    required String Function(String) keywordOf,
     bool promoted = false,
     int? episodeOverride,
     String? preCleanFile,
@@ -1727,13 +1739,14 @@ abstract final class DirectoryAnalyzer {
                 ))
         ? null
         : rangeEnd;
-    final core = versionKey(file);
-    final title = episode == null ? core : _seriesStem(file, episode);
+    final title = episode == null
+        ? versionKey(file)
+        : _seriesStem(file, episode, keywordOf(file));
     // 同一集的多种压制版本按 `(season, number)` 键折叠去重；
     // 区间文件键含结束集，避免与单独的起始集文件被并成同集多版本；
     // 系列标题仅额外保留用于合集判定与名称提示。
     final key = episode == null
-        ? 'f:$core'
+        ? 'f:$title'
         : 'e:${resolvedSeason ?? ''}:$episode'
               '${episodeEnd == null ? '' : '-$episodeEnd'}';
     (main[key] ??= LogicalItem(
@@ -1803,8 +1816,12 @@ abstract final class DirectoryAnalyzer {
     return key.isEmpty ? normalize(base) : key;
   }
 
-  static Iterable<String> _fileTitles(String file, int? episode) sync* {
-    final keyword = PersonalFilenameParser.extractAnimeSearchKeyword(file);
+  static Iterable<String> _fileTitles(
+    String file,
+    int? episode,
+    String Function(String) keywordOf,
+  ) sync* {
+    final keyword = keywordOf(file);
     if (keyword.isNotEmpty) {
       if (episode == null) {
         final movieClean = keyword
@@ -1827,7 +1844,7 @@ abstract final class DirectoryAnalyzer {
     }
     final stripped = PersonalFilenameParser.withoutKnownReleaseGroups(file);
     if (stripped != null) {
-      final value = PersonalFilenameParser.extractAnimeSearchKeyword(stripped);
+      final value = keywordOf(stripped);
       if (value.isNotEmpty) {
         yield _trimTechnical(seriesTitle(value, episode, rawFile: stripped));
       }
@@ -1836,13 +1853,14 @@ abstract final class DirectoryAnalyzer {
 
   /// 提取覆盖不少于 80% 主条目的最长公共片名前缀（按空格或中文词界截断），
   /// 用于处理逐集自带单集副标题（如 `小哥斯拉的逆袭 黑多老师...`）或分章序列的文件集合。
-  static String? _extractDominantCommonPrefix(List<LogicalItem> items) {
+  static String? _extractDominantCommonPrefix(
+    List<LogicalItem> items,
+    String Function(String) keywordOf,
+  ) {
     final samples = <String>[];
     for (final item in items) {
       if (item.files.isEmpty) continue;
-      final kw = PersonalFilenameParser.extractAnimeSearchKeyword(
-        p.posix.basename(item.files.first),
-      ).trim();
+      final kw = keywordOf(p.posix.basename(item.files.first)).trim();
       final cleaned = _trimTechnical(kw);
       if (cleaned.length >= 4) samples.add(cleaned);
     }
@@ -1889,8 +1907,11 @@ abstract final class DirectoryAnalyzer {
   }
 
   static String _plain(String file) =>
+      _plainFromClean(CloudMediaFileClassifier.stripTechnicalNoise(file));
+
+  static String _plainFromClean(String clean) =>
       PersonalFilenameParser.baseNameWithoutExtension(
-        CloudMediaFileClassifier.stripTechnicalNoise(file),
+        clean,
       ).replaceAll(_reHot31, ' ');
 
   static bool _isVideo(String path) => KonataMediaExtensions.isVideoFile(path);

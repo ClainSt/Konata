@@ -1380,6 +1380,140 @@ void main() {
       await dbB.close();
     });
 
+    test('远端清单的空白、编码和格式错误分别报告，不发起写入', () async {
+      final transport = WebDavSyncTransport(
+        clientFactory: (_) => server.createClient(),
+      );
+      const path = '/dav/konata-sync/manifest.json';
+      for (final (blob, message) in [
+        (utf8.encode('\ufeff\u3000\n'), '远端 manifest.json 内容为空，已终止同步'),
+        (Uint8List.fromList([0x21, 0xff]), '远端 manifest.json 编码无效'),
+        (utf8.encode('{"schemaVersion":}'), '远端 manifest.json 格式损坏'),
+        (utf8.encode('null'), '远端 manifest.json 结构无效'),
+      ]) {
+        server.files[path] = blob;
+        await expectLater(
+          transport.fetchManifest(webDavConfig),
+          throwsA(
+            isA<WebDavSyncException>().having(
+              (e) => e.message,
+              '错误说明',
+              message,
+            ),
+          ),
+        );
+      }
+      server.files[path] = utf8.encode(
+        '\ufeff${jsonEncode(const WebDavSyncManifest().toJson())}',
+      );
+      expect(
+        (await transport.fetchManifest(webDavConfig)).manifest.slices,
+        isEmpty,
+      );
+      expect(server.countRequests('PUT'), 0);
+    });
+
+    test('分片及清单分块编码保持字节顺序，质询重试后可重新下载', () async {
+      final transport = WebDavSyncTransport(
+        clientFactory: (_) => server.createClient(),
+      );
+      final payload = SyncSlicePayload(
+        sliceId: PrefsSyncSlice.id,
+        schemaVersion: 1,
+        exportedAtMs: 900,
+        sourceDeviceId: 'device_a',
+        data: {
+          'title': '动画🎵\u0000\n"\\' * 1500,
+          'entries': [1, null, 2.5, false],
+        },
+      );
+      final hash = SyncSanitizer.computeSliceDataSha256(
+        sliceId: payload.sliceId,
+        schemaVersion: payload.schemaVersion,
+        data: payload.data,
+      );
+      final path = WebDavSyncTransport.buildShardRelativePath(
+        sliceId: payload.sliceId,
+        deviceId: payload.sourceDeviceId,
+        sha256: hash,
+      );
+      final watermark = WebDavSliceWatermark(
+        sliceId: payload.sliceId,
+        deviceId: payload.sourceDeviceId,
+        deviceName: '播放器',
+        platform: 'windows',
+        schemaVersion: payload.schemaVersion,
+        updatedAtMs: 900,
+        shardPath: path,
+        sha256: hash,
+      );
+      await transport.uploadSliceShard(
+        config: webDavConfig,
+        watermark: watermark,
+        payload: payload,
+      );
+      final expected = utf8.encode(
+        jsonEncode({...payload.toJson(), 'sha256': hash}),
+      );
+      expect(
+        server.files['/dav/konata-sync/$path'],
+        orderedEquals(gzip.encode(expected)),
+      );
+      expect(server.countRequests('PUT', pathContains: path), 2);
+      final manifest = const WebDavSyncManifest().withEntry(watermark);
+      await transport.uploadManifest(
+        webDavConfig,
+        manifest,
+        expected: const WebDavManifestSnapshot(
+          WebDavSyncManifest(),
+          exists: false,
+        ),
+      );
+      expect(
+        server.files['/dav/konata-sync/manifest.json'],
+        orderedEquals(utf8.encode(jsonEncode(manifest.toJson()))),
+      );
+      final downloaded = await transport.downloadSliceShard(
+        webDavConfig,
+        watermark,
+      );
+      expect(downloaded.payload.toJson(), payload.toJson());
+    });
+
+    test('清单超过实际字节上限时不发送请求', () async {
+      final transport = WebDavSyncTransport(
+        clientFactory: (_) => server.createClient(),
+      );
+      final watermark = WebDavSliceWatermark(
+        sliceId: PrefsSyncSlice.id,
+        deviceId: 'device_a',
+        deviceName: '名' * (WebDavSyncTransport.maxManifestBytes ~/ 3 + 1),
+        platform: 'windows',
+        schemaVersion: 1,
+        updatedAtMs: 900,
+        shardPath: 'slices/prefs_device_a.json.gz',
+        sha256: '0' * 64,
+      );
+      await expectLater(
+        transport.uploadManifest(
+          webDavConfig,
+          const WebDavSyncManifest().withEntry(watermark),
+          expected: const WebDavManifestSnapshot(
+            WebDavSyncManifest(),
+            exists: false,
+          ),
+        ),
+        throwsA(
+          isA<WebDavSyncException>().having(
+            (e) => e.message,
+            '错误说明',
+            '同步清单超过 4 MiB 安全上限',
+          ),
+        ),
+      );
+      expect(server.requestLog, isEmpty);
+    });
+
     test('连接测试验证真实文件读写并清理探测文件，拒绝只读服务端', () async {
       await coordinatorA.testConnection(webDavConfig);
       expect(server.files, isEmpty);

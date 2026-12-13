@@ -4,6 +4,9 @@ Konata 歌词解析、多源竞速、双语与罗马音对齐、三级时间轴�
 
 ## 能力职责
 
+- 首次显示或跳至未挂载的歌词时，从目标句向前后按需排版，再按实际行高对齐。相邻换句保留滚动动画，窗口或字号变化后重新对齐。手动拖动期间保留当前手势，点击定位条时按当前显示的歌词行和生效偏移跳转。
+- 歌词拖动仅测量已挂载的行。换句时按当前句、前奏、景深分级和拖动焦点刷新，正文或显示配置变化时重建列表。
+
 - **领域层（`lib/src/domain/`）**：
   - 歌词候选项与评分模型（`lyric_candidate.dart`、`lyric_candidate_scorer.dart`）；
   - 检索请求生成与标题/歌手相似度（`lyric_search_query.dart`）；
@@ -23,6 +26,7 @@ Konata 歌词解析、多源竞速、双语与罗马音对齐、三级时间轴�
 - **状态与界面（`lib/src/state/`、`lib/src/ui/`）**：
   - `LyricDisplayController`（0 Riverpod）：实现 `LyricDisplayPort`、双语译文/罗马音显示开关控制与句边界安全热替换；
   - `ImmersiveKaraokeSweepText`、`ImmersiveLyricLineLeaf`、`ImmersiveLyricsViewport`（100% 纯净纯白发光扫白视口与 `1.0 / 0.44 / 0.25 / 0.14` 景深分级，无漂浮胶囊遮挡）、`ImmersiveLyricControlSheet`（恒定深邃暗色玻璃，支持独立侧栏与 `embedded` 内嵌右上角菜单，提供双语开关、`-0.2s / 归零 / +0.2s` 快速偏移与词源切换）、`SettingsLyricsCard`（全量复用 `konata_design_system`，零空闲帧时钟空转）。
+  - 有序且不重叠的逐字歌词在前奏、字间和尾音停顿内跳过重复绘制，跨段、跳转或更换时钟后按当前进度更新。
 - **清单与离线基准**：
   - `featureLyricsManifest` 与 `createFeatureLyricsManifest`（声明播放侧栏 `lyrics_control`、设置分区、歌词源提供者与同步切片）；
   - `dart run packages/features/feature_lyrics/tool/lyric_bench.dart` 执行 70 首离线夹具评测。

@@ -7,6 +7,8 @@ import 'package:konata_design_system/konata_design_system.dart';
 
 import '../data/mpv_thumbnail_service.dart';
 
+part 'video_playback_progress.dart';
+
 typedef _ScrubPreviewSnapshot = ({
   double targetSeconds,
   double anchorRatio,
@@ -40,6 +42,7 @@ class VideoPlaybackCapsule extends StatefulWidget {
     required this.onOpenAudioSheet,
     required this.onOpenVideoSheet,
     required this.onToggleFullscreen,
+    this.progressSource,
     this.onOpenScreenshotMenu,
     this.thumbnailService,
     this.onVolumePopupActiveChanged,
@@ -146,6 +149,9 @@ class VideoPlaybackCapsule extends StatefulWidget {
   /// 切换全屏回调。
   final VoidCallback onToggleFullscreen;
 
+  /// 区分同一控制器连续加载的集数与版本，切换时撤销未提交的进度手势。
+  final Object? progressSource;
+
   /// 可选原画截图菜单入口，由舞台统一管理菜单和播放器生命周期。
   final ValueChanged<BuildContext>? onOpenScreenshotMenu;
 
@@ -178,8 +184,67 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
   final ValueNotifier<_ScrubPreviewSnapshot?> _previewNotifier =
       ValueNotifier<_ScrubPreviewSnapshot?>(null);
 
+  int _railGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.durationListenable.addListener(_onDurationChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant VideoPlaybackCapsule oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.durationListenable != oldWidget.durationListenable) {
+      oldWidget.durationListenable.removeListener(_onDurationChanged);
+      widget.durationListenable.addListener(_onDurationChanged);
+    }
+    if (widget.progressSource != oldWidget.progressSource ||
+        widget.positionListenable != oldWidget.positionListenable ||
+        widget.durationListenable != oldWidget.durationListenable) {
+      _resetProgress(oldWidget.thumbnailService);
+    }
+  }
+
+  void _resetProgress(MpvThumbnailService? service) {
+    // 同一控制器切换片源时会复用通知器，仅让旧进度条退出手势竞争。
+    _railGeneration++;
+    _dragSecondsNotifier.value = null;
+    if (_previewNotifier.value != null) {
+      _previewNotifier.value = null;
+      service?.requestPreview(null);
+    }
+  }
+
+  double get _durationSeconds =>
+      widget.durationListenable.value.inMilliseconds / 1000.0;
+
+  void _onDurationChanged() {
+    final total = _durationSeconds;
+    if (total <= 0) {
+      _resetProgress(widget.thumbnailService);
+      return;
+    }
+    final preview = _previewNotifier.value;
+    if (preview == null) return;
+    final target = math.min(preview.targetSeconds, total);
+    if (_dragSecondsNotifier.value != null) _dragSecondsNotifier.value = target;
+    _previewNotifier.value = (
+      targetSeconds: target,
+      anchorRatio: target / total,
+      snappedChapterIndex: target < total ? preview.snappedChapterIndex : null,
+    );
+    if (target != preview.targetSeconds) {
+      widget.thumbnailService?.requestPreview(target);
+    }
+  }
+
   @override
   void dispose() {
+    widget.durationListenable.removeListener(_onDurationChanged);
+    if (_previewNotifier.value != null) {
+      widget.thumbnailService?.requestPreview(null);
+    }
     _dragSecondsNotifier.dispose();
     _previewNotifier.dispose();
     super.dispose();
@@ -225,6 +290,7 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
                   builder: (context, dur, _) {
                     final totalSec = dur.inMilliseconds / 1000.0;
                     final hasProgressRail = totalSec > 0;
+                    final generation = _railGeneration;
 
                     return Stack(
                       clipBehavior: Clip.none,
@@ -273,6 +339,7 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
                             top: 0,
                             height: VideoPlaybackCapsule.railHitHeight,
                             child: RepaintBoundary(
+                              key: ValueKey(generation),
                               child: _VideoTopProgressRail(
                                 totalSeconds: totalSec,
                                 positionListenable: widget.positionListenable,
@@ -292,6 +359,11 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
                                     ),
                                 bufferedColor: fg.withValues(alpha: 0.22),
                                 onUserInteraction: widget.onUserInteraction,
+                                // 时长回报可能比新轨道布局早一帧抵达。
+                                activeDuration: () =>
+                                    generation == _railGeneration
+                                    ? _durationSeconds
+                                    : 0,
                                 onSeek: widget.onSeek,
                               ),
                             ),
@@ -645,7 +717,11 @@ class _CapsuleTimeTextLeafState extends State<_CapsuleTimeTextLeaf> {
 
   void _onDragTick() {
     if (mounted) {
-      setState(() {});
+      setState(() {
+        if (widget.dragSecondsNotifier.value == null) {
+          _lastWholeSeconds = widget.positionListenable.value.inSeconds;
+        }
+      });
     }
   }
 
@@ -670,568 +746,6 @@ class _CapsuleTimeTextLeafState extends State<_CapsuleTimeTextLeaf> {
         );
       },
     );
-  }
-}
-
-class _VideoTopProgressRail extends StatefulWidget {
-  const _VideoTopProgressRail({
-    required this.totalSeconds,
-    required this.positionListenable,
-    required this.bufferedListenable,
-    required this.dragSecondsNotifier,
-    required this.previewNotifier,
-    required this.chapters,
-    required this.thumbnailService,
-    required this.isDark,
-    required this.trackColor,
-    required this.fillColor,
-    required this.bufferedColor,
-    required this.onUserInteraction,
-    required this.onSeek,
-  });
-
-  final double totalSeconds;
-  final ValueListenable<Duration> positionListenable;
-  final ValueListenable<Duration> bufferedListenable;
-  final ValueNotifier<double?> dragSecondsNotifier;
-  final ValueNotifier<_ScrubPreviewSnapshot?> previewNotifier;
-  final List<PlaybackChapter> chapters;
-  final MpvThumbnailService? thumbnailService;
-  final bool isDark;
-  final Color trackColor;
-  final Color fillColor;
-  final Color bufferedColor;
-  final VoidCallback? onUserInteraction;
-  final ValueChanged<double> onSeek;
-
-  @override
-  State<_VideoTopProgressRail> createState() => _VideoTopProgressRailState();
-}
-
-class _VideoTopProgressRailState extends State<_VideoTopProgressRail> {
-  bool _hovered = false;
-  bool _dragging = false;
-  int? _snappedChapterIndex;
-
-  List<int> _resolveVisibleChapterIndices(double railWidth) {
-    if (widget.chapters.isEmpty || widget.totalSeconds <= 0 || railWidth <= 0) {
-      return const <int>[];
-    }
-    const halfTri = VideoPlaybackCapsule.chapterTriangleWidth * 0.5;
-    final minX = math.min(halfTri, railWidth * 0.5);
-    final maxX = math.max(minX, railWidth - halfTri);
-
-    double centerXFor(int index) {
-      final ratio = (widget.chapters[index].startSeconds / widget.totalSeconds)
-          .clamp(0.0, 1.0);
-      return (ratio * railWidth).clamp(minX, maxX);
-    }
-
-    final candidates = <int>[];
-    for (var i = 0; i < widget.chapters.length; i++) {
-      final start = widget.chapters[i].startSeconds;
-      if (start > 0 && start < widget.totalSeconds) {
-        candidates.add(i);
-      }
-    }
-
-    final acceptedCenters = <double>[];
-    final visible = <int>[];
-    final activeSnap = _snappedChapterIndex;
-    if (activeSnap != null && candidates.contains(activeSnap)) {
-      visible.add(activeSnap);
-      acceptedCenters.add(centerXFor(activeSnap));
-    }
-
-    for (final idx in candidates) {
-      if (visible.contains(idx)) continue;
-      final cx = centerXFor(idx);
-      var overlaps = false;
-      for (final existing in acceptedCenters) {
-        if ((cx - existing).abs() < VideoPlaybackCapsule.chapterMinSpacingPx) {
-          overlaps = true;
-          break;
-        }
-      }
-      if (!overlaps) {
-        visible.add(idx);
-        acceptedCenters.add(cx);
-      }
-    }
-
-    visible.sort((a, b) {
-      if (a == activeSnap) return 1;
-      if (b == activeSnap) return -1;
-      return a.compareTo(b);
-    });
-    return visible;
-  }
-
-  ({double targetSeconds, double anchorRatio, int? snappedChapterIndex})
-  _resolvePointerTarget(
-    double localDx,
-    double railWidth,
-    List<int> visibleChapters,
-  ) {
-    if (railWidth <= 0 || widget.totalSeconds <= 0) {
-      return (targetSeconds: 0.0, anchorRatio: 0.0, snappedChapterIndex: null);
-    }
-    final rawRatio = (localDx / railWidth).clamp(0.0, 1.0);
-    final hoverX = rawRatio * railWidth;
-
-    if (visibleChapters.isNotEmpty) {
-      var bestIdx = -1;
-      var bestX = 0.0;
-      var bestDist = double.infinity;
-      final positions = <(int index, double x)>[];
-      for (final idx in visibleChapters) {
-        final cx =
-            ((widget.chapters[idx].startSeconds / widget.totalSeconds).clamp(
-              0.0,
-              1.0,
-            )) *
-            railWidth;
-        positions.add((idx, cx));
-        final dist = (hoverX - cx).abs();
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestIdx = idx;
-          bestX = cx;
-        }
-      }
-      if (bestIdx >= 0) {
-        var nearestNeighbor = double.infinity;
-        for (final entry in positions) {
-          if (entry.$1 == bestIdx) continue;
-          final d = (entry.$2 - bestX).abs();
-          if (d < nearestNeighbor) nearestNeighbor = d;
-        }
-        final snapRadius = math.min(
-          VideoPlaybackCapsule.chapterSnapRadiusPx,
-          nearestNeighbor * 0.45,
-        );
-        if (bestDist <= snapRadius) {
-          final startSec = widget.chapters[bestIdx].startSeconds;
-          return (
-            targetSeconds: startSec,
-            anchorRatio: (startSec / widget.totalSeconds).clamp(0.0, 1.0),
-            snappedChapterIndex: bestIdx,
-          );
-        }
-      }
-    }
-
-    return (
-      targetSeconds: rawRatio * widget.totalSeconds,
-      anchorRatio: rawRatio,
-      snappedChapterIndex: null,
-    );
-  }
-
-  void _updateHoverOrScrub(
-    double localDx,
-    double railWidth,
-    List<int> visibleChapters, {
-    required bool isDrag,
-  }) {
-    final resolved = _resolvePointerTarget(localDx, railWidth, visibleChapters);
-    if (_snappedChapterIndex != resolved.snappedChapterIndex) {
-      setState(() => _snappedChapterIndex = resolved.snappedChapterIndex);
-    }
-    if (isDrag) {
-      widget.dragSecondsNotifier.value = resolved.targetSeconds;
-    }
-    widget.previewNotifier.value = resolved;
-    widget.thumbnailService?.requestPreview(resolved.targetSeconds);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isActive = _hovered || _dragging;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final railWidth = constraints.maxWidth > 0 ? constraints.maxWidth : 1.0;
-        final visibleChapters = _resolveVisibleChapterIndices(railWidth);
-
-        return MouseRegion(
-          cursor: widget.totalSeconds > 0
-              ? SystemMouseCursors.click
-              : SystemMouseCursors.basic,
-          onEnter: (e) {
-            if (!_hovered) {
-              setState(() => _hovered = true);
-            }
-            _updateHoverOrScrub(
-              e.localPosition.dx,
-              railWidth,
-              visibleChapters,
-              isDrag: false,
-            );
-          },
-          onHover: (e) {
-            _updateHoverOrScrub(
-              e.localPosition.dx,
-              railWidth,
-              visibleChapters,
-              isDrag: false,
-            );
-          },
-          onExit: (_) {
-            setState(() {
-              _hovered = false;
-              if (!_dragging) {
-                _snappedChapterIndex = null;
-              }
-            });
-            if (!_dragging) {
-              widget.previewNotifier.value = null;
-              widget.thumbnailService?.requestPreview(null);
-            }
-          },
-          child: GestureDetector(
-            key: const ValueKey('video_capsule_progress_rail'),
-            behavior: HitTestBehavior.opaque,
-            onTapUp: (d) {
-              widget.onUserInteraction?.call();
-              final resolved = _resolvePointerTarget(
-                d.localPosition.dx,
-                railWidth,
-                visibleChapters,
-              );
-              widget.onSeek(resolved.targetSeconds);
-            },
-            onHorizontalDragStart: (d) {
-              widget.onUserInteraction?.call();
-              setState(() => _dragging = true);
-              _updateHoverOrScrub(
-                d.localPosition.dx,
-                railWidth,
-                visibleChapters,
-                isDrag: true,
-              );
-            },
-            onHorizontalDragUpdate: (d) {
-              if (!_dragging) return;
-              widget.onUserInteraction?.call();
-              _updateHoverOrScrub(
-                d.localPosition.dx,
-                railWidth,
-                visibleChapters,
-                isDrag: true,
-              );
-            },
-            onHorizontalDragEnd: (_) {
-              if (!_dragging) return;
-              final target = widget.dragSecondsNotifier.value;
-              setState(() {
-                _dragging = false;
-                if (!_hovered) {
-                  _snappedChapterIndex = null;
-                }
-              });
-              widget.dragSecondsNotifier.value = null;
-              if (!_hovered) {
-                widget.previewNotifier.value = null;
-                widget.thumbnailService?.requestPreview(null);
-              }
-              if (target != null) {
-                widget.onSeek(target);
-              }
-            },
-            onHorizontalDragCancel: () {
-              if (!_dragging) return;
-              setState(() {
-                _dragging = false;
-                if (!_hovered) {
-                  _snappedChapterIndex = null;
-                }
-              });
-              widget.dragSecondsNotifier.value = null;
-              if (!_hovered) {
-                widget.previewNotifier.value = null;
-                widget.thumbnailService?.requestPreview(null);
-              }
-            },
-            child: TweenAnimationBuilder<double>(
-              tween: Tween<double>(
-                end: isActive
-                    ? VideoPlaybackCapsule.railHoverHeight
-                    : VideoPlaybackCapsule.railRestHeight,
-              ),
-              duration: KonataTheme.motionFast,
-              curve: Curves.easeOutCubic,
-              builder: (context, animatedRailHeight, _) {
-                return Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    // 1. 紧贴胶囊平直顶边（y = 0）的连续完整底轨、缓冲条与已播填充条。
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: 0,
-                      height: animatedRailHeight,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: widget.trackColor,
-                          borderRadius: BorderRadius.vertical(
-                            bottom: Radius.circular(animatedRailHeight),
-                          ),
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.vertical(
-                            bottom: Radius.circular(animatedRailHeight),
-                          ),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              ValueListenableBuilder<Duration>(
-                                valueListenable: widget.bufferedListenable,
-                                builder: (context, buffered, _) {
-                                  final bufRatio =
-                                      ((buffered.inMilliseconds / 1000.0) /
-                                              widget.totalSeconds)
-                                          .clamp(0.0, 1.0);
-                                  return Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: FractionallySizedBox(
-                                      widthFactor: bufRatio,
-                                      heightFactor: 1.0,
-                                      child: ColoredBox(
-                                        color: widget.bufferedColor,
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                              _LiveRatioBuilder(
-                                totalSeconds: widget.totalSeconds,
-                                positionListenable: widget.positionListenable,
-                                dragSecondsNotifier: widget.dragSecondsNotifier,
-                                builder: (ratio, _) {
-                                  return Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: FractionallySizedBox(
-                                      widthFactor: ratio,
-                                      heightFactor: 1.0,
-                                      child: DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          color: widget.fillColor,
-                                          borderRadius: BorderRadius.horizontal(
-                                            right: Radius.circular(
-                                              animatedRailHeight,
-                                            ),
-                                          ),
-                                          boxShadow: widget.isDark
-                                              ? [
-                                                  BoxShadow(
-                                                    color: widget.fillColor
-                                                        .withValues(
-                                                          alpha: isActive
-                                                              ? 0.56
-                                                              : 0.36,
-                                                        ),
-                                                    blurRadius: isActive
-                                                        ? 8
-                                                        : 4,
-                                                  ),
-                                                ]
-                                              : null,
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    // 2. 顶边 100% 平齐（y = 0）内指圆角倒三角章节点：已播实心融合，未播柔和弱化，磁吸放大 1.28x。
-                    if (visibleChapters.isNotEmpty)
-                      _LiveRatioBuilder(
-                        totalSeconds: widget.totalSeconds,
-                        positionListenable: widget.positionListenable,
-                        dragSecondsNotifier: widget.dragSecondsNotifier,
-                        builder: (_, currentSec) {
-                          return Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              for (final idx in visibleChapters)
-                                _buildChapterTriangleMarker(
-                                  chapter: widget.chapters[idx],
-                                  railWidth: railWidth,
-                                  passed:
-                                      currentSec >=
-                                      widget.chapters[idx].startSeconds,
-                                  snapped: idx == _snappedChapterIndex,
-                                ),
-                            ],
-                          );
-                        },
-                      ),
-                    // 3. 悬停/拖拽显示的圆形播放头：圆心严格垂直居中对齐轨道中心线（dy = railHeight / 2）。
-                    if (isActive)
-                      _LiveRatioBuilder(
-                        totalSeconds: widget.totalSeconds,
-                        positionListenable: widget.positionListenable,
-                        dragSecondsNotifier: widget.dragSecondsNotifier,
-                        builder: (ratio, _) {
-                          const thumbSize =
-                              VideoPlaybackCapsule.playheadThumbSize;
-                          final thumbLeft = (ratio * railWidth - thumbSize / 2)
-                              .clamp(
-                                -thumbSize * 0.5,
-                                railWidth - thumbSize * 0.5,
-                              );
-                          final thumbTop =
-                              animatedRailHeight * 0.5 - thumbSize * 0.5;
-                          return Positioned(
-                            left: thumbLeft,
-                            top: thumbTop,
-                            child: IgnorePointer(
-                              child: Container(
-                                key: const ValueKey(
-                                  'video_capsule_playhead_thumb',
-                                ),
-                                width: thumbSize,
-                                height: thumbSize,
-                                decoration: BoxDecoration(
-                                  color: widget.fillColor,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: widget.isDark
-                                        ? const Color(0xFF141822)
-                                        : KonataTheme.pureWhite,
-                                    width: 1.5,
-                                  ),
-                                  boxShadow: const <BoxShadow>[
-                                    BoxShadow(
-                                      color: Color(0x59000000),
-                                      blurRadius: 6,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildChapterTriangleMarker({
-    required PlaybackChapter chapter,
-    required double railWidth,
-    required bool passed,
-    required bool snapped,
-  }) {
-    const triW = VideoPlaybackCapsule.chapterTriangleWidth;
-    const triH = VideoPlaybackCapsule.chapterTriangleHeight;
-    final ratio = (chapter.startSeconds / widget.totalSeconds).clamp(0.0, 1.0);
-    final maxCenter = math.max(triW * 0.5, railWidth - triW * 0.5);
-    final centerX = (ratio * railWidth).clamp(triW * 0.5, maxCenter);
-    final color = passed
-        ? widget.fillColor
-        : widget.fillColor.withValues(alpha: widget.isDark ? 0.42 : 0.40);
-
-    return Positioned(
-      left: centerX - triW * 0.5,
-      top: 0.0,
-      child: IgnorePointer(
-        child: AnimatedScale(
-          scale: snapped ? VideoPlaybackCapsule.chapterTriangleHoverScale : 1.0,
-          alignment: Alignment.topCenter,
-          duration: KonataTheme.motionFast,
-          curve: Curves.easeOutCubic,
-          child: SizedBox(
-            key: ValueKey('video_chapter_marker_${chapter.index}'),
-            width: triW,
-            height: triH,
-            child: CustomPaint(
-              painter: _ChapterInvertedTrianglePainter(color: color),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LiveRatioBuilder extends StatelessWidget {
-  const _LiveRatioBuilder({
-    required this.totalSeconds,
-    required this.positionListenable,
-    required this.dragSecondsNotifier,
-    required this.builder,
-  });
-
-  final double totalSeconds;
-  final ValueListenable<Duration> positionListenable;
-  final ValueListenable<double?> dragSecondsNotifier;
-  final Widget Function(double ratio, double currentSeconds) builder;
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<double?>(
-      valueListenable: dragSecondsNotifier,
-      builder: (context, dragSec, _) {
-        if (dragSec != null) {
-          final ratio = totalSeconds > 0
-              ? (dragSec / totalSeconds).clamp(0.0, 1.0)
-              : 0.0;
-          return builder(ratio, dragSec);
-        }
-        return ValueListenableBuilder<Duration>(
-          valueListenable: positionListenable,
-          builder: (context, pos, _) {
-            final sec = pos.inMilliseconds / 1000.0;
-            final ratio = totalSeconds > 0
-                ? (sec / totalSeconds).clamp(0.0, 1.0)
-                : 0.0;
-            return builder(ratio, sec);
-          },
-        );
-      },
-    );
-  }
-}
-
-/// 顶边平齐（`y = 0`）、向胶囊内部微指的圆角倒三角章节点画笔（`10×7.5px` 比例）。
-class _ChapterInvertedTrianglePainter extends CustomPainter {
-  const _ChapterInvertedTrianglePainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    if (w <= 0 || h <= 0) return;
-    final path = Path()
-      ..moveTo(w * 0.03, 0.0)
-      ..lineTo(w * 0.97, 0.0)
-      ..lineTo(w * 0.585, h * 0.84)
-      ..quadraticBezierTo(w * 0.5, h * 0.987, w * 0.415, h * 0.84)
-      ..close();
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill
-      ..isAntiAlias = true;
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _ChapterInvertedTrianglePainter oldDelegate) {
-    return oldDelegate.color != color;
   }
 }
 

@@ -82,6 +82,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     }
     _resetWatchMedia();
     _skipPlan = null;
+    _syncPositionObservation();
     _autoSkippedOpeningForEpisode = false;
     _autoSkippedEndingForEpisode = false;
     _lastSavedPosSeconds = startSec;
@@ -173,9 +174,14 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     );
 
     _resetWatchMedia();
+    // 同一集的不同版本也可能有完全不同的章节时间轴。
+    _skipPlan = null;
+    _syncPositionObservation();
     _setState(
       _state.copyWith(
         currentVariant: variant,
+        chapters: const <PlaybackChapter>[],
+        clearSkipWindow: true,
         clearError: true,
         isBuffering: env.libMpvClientFactory != null,
         hasFirstFrame: env.libMpvClientFactory == null,
@@ -240,16 +246,20 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     final dur = _state.durationSeconds;
     if (chapters.isEmpty || dur <= 0) {
       _skipPlan = null;
+      _syncPositionObservation();
       if (_state.activeSkipWindow != null) {
         _setState(_state.copyWith(clearSkipWindow: true));
       }
       return;
     }
-    _skipPlan = ChapterSkipAnalyzer.analyze(
+    final plan = ChapterSkipAnalyzer.analyze(
       rawChapters: chapters,
       totalDurationSeconds: dur,
       hasNextEpisode: hasNextEpisode,
     );
+    // 仅含正片的章节无需位置回调。恢复观察时先接收最新时钟，再判断片头片尾。
+    _skipPlan = plan.opening != null || plan.ending != null ? plan : null;
+    _syncPositionObservation();
     _updateSkipWindowForPosition(
       positionNotifier.value.inMilliseconds / 1000.0,
     );

@@ -506,9 +506,11 @@ class WorkManagementController {
     return _repository.getScrapeCandidates(workId);
   }
 
-  /// 查询指定作品名下全部物理文件变体。
-  Future<List<MediaVariant>> getVariantsByWork(String workId) {
-    return _repository.getVariantsByWork(workId);
+  /// 查询当前一批待复核作品的版本路径，未收录物理文件的作品不返回条目。
+  Future<Map<String, List<ReviewVariantPath>>> loadReviewPaths(
+    List<String> ids,
+  ) async {
+    return _repository.getReviewPathsByWorkIds(ids);
   }
 
   /// 根据媒体源 ID 查找媒体源显示信息，供源文件与待复核弹窗展示来源标签。

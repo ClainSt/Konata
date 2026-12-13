@@ -346,7 +346,8 @@ class EmbeddedMpvSession {
   CrossEpisodeTrackMemory _trackMemory = const CrossEpisodeTrackMemory();
   TrackPreferences _trackPreferences = const TrackPreferences();
   String _currentMediaTarget = '';
-  double _lastPositionSeconds = 0.0;
+  double? _lastPositionSeconds = 0.0;
+  double _seekTargetForReload = 0.0;
   double? _pendingInitialSeekSeconds;
   double _totalDurationSeconds = 0.0;
   double _desiredVolume = 100.0;
@@ -422,9 +423,8 @@ class EmbeddedMpvSession {
       return position;
     }
     // 异常结束时原生属性可能已销毁，保留隐藏控制条期间最近的有效采样。
-    return _loadFailed && _lastPositionSeconds > 0
-        ? _lastPositionSeconds
-        : null;
+    final last = _lastPositionSeconds;
+    return _loadFailed && last != null && last > 0 ? last : null;
   }
 
   /// 实时读取当前底层精确播放秒数（OSD 隐藏退订期间供低频持久化与唤醒同步使用）。
@@ -929,7 +929,7 @@ class EmbeddedMpvSession {
               pendingSeek.toStringAsFixed(1),
               'absolute',
               'exact',
-            ]);
+            ], targetForReload: pendingSeek);
           }
         }
         _mountSidecarsAndResolveTracks();
@@ -1358,7 +1358,12 @@ class EmbeddedMpvSession {
     } else {
       _suppressBufferingUntil = null;
     }
-    _queueSeek(['seek', target.toStringAsFixed(3), 'absolute', 'exact']);
+    _queueSeek([
+      'seek',
+      target.toStringAsFixed(3),
+      'absolute',
+      'exact',
+    ], targetForReload: target);
     if (!(client.getPropertyFlag('pause') ?? false)) {
       onTriggerMicroFadeIn?.call(
         client,
@@ -1369,17 +1374,24 @@ class EmbeddedMpvSession {
     return cachedHit;
   }
 
-  void _queueSeek(List<String> command) {
+  void _queueSeek(List<String> command, {required double targetForReload}) {
     final client = activeClient;
     if (!canSeek || client == null) return;
     if (client.commandAsync(0, command) >= 0) {
+      // 跳转后即使先收到重启事件，旧位置也不能再用于唤醒或断点。目标仅用于软解重载。
+      _lastPositionSeconds = null;
+      _seekTargetForReload = targetForReload;
       _seekAwaitingRestart = true;
       _seekStarted = false;
     }
   }
 
   void seekRelative(double deltaSeconds) {
-    _queueSeek(['seek', deltaSeconds.toStringAsFixed(3), 'relative']);
+    _queueSeek(
+      ['seek', deltaSeconds.toStringAsFixed(3), 'relative'],
+      targetForReload:
+          (_lastPositionSeconds ?? _seekTargetForReload) + deltaSeconds,
+    );
   }
 
   void stepFrameForward() {

@@ -498,15 +498,18 @@ List<GroupedWorkFolder> groupAndSplitFiles({
 
           final extraNonVideo =
               routedNonVideo.filesByClusterKey[cluster.slug] ?? const [];
-          final clusterCdPaths = extraNonVideo
+          late final clusterCdPaths = extraNonVideo
               .where((f) => f.assetKind == AssetKind.cdAlbum)
               .map((f) => f.relativePath)
               .toList(growable: false);
-          final clusterVideoEntries = cluster.assignments
-              .map((a) => fileByRelPath[a.relativePath])
-              .whereType<ScannedFileInput>()
-              .map((f) => (fileName: f.fileName, relativePath: f.relativePath))
-              .toList(growable: false);
+          late final videoIndex = CdBundledVideoIndex(
+            cluster.assignments
+                .map((a) => fileByRelPath[a.relativePath])
+                .whereType<ScannedFileInput>()
+                .map(
+                  (f) => (fileName: f.fileName, relativePath: f.relativePath),
+                ),
+          );
 
           final clusterParsedCache = <String, ParsedBdripRelease>{};
           for (final item in cluster.assignments) {
@@ -546,7 +549,7 @@ List<GroupedWorkFolder> groupAndSplitFiles({
                 folderCleanTitle: cluster.inventory.title,
                 overrideExtraType: item.extraType,
                 overrideEpisode: item.episode,
-                workVideoEntries: clusterVideoEntries,
+                videoIndex: videoIndex,
                 cdAlbumPaths: clusterCdPaths,
                 preLegacyTypeStr: legacyTypeStr,
                 preExplicitSpecialNum: explicitSpecialNum,
@@ -864,9 +867,9 @@ Map<String, EpisodeSlotAssignment> _buildSlotAssignmentsForSingleFolder({
     }
   }
 
-  final workVideoEntries = videoFiles
-      .map((v) => (fileName: v.fileName, relativePath: v.relativePath))
-      .toList(growable: false);
+  late final videoIndex = CdBundledVideoIndex(
+    videoFiles.map((v) => (fileName: v.fileName, relativePath: v.relativePath)),
+  );
   for (final subRel in inventory.extras) {
     final raw = relToRaw[subRel];
     if (raw == null) continue;
@@ -893,7 +896,7 @@ Map<String, EpisodeSlotAssignment> _buildSlotAssignmentsForSingleFolder({
       relativePath: raw.relativePath,
       parsed: parsed,
       folderCleanTitle: cleanTitle,
-      workVideoEntries: workVideoEntries,
+      videoIndex: videoIndex,
       preLegacyTypeStr: legacyTypeStr,
       preExplicitSpecialNum: explicitSpecialNum,
       hasPreExplicitSpecialNum: true,
@@ -911,8 +914,7 @@ EpisodeSlotAssignment resolveExtraSlotAssignment({
   String? folderCleanTitle,
   String? overrideExtraType,
   int? overrideEpisode,
-  List<({String fileName, String relativePath})> workVideoEntries =
-      const <({String fileName, String relativePath})>[],
+  CdBundledVideoIndex? videoIndex,
   List<String> cdAlbumPaths = const <String>[],
   String? preLegacyTypeStr,
   int? preExplicitSpecialNum,
@@ -949,7 +951,7 @@ EpisodeSlotAssignment resolveExtraSlotAssignment({
       SupplementarySubclassifier.formatCdBundledExtraTitleFromRaw(
         fileName: fileName,
         relativePath: relativePath,
-        workVideoEntries: workVideoEntries,
+        videoIndex: videoIndex,
         cdAlbumPaths: cdAlbumPaths,
       );
   final shortTitle =

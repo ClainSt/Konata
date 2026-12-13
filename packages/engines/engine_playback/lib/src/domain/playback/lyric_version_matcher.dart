@@ -144,11 +144,12 @@ class LyricVersionMatcher {
   }
 
   /// 判断单行正文是否包含行内逐字标签。
-  static bool hasInlineWordTags(String body) => _wordTagRegex.hasMatch(body);
+  static bool hasInlineWordTags(String body) =>
+      body.contains('<') && _wordTagRegex.hasMatch(body);
 
   /// 移除单行正文中的全部行内逐字标签（同时支持含结束时间与不含结束时间格式）。
   static String stripInlineWordTags(String body) =>
-      body.replaceAll(_wordTagRegex, '');
+      body.contains('<') ? body.replaceAll(_wordTagRegex, '') : body;
 
   /// 将单行正文中的全部行内逐字标签整体按 `[offset:]` 偏移平移（正值提前、负值延后，钳制非负）。
   static String shiftInlineWordTags(String body, double offsetSeconds) {
@@ -173,7 +174,8 @@ class LyricVersionMatcher {
   ///
   /// 普通双语 LRC（仅原文行 + 同时间戳中文译文行）不含这两类标记，绝不能误并入主唱逐字分片。
   static bool hasExplicitEnhancedTags(String content) {
-    return _wordTagRegex.hasMatch(content) || _harmonyLineRegex.hasMatch(content);
+    return _wordTagRegex.hasMatch(content) ||
+        _harmonyLineRegex.hasMatch(content);
   }
 
   /// 判断曲目是否为伴奏/Off Vocal/纯音乐（命中时立即短路跳过远端歌词抓取）。
@@ -225,8 +227,10 @@ class LyricVersionMatcher {
     required bool isHarmony,
     double offsetSeconds = 0.0,
   }) {
-    final matches = _wordTagRegex.allMatches(body).toList();
-    if (matches.isEmpty) {
+    final matches = body.contains('<')
+        ? _wordTagRegex.allMatches(body).iterator
+        : null;
+    if (matches == null || !matches.moveNext()) {
       return [
         TimedLyricSpan(
           startSeconds: lineStart,
@@ -237,71 +241,49 @@ class LyricVersionMatcher {
       ];
     }
 
+    double startOf(RegExpMatch tag) => math.max(
+      0.0,
+      _parseMmSsFrac(tag.group(1)!, tag.group(2)!, tag.group(3)) -
+          offsetSeconds,
+    );
+
     final spans = <TimedLyricSpan>[];
-    if (matches.first.start > 0) {
-      final leadingText = body.substring(0, matches.first.start);
-      if (leadingText.isNotEmpty) {
-        final firstStart = math.max(
-          0.0,
-          _parseMmSsFrac(
-                matches.first.group(1)!,
-                matches.first.group(2)!,
-                matches.first.group(3),
-              ) -
-              offsetSeconds,
-        );
-        spans.add(
-          TimedLyricSpan(
-            startSeconds: lineStart,
-            endSeconds: math.max(lineStart, firstStart),
-            text: leadingText,
-            isHarmony: isHarmony,
-          ),
-        );
-      }
+    var current = matches.current;
+    var start = startOf(current);
+    if (current.start > 0) {
+      spans.add(
+        TimedLyricSpan(
+          startSeconds: lineStart,
+          endSeconds: math.max(lineStart, start),
+          text: body.substring(0, current.start),
+          isHarmony: isHarmony,
+        ),
+      );
     }
 
-    for (var i = 0; i < matches.length; i++) {
-      final cur = matches[i];
-      final spanStart = math.max(
-        0.0,
-        _parseMmSsFrac(cur.group(1)!, cur.group(2)!, cur.group(3)) -
-            offsetSeconds,
-      );
-      final textStart = cur.end;
-      final textEnd = i + 1 < matches.length ? matches[i + 1].start : body.length;
-      final wordText = body.substring(textStart, textEnd);
-      final double spanEnd;
-      if (cur.group(4) != null && cur.group(5) != null) {
-        spanEnd = math.max(
-          spanStart,
-          _parseMmSsFrac(cur.group(4)!, cur.group(5)!, cur.group(6)) -
-              offsetSeconds,
-        );
-      } else if (i + 1 < matches.length) {
-        final nextStart = math.max(
-          0.0,
-          _parseMmSsFrac(
-                matches[i + 1].group(1)!,
-                matches[i + 1].group(2)!,
-                matches[i + 1].group(3),
-              ) -
-              offsetSeconds,
-        );
-        spanEnd = math.max(spanStart, nextStart);
-      } else {
-        spanEnd = spanStart + 0.5;
-      }
-      if (wordText.isNotEmpty) {
+    // 相邻标签即使没有正文也会限定上一个词的结束时间，每个起点只解析一次。
+    while (true) {
+      final next = matches.moveNext() ? matches.current : null;
+      final nextStart = next == null ? start + 0.5 : startOf(next);
+      final textEnd = next?.start ?? body.length;
+      if (current.end < textEnd) {
+        final endMinutes = current.group(4);
+        final end = endMinutes == null
+            ? nextStart
+            : _parseMmSsFrac(endMinutes, current.group(5)!, current.group(6)) -
+                  offsetSeconds;
         spans.add(
           TimedLyricSpan(
-            startSeconds: spanStart,
-            endSeconds: spanEnd,
-            text: wordText,
+            startSeconds: start,
+            endSeconds: math.max(start, end),
+            text: body.substring(current.end, textEnd),
             isHarmony: isHarmony,
           ),
         );
       }
+      if (next == null) break;
+      current = next;
+      start = nextStart;
     }
     return spans;
   }
@@ -348,7 +330,7 @@ class LyricVersionMatcher {
       if (isHarmony) {
         body = body.substring(3).trim();
       }
-      final hasWordTags = _wordTagRegex.hasMatch(body);
+      final hasWordTags = hasInlineWordTags(body);
       final parsedSpans = parseInlineWordSpans(
         body,
         lineStart: lineStart,
@@ -442,7 +424,11 @@ class LyricVersionMatcher {
     }
     ActiveSpanLyricLine? best;
     var bestDelta = toleranceSeconds;
-    for (var idx = math.max(0, low - 1); idx <= math.min(lines.length - 1, low + 1); idx++) {
+    for (
+      var idx = math.max(0, low - 1);
+      idx <= math.min(lines.length - 1, low + 1);
+      idx++
+    ) {
       final candidate = lines[idx];
       final delta = (candidate.startSeconds - startSeconds).abs();
       if (delta <= bestDelta) {
@@ -453,16 +439,24 @@ class LyricVersionMatcher {
     return best;
   }
 
+  // 仅接收行首或逐字标签正则已验证的一至三位十进制数字。
+  static int _tagDigits(String value) {
+    var number = value.codeUnitAt(0) - 0x30;
+    for (var i = 1; i < value.length; i++) {
+      number = number * 10 + value.codeUnitAt(i) - 0x30;
+    }
+    return number;
+  }
+
   static double _parseMmSsFrac(String mm, String ss, String? frac) {
-    final mins = int.tryParse(mm) ?? 0;
-    final secs = int.tryParse(ss) ?? 0;
-    final f = frac ?? '0';
-    final fracSec = switch (f.length) {
-      1 => (int.tryParse(f) ?? 0) / 10.0,
-      2 => (int.tryParse(f) ?? 0) / 100.0,
-      _ => (int.tryParse(f.padRight(3, '0').substring(0, 3)) ?? 0) / 1000.0,
+    final seconds = _tagDigits(mm) * 60.0 + _tagDigits(ss);
+    if (frac == null) return seconds;
+    final scale = switch (frac.length) {
+      1 => 10.0,
+      2 => 100.0,
+      _ => 1000.0,
     };
-    return mins * 60.0 + secs + fracSec;
+    return seconds + _tagDigits(frac) / scale;
   }
 
   static String _formatMmSsMs(double seconds) {

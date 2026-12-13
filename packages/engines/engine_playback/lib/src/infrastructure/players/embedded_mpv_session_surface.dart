@@ -919,13 +919,14 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     client.setPropertyString('vd-lavc-threads', '0');
 
     if (reloadFile) {
+      final resumePosition = _lastPositionSeconds ?? _seekTargetForReload;
       final canPreservePos =
-          _lastPositionSeconds > 0.5 &&
+          resumePosition > 0.5 &&
           (_totalDurationSeconds <= 0 ||
-              _lastPositionSeconds < _totalDurationSeconds - 1.0);
-      _pendingInitialSeekSeconds = canPreservePos ? _lastPositionSeconds : null;
+              resumePosition < _totalDurationSeconds - 1.0);
+      _pendingInitialSeekSeconds = canPreservePos ? resumePosition : null;
       if (canPreservePos) {
-        client.setPropertyDouble('start', _lastPositionSeconds);
+        client.setPropertyDouble('start', resumePosition);
       } else {
         client.setPropertyString('start', 'none');
       }

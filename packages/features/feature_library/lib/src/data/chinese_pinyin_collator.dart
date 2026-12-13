@@ -85,78 +85,69 @@ abstract final class ChinesePinyinCollator {
     final left = a.trim();
     final right = b.trim();
     var i = 0;
-    var j = 0;
-    final lenA = left.length;
-    final lenB = right.length;
-
-    while (i < lenA && j < lenB) {
+    while (i < left.length && i < right.length) {
       final ca = left.codeUnitAt(i);
-      final cb = right.codeUnitAt(j);
-
-      // 连续 ASCII 数字按自然数值比较，避免 10 排在 2 之前。
-      final aIsDigit = _isAsciiDigit(ca);
-      final bIsDigit = _isAsciiDigit(cb);
-      if (aIsDigit && bIsDigit) {
-        final endA = _scanDigitsEnd(left, i);
-        final endB = _scanDigitsEnd(right, j);
-        final numCmp = _compareDigitSpans(left, i, endA, right, j, endB);
-        if (numCmp != 0) return numCmp;
-        i = endA;
-        j = endB;
+      final cb = right.codeUnitAt(i);
+      if (_isAsciiDigit(ca) && _isAsciiDigit(cb)) {
+        var startA = i;
+        var startB = i;
+        while (startA < left.length && left.codeUnitAt(startA) == 0x30) {
+          startA++;
+        }
+        while (startB < right.length && right.codeUnitAt(startB) == 0x30) {
+          startB++;
+        }
+        // 位数优先于首个差值。逐位同步前进，不把长数字转成整数。
+        var k = 0;
+        var diff = 0;
+        while (startA + k < left.length && startB + k < right.length) {
+          final da = left.codeUnitAt(startA + k);
+          final db = right.codeUnitAt(startB + k);
+          if (!_isAsciiDigit(da) || !_isAsciiDigit(db)) break;
+          if (diff == 0) diff = da - db;
+          k++;
+        }
+        if (startA + k < left.length &&
+            _isAsciiDigit(left.codeUnitAt(startA + k))) {
+          return 1;
+        }
+        if (startB + k < right.length &&
+            _isAsciiDigit(right.codeUnitAt(startB + k))) {
+          return -1;
+        }
+        if (diff != 0) return diff;
+        // 数值相同时前导零少的排在前面，长度也相同才可共用下一位置。
+        if (startA != startB) return startA.compareTo(startB);
+        i = startA + k;
         continue;
       }
-
-      final ka = _charGroupAndWeight(ca);
-      final kb = _charGroupAndWeight(cb);
-      if (ka != kb) return ka.compareTo(kb);
+      if (ca != cb) {
+        // 汉字直接比较拼音序号，同一分桶仍按后文决定顺序。
+        if (_isCjk(ca) && _isCjk(cb)) {
+          final aRank = _cjkWeight(ca);
+          final bRank = _cjkWeight(cb);
+          if (aRank != bRank) return aRank.compareTo(bRank);
+        } else {
+          final ka = _charGroupAndWeight(ca);
+          final kb = _charGroupAndWeight(cb);
+          if (ka != kb) return ka.compareTo(kb);
+        }
+      }
       i++;
-      j++;
     }
-
-    if (i != lenA || j != lenB) {
-      return (lenA - i).compareTo(lenB - j);
-    }
+    if (left.length != right.length) return left.length.compareTo(right.length);
 
     // 同拼音桶或仅大小写不同的条目以原始码位作稳定兜底，保证严格弱序。
-    return left.compareTo(right) != 0 ? left.compareTo(right) : a.compareTo(b);
+    final byCode = left.compareTo(right);
+    return byCode != 0 ? byCode : a.compareTo(b);
   }
 
   static bool _isAsciiDigit(int cu) => cu >= 0x30 && cu <= 0x39;
 
-  static int _scanDigitsEnd(String s, int start) {
-    var idx = start;
-    while (idx < s.length && _isAsciiDigit(s.codeUnitAt(idx))) {
-      idx++;
-    }
-    return idx;
-  }
+  static bool _isCjk(int cu) => cu >= _cjkStart && cu <= _cjkEnd;
 
-  /// 无溢出比较两段十进制数字子串（先去前导零比位数，再逐位比数值，最后以原串长度破平）。
-  static int _compareDigitSpans(
-    String a,
-    int startA,
-    int endA,
-    String b,
-    int startB,
-    int endB,
-  ) {
-    var nzA = startA;
-    while (nzA < endA && a.codeUnitAt(nzA) == 0x30) {
-      nzA++;
-    }
-    var nzB = startB;
-    while (nzB < endB && b.codeUnitAt(nzB) == 0x30) {
-      nzB++;
-    }
-    final sigLenA = endA - nzA;
-    final sigLenB = endB - nzB;
-    if (sigLenA != sigLenB) return sigLenA.compareTo(sigLenB);
-    for (var k = 0; k < sigLenA; k++) {
-      final diff = a.codeUnitAt(nzA + k) - b.codeUnitAt(nzB + k);
-      if (diff != 0) return diff;
-    }
-    return (endA - startA).compareTo(endB - startB);
-  }
+  // 独立运行未提供词表时按码位稳定排序。
+  static int _cjkWeight(int cu) => _loadedRanks?[cu - _cjkStart] ?? cu;
 
   /// 将单码元编码为 `(分组 << 20) | 组内权重`：0 符号，1 数字，2 英文，3 中文拼音，4 其他。
   static int _charGroupAndWeight(int cu) {
@@ -169,10 +160,7 @@ abstract final class ChinesePinyinCollator {
     if (cu >= 0x61 && cu <= 0x7A) {
       return (2 << 20) | cu;
     }
-    if (cu >= _cjkStart && cu <= _cjkEnd) {
-      // 独立运行时未提供词表的汉字按码位稳定排序。
-      return (3 << 20) | (_loadedRanks?[cu - _cjkStart] ?? cu);
-    }
+    if (_isCjk(cu)) return (3 << 20) | _cjkWeight(cu);
     if (cu < 0x80) {
       return cu;
     }

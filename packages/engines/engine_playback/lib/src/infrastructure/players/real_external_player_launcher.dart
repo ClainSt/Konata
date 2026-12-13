@@ -248,17 +248,24 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
         final cueSheet = request.parsedCueSheet;
         if (cueSheet != null && cueSheet.tracks.isNotEmpty) {
           final resolvedByTrack = <int, String>{};
+          final checkedPaths = <String, String>{};
           String? firstAbsAudio;
           for (final t in request.tracks) {
-            final absAudio = PlaybackSidecarHelpers.resolveLocalSafePath(
-              source.location,
-              t.variant.relativePath,
-            );
-            if (!File(absAudio).existsSync()) {
-              return LaunchPlaybackResult(
-                launched: false,
-                message: '本地音频文件不存在或已移动：$absAudio',
+            // 同一母轨只在本次接力中复用已验证的路径，不合并大小写或目录别名。
+            final relative = t.variant.relativePath;
+            var absAudio = checkedPaths[relative];
+            if (absAudio == null) {
+              absAudio = PlaybackSidecarHelpers.resolveLocalSafePath(
+                source.location,
+                relative,
               );
+              if (!File(absAudio).existsSync()) {
+                return LaunchPlaybackResult(
+                  launched: false,
+                  message: '本地音频文件不存在或已移动：$absAudio',
+                );
+              }
+              checkedPaths[relative] = absAudio;
             }
             firstAbsAudio ??= absAudio;
             if (t.trackNumber != null) {

@@ -403,9 +403,7 @@ class ScrapePipeline {
       final worksById = <String, Work>{
         for (final w in allExistingWorks) w.id: w,
       };
-      final sourceVariantById = <String, MediaVariant>{
-        for (final v in existingSourceVariants) v.id: v,
-      };
+      final scanIndex = ScanVariantIndex(existingSourceVariants);
       final sourceVariantByPath = ScrapeWorkPersister.indexVariantsByPath(
         existingSourceVariants,
       );
@@ -545,7 +543,7 @@ class ScrapePipeline {
         computeWorker: computeSession,
         worksById: worksById,
         workIdByRelPath: workIdByRelPath,
-        sourceVariantById: sourceVariantById,
+        scanIndex: scanIndex,
         sourceVariantByPath: sourceVariantByPath,
         unlockedVariantsByWorkId: unlockedVariantsByWorkId,
         conflictingSplitWorkIdsByRoot: conflictingSplitWorkIdsByRoot,
@@ -708,7 +706,7 @@ class ScrapePipeline {
             for (final v in current)
               if (refreshedLocked.containsKey(v.id) &&
                   v.hasSameScanIdentity(original[v.id]) &&
-                  v.hasSameScanIdentity(sourceVariantById[v.id]))
+                  v.hasSameScanIdentity(scanIndex[v.id]))
                 v.copyWith(
                   remoteFileId: refreshedLocked[v.id]!.remoteFileId,
                   fileSize: refreshedLocked[v.id]!.fileSize,
@@ -924,7 +922,7 @@ class ScrapePipeline {
             work: existing,
             folder: folder,
             tmdbEpisodes: const [],
-            preloadedSourceVariantsById: scanContext.sourceVariantById,
+            scanIndex: scanContext.scanIndex,
           );
           return _FolderProcessResult(
             status: existing.scrapeStatus,
@@ -966,7 +964,7 @@ class ScrapePipeline {
           work: fallbackWork,
           folder: folder,
           tmdbEpisodes: const [],
-          preloadedSourceVariantsById: scanContext.sourceVariantById,
+          scanIndex: scanContext.scanIndex,
         );
         return _FolderProcessResult(
           status: fallbackWork.scrapeStatus,
@@ -1058,7 +1056,7 @@ class ScrapePipeline {
       await _workDirectorySync.syncMatchedWorkEpisodesOnly(
         work: existing,
         folder: folder,
-        preloadedSourceVariantsById: scanContext.sourceVariantById,
+        scanIndex: scanContext.scanIndex,
         runPersist: scanContext.persistMutex.synchronized,
         isCancelled: isCancelled,
       );
@@ -1176,7 +1174,7 @@ class ScrapePipeline {
           tmdbEpisodes: episodes,
           bangumiEpisodes: bgmEps,
           remapPlan: finalRemap,
-          preloadedSourceVariantsById: scanContext.sourceVariantById,
+          scanIndex: scanContext.scanIndex,
         );
       });
       return _FolderProcessResult(
@@ -1493,7 +1491,7 @@ class ScrapePipeline {
             work: kept,
             folder: effectiveFolder,
             tmdbEpisodes: const [],
-            preloadedSourceVariantsById: scanContext.sourceVariantById,
+            scanIndex: scanContext.scanIndex,
           );
         });
         return _FolderProcessResult(
@@ -1514,7 +1512,7 @@ class ScrapePipeline {
           work: existing,
           folder: effectiveFolder,
           tmdbEpisodes: const [],
-          preloadedSourceVariantsById: scanContext.sourceVariantById,
+          scanIndex: scanContext.scanIndex,
         );
       });
       return _FolderProcessResult(
@@ -1592,7 +1590,7 @@ class ScrapePipeline {
           folder: effectiveFolder,
           tmdbEpisodes: const [],
           bangumiEpisodes: bgmEpisodes,
-          preloadedSourceVariantsById: scanContext.sourceVariantById,
+          scanIndex: scanContext.scanIndex,
         );
       });
       return _FolderProcessResult(
@@ -1634,7 +1632,7 @@ class ScrapePipeline {
           work: work,
           folder: effectiveFolder,
           tmdbEpisodes: const [],
-          preloadedSourceVariantsById: scanContext.sourceVariantById,
+          scanIndex: scanContext.scanIndex,
         );
       });
       return _FolderProcessResult(
@@ -1674,7 +1672,7 @@ class ScrapePipeline {
         work: work,
         folder: effectiveFolder,
         tmdbEpisodes: const [],
-        preloadedSourceVariantsById: scanContext.sourceVariantById,
+        scanIndex: scanContext.scanIndex,
       );
     });
     return _FolderProcessResult(
@@ -1855,7 +1853,7 @@ class ScrapePipeline {
         bangumiEpisodes: bangumiEpisodes,
         remapPlan: remapPlan,
         seasonName: seasonDetail?.name,
-        preloadedSourceVariantsById: scanContext?.sourceVariantById,
+        scanIndex: scanContext?.scanIndex,
       );
     }
 
@@ -3824,7 +3822,7 @@ class _ScanBatchContext {
     required this.computeWorker,
     required this.worksById,
     required this.workIdByRelPath,
-    required this.sourceVariantById,
+    required this.scanIndex,
     required this.sourceVariantByPath,
     required this.unlockedVariantsByWorkId,
     required this.conflictingSplitWorkIdsByRoot,
@@ -3834,7 +3832,7 @@ class _ScanBatchContext {
   final ScrapeComputeWorker computeWorker;
   final Map<String, Work> worksById;
   final Map<String, String> workIdByRelPath;
-  final Map<String, MediaVariant> sourceVariantById;
+  final ScanVariantIndex scanIndex;
   final Map<String, MediaVariant> sourceVariantByPath;
   final Map<String, List<MediaVariant>> unlockedVariantsByWorkId;
   final Map<String, Set<String>> conflictingSplitWorkIdsByRoot;

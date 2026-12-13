@@ -29,6 +29,8 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
   final ScrollController _scrollController = ScrollController();
   String? _testingSourceId;
   bool _bannerDismissed = false;
+  SourcesController? _statsOwner;
+  Map<String, SourceLibraryStats> _lastStats = const {};
 
   @override
   void dispose() {
@@ -144,14 +146,27 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     showKonataToast(context, '已移除媒体源「${source.label}」（原始媒体文件未受影响）');
   }
 
+  // 非活动标签不保留数据库订阅。转场和重新订阅的首帧沿用同一控制器的上次计数，
+  // 避免已入库的媒体源短暂显示为空。
+  Map<String, SourceLibraryStats> _watchVisibleStats(BuildContext context) {
+    final controller = ref.watch(sourcesControllerProvider);
+    if (!identical(_statsOwner, controller)) {
+      _statsOwner = controller;
+      _lastStats = const {};
+    }
+    if (TickerMode.valuesOf(context).enabled) {
+      final stats = ref.watch(sourceStatsStreamProvider);
+      if (!stats.isLoading) _lastStats = stats.value ?? const {};
+    }
+    return _lastStats;
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final scrapeController = ref.watch(sourceScrapeControllerProvider);
     final sourcesAsync = ref.watch(mediaSourcesStreamProvider);
-    final statsMap =
-        ref.watch(sourceStatsStreamProvider).value ??
-        const <String, SourceLibraryStats>{};
+    final statsMap = _watchVisibleStats(context);
     final sources = friendlySourceLabels(
       sourcesAsync.value ?? const <MediaSource>[],
     );
@@ -162,10 +177,22 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
         ? KonataAdaptiveTokens.horizontalInset
         : KonataTheme.pageHorizontalPadding;
 
+    // 休眠标签保留转场画面，恢复时从控制器读取最新进度。
+    final Listenable progress = TickerMode.valuesOf(context).enabled
+        ? scrapeController
+        : const AlwaysStoppedAnimation(0);
+    // 页面依赖更新时会重新进入 build。仅同一次构建内的同源扫描复用列表和滚动区域。
+    String? activeId;
+    Widget? activePage;
     return ListenableBuilder(
-      listenable: scrapeController,
+      listenable: progress,
       builder: (context, _) {
         final phase = scrapeController.phase;
+        final sourceId = phase.sourceId;
+        final cached = activePage;
+        if (phase.isActive && cached != null && activeId == sourceId) {
+          return cached;
+        }
         if (_bannerDismissed && phase.isActive) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted && _bannerDismissed) {
@@ -175,7 +202,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
         }
         final showBanner = phase is! ScrapeIdlePhase && !_bannerDismissed;
 
-        return Column(
+        final page = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             AdaptiveActionHeader(
@@ -204,26 +231,37 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                 p: p,
                 sources: sources,
                 statsMap: statsMap,
-                phase: phase,
+                scanning: phase.isActive,
+                sourceId: sourceId,
                 isLoading: isLoading,
                 hasLoadError: sourcesAsync.hasError,
                 loadError: sourcesAsync.error,
-                showBanner: showBanner,
                 padH: padH,
                 bottomClearance: bottomClearance,
-                onInspectProgress: () => showScanProgressDialog(
-                  context,
-                  focusSourceId: phase.sourceId,
-                ),
-                onCancelScan: scrapeController.cancelActiveScan,
-                onDismissBanner: () {
-                  setState(() => _bannerDismissed = true);
-                  scrapeController.dismissTerminalBanner();
-                },
+                banner: showBanner
+                    ? ListenableBuilder(
+                        listenable: progress,
+                        builder: (context, _) => ScrapeProgressBanner(
+                          phase: scrapeController.phase,
+                          onInspectDetail: () => showScanProgressDialog(
+                            context,
+                            focusSourceId: sourceId,
+                          ),
+                          onCancelScan: scrapeController.cancelActiveScan,
+                          onDismissTerminal: () {
+                            setState(() => _bannerDismissed = true);
+                            scrapeController.dismissTerminalBanner();
+                          },
+                        ),
+                      )
+                    : null,
               ),
             ),
           ],
         );
+        activeId = sourceId;
+        activePage = phase.isActive ? page : null;
+        return page;
       },
     );
   }
@@ -233,16 +271,14 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     required KonataPalette p,
     required List<MediaSource> sources,
     required Map<String, SourceLibraryStats> statsMap,
-    required ScrapeTaskPhase phase,
+    required bool scanning,
+    required String? sourceId,
     required bool isLoading,
     required bool hasLoadError,
     required Object? loadError,
-    required bool showBanner,
     required double padH,
     required double bottomClearance,
-    required VoidCallback onInspectProgress,
-    required VoidCallback onCancelScan,
-    required VoidCallback onDismissBanner,
+    required Widget? banner,
   }) {
     if (isLoading) {
       return const Center(child: CircularProgressIndicator());
@@ -256,7 +292,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
       );
     }
 
-    if (sources.isEmpty && !showBanner) {
+    if (sources.isEmpty && banner == null) {
       return _EmptySourcesState(onAddSource: _openAddSource);
     }
 
@@ -265,19 +301,10 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
       builder: (_, ctrl) => CustomScrollView(
         controller: ctrl,
         slivers: [
-          if (showBanner)
+          if (banner != null)
             SliverPadding(
               padding: EdgeInsets.fromLTRB(padH, 0, padH, 14),
-              sliver: SliverToBoxAdapter(
-                child: RepaintBoundary(
-                  child: ScrapeProgressBanner(
-                    phase: phase,
-                    onInspectDetail: onInspectProgress,
-                    onCancelScan: onCancelScan,
-                    onDismissTerminal: onDismissBanner,
-                  ),
-                ),
-              ),
+              sliver: SliverToBoxAdapter(child: RepaintBoundary(child: banner)),
             ),
           if (sources.isEmpty)
             SliverToBoxAdapter(
@@ -291,14 +318,13 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                 separatorBuilder: (_, _) => const SizedBox(height: 12),
                 itemBuilder: (_, index) {
                   final source = sources[index];
-                  final isScanningThis =
-                      phase.isActive && phase.sourceId == source.id;
+                  final isScanningThis = scanning && sourceId == source.id;
                   return MediaSourceCard(
                     source: source,
                     stats: statsMap[source.id] ?? const SourceLibraryStats(),
                     testing: _testingSourceId == source.id,
                     scanning: isScanningThis,
-                    anyScanning: phase.isActive,
+                    anyScanning: scanning,
                     onScan: () => showScanProgressDialog(
                       context,
                       focusSourceId: source.id,

@@ -61,200 +61,196 @@ class MediaSourceCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
-    final sourcesController = ref.watch(sourcesControllerProvider);
-    final ignoredFolders =
-        ref.watch(ignoredFoldersStreamProvider(source.id)).value ??
-        const <String>[];
+    final active = TickerMode.valuesOf(context).enabled;
+    final ignoredFolders = ref.watch(
+      ignoredFolderIndexProvider(active).select((items) => items[source.id]),
+    );
+    final lastScannedAt = ref.watch(
+      sourceMetadataProvider(
+        active,
+      ).select((items) => items[source.id]?.lastScannedAt),
+    );
     final isAndroid = KonataAdaptiveTokens.isAndroid;
     final iconBtnSize = isAndroid ? KonataAdaptiveTokens.touchTarget : 34.0;
 
-    return ListenableBuilder(
-      listenable: sourcesController,
-      builder: (context, _) {
-        final lastScannedAt = sourcesController.readLastScannedAt(source.id);
-
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onPickFolders,
-          child: KonataSurfaceCard(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-            enableHover: true,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final infoContent = Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onPickFolders,
+      child: KonataSurfaceCard(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+        enableHover: true,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final infoContent = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  source.label,
+                  softWrap: true,
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontSize: KonataTypography.of(
+                      context,
+                      availableWidth: constraints.maxWidth,
+                    ).categoryTitle,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                EllipsisTextWithTooltip(
+                  text: source.location,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: p.textSecondary,
+                    fontSize: KonataTypography.of(context).caption,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text(
-                      source.label,
-                      softWrap: true,
-                      style: TextStyle(
-                        color: p.textPrimary,
-                        fontSize: KonataTypography.of(
-                          context,
-                          availableWidth: constraints.maxWidth,
-                        ).categoryTitle,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    KonataSpecBadge(
+                      icon: Icons.video_library_outlined,
+                      label: stats.hasAnyIndexed
+                          ? '${stats.workCount} 部 · ${stats.videoCount} 视频'
+                          : '尚未入库',
                     ),
-                    const SizedBox(height: 3),
-                    EllipsisTextWithTooltip(
-                      text: source.location,
-                      maxLines: 1,
-                      style: TextStyle(
-                        color: p.textSecondary,
-                        fontSize: KonataTypography.of(context).caption,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        KonataSpecBadge(
-                          icon: Icons.video_library_outlined,
-                          label: stats.hasAnyIndexed
-                              ? '${stats.workCount} 部 · ${stats.videoCount} 视频'
-                              : '尚未入库',
+                    if (stats.reviewCount > 0)
+                      MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          onTap: onInspectPendingReview,
+                          child: ScanProgressStatChip(
+                            label: '待复核 ${stats.reviewCount} ↗',
+                            badge: p.warningBadge,
+                          ),
                         ),
-                        if (stats.reviewCount > 0)
-                          MouseRegion(
-                            cursor: SystemMouseCursors.click,
-                            child: GestureDetector(
-                              onTap: onInspectPendingReview,
-                              child: ScanProgressStatChip(
-                                label: '待复核 ${stats.reviewCount} ↗',
-                                badge: p.warningBadge,
-                              ),
-                            ),
-                          ),
-                        if (lastScannedAt != null)
-                          KonataSpecBadge(
-                            icon: Icons.schedule_rounded,
-                            label: '上次扫描：${_formatTime(lastScannedAt)}',
-                          ),
-                      ],
-                    ),
-                    if (ignoredFolders.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            '已忽略 (${ignoredFolders.length})：',
-                            style: TextStyle(
-                              fontSize: KonataTypography.of(context).caption,
-                              color: p.textMuted,
-                            ),
-                          ),
-                          for (final folder in ignoredFolders)
-                            _IgnoredFolderChip(
-                              folder: folder,
-                              onRestore: () => ref
-                                  .read(sourcesControllerProvider)
-                                  .removeIgnoredFolder(source.id, folder),
-                            ),
-                        ],
                       ),
-                    ],
+                    if (lastScannedAt != null)
+                      KonataSpecBadge(
+                        icon: Icons.schedule_rounded,
+                        label: '上次扫描：${_formatTime(lastScannedAt)}',
+                      ),
                   ],
-                );
-                final infoRow = LayoutBuilder(
-                  builder: (_, infoConstraints) {
-                    final scale =
-                        MediaQuery.textScalerOf(context).scale(14) / 14;
-                    final protocol = _ProtocolIconBadge(kind: source.kind);
-                    // 协议徽标与名称并列时为文字保留最小合理宽度；不足则独占一行。
-                    if (infoConstraints.maxWidth <
-                        360 * scale.clamp(1.0, 2.0)) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          protocol,
-                          const SizedBox(height: 8),
-                          infoContent,
-                        ],
-                      );
-                    }
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        protocol,
-                        const SizedBox(width: 14),
-                        Expanded(child: infoContent),
-                      ],
-                    );
-                  },
-                );
-
-                final actionWidgets = <Widget>[
-                  KonataPillButton.primary(
-                    label: scanning ? '查看进度' : '选择目录',
-                    icon: Icons.folder_open_rounded,
-                    compact: true,
-                    onPressed: scanning
-                        ? onScan
-                        : (anyScanning ? null : onPickFolders),
-                  ),
-                  KonataPillButton.secondary(
-                    label: testing ? '测试中...' : '测试连通',
-                    compact: true,
-                    onPressed: testing ? null : onTest,
-                  ),
-                  KonataCapsuleIconButton(
-                    icon: Icons.edit_outlined,
-                    tooltip: '编辑',
-                    color: p.textSecondary,
-                    size: 18,
-                    fixedSize: iconBtnSize,
-                    onTap: onEdit,
-                  ),
-                  KonataCapsuleIconButton(
-                    icon: Icons.delete_outline_rounded,
-                    tooltip: '删除',
-                    color: p.textSecondary,
-                    size: 18,
-                    fixedSize: iconBtnSize,
-                    onTap: onDelete,
-                  ),
-                ];
-
-                if (constraints.maxWidth >= 640) {
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
+                ),
+                if (ignoredFolders.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Expanded(child: infoRow),
-                      const SizedBox(width: 14),
-                      actionWidgets[0],
-                      const SizedBox(width: 8),
-                      actionWidgets[1],
-                      const SizedBox(width: 6),
-                      actionWidgets[2],
-                      actionWidgets[3],
+                      Text(
+                        '已忽略 (${ignoredFolders.length})：',
+                        style: TextStyle(
+                          fontSize: KonataTypography.of(context).caption,
+                          color: p.textMuted,
+                        ),
+                      ),
+                      for (final folder in ignoredFolders)
+                        _IgnoredFolderChip(
+                          folder: folder,
+                          onRestore: () => ref
+                              .read(sourcesControllerProvider)
+                              .removeIgnoredFolder(source.id, folder),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            );
+            final infoRow = LayoutBuilder(
+              builder: (_, infoConstraints) {
+                final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+                final protocol = _ProtocolIconBadge(kind: source.kind);
+                // 协议徽标与名称并列时为文字保留最小合理宽度；不足则独占一行。
+                if (infoConstraints.maxWidth < 360 * scale.clamp(1.0, 2.0)) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      protocol,
+                      const SizedBox(height: 8),
+                      infoContent,
                     ],
                   );
                 }
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    infoRow,
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: actionWidgets,
-                    ),
+                    protocol,
+                    const SizedBox(width: 14),
+                    Expanded(child: infoContent),
                   ],
                 );
               },
-            ),
-          ),
-        );
-      },
+            );
+
+            final actionWidgets = <Widget>[
+              KonataPillButton.primary(
+                label: scanning ? '查看进度' : '选择目录',
+                icon: Icons.folder_open_rounded,
+                compact: true,
+                onPressed: scanning
+                    ? onScan
+                    : (anyScanning ? null : onPickFolders),
+              ),
+              KonataPillButton.secondary(
+                label: testing ? '测试中...' : '测试连通',
+                compact: true,
+                onPressed: testing ? null : onTest,
+              ),
+              KonataCapsuleIconButton(
+                icon: Icons.edit_outlined,
+                tooltip: '编辑',
+                color: p.textSecondary,
+                size: 18,
+                fixedSize: iconBtnSize,
+                onTap: onEdit,
+              ),
+              KonataCapsuleIconButton(
+                icon: Icons.delete_outline_rounded,
+                tooltip: '删除',
+                color: p.textSecondary,
+                size: 18,
+                fixedSize: iconBtnSize,
+                onTap: onDelete,
+              ),
+            ];
+
+            if (constraints.maxWidth >= 640) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: infoRow),
+                  const SizedBox(width: 14),
+                  actionWidgets[0],
+                  const SizedBox(width: 8),
+                  actionWidgets[1],
+                  const SizedBox(width: 6),
+                  actionWidgets[2],
+                  actionWidgets[3],
+                ],
+              );
+            }
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                infoRow,
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: actionWidgets,
+                ),
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 

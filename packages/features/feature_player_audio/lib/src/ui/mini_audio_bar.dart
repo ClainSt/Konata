@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show PathMetric;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -399,10 +400,11 @@ class _MiniAudioBarState extends State<MiniAudioBar>
       valueListenable: widget.controller.activeListenable,
       builder: (context, isActive, _) {
         if (!isActive) return const SizedBox.shrink();
-        return ValueListenableBuilder<AudioPlaybackSnapshot>(
-          valueListenable: widget.controller.snapshotListenable,
-          builder: (context, snap, _) => LayoutBuilder(
+        return ListenableBuilder(
+          listenable: widget.controller.miniBarListenable,
+          builder: (context, _) => LayoutBuilder(
             builder: (context, constraints) {
+              final snap = widget.controller.snapshot;
               final viewport = constraints.biggest;
               final safe = MediaQuery.paddingOf(context);
               if (snap.layoutDesktopMiniWindow) {
@@ -577,7 +579,8 @@ class _MiniAudioBarState extends State<MiniAudioBar>
                   ),
                 ),
               ),
-              _MiniCircularProgressRing(
+              _MiniProgress(
+                circular: true,
                 positionListenable: widget.controller.positionListenable,
                 durationListenable: widget.controller.durationListenable,
               ),
@@ -744,7 +747,8 @@ class _MiniAudioBarState extends State<MiniAudioBar>
             ),
 
             IgnorePointer(
-              child: _MiniCapsuleContourProgress(
+              child: _MiniProgress(
+                circular: false,
                 positionListenable: widget.controller.positionListenable,
                 durationListenable: widget.controller.durationListenable,
               ),
@@ -805,70 +809,71 @@ class _MiniAudioBarState extends State<MiniAudioBar>
   );
 }
 
-class _MiniCircularProgressRing extends StatelessWidget {
-  const _MiniCircularProgressRing({
+// 播放位置和曲长直接通知画布，折叠时绘制圆环，展开时沿胶囊轮廓绘制。
+class _MiniProgress extends StatelessWidget {
+  const _MiniProgress({
     required this.positionListenable,
     required this.durationListenable,
+    required this.circular,
   });
 
   final ValueListenable<Duration> positionListenable;
   final ValueListenable<Duration> durationListenable;
+  final bool circular;
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<Duration>(
-      valueListenable: durationListenable,
-      builder: (_, duration, _) {
-        final totalMs = duration.inMilliseconds;
-        return ValueListenableBuilder<Duration>(
-          valueListenable: positionListenable,
-          builder: (_, position, _) {
-            final ratio = totalMs > 0
-                ? (position.inMilliseconds / totalMs).clamp(0.0, 1.0)
-                : 0.0;
-            return CustomPaint(
-              painter: _CircularProgressPainter(
-                progress: ratio,
-                fill: KonataPlaybackTokens.capsuleProgressFillFor(
-                  context.palette,
-                ),
-                track: KonataPlaybackTokens.capsuleProgressTrackFor(
-                  context.palette,
-                ),
-              ),
-            );
-          },
-        );
-      },
+    final palette = context.palette;
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: _MiniProgressPainter(
+          position: positionListenable,
+          duration: durationListenable,
+          circular: circular,
+          fill: KonataPlaybackTokens.capsuleProgressFillFor(palette),
+          track: KonataPlaybackTokens.capsuleProgressTrackFor(palette),
+        ),
+      ),
     );
   }
 }
 
-class _CircularProgressPainter extends CustomPainter {
-  const _CircularProgressPainter({
-    required this.progress,
+class _MiniProgressPainter extends CustomPainter {
+  _MiniProgressPainter({
+    required this.position,
+    required this.duration,
+    required this.circular,
     required this.fill,
     required this.track,
-  });
+  }) : super(repaint: Listenable.merge([position, duration]));
 
-  final double progress;
+  final ValueListenable<Duration> position;
+  final ValueListenable<Duration> duration;
+  final bool circular;
   final Color fill;
   final Color track;
+  Rect? _bounds;
+  final _contour = Path();
+  PathMetric? _metric;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const stroke = KonataPlaybackTokens.floatingMiniAudioRingWidth;
+    final totalMs = duration.value.inMilliseconds;
+    final progress = totalMs > 0
+        ? (position.value.inMilliseconds / totalMs).clamp(0.0, 1.0)
+        : 0.0;
+    final stroke = circular
+        ? KonataPlaybackTokens.floatingMiniAudioRingWidth
+        : 2.0;
     final rect = (Offset.zero & size).deflate(stroke * 0.5);
-    final trackPaint = Paint()
+    final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
       ..color = track;
-    canvas.drawArc(rect, 0, math.pi * 2, false, trackPaint);
-
-    if (progress > 0.0) {
-      final fillPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke
+    if (circular) {
+      canvas.drawArc(rect, 0, math.pi * 2, false, paint);
+      if (progress <= 0) return;
+      paint
         ..strokeCap = StrokeCap.round
         ..color = fill;
       canvas.drawArc(
@@ -876,90 +881,33 @@ class _CircularProgressPainter extends CustomPainter {
         -math.pi * 0.5,
         math.pi * 2 * progress,
         false,
-        fillPaint,
+        paint,
       );
+      return;
     }
-  }
-
-  @override
-  bool shouldRepaint(covariant _CircularProgressPainter oldDelegate) =>
-      oldDelegate.progress != progress ||
-      oldDelegate.fill != fill ||
-      oldDelegate.track != track;
-}
-
-class _MiniCapsuleContourProgress extends StatelessWidget {
-  const _MiniCapsuleContourProgress({
-    required this.positionListenable,
-    required this.durationListenable,
-  });
-
-  final ValueListenable<Duration> positionListenable;
-  final ValueListenable<Duration> durationListenable;
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<Duration>(
-      valueListenable: durationListenable,
-      builder: (_, duration, _) {
-        final totalMs = duration.inMilliseconds;
-        return ValueListenableBuilder<Duration>(
-          valueListenable: positionListenable,
-          builder: (_, position, _) {
-            final ratio = totalMs > 0
-                ? (position.inMilliseconds / totalMs).clamp(0.0, 1.0)
-                : 0.0;
-            return CustomPaint(
-              painter: _CapsuleBottomProgressPainter(
-                progress: ratio,
-                fill: KonataPlaybackTokens.capsuleProgressFillFor(
-                  context.palette,
-                ),
-                track: KonataPlaybackTokens.capsuleProgressTrackFor(
-                  context.palette,
-                ),
-              ),
-            );
-          },
+    // 同一尺寸下路径和周长不变，只提取当前进度覆盖的弧段。
+    if (_bounds != rect) {
+      _bounds = rect;
+      _contour
+        ..reset()
+        ..addRRect(
+          RRect.fromRectAndRadius(rect, Radius.circular(rect.height / 2)),
         );
-      },
-    );
-  }
-}
-
-class _CapsuleBottomProgressPainter extends CustomPainter {
-  const _CapsuleBottomProgressPainter({
-    required this.progress,
-    required this.fill,
-    required this.track,
-  });
-
-  final double progress;
-  final Color fill;
-  final Color track;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const stroke = 2.0;
-    final rect = (Offset.zero & size).deflate(stroke / 2);
-    final radius = Radius.circular(rect.height / 2);
-    final path = Path()..addRRect(RRect.fromRectAndRadius(rect, radius));
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round
-      ..color = track;
-    canvas.drawPath(path, paint);
-    if (progress <= 0) return;
-    paint.color = fill;
-    for (final metric in path.computeMetrics()) {
-      canvas.drawPath(metric.extractPath(0, metric.length * progress), paint);
+      _metric = _contour.computeMetrics().firstOrNull;
     }
+    paint.strokeCap = StrokeCap.round;
+    canvas.drawPath(_contour, paint);
+    final metric = _metric;
+    if (progress <= 0 || metric == null) return;
+    paint.color = fill;
+    canvas.drawPath(metric.extractPath(0, metric.length * progress), paint);
   }
 
   @override
-  bool shouldRepaint(covariant _CapsuleBottomProgressPainter oldDelegate) =>
-      oldDelegate.progress != progress ||
-      oldDelegate.fill != fill ||
-      oldDelegate.track != track;
+  bool shouldRepaint(_MiniProgressPainter old) =>
+      old.position != position ||
+      old.duration != duration ||
+      old.circular != circular ||
+      old.fill != fill ||
+      old.track != track;
 }

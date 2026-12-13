@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
+import 'state/source_scope_prefs.dart';
 import 'state/source_scrape_controller.dart';
 import 'state/sources_controller.dart';
 
@@ -136,14 +137,49 @@ final mediaSourcesStreamProvider = StreamProvider<List<MediaSource>>((ref) {
 
 /// 实时订阅各媒体源关联作品与物理文件统计摘要的响应式流 `Provider`。
 final sourceStatsStreamProvider =
-    StreamProvider<Map<String, SourceLibraryStats>>((ref) {
+    StreamProvider.autoDispose<Map<String, SourceLibraryStats>>((ref) {
       final controller = ref.watch(sourcesControllerProvider);
       return controller.watchSourceStats();
     });
 
+final _sourceMetadataStreamProvider =
+    StreamProvider.autoDispose<Map<String, SourceScopeMetadata>>((ref) {
+      final store = ref.watch(sourcesControllerProvider).scopedPrefs;
+      return store?.watch(SourceScopePrefs.slice) ?? const Stream.empty();
+    });
+
+/// 可见卡片共享扫描记录，首帧和休眠转场同步读取一次。
+final sourceMetadataProvider = Provider.autoDispose
+    .family<Map<String, SourceScopeMetadata>, bool>((ref, active) {
+      if (active) {
+        final metadata = ref.watch(_sourceMetadataStreamProvider);
+        if (!metadata.isLoading && metadata.hasValue) {
+          return metadata.requireValue;
+        }
+      }
+      final store = ref.watch(sourcesControllerProvider).scopedPrefs;
+      return store?.read(SourceScopePrefs.slice) ?? const {};
+    });
+
+/// 可见卡片共用一条通知流，最后一张退出时释放。
+final ignoredFolderIndexStreamProvider =
+    StreamProvider.autoDispose<IgnoredFolderIndex>((ref) {
+      return ref.watch(sourcesControllerProvider).watchIgnoredFolderIndex();
+    });
+
+/// 休眠和首帧共享同步读取入口，防止滚回已加载的卡片时标签短暂消失。
+final ignoredFolderIndexProvider = Provider.autoDispose
+    .family<IgnoredFolderIndex, bool>((ref, active) {
+      if (active) {
+        final folders = ref.watch(ignoredFolderIndexStreamProvider);
+        if (!folders.isLoading && folders.hasValue) return folders.requireValue;
+      }
+      return ref.watch(sourcesControllerProvider).ignoredFolderIndex();
+    });
+
 /// 查询指定媒体源下全部忽略目录列表的响应式流 `Provider`。
-final ignoredFoldersStreamProvider =
-    StreamProvider.family<List<String>, String>((ref, sourceId) {
+final ignoredFoldersStreamProvider = StreamProvider.autoDispose
+    .family<List<String>, String>((ref, sourceId) {
       final controller = ref.watch(sourcesControllerProvider);
       return controller.watchIgnoredFolders(sourceId);
     });

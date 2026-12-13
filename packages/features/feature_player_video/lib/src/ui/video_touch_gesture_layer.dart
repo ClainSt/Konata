@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
@@ -16,7 +15,7 @@ class VideoTouchGestureLayer extends StatefulWidget {
     super.key,
     required this.isPlaying,
     required this.durationSeconds,
-    required this.positionListenable,
+    required this.readPositionSeconds,
     required this.currentVolume,
     required this.currentBrightness,
     required this.onSingleTap,
@@ -40,8 +39,8 @@ class VideoTouchGestureLayer extends StatefulWidget {
   /// 视频总时长（秒）。
   final double durationSeconds;
 
-  /// 高频只读当前进度监听对象。
-  final ValueListenable<Duration> positionListenable;
+  /// 横向拖动开始时读取一次当前进度。
+  final double Function() readPositionSeconds;
 
   /// 当前音量（0.0 到 100.0）。
   final double currentVolume;
@@ -157,7 +156,7 @@ class _VideoTouchGestureLayerState extends State<VideoTouchGestureLayer> {
     if (!_gesturesActive || widget.durationSeconds <= 0) return;
     _dragKind = _TouchDragKind.horizontalSeek;
     _dragStartGlobal = details.globalPosition;
-    _startSeekSeconds = widget.positionListenable.value.inMilliseconds / 1000.0;
+    _startSeekSeconds = widget.readPositionSeconds();
     _previewSeekSeconds = _startSeekSeconds;
     _showFeedback(_formatClock(_startSeekSeconds));
   }

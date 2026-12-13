@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:engine_scraping/engine_scraping.dart';
 
 /// 媒体库海报墙内置模糊与前缀精准搜索匹配器（零外部状态依赖）。
@@ -13,25 +15,41 @@ abstract final class LibrarySearchMatcher {
   static final RegExp _groupPrefixRe = RegExp(r'^(?:group|压制组)[:\-](.+)$');
   static final RegExp _whitespaceRe = RegExp(r'\s+');
 
-  /// 将输入字符串归一化为小写的半角紧凑格式以便检索。
+  /// 仅在出现全角字符时按原顺序重建标题。常见中英文和单个半角空格可跳过空白折叠。
   static String normalizeForSearch(String input) {
-    final trimmed = input.trim();
-    if (trimmed.isEmpty) return '';
-    final buffer = StringBuffer();
-    for (final unit in trimmed.codeUnits) {
-      if (unit == 0x3000) {
-        buffer.writeCharCode(0x20);
-      } else if (unit >= 0xFF01 && unit <= 0xFF5E) {
-        buffer.writeCharCode(unit - 0xFEE0);
+    final text = input.trim();
+    if (text.isEmpty) return '';
+    StringBuffer? buffer;
+    var copyFrom = 0;
+    var mayNeedCollapse = false;
+    var wasSpace = false;
+    for (var i = 0; i < text.length; i++) {
+      var code = text.codeUnitAt(i);
+      if (code == 0x3000 || (code >= 0xff01 && code <= 0xff5e)) {
+        code = code == 0x3000 ? 32 : code - 0xfee0;
+        buffer ??= StringBuffer();
+        if (copyFrom < i) buffer.write(text.substring(copyFrom, i));
+        buffer.writeCharCode(code);
+        copyFrom = i + 1;
+      }
+      if (code == 32) {
+        if (wasSpace) mayNeedCollapse = true;
+        wasSpace = true;
       } else {
-        buffer.writeCharCode(unit);
+        // 控制字符及可能包含其他空白的区段仍交给原有空白规则处理。
+        if (code < 32 || (code >= 128 && code < 0x3000) || code == 0xfeff) {
+          mayNeedCollapse = true;
+        }
+        wasSpace = false;
       }
     }
-    return buffer
-        .toString()
-        .toLowerCase()
-        .replaceAll(_whitespaceRe, ' ')
-        .trim();
+    if (buffer != null && copyFrom < text.length) {
+      buffer.write(text.substring(copyFrom));
+    }
+    final folded = (buffer?.toString() ?? text).toLowerCase();
+    return mayNeedCollapse
+        ? folded.replaceAll(_whitespaceRe, ' ').trim()
+        : folded;
   }
 
   /// 对单部作品计算检索命中等级（数字越小优先级越高；未命中返回 null）。
@@ -63,6 +81,20 @@ abstract final class LibrarySearchMatcher {
     );
   }
 
+  // 每个分桶只在当前查询中使用，沿用首个非空列表并依次追加较低等级的命中。
+  static List<T> _ordered<T>(List<List<T>> buckets) {
+    List<T>? result;
+    for (final bucket in buckets) {
+      if (bucket.isEmpty) continue;
+      if (result == null) {
+        result = bucket;
+      } else {
+        result.addAll(bucket);
+      }
+    }
+    return UnmodifiableListView<T>(result ?? buckets.first);
+  }
+
   /// 四级命中分桶保持原始顺序，无须为每个命中项分配排序记录。
   static List<T> filterAndRank<T>({
     required List<T> items,
@@ -77,7 +109,7 @@ abstract final class LibrarySearchMatcher {
       final rank = query.rank(workOf(item), releaseGroupsOf(item));
       if (rank != null) buckets[rank.index].add(item);
     }
-    return List<T>.unmodifiable(buckets.expand((bucket) => bucket));
+    return _ordered(buckets);
   }
 }
 
@@ -91,14 +123,11 @@ final class LibrarySearchIndex<T> {
   }) : _items = List<T>.unmodifiable(items),
        _entries = [
          for (final item in items)
-           (
-             item: item,
-             fields: _SearchFields(workOf(item), releaseGroupsOf(item)),
-           ),
+           _SearchFields<T>(item, workOf(item), releaseGroupsOf(item)),
        ];
 
   final List<T> _items;
-  final List<({T item, _SearchFields fields})> _entries;
+  final List<_SearchFields<T>> _entries;
   late final Map<int, List<T>> _tmdbIndex = _buildIdIndex(
     (work) => work.tmdbId,
   );
@@ -109,27 +138,32 @@ final class LibrarySearchIndex<T> {
   Map<int, List<T>> _buildIdIndex(int? Function(Work) idOf) {
     final index = <int, List<T>>{};
     for (final entry in _entries) {
-      final id = idOf(entry.fields.work);
+      final id = idOf(entry.work);
       if (id != null) (index[id] ??= <T>[]).add(entry.item);
     }
-    return {
-      for (final entry in index.entries)
-        entry.key: List<T>.unmodifiable(entry.value),
-    };
+    return index;
+  }
+
+  // 构建后不再追加条目。按需创建只读视图，保留同编号作品顺序。
+  List<T> _findById(Map<int, List<T>> index, int? id) {
+    final hits = index[id];
+    if (id == null || hits == null) return List<T>.empty(growable: false);
+    if (hits is UnmodifiableListView<T>) return hits;
+    return index[id] = UnmodifiableListView<T>(hits);
   }
 
   _CompiledQuery? _lastQuery;
-  List<({T item, _SearchFields fields})>? _lastCandidates;
+  List<_SearchFields<T>>? _lastCandidates;
 
   /// 对同一快照重复搜索，不重新处理已归一化的作品字段。
   List<T> search(String rawQuery) {
     if (rawQuery.trim().isEmpty) return _items;
     final query = LibrarySearchMatcher._compile(rawQuery);
     if (query.kind == _QueryKind.tmdb) {
-      return _tmdbIndex[query.id] ?? List<T>.empty(growable: false);
+      return _findById(_tmdbIndex, query.id);
     }
     if (query.kind == _QueryKind.bgm) {
-      return _bgmIndex[query.id] ?? List<T>.empty(growable: false);
+      return _findById(_bgmIndex, query.id);
     }
     final previous = _lastQuery;
     // 仅当新查询包含旧查询的全部约束时缩小候选；保留原始顺序，重新计算相关性。
@@ -140,15 +174,10 @@ final class LibrarySearchIndex<T> {
           (old) => query.terms.any((term) => term.contains(old)),
         );
     final candidates = canRefine ? _lastCandidates! : _entries;
-    final matched = <({T item, _SearchFields fields})>[];
+    final matched = <_SearchFields<T>>[];
     final buckets = List.generate(_MatchRank.values.length, (_) => <T>[]);
     for (final entry in candidates) {
-      final fields = entry.fields;
-      final rank = query.rank(
-        fields.work,
-        fields.releaseGroups,
-        prepared: fields,
-      );
+      final rank = query.rank(entry.work, entry.releaseGroups, prepared: entry);
       if (rank != null) {
         buckets[rank.index].add(entry.item);
         matched.add(entry);
@@ -156,15 +185,18 @@ final class LibrarySearchIndex<T> {
     }
     _lastQuery = query;
     _lastCandidates = matched;
-    return List<T>.unmodifiable(buckets.expand((bucket) => bucket));
+    return LibrarySearchMatcher._ordered(buckets);
   }
 }
 
-/// 懒加载检索字段，精准 ID 查询不触发标题与压制组字符串分配。
-final class _SearchFields {
-  _SearchFields(this.work, List<String> releaseGroups)
-    : releaseGroups = List<String>.unmodifiable(releaseGroups);
+/// 作品和检索字段共用同一条目，按编号查询不触发标题与压制组文本折算。
+final class _SearchFields<T> {
+  _SearchFields(this.item, this.work, List<String> releaseGroups)
+    : releaseGroups = releaseGroups.isEmpty
+          ? const []
+          : List<String>.unmodifiable(releaseGroups);
 
+  final T item;
   final Work work;
   final List<String> releaseGroups;
   late final String title = LibrarySearchMatcher.normalizeForSearch(work.title);
@@ -195,10 +227,17 @@ final class _CompiledQuery {
   final int? id;
   final List<String> terms;
 
+  static bool _groupContains(List<String> groups, String term) {
+    for (final group in groups) {
+      if (group.contains(term)) return true;
+    }
+    return false;
+  }
+
   _MatchRank? rank(
     Work work,
     List<String> releaseGroups, {
-    _SearchFields? prepared,
+    _SearchFields<Object?>? prepared,
   }) {
     switch (kind) {
       case _QueryKind.empty:
@@ -217,11 +256,10 @@ final class _CompiledQuery {
               for (final group in releaseGroups)
                 LibrarySearchMatcher.normalizeForSearch(group),
             ];
-        return terms.every(
-              (term) => normalizedGroups.any((group) => group.contains(term)),
-            )
-            ? _MatchRank.titlePrefix
-            : null;
+        for (final term in terms) {
+          if (!_groupContains(normalizedGroups, term)) return null;
+        }
+        return _MatchRank.titlePrefix;
       case _QueryKind.general:
         final title =
             prepared?.title ??
@@ -232,8 +270,9 @@ final class _CompiledQuery {
         List<String>? groups;
         var worstRank = _MatchRank.titlePrefix;
         for (final term in terms) {
-          if (title.startsWith(term)) continue;
-          if (title.contains(term)) {
+          final offset = title.indexOf(term);
+          if (offset == 0) continue;
+          if (offset > 0) {
             if (worstRank.index < _MatchRank.titleContains.index) {
               worstRank = _MatchRank.titleContains;
             }
@@ -255,7 +294,7 @@ final class _CompiledQuery {
                   LibrarySearchMatcher.normalizeForSearch(group),
               ];
           yearText ??= prepared?.yearText ?? work.year?.toString() ?? '';
-          if (groups.any((group) => group.contains(term)) ||
+          if (_groupContains(groups, term) ||
               (yearText.isNotEmpty && yearText.contains(term))) {
             worstRank = _MatchRank.releaseGroupOrYear;
             continue;

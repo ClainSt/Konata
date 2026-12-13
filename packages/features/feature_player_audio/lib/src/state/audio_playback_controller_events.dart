@@ -177,6 +177,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
         if (_snapshotNotifier.value.verifiedSourceBitDepth != null) {
           _updateSnapshot(
             _snapshotNotifier.value.copyWith(clearVerifiedSourceBitDepth: true),
+            refresh: _StageRefresh.specification,
           );
         }
         if (_expectedAppendPlaylistEntryId != null &&
@@ -187,7 +188,12 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
         }
       case MpvFileLoadedEvent():
         _engine.recordFileLoaded();
-        _updateSnapshot(_snapshotNotifier.value.copyWith(isBuffering: false));
+        if (snapshot.isBuffering) {
+          _updateSnapshot(
+            snapshot.copyWith(isBuffering: false),
+            refresh: _StageRefresh.none,
+          );
+        }
         _syncVerifiedSourceBitDepthFromClient();
         _syncLoadedTrackMetadataFromClient();
         unawaited(_prefetchNextTrackIfPossible());
@@ -198,6 +204,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
         if (_snapshotNotifier.value.verifiedSourceBitDepth != null) {
           _updateSnapshot(
             _snapshotNotifier.value.copyWith(clearVerifiedSourceBitDepth: true),
+            refresh: _StageRefresh.specification,
           );
         }
       case MpvEndFileEvent(
@@ -212,6 +219,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
               _snapshotNotifier.value.copyWith(
                 clearVerifiedSourceBitDepth: true,
               ),
+              refresh: _StageRefresh.specification,
             );
           }
           _onMpvEndFile(reason: reason, errorCode: errorCode);
@@ -251,12 +259,13 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
           }
         }
       case 'core-idle':
+        // 远端地址尚在准备时内核也会空闲，不能据此判定首曲已就绪。
+        if (snapshot.status != AudioPlaybackStatus.playing) return;
         final idle = event.boolValue;
-        if (idle != null && _snapshotNotifier.value.isBuffering != idle) {
+        if (idle != null && snapshot.isBuffering != idle) {
           _updateSnapshot(
-            _snapshotNotifier.value.copyWith(
-              isBuffering: idle && _playingNotifier.value,
-            ),
+            snapshot.copyWith(isBuffering: idle),
+            refresh: _StageRefresh.none,
           );
         }
       case 'audio-params/samplerate':
@@ -264,20 +273,29 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
         if (sr != null &&
             sr > 0 &&
             sr != _snapshotNotifier.value.sampleRateHz) {
-          _updateSnapshot(_snapshotNotifier.value.copyWith(sampleRateHz: sr));
+          _updateSnapshot(
+            snapshot.copyWith(sampleRateHz: sr),
+            refresh: _StageRefresh.specification,
+          );
         }
       case 'audio-params/format':
         final fmt = event.stringValue ?? '';
         final depth = _parseAudioBitDepthFromFormat(fmt);
         if (depth > 0 && depth != _snapshotNotifier.value.bitDepth) {
-          _updateSnapshot(_snapshotNotifier.value.copyWith(bitDepth: depth));
+          _updateSnapshot(
+            snapshot.copyWith(bitDepth: depth),
+            refresh: _StageRefresh.none,
+          );
         }
       case 'audio-params/channel-count':
         final ch = event.intValue;
         if (ch != null &&
             ch > 0 &&
             ch != _snapshotNotifier.value.channelCount) {
-          _updateSnapshot(_snapshotNotifier.value.copyWith(channelCount: ch));
+          _updateSnapshot(
+            snapshot.copyWith(channelCount: ch),
+            refresh: _StageRefresh.none,
+          );
         }
       case 'audio-codec-name':
         final codec = event.stringValue ?? '';
@@ -285,6 +303,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
             codec != _snapshotNotifier.value.audioCodecName) {
           _updateSnapshot(
             _snapshotNotifier.value.copyWith(audioCodecName: codec),
+            refresh: _StageRefresh.specification,
           );
         }
       case 'audio-bitrate':
@@ -294,6 +313,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
           if (kbps != _snapshotNotifier.value.bitrateKbps) {
             _updateSnapshot(
               _snapshotNotifier.value.copyWith(bitrateKbps: kbps),
+              refresh: _StageRefresh.none,
             );
           }
         }
@@ -420,6 +440,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
           verifiedSourceBitDepth: verifiedBits,
           clearVerifiedSourceBitDepth: verifiedBits == null,
         ),
+        refresh: _StageRefresh.specification,
       );
     }
   }

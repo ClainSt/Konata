@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -10,6 +9,8 @@ import 'library_catalog_sync_slice.dart';
 import 'playback_history_sync_slice.dart';
 import 'prefs_sync_slice.dart';
 import 'sync_device_store.dart';
+import 'sync_json_decoder.dart';
+import 'sync_json_encoder.dart';
 import 'sync_models.dart';
 
 /// 本地 `.konata` 选择性备份导出、恢复预览与切片恢复服务。
@@ -111,26 +112,26 @@ final class KonataBackupService {
       slicePayloads: payloads,
     );
 
-    final rawJson = jsonEncode(archive.toJson());
-    final utf8Bytes = utf8.encode(rawJson);
-    if (utf8Bytes.length > maxDecodedArchiveBytes) {
-      throw const FormatException('备份解压后超过 128 MiB 安全上限，请分批导出');
-    }
-    final result = compressGzip ? gzip.encode(utf8Bytes) : utf8Bytes;
-    if (result.length > maxArchiveBytes) {
-      throw const FormatException('备份文件超过 32 MiB 安全上限，请分批导出');
-    }
-    return Uint8List.fromList(result);
+    return encodeSyncJson(
+      archive.toJson(),
+      compress: compressGzip,
+      maxDecodedBytes: maxDecodedArchiveBytes,
+      decodedTooLarge: const FormatException('备份解压后超过 128 MiB 安全上限，请分批导出'),
+      maxBytes: maxArchiveBytes,
+      tooLarge: const FormatException('备份文件超过 32 MiB 安全上限，请分批导出'),
+    );
   }
 
   /// 解析并校验 `.konata` 备份字节流（自动识别 `gzip` 或明文结构，并验证 `SHA-256` 完整性）。
   Future<KonataBackupArchive> decodeAndVerifyArchiveBytes(
     Uint8List rawBytes,
   ) async {
-    return KonataBackupArchive.parseAndVerify(_decodeArchiveJson(rawBytes));
+    return KonataBackupArchive.fromDecodedAndVerify(
+      _decodeArchiveJson(rawBytes),
+    );
   }
 
-  String _decodeArchiveJson(Uint8List rawBytes) {
+  Object? _decodeArchiveJson(Uint8List rawBytes) {
     if (rawBytes.isEmpty) {
       throw const FormatException('备份文件为空');
     }
@@ -161,29 +162,20 @@ final class KonataBackupService {
       }
     }
 
-    final String rawJson;
-    try {
-      rawJson = utf8.decode(jsonBytes);
-    } catch (_) {
-      throw const FormatException('备份文件编码不是有效的 UTF-8 文本');
-    }
-
-    return rawJson;
+    return decodeSyncJson(
+      jsonBytes,
+      invalidEncoding: const FormatException('备份文件编码不是有效的 UTF-8 文本'),
+      invalidJson: const FormatException('备份文件不是有效的 JSON 格式'),
+    );
   }
 
   Future<(KonataBackupArchive, int?)> _decodeForRestore(
     Uint8List rawBytes,
     KonataRestoreMode mode,
   ) async {
-    final rawJson = _decodeArchiveJson(rawBytes);
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(rawJson);
-    } on FormatException {
-      throw const FormatException('备份文件不是有效的 JSON 格式');
-    }
+    final decoded = _decodeArchiveJson(rawBytes);
     if (!LegacyBackupMigration.isLegacy(decoded)) {
-      return (KonataBackupArchive.parseAndVerify(rawJson), null);
+      return (KonataBackupArchive.fromDecodedAndVerify(decoded), null);
     }
     if (mode != KonataRestoreMode.smartMerge) {
       throw const FormatException('旧版 Konata v1/v2 备份仅支持智能合并；未导入任何数据');

@@ -500,6 +500,11 @@ class _CountingSeriesRepo implements LibraryRepository {
       _inner.getPlaybacksByWork(workId);
 
   @override
+  Future<Map<String, PlaybackRecord>> getSharedVideoPlaybacks(
+    Map<String, String> episodeOwners,
+  ) => _inner.getSharedVideoPlaybacks(episodeOwners);
+
+  @override
   Future<List<ScrapeCandidateSummary>> getScrapeCandidates(String workId) =>
       _inner.getScrapeCandidates(workId);
 
@@ -508,12 +513,20 @@ class _CountingSeriesRepo implements LibraryRepository {
       _inner.getVariantsBySource(sourceId);
 
   @override
+  Future<List<String>> getOtherWorkPaths(
+    String sourceId,
+    String workId, {
+    String? containing,
+  }) => _inner.getOtherWorkPaths(sourceId, workId, containing: containing);
+
+  @override
   Future<List<MediaVariant>> getVariantsByWork(String workId) =>
       _inner.getVariantsByWork(workId);
 
   @override
-  Future<List<MediaVariant>> getVariantsByWorkIds(List<String> workIds) =>
-      _inner.getVariantsByWorkIds(workIds);
+  Future<Map<String, List<SupplementaryVariant>>> getSupplementaryByWorkIds(
+    List<String> workIds,
+  ) => _inner.getSupplementaryByWorkIds(workIds);
 
   @override
   Future<List<Work>> getWorksBySeries(String seriesId) =>

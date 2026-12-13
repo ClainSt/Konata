@@ -77,6 +77,7 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
   static const String _contribPrefix = 'contrib::';
   late String _selectedKey;
   late Stream<VideoPlaybackPreferences> _prefsStream;
+  _EpisodesSection? _episodesSection;
 
   List<PlayerSidePanelContribution> get _supportedPanels {
     final platform = widget.controller.env.platform;
@@ -103,6 +104,7 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
   void didUpdateWidget(covariant VideoSideSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
+      _episodesSection = null;
       _prefsStream = widget.controller.env.preferencesStore.watch();
     }
     if (oldWidget.initialTab != widget.initialTab &&
@@ -128,7 +130,6 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
       listenable: widget.controller,
       builder: (context, _) {
         final state = widget.controller.state;
-        final prefs = widget.controller.env.preferencesStore.read();
 
         final prioritizeTracks =
             isTouch &&
@@ -207,13 +208,14 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
                         compactTracks ? 0 : 8,
                       ),
                       child: StreamBuilder<VideoPlaybackPreferences>(
+                        key: ObjectKey(_prefsStream),
                         stream: _prefsStream,
-                        initialData: prefs,
                         builder: (context, snapshot) => _buildSelectedBody(
                           context,
                           p,
                           state,
-                          snapshot.data ?? prefs,
+                          snapshot.data ??
+                              widget.controller.env.preferencesStore.read(),
                           panels,
                         ),
                       ),
@@ -235,6 +237,9 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
     VideoPlaybackPreferences prefs,
     List<PlayerSidePanelContribution> panels,
   ) {
+    if (_selectedKey != VideoSideSheetTab.episodes.name) {
+      _episodesSection = null;
+    }
     if (_selectedKey.startsWith(_contribPrefix)) {
       final targetId = _selectedKey.substring(_contribPrefix.length);
       for (final panel in panels) {
@@ -261,7 +266,13 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
 
     switch (_selectedKey) {
       case 'episodes':
-        return _EpisodesSection(controller: widget.controller, state: state);
+        // 播放进度与短暂提示不改变分集行，保留当前列表和滚动位置。
+        final current = _episodesSection;
+        if (current != null && current.matches(state)) return current;
+        return _episodesSection = _EpisodesSection(
+          controller: widget.controller,
+          state: state,
+        );
       case 'chapters':
         return _ChaptersSection(controller: widget.controller, state: state);
       case 'subtitles':

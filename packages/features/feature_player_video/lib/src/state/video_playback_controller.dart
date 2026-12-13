@@ -204,6 +204,7 @@ class VideoPlaybackController extends ChangeNotifier {
   VideoLaunchRequest? _retryRequest;
   int _relayEpoch = 0;
   double? _relayPosition;
+  double? _hiddenSampleSeconds;
   ChapterSkipPlan? _skipPlan;
   bool _autoSkippedOpeningForEpisode = false;
   bool _autoSkippedEndingForEpisode = false;
@@ -687,6 +688,7 @@ class VideoPlaybackController extends ChangeNotifier {
   }
 
   void _resetWatchMedia() {
+    _hiddenSampleSeconds = null;
     _invalidateRelay();
     _resetWatchTimeline();
     _watchMedia = null;
@@ -830,6 +832,9 @@ class VideoPlaybackController extends ChangeNotifier {
       return;
     }
 
+    if (!media.session.isPositionObservationEnabled) {
+      _hiddenSampleSeconds = position;
+    }
     _watchedTracker?.sample(
       positionSeconds: position,
       durationSeconds: duration,
@@ -994,12 +999,14 @@ class VideoPlaybackController extends ChangeNotifier {
     if (_disposed || _closing || !posSeconds.isFinite || posSeconds < 0) {
       return;
     }
+    // 跳转可能正好落在隐藏前的旧界面时间，即便通知器值相同也以本次选择为准。
+    if (_hiddenSampleSeconds != null) _hiddenSampleSeconds = null;
     final nextDuration = Duration(milliseconds: (posSeconds * 1000).round());
     if (positionNotifier.value != nextDuration) {
       positionNotifier.value = nextDuration;
     }
 
-    _updateSkipWindowForPosition(posSeconds);
+    if (_skipPlan != null) _updateSkipWindowForPosition(posSeconds);
   }
 
   /// 更新当前视频总时长并广播至叶子总时长监听器与章节缩略图预热队列。
@@ -1037,15 +1044,39 @@ class VideoPlaybackController extends ChangeNotifier {
 
   void _handlePlayingChanged(bool playing) {
     if (_disposed || _closing) return;
+    final pausedPosition = playing ? null : _positionForPersistence();
+    if (pausedPosition != null &&
+        _state.isPlaying &&
+        _session?.isPositionObservationEnabled == false) {
+      // 暂停会同步唤醒控制栏，先对齐时钟，不触发播放中的自动跳过。
+      positionNotifier.value = Duration(
+        milliseconds: (pausedPosition * 1000).round(),
+      );
+    }
     if (_state.isPlaying != playing) {
       _setState(_state.copyWith(isPlaying: playing));
     }
-    final pausedPosition = playing ? null : _positionForPersistence();
     _syncTimersForActivity();
     if (!playing) {
       unawaited(persistProgressNow(positionSeconds: pausedPosition));
       if (systemPipActive) unawaited(persistPipRecoverySnapshot());
     }
+  }
+
+  /// 横滑起点在控制栏隐藏时按需读原生时钟，跳转在途则保留已提交的目标。
+  double readSeekOriginSeconds() =>
+      _session?.isPositionObservationEnabled == false
+      ? _positionForPersistence()
+      : positionNotifier.value.inMilliseconds / 1000.0;
+
+  void _syncPositionObservation() {
+    if (_disposed || _closing || !env.enablePeriodicTimers) return;
+    _session?.setPositionObservationEnabled(
+      _state.isPlaying &&
+          (_hudVisible ||
+              _state.layoutMiniMode != VideoMiniMode.stage ||
+              _skipPlan != null),
+    );
   }
 
   void _syncTimersForActivity() {
@@ -1054,19 +1085,16 @@ class VideoPlaybackController extends ChangeNotifier {
       return;
     }
     _syncWatchTimer();
+    _syncPositionObservation();
     final activePlaying = _state.isPlaying;
     if (!activePlaying) {
       _persistTimer?.cancel();
       _persistTimer = null;
       _probeTimer?.cancel();
       _probeTimer = null;
-      _session?.setPositionObservationEnabled(false);
       return;
     }
 
-    _session?.setPositionObservationEnabled(
-      _hudVisible || _state.isMiniPlayer || _skipPlan != null,
-    );
     _persistTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
       unawaited(persistProgressNow(positionSeconds: _positionForPersistence()));
       if (systemPipActive) unawaited(persistPipRecoverySnapshot());
@@ -1088,8 +1116,8 @@ class VideoPlaybackController extends ChangeNotifier {
     if (_hudVisible == visible) return;
     _hudVisible = visible;
     if (!_disposed && !_closing) {
-      if (visible) refreshProbeOnce();
       _syncTimersForActivity();
+      if (visible) refreshProbeOnce();
     }
   }
 
@@ -1097,6 +1125,15 @@ class VideoPlaybackController extends ChangeNotifier {
   void refreshProbeOnce() {
     final session = _session;
     if (_disposed || _closing || session == null) return;
+    // 统计面板随半秒探针取样，不单独维持逐帧位置观察。
+    if (_state.probeOverlayVisible &&
+        _state.isPlaying &&
+        !session.isPositionObservationEnabled &&
+        !systemPipActive) {
+      positionNotifier.value = Duration(
+        milliseconds: (_positionForPersistence() * 1000).round(),
+      );
+    }
     final stats = _state.probeOverlayVisible
         ? session.collectProbeStats()
         : session.collectLightProbeStats(previous: _state.probeStats);
@@ -1260,7 +1297,9 @@ class VideoPlaybackController extends ChangeNotifier {
 
   void _setState(VideoPlaybackState next) {
     if (_disposed) return;
+    final layoutChanged = next.layoutMiniMode != _state.layoutMiniMode;
     _state = next;
+    if (layoutChanged) _syncPositionObservation();
     notifyListeners();
   }
 

@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:developer' as developer;
 
 import 'package:engine_playback/engine_playback.dart';
@@ -18,31 +19,57 @@ abstract final class DetailBundleLoader {
     required List<DetailTabContribution> detailTabs,
     required List<DetailActionContribution> detailActions,
     required bool Function() isCancelled,
+    WorkDetailBundle? unchangedCatalog,
   }) async {
     final work = await repository.findWorkById(workId.value);
     if (isCancelled() || work == null) return null;
 
+    final previous = unchangedCatalog?.work.id == work.id
+        ? unchangedCatalog
+        : null;
     final hasSeries = work.seriesId != null && work.seriesId!.isNotEmpty;
+    // 作品及系列成员还包含独立缓存库的图片状态，不能随分集和媒体源一同复用。
     final coreResults = await Future.wait<Object?>([
-      repository.getEpisodesByWork(work.id),
-      repository.getVariantsByWork(work.id),
-      repository.getMediaSources(),
       repository.getPlaybacksByWork(work.id),
       repository.getScrapeCandidates(work.id),
       if (hasSeries) repository.findSeriesGroupById(work.seriesId!),
       if (hasSeries) repository.getWorksBySeries(work.seriesId!),
+      if (previous == null) ...[
+        repository.getEpisodesByWork(work.id),
+        repository.getVariantsByWork(work.id),
+        repository.getMediaSources(),
+      ],
     ]);
     if (isCancelled()) return null;
 
-    final episodes = Episode.sortMainFirst(coreResults[0]! as List<Episode>);
-    final variants = coreResults[1]! as List<MediaVariant>;
-    final sources = coreResults[2]! as List<MediaSource>;
-    final allPlaybacks = coreResults[3]! as List<PlaybackRecord>;
-    final candidates = coreResults[4]! as List<ScrapeCandidateSummary>;
-    final seriesGroup = hasSeries ? coreResults[5] as SeriesGroup? : null;
-    final rawSeriesWorks = hasSeries
-        ? coreResults[6]! as List<Work>
+    final allPlaybacks = coreResults[0]! as List<PlaybackRecord>;
+    final candidates = coreResults[1]! as List<ScrapeCandidateSummary>;
+    final seriesGroup = hasSeries ? coreResults[2] as SeriesGroup? : null;
+    final seriesMembers = hasSeries
+        ? SeriesSeasonFormatter.sortSeriesMembers(coreResults[3]! as List<Work>)
         : const <Work>[];
+    final offset = hasSeries ? 4 : 2;
+    final _DetailCatalog? catalog = previous != null
+        ? (
+            episodes: previous.episodes,
+            variants: previous.variants,
+            sourcesById: previous.sourcesById,
+            cdVariants: previous.cdVariants,
+            editableItems: previous.editableSupplementaryItems,
+            variantsByEpisodeId: previous.variantsByEpisodeId,
+            folderPath: previous.folderPath,
+          )
+        : await _buildCatalog(
+            repository: repository,
+            work: work,
+            seriesGroup: seriesGroup,
+            seriesMembers: seriesMembers,
+            episodes: coreResults[offset]! as List<Episode>,
+            variants: coreResults[offset + 1]! as List<MediaVariant>,
+            sources: coreResults[offset + 2]! as List<MediaSource>,
+            isCancelled: isCancelled,
+          );
+    if (catalog == null || isCancelled()) return null;
 
     PlaybackRecord? latestPlayback;
     final playbackByEpisodeId = <String, PlaybackRecord>{};
@@ -52,15 +79,90 @@ abstract final class DetailBundleLoader {
       }
       playbackByEpisodeId.putIfAbsent(record.episodeId, () => record);
     }
-    final sourcesById = <String, MediaSource>{for (final s in sources) s.id: s};
-    final seriesMembers = hasSeries
-        ? SeriesSeasonFormatter.sortSeriesMembers(rawSeriesWorks)
-        : const <Work>[];
 
+    // 共享卡片按逻辑分集归属读取历史；其他季度的正片、独享资源与 CD 不参与当前续播。
+    final sharedEpisodeOwners = <String, String>{
+      for (final ep in catalog.episodes)
+        if (ep.workId != work.id && ep.category == EpisodeCategory.extra)
+          ep.id: ep.workId,
+    };
+    if (sharedEpisodeOwners.isNotEmpty) {
+      final histories = await repository.getSharedVideoPlaybacks(
+        sharedEpisodeOwners,
+      );
+      if (isCancelled()) return null;
+      // 旧错误归属记录不能遮蔽资源所属作品的实际进度。
+      for (final id in sharedEpisodeOwners.keys) {
+        playbackByEpisodeId.remove(id);
+      }
+      playbackByEpisodeId.addAll(histories);
+    }
+
+    final resolvedTabs = await resolveVisibleTabs(
+      workId: workId,
+      platform: platform,
+      detailTabs: detailTabs,
+    );
+    if (isCancelled()) return null;
+    final resolvedActions = await resolveAvailableActions(
+      workId: workId,
+      platform: platform,
+      detailActions: detailActions,
+    );
+    if (isCancelled()) return null;
+
+    final resumePlan = PlaybackResumeResolver.resolve(
+      episodes: [
+        for (final ep in catalog.episodes)
+          DetailSupplementaryHelper.toEpisodeSummaryView(ep),
+      ],
+      latestPlayback: latestPlayback == null
+          ? null
+          : DetailSupplementaryHelper.toPlaybackResumeView(latestPlayback),
+      playbackByEpisodeId: <EpisodeId, PlaybackResumeView>{
+        for (final entry in playbackByEpisodeId.entries)
+          EpisodeId.trusted(entry.key):
+              DetailSupplementaryHelper.toPlaybackResumeView(entry.value),
+      },
+      workTitle: work.title,
+      workMediaType: work.tmdbMediaType,
+    );
+
+    return WorkDetailBundle(
+      work: work,
+      episodes: catalog.episodes,
+      variants: catalog.variants,
+      sourcesById: catalog.sourcesById,
+      latestPlayback: latestPlayback,
+      playbackByEpisodeId: playbackByEpisodeId,
+      seriesGroup: seriesGroup,
+      seriesMembers: seriesMembers,
+      cdVariants: catalog.cdVariants,
+      editableSupplementaryItems: catalog.editableItems,
+      variantsByEpisodeId: catalog.variantsByEpisodeId,
+      scrapeCandidates: candidates,
+      folderPath: catalog.folderPath,
+      visibleTabs: resolvedTabs,
+      primaryBarActions: resolvedActions.primaryBar,
+      gearMenuActions: resolvedActions.gearMenu,
+      resumePlan: resumePlan,
+    );
+  }
+
+  static Future<_DetailCatalog?> _buildCatalog({
+    required LibraryRepository repository,
+    required Work work,
+    required SeriesGroup? seriesGroup,
+    required List<Work> seriesMembers,
+    required List<Episode> episodes,
+    required List<MediaVariant> variants,
+    required List<MediaSource> sources,
+    required bool Function() isCancelled,
+  }) async {
     final mergedEpisodes = List<Episode>.of(episodes);
-    final mergedEpisodeIds = mergedEpisodes.map((e) => e.id).toSet();
+    late final mergedEpisodeIds = mergedEpisodes.map((e) => e.id).toSet();
     final mergedVariants = List<MediaVariant>.of(variants);
-    final seenVariantPaths = <String>{
+    late final seenVariantPaths = <String>{
       for (final v in variants)
         '${v.sourceId}::${v.relativePath.toLowerCase()}',
     };
@@ -110,44 +212,22 @@ abstract final class DetailBundleLoader {
 
     if (otherMembers.isNotEmpty) {
       final otherIds = [for (final item in otherMembers) item.work.id];
-      final batchResults = await Future.wait<Object>([
-        repository.getEpisodesByWorkIds(otherIds),
-        repository.getVariantsByWorkIds(otherIds),
-      ]);
+      final byMember = await repository.getSupplementaryByWorkIds(otherIds);
       if (isCancelled()) return null;
-      final batchEpisodes = batchResults[0] as List<Episode>;
-      final batchVariants = batchResults[1] as List<MediaVariant>;
-      final episodesByMemberId = <String, List<Episode>>{};
-      for (final ep in batchEpisodes) {
-        episodesByMemberId.putIfAbsent(ep.workId, () => <Episode>[]).add(ep);
-      }
-      final variantsByMemberId = <String, List<MediaVariant>>{};
-      for (final v in batchVariants) {
-        variantsByMemberId.putIfAbsent(v.workId, () => <MediaVariant>[]).add(v);
-      }
 
       for (final entry in otherMembers) {
         final member = entry.work;
-        final mEpisodes = Episode.sortMainFirst(
-          episodesByMemberId[member.id] ?? const <Episode>[],
-        );
-        final mVariants =
-            variantsByMemberId[member.id] ?? const <MediaVariant>[];
-        final mEpById = <String, Episode>{for (final e in mEpisodes) e.id: e};
+        final items = byMember[member.id];
+        if (items == null || items.isEmpty) continue;
         final mLabel = SeriesSeasonFormatter.formatMemberLabel(
           member,
           seriesMembers,
           seriesGroup: seriesGroup,
           fallbackOrder: entry.index + 1,
         );
-        for (final mv in mVariants) {
-          final ep = mv.episodeId != null ? mEpById[mv.episodeId] : null;
-          final isSupp =
-              mv.assetKind == AssetKind.cdAlbum ||
-              mv.assetKind == AssetKind.scanGallery ||
-              (mv.assetKind == AssetKind.video &&
-                  ep?.category == EpisodeCategory.extra);
-          if (!isSupp) continue;
+        for (final item in items) {
+          final mv = item.variant;
+          final ep = item.episode;
           editableItems.add(
             SupplementaryEditableItem(
               variant: mv,
@@ -173,33 +253,6 @@ abstract final class DetailBundleLoader {
       }
     }
 
-    // 共享卡片按逻辑分集归属读取历史；其他季度的正片、独享资源与 CD 不参与当前续播。
-    final sharedEpisodeOwners = <String, String>{
-      for (final ep in mergedEpisodes)
-        if (ep.workId != work.id && ep.category == EpisodeCategory.extra)
-          ep.id: ep.workId,
-    };
-    if (sharedEpisodeOwners.isNotEmpty) {
-      final ownerIds = sharedEpisodeOwners.values.toSet().toList();
-      final histories = await Future.wait(
-        ownerIds.map(repository.getPlaybacksByWork),
-      );
-      if (isCancelled()) return null;
-      // 旧错误归属记录不能遮蔽资源所属作品的实际进度。
-      for (final id in sharedEpisodeOwners.keys) {
-        playbackByEpisodeId.remove(id);
-      }
-      for (var i = 0; i < ownerIds.length; i++) {
-        for (final record in histories[i]) {
-          if (!record.isAudioRecord &&
-              record.workId == ownerIds[i] &&
-              sharedEpisodeOwners[record.episodeId] == record.workId) {
-            playbackByEpisodeId.putIfAbsent(record.episodeId, () => record);
-          }
-        }
-      }
-    }
-
     // CUE 清单仅用于文件管理与分轨解析，不作为可见 CD 音轨。
     // 统一过滤自身及系列共享资源，分类计数、抽屉和完整列表共用该投影。
     cdList.removeWhere((v) => KonataMediaExtensions.isCueSheetFile(v.fileName));
@@ -212,7 +265,7 @@ abstract final class DetailBundleLoader {
       );
     });
 
-    final sortedMergedEpisodes = Episode.sortMainFirst(mergedEpisodes);
+    mergedEpisodes.sort(Episode.compareMainFirst);
     final variantsByEpisodeId = <String, List<MediaVariant>>{};
     for (final v in mergedVariants) {
       final epId = v.episodeId;
@@ -221,61 +274,26 @@ abstract final class DetailBundleLoader {
       }
     }
 
-    final resolvedTabs = await resolveVisibleTabs(
-      workId: workId,
-      platform: platform,
-      detailTabs: detailTabs,
-    );
-    final resolvedActions = await resolveAvailableActions(
-      workId: workId,
-      platform: platform,
-      detailActions: detailActions,
-    );
-    if (isCancelled()) return null;
-
-    final resumePlan = PlaybackResumeResolver.resolve(
-      episodes: [
-        for (final ep in sortedMergedEpisodes)
-          DetailSupplementaryHelper.toEpisodeSummaryView(ep),
-      ],
-      latestPlayback: latestPlayback == null
-          ? null
-          : DetailSupplementaryHelper.toPlaybackResumeView(latestPlayback),
-      playbackByEpisodeId: <EpisodeId, PlaybackResumeView>{
-        for (final entry in playbackByEpisodeId.entries)
-          EpisodeId.trusted(entry.key):
-              DetailSupplementaryHelper.toPlaybackResumeView(entry.value),
-      },
-      workTitle: work.title,
-      workMediaType: work.tmdbMediaType,
-    );
-
     final folderPath = variants.isEmpty
         ? null
         : DetailWorkActionsService.deriveFolderPath(
             variants.first.relativePath,
           );
 
-    return WorkDetailBundle(
-      work: work,
-      episodes: sortedMergedEpisodes,
-      variants: mergedVariants,
-      sourcesById: sourcesById,
-      latestPlayback: latestPlayback,
-      playbackByEpisodeId: playbackByEpisodeId,
-      seriesGroup: seriesGroup,
-      seriesMembers: seriesMembers,
-      cdVariants: cdList,
-      editableSupplementaryItems: editableItems,
-      variantsByEpisodeId: variantsByEpisodeId,
-      scrapeCandidates: candidates,
-      folderPath: (folderPath != null && folderPath.isNotEmpty)
+    // 发布后可能被后续断点刷新复用，内层的分集版本列表同样禁止原地修改。
+    variantsByEpisodeId.updateAll((_, items) => UnmodifiableListView(items));
+    return (
+      episodes: UnmodifiableListView(mergedEpisodes),
+      variants: UnmodifiableListView(mergedVariants),
+      sourcesById: Map<String, MediaSource>.unmodifiable({
+        for (final s in sources) s.id: s,
+      }),
+      cdVariants: UnmodifiableListView(cdList),
+      editableItems: UnmodifiableListView(editableItems),
+      variantsByEpisodeId: UnmodifiableMapView(variantsByEpisodeId),
+      folderPath: folderPath != null && folderPath.isNotEmpty
           ? folderPath
           : null,
-      visibleTabs: resolvedTabs,
-      primaryBarActions: resolvedActions.primaryBar,
-      gearMenuActions: resolvedActions.gearMenu,
-      resumePlan: resumePlan,
     );
   }
 
@@ -354,3 +372,13 @@ abstract final class DetailBundleLoader {
     );
   }
 }
+
+typedef _DetailCatalog = ({
+  List<Episode> episodes,
+  List<MediaVariant> variants,
+  Map<String, MediaSource> sourcesById,
+  List<MediaVariant> cdVariants,
+  List<SupplementaryEditableItem> editableItems,
+  Map<String, List<MediaVariant>> variantsByEpisodeId,
+  String? folderPath,
+});

@@ -399,17 +399,14 @@ final class PlaybackHistorySyncSlice
     // 1. 构建跨数据源强身份键（tmdb: 与 bgm:）并查集聚类。
     final aliasUnion = _PlaybackWorkAliasUnion();
     for (final item in localItems) {
-      aliasUnion.registerKeys(item.allWorkKeys);
+      aliasUnion.register(item);
     }
     for (final item in remoteItems) {
-      aliasUnion.registerKeys(item.allWorkKeys);
+      aliasUnion.register(item);
     }
 
     String buildClusterKey(SyncPlaybackHistoryItem item) {
-      final repWorkKey = aliasUnion.resolveGroupKey(
-        item.allWorkKeys,
-        item.canonicalWorkKey,
-      );
+      final repWorkKey = aliasUnion.resolve(item);
       return SyncSanitizer.buildPlaybackKey(
         canonicalWorkKey: repWorkKey,
         seasonNumber: item.seasonNumber,
@@ -419,35 +416,24 @@ final class PlaybackHistorySyncSlice
       );
     }
 
-    // 2. 先按集群键收敛本地已有条目。
-    final localByCluster = <String, SyncPlaybackHistoryItem>{};
-    for (final item in localItems) {
-      final key = buildClusterKey(item);
-      final existing = localByCluster[key];
-      if (existing == null) {
-        localByCluster[key] = item.copyWith(playbackKey: key);
-      } else {
-        localByCluster[key] = _mergeTwoItems(
-          existing,
-          item.copyWith(playbackKey: key),
-        );
+    // 必须先在各端合并同键记录。更新时间会参与后续的跨端墓碑裁决。
+    Map<String, SyncPlaybackHistoryItem> cluster(
+      List<SyncPlaybackHistoryItem> items,
+    ) {
+      final byKey = <String, SyncPlaybackHistoryItem>{};
+      for (final item in items) {
+        final key = buildClusterKey(item);
+        final existing = byKey[key];
+        final entry = item.playbackKey == key
+            ? item
+            : item.copyWith(playbackKey: key);
+        byKey[key] = existing == null ? entry : _mergeTwoItems(existing, entry);
       }
+      return byKey;
     }
 
-    // 3. 收敛远端同键条目后再与本地逐项裁决。
-    final remoteByCluster = <String, SyncPlaybackHistoryItem>{};
-    for (final item in remoteItems) {
-      final key = buildClusterKey(item);
-      final existing = remoteByCluster[key];
-      if (existing == null) {
-        remoteByCluster[key] = item.copyWith(playbackKey: key);
-      } else {
-        remoteByCluster[key] = _mergeTwoItems(
-          existing,
-          item.copyWith(playbackKey: key),
-        );
-      }
-    }
+    final localByCluster = cluster(localItems);
+    final remoteByCluster = cluster(remoteItems);
 
     final toUpsert = <SyncPlaybackHistoryItem>[];
     var insertCount = 0;
@@ -472,6 +458,11 @@ final class PlaybackHistorySyncSlice
         continue;
       }
 
+      // 两端待写字段已经相同时，合并不会触发写入。字段不同仍需按胜方再判断。
+      if (!_itemMateriallyChanged(localItem, remoteItem)) {
+        skippedCount++;
+        continue;
+      }
       final merged = _mergeTwoItems(localItem, remoteItem);
       if (!_itemMateriallyChanged(localItem, merged)) {
         skippedCount++;
@@ -547,6 +538,170 @@ WHERE ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL;
       );
     }
 
+    if (planData.recordsToUpsert.isEmpty) return;
+    db.userState.playbackRecords.upsertBatchInTx(
+      userTx,
+      _resolvedRecords(db, userTx, planData.recordsToUpsert),
+    );
+  }
+
+  // 每次产出后立即在同一事务中写入，再按原次序更新后续记录的主键匹配表。
+  Iterable<PlaybackRecordEntity> _resolvedRecords(
+    KonataDatabaseBundle db,
+    SqliteTransaction userTx,
+    List<SyncPlaybackHistoryItem> items,
+  ) sync* {
+    final targets = _resolveTargets(db, items).iterator;
+    const countSql = 'SELECT COUNT(*) FROM ${PlaybackRecordsSchema.table}';
+    final localCount = userTx.select(countSql).first.columnAt(0) as int;
+    // 同一分集标识可能命中多部作品。仅在目标不超过本地历史的十六分之一时分批查找，
+    // 并限制预读条数，防止一条历史匹配过多本地作品。
+    final limit = math.min(localCount ~/ 16, 4096);
+    final prefetch = items.length <= limit;
+    final pending = <_PlaybackTarget>[];
+    if (prefetch) {
+      while (pending.length <= limit && targets.moveNext()) {
+        pending.add(targets.current);
+      }
+    }
+    final sparse = prefetch && pending.length <= limit;
+    final existingByWorkEp = <String, String>{};
+    final existingIds = <String>{};
+    // 所有批次都在第一次写入前读取，避免前面写入的记录改变后面的旧主键归属。
+    if (localCount > 0) {
+      _loadExisting(
+        userTx,
+        sparse ? pending : null,
+        existingByWorkEp,
+        existingIds,
+      );
+    }
+
+    var index = 0;
+    while (index < pending.length || (!sparse && targets.moveNext())) {
+      final target = index < pending.length
+          ? pending[index++]
+          : targets.current;
+      final item = target.item;
+      final workId = target.workId;
+      final episodeId = target.episodeId;
+      String? workEp;
+      var recordId = item.id;
+      if (workId != null) {
+        workEp = '${workId.value}::$episodeId';
+        recordId =
+            existingByWorkEp[workEp] ??
+            (existingIds.contains(item.id) ? item.id : null) ??
+            (item.isAudio && episodeId.startsWith(_audioPrefix)
+                ? '$_audioPrefix${workId.value}::${episodeId.substring(_audioPrefix.length)}'
+                : workEp);
+      }
+      yield PlaybackRecordEntity(
+        id: recordId,
+        canonicalKey: item.playbackKey,
+        workId: workId ?? WorkId.trusted(item.workId),
+        episodeId: EpisodeId.trusted(episodeId),
+        variantId: VariantId.trusted(target.variantId),
+        seasonNumber: item.seasonNumber,
+        episodeNumber: item.episodeNumber,
+        episodeTitle: target.title,
+        sourceKind: item.sourceKind,
+        playedAtMs: item.playedAtMs,
+        positionSeconds: item.positionSeconds,
+        durationSeconds: item.durationSeconds,
+        isCompleted: item.isCompleted,
+        updatedAtMs: item.updatedAtMs,
+        sourceDeviceId: item.sourceDeviceId,
+        deletedAtMs: item.deletedAtMs,
+      );
+      if (workEp != null) {
+        existingByWorkEp[workEp] = recordId;
+        existingIds.add(recordId);
+      }
+    }
+  }
+
+  static void _loadExisting(
+    SqliteTransaction tx,
+    List<_PlaybackTarget>? targets,
+    Map<String, String> existingByWorkEp,
+    Set<String> existingIds,
+  ) {
+    const id = PlaybackRecordsSchema.colId;
+    const work = PlaybackRecordsSchema.colWorkId;
+    const episode = PlaybackRecordsSchema.colEpisodeId;
+    const table = PlaybackRecordsSchema.table;
+    const updated = PlaybackRecordsSchema.colUpdatedAtMs;
+
+    // 保留墓碑，时间相同按主键排序，每个组合键仍由最后一行决定。
+    void readRows(String filter, List<String> arguments, Set<String>? wanted) {
+      for (final row
+          in tx
+              .select(
+                "SELECT $id, $work || '::' || $episode FROM $table "
+                "${filter}ORDER BY $updated DESC, $id ASC",
+                arguments,
+              )
+              .rows) {
+        final recordId = row[0] as String;
+        final key = row[1] as String;
+        // 按传入主键命中的行可能属于其他批次，不能覆盖其分集选择。
+        if (wanted == null || wanted.contains(key)) {
+          existingByWorkEp[key] = recordId;
+        }
+        existingIds.add(recordId);
+      }
+    }
+
+    if (targets == null) {
+      readRows('', const [], null);
+      return;
+    }
+    // 按参数数量分批，给含多个分隔符的单个标识预留空间。过长时回到完整查询。
+    final ids = <String>{};
+    final episodes = <String>{};
+    final keys = <String>{};
+    void flush() {
+      if (keys.isEmpty) return;
+      String slots(int n) => List.filled(n, '?').join(',');
+      readRows(
+        'WHERE $episode IN (${slots(episodes.length)}) OR $id IN (${slots(ids.length)}) ',
+        [...episodes, ...ids],
+        keys,
+      );
+      ids.clear();
+      episodes.clear();
+      keys.clear();
+    }
+
+    for (final target in targets) {
+      final workId = target.workId;
+      if (workId == null) continue;
+      final key = '${workId.value}::${target.episodeId}';
+      ids.add(target.item.id);
+      // 分隔符可能属于任意一侧，同一组合键的所有分集候选必须一起排序。
+      if (keys.add(key)) {
+        if (key.length > 2048) {
+          readRows('', const [], null);
+          return;
+        }
+        for (var i = key.indexOf('::'); i >= 0; i = key.indexOf('::', i + 1)) {
+          episodes.add(key.substring(i + 2));
+          if (episodes.length + ids.length > 800) {
+            readRows('', const [], null);
+            return;
+          }
+        }
+      }
+      if (episodes.length + ids.length >= 400) flush();
+    }
+    flush();
+  }
+
+  Iterable<_PlaybackTarget> _resolveTargets(
+    KonataDatabaseBundle db,
+    List<SyncPlaybackHistoryItem> items,
+  ) sync* {
     final localWorks = db.library.works.listAll(includeDeleted: false);
     final worksByKey = <String, List<WorkRecord>>{};
     for (final work in localWorks) {
@@ -555,70 +710,42 @@ WHERE ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL;
       }
     }
 
-    final existingLocalRecords = db.userState.playbackRecords
-        .listAllWithTombstones();
-    final existingByWorkEp = <String, PlaybackRecordEntity>{
-      for (final rec in existingLocalRecords)
-        '${rec.workId.value}::${rec.episodeId.value}': rec,
-    };
-    final existingById = <String, PlaybackRecordEntity>{
-      for (final rec in existingLocalRecords) rec.id: rec,
-    };
+    final targetsByWork = <WorkId, _LocalPlaybackTargets>{};
+    final audioOnly = items.every((item) => item.isAudio);
 
-    final episodesByWork = <String, List<EpisodeRecord>>{};
-    final variantsByWork = <String, List<MediaVariantRecord>>{};
-
-    for (final item in planData.recordsToUpsert) {
-      final matchedWorks = _resolveWorks(item.allWorkKeys, worksByKey);
+    for (final item in items) {
+      final matchedWorks = _resolveWorks(item, worksByKey);
       if (matchedWorks.isEmpty) {
-        final fallbackId = existingById[item.id]?.id ?? item.id;
-        db.userState.playbackRecords.upsertInTx(
-          userTx,
-          PlaybackRecordEntity(
-            id: fallbackId,
-            canonicalKey: item.playbackKey,
-            workId: WorkId.trusted(item.workId),
-            episodeId: EpisodeId.trusted(item.episodeId),
-            variantId: VariantId.trusted(item.variantId),
-            seasonNumber: item.seasonNumber,
-            episodeNumber: item.episodeNumber,
-            episodeTitle: item.episodeTitle,
-            sourceKind: item.sourceKind,
-            playedAtMs: item.playedAtMs,
-            positionSeconds: item.positionSeconds,
-            durationSeconds: item.durationSeconds,
-            isCompleted: item.isCompleted,
-            updatedAtMs: item.updatedAtMs,
-            sourceDeviceId: item.sourceDeviceId,
-            deletedAtMs: item.deletedAtMs,
-          ),
+        yield (
+          item: item,
+          workId: null,
+          episodeId: item.episodeId,
+          variantId: item.variantId,
+          title: item.episodeTitle,
         );
         continue;
       }
 
       for (final work in matchedWorks) {
-        final workIdStr = work.id.value;
-        final workEps = episodesByWork.putIfAbsent(
-          workIdStr,
-          () => db.library.episodes.listByWork(work.id),
+        final targets = targetsByWork.putIfAbsent(
+          work.id,
+          () => _LocalPlaybackTargets(db.library, work.id, audioOnly),
         );
-        final workVars = variantsByWork.putIfAbsent(
-          workIdStr,
-          () => db.library.mediaVariants.listByWork(work.id),
-        );
-
         String? targetEpisodeId;
         String? targetVariantId;
         String? targetTitle;
 
         if (item.isAudio) {
-          final cdVariant = _matchLocalAudioVariant(workVars, item);
+          final trackMatch = _cueTrackId.firstMatch(item.episodeId);
+          final cdVariant = targets.matchAudio(
+            item,
+            isCueTrack: trackMatch != null,
+          );
           targetVariantId = cdVariant?.id.value ?? item.variantId;
           if (cdVariant != null) {
             final isCueSheet = KonataMediaExtensions.isCueSheetFile(
               cdVariant.fileName,
             );
-            final trackMatch = _cueTrackId.firstMatch(item.episodeId);
             final explicitTrack = trackMatch == null
                 ? null
                 : int.tryParse(trackMatch.group(1)!);
@@ -636,18 +763,13 @@ WHERE ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL;
               ? item.episodeTitle
               : (cdVariant?.fileName ?? '');
         } else {
-          final matchedEp = _matchLocalEpisode(workEps, item);
+          final matchedEp = targets.matchEpisode(item);
           if (matchedEp != null) {
             targetEpisodeId = matchedEp.id.value;
             targetTitle = item.episodeTitle.isNotEmpty
                 ? item.episodeTitle
                 : (matchedEp.title ?? work.title);
-            for (final v in workVars) {
-              if (v.episodeId == matchedEp.id) {
-                targetVariantId = v.id.value;
-                break;
-              }
-            }
+            targetVariantId = targets.firstVariant[matchedEp.id];
           } else {
             targetEpisodeId = item.episodeId;
             targetTitle = item.episodeTitle;
@@ -655,36 +777,13 @@ WHERE ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL;
           targetVariantId ??= item.variantId;
         }
 
-        final existing =
-            existingByWorkEp['$workIdStr::$targetEpisodeId'] ??
-            existingById[item.id];
-        final recordId =
-            existing?.id ??
-            (item.isAudio && targetEpisodeId.startsWith(_audioPrefix)
-                ? '$_audioPrefix$workIdStr::${targetEpisodeId.substring(_audioPrefix.length)}'
-                : '$workIdStr::$targetEpisodeId');
-
-        final entity = PlaybackRecordEntity(
-          id: recordId,
-          canonicalKey: item.playbackKey,
+        yield (
+          item: item,
           workId: work.id,
-          episodeId: EpisodeId.trusted(targetEpisodeId),
-          variantId: VariantId.trusted(targetVariantId),
-          seasonNumber: item.seasonNumber,
-          episodeNumber: item.episodeNumber,
-          episodeTitle: targetTitle,
-          sourceKind: item.sourceKind,
-          playedAtMs: item.playedAtMs,
-          positionSeconds: item.positionSeconds,
-          durationSeconds: item.durationSeconds,
-          isCompleted: item.isCompleted,
-          updatedAtMs: item.updatedAtMs,
-          sourceDeviceId: item.sourceDeviceId,
-          deletedAtMs: item.deletedAtMs,
+          episodeId: targetEpisodeId,
+          variantId: targetVariantId,
+          title: targetTitle,
         );
-        db.userState.playbackRecords.upsertInTx(userTx, entity);
-        existingByWorkEp['$workIdStr::$targetEpisodeId'] = entity;
-        existingById[recordId] = entity;
       }
     }
   }
@@ -786,7 +885,9 @@ WHERE ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL;
     for (final raw in rawList) {
       if (raw is! Map) continue;
       final parsed = SyncPlaybackHistoryItem.tryFromJson(
-        SyncSanitizer.coerceStringKeyMap(raw),
+        raw is Map<String, Object?>
+            ? raw
+            : SyncSanitizer.coerceStringKeyMap(raw),
       );
       if (parsed != null) {
         out.add(parsed);
@@ -821,81 +922,133 @@ WHERE ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL;
   }
 
   static List<WorkRecord> _resolveWorks(
-    Iterable<String> keys,
+    SyncPlaybackHistoryItem item,
     Map<String, List<WorkRecord>> index,
   ) {
-    final seen = <String>{};
-    final result = <WorkRecord>[];
-    for (final k in keys) {
-      final hits = index[k];
-      if (hits == null) continue;
-      for (final w in hits) {
-        if (seen.add(w.id.value)) {
-          result.add(w);
-        }
+    // 每部作品在同一个键下只登记一次，仅合并来自多个键的不同命中列表时需要去重。
+    var hits = item.canonicalWorkKey.isEmpty
+        ? null
+        : index[item.canonicalWorkKey];
+    if (item.secondaryWorkKeys.isEmpty) return hits ?? const [];
+    Set<String>? seen;
+    List<WorkRecord>? result;
+    for (final key in item.secondaryWorkKeys) {
+      final extra = index[key];
+      if (extra == null || identical(hits, extra)) continue;
+      if (hits == null) {
+        hits = extra;
+        continue;
       }
+      if (hits.length == 1 &&
+          extra.length == 1 &&
+          identical(hits.first, extra.first)) {
+        continue;
+      }
+      seen ??= {for (final work in hits) work.id.value};
+      result ??= [...hits];
+      for (final work in extra) {
+        if (seen.add(work.id.value)) result.add(work);
+      }
+    }
+    return result ?? hits ?? const [];
+  }
+}
+
+typedef _PlaybackTarget = ({
+  SyncPlaybackHistoryItem item,
+  WorkId? workId,
+  String episodeId,
+  String variantId,
+  String title,
+});
+
+/// 只在本次恢复事务内复用。按库中原顺序保留首个命中，避免同名或跨季时改选版本。
+final class _LocalPlaybackTargets {
+  _LocalPlaybackTargets(this._library, this._workId, this._audioOnly);
+
+  final LibraryDatabase _library;
+  final WorkId _workId;
+  final bool _audioOnly;
+  late final _variants = _library.mediaVariants.listByWork(
+    _workId,
+    assetKind: _audioOnly ? AssetKind.cdAlbum : null,
+  );
+  late final firstVariant = _indexVariants();
+
+  Map<EpisodeId, String> _indexVariants() {
+    final result = <EpisodeId, String>{};
+    for (final variant in _variants) {
+      final id = variant.episodeId;
+      if (id != null) result[id] ??= variant.id.value;
     }
     return result;
   }
 
-  static EpisodeRecord? _matchLocalEpisode(
-    List<EpisodeRecord> episodes,
-    SyncPlaybackHistoryItem item,
-  ) {
-    if (episodes.isEmpty) return null;
-    for (final ep in episodes) {
-      if (ep.seasonNumber == item.seasonNumber &&
-          ep.episodeNumber == item.episodeNumber) {
-        return ep;
-      }
+  late final _episodes = _indexEpisodes();
+
+  ({
+    Map<(int, int?), EpisodeRecord> bySeason,
+    Map<int, EpisodeRecord> mainByNumber,
+    EpisodeRecord? onlyMain,
+  })
+  _indexEpisodes() {
+    final bySeason = <(int, int?), EpisodeRecord>{};
+    final mainByNumber = <int, EpisodeRecord>{};
+    EpisodeRecord? onlyMain;
+    var count = 0;
+    for (final episode in _library.episodes.listByWork(_workId)) {
+      final number = episode.episodeNumber;
+      bySeason[(episode.seasonNumber, number)] ??= episode;
+      if (episode.category != EpisodeCategory.main) continue;
+      count++;
+      onlyMain = episode;
+      if (number != null) mainByNumber[number] ??= episode;
     }
-    if (item.episodeNumber != null) {
-      for (final ep in episodes) {
-        if (ep.category == EpisodeCategory.main &&
-            ep.episodeNumber == item.episodeNumber) {
-          return ep;
-        }
-      }
-    } else {
-      final mainEps = episodes
-          .where((e) => e.category == EpisodeCategory.main)
-          .toList(growable: false);
-      if (mainEps.length == 1) {
-        return mainEps.first;
-      }
-    }
-    return null;
+    return (
+      bySeason: bySeason,
+      mainByNumber: mainByNumber,
+      onlyMain: count == 1 ? onlyMain : null,
+    );
   }
 
-  static MediaVariantRecord? _matchLocalAudioVariant(
-    List<MediaVariantRecord> variants,
-    SyncPlaybackHistoryItem item,
-  ) {
-    final cds = variants
-        .where((v) => v.assetKind == AssetKind.cdAlbum)
-        .toList(growable: false);
-    if (cds.isEmpty) return null;
-    // 同一作品内已核验的 CUE 母轨主键优先于曲名猜测。
-    if (_cueTrackId.hasMatch(item.episodeId)) {
-      final exact = cds
-          .where(
-            (v) =>
-                v.id.value == item.variantId && v.workId.value == item.workId,
-          )
-          .toList();
-      if (exact.length == 1) return exact.single;
+  EpisodeRecord? matchEpisode(SyncPlaybackHistoryItem item) {
+    final number = item.episodeNumber;
+    return _episodes.bySeason[(item.seasonNumber, number)] ??
+        (number == null ? _episodes.onlyMain : _episodes.mainByNumber[number]);
+  }
+
+  late final _cds = _audioOnly
+      ? _variants
+      : [
+          for (final v in _variants)
+            if (v.assetKind == AssetKind.cdAlbum) v,
+        ];
+  late final _cdById = {for (final v in _cds) v.id.value: v};
+  final _cdByTitle = <String, MediaVariantRecord>{};
+  int _nextTitle = 0;
+
+  MediaVariantRecord? matchAudio(
+    SyncPlaybackHistoryItem item, {
+    required bool isCueTrack,
+  }) {
+    if (_cds.length < 2) return _cds.firstOrNull;
+    if (isCueTrack && item.workId == _workId.value) {
+      final exact = _cdById[item.variantId];
+      if (exact != null) return exact;
     }
-    final targetKey = SyncSanitizer.normalizeTitleKey(item.episodeTitle);
-    if (targetKey.isNotEmpty) {
-      for (final v in cds) {
-        final dot = v.fileName.lastIndexOf('.');
-        final base = dot > 0 ? v.fileName.substring(0, dot) : v.fileName;
-        if (SyncSanitizer.normalizeTitleKey(base) == targetKey) {
-          return v;
-        }
-      }
+    final wanted = SyncSanitizer.normalizeTitleKey(item.episodeTitle);
+    if (wanted.isEmpty) return null;
+    final previous = _cdByTitle[wanted];
+    if (previous != null) return previous;
+    // 单条历史命中后就停止，后续查询只需处理尚未计算过曲名的文件。
+    while (_nextTitle < _cds.length) {
+      final v = _cds[_nextTitle++];
+      final dot = v.fileName.lastIndexOf('.');
+      final name = dot > 0 ? v.fileName.substring(0, dot) : v.fileName;
+      final key = SyncSanitizer.normalizeTitleKey(name);
+      _cdByTitle[key] ??= v;
+      if (key == wanted) return v;
     }
-    if (cds.length == 1) return cds.first;
     return null;
   }
 }
@@ -904,31 +1057,34 @@ WHERE ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL;
 final class _PlaybackWorkAliasUnion {
   final Map<String, String> _parent = <String, String>{};
 
-  void registerKeys(Iterable<String> keys) {
-    final strong = <String>[
-      for (final k in keys)
-        if (k.startsWith('tmdb:') || k.startsWith('bgm:')) k,
-    ];
-    if (strong.length < 2) return;
-    for (var i = 1; i < strong.length; i++) {
-      _union(strong.first, strong[i]);
+  static bool _strong(String key) =>
+      key.startsWith('tmdb:') || key.startsWith('bgm:');
+
+  // 按原有顺序将首个强标识与其余强标识关联，不为每条历史分配键列表。
+  void register(SyncPlaybackHistoryItem item) {
+    String? anchor = _strong(item.canonicalWorkKey)
+        ? item.canonicalWorkKey
+        : null;
+    for (final key in item.secondaryWorkKeys) {
+      if (!_strong(key)) continue;
+      if (anchor == null) {
+        anchor = key;
+      } else {
+        _union(anchor, key);
+      }
     }
   }
 
-  String resolveGroupKey(Iterable<String> keys, String fallback) {
-    for (final k in keys) {
-      if (k.startsWith('tmdb:') || k.startsWith('bgm:')) {
-        return _parent.containsKey(k) ? _find(k) : k;
-      }
+  String resolve(SyncPlaybackHistoryItem item) {
+    if (_strong(item.canonicalWorkKey)) return _find(item.canonicalWorkKey);
+    for (final key in item.secondaryWorkKeys) {
+      if (_strong(key)) return _find(key);
     }
-    return fallback;
+    return item.canonicalWorkKey;
   }
 
   void _union(String a, String b) {
-    _parent.putIfAbsent(a, () => a);
-    _parent.putIfAbsent(b, () => b);
-    final ra = _find(a);
-    final rb = _find(b);
+    final ra = _find(a), rb = _find(b);
     if (ra == rb) return;
     if (_rank(ra) <= _rank(rb)) {
       _parent[rb] = ra;
@@ -937,12 +1093,17 @@ final class _PlaybackWorkAliasUnion {
     }
   }
 
-  String _find(String x) {
-    final p = _parent[x];
-    if (p == null || p == x) return x;
-    final root = _find(p);
-    _parent[x] = root;
-    return root;
+  // 未登记父节点的键即为根。沿途跳过一层并缩短路径，避免长别名链递归溢出。
+  String _find(String key) {
+    var current = key;
+    while (true) {
+      final next = _parent[current];
+      if (next == null) return current;
+      final upper = _parent[next];
+      if (upper == null) return next;
+      _parent[current] = upper;
+      current = upper;
+    }
   }
 
   int _rank(String key) {

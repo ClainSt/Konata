@@ -291,6 +291,91 @@ void main() {
   });
 
   group('外挂字幕预处理匹配', () {
+    test('批量匹配保留同名与分隔符优先级、重复路径、季号与特典规则', () {
+      final paths = [
+        'A/Name.ass',
+        'A/Name.ass',
+        'A/Name.other.ass',
+        'A/Name_01.ass',
+        'A/Name 02.ass',
+        'A/Subs/Name[Extra].ass',
+        'A/NameX.ass',
+        'A/Name-more.ass',
+        'A/Other_S2.ass',
+        'A/Other_S1.ass',
+        'B/Name.ass',
+        'A/${'[Release] ' * 100}Long.ass',
+      ];
+      SubtitleEpisodeProbe parser(String name, {String? relativePath}) =>
+          SubtitleEpisodeProbe(
+            season: name.contains('S2') ? 2 : 1,
+            episode: 4,
+            category: name.contains('Extra') || name == 'Name.mkv'
+                ? EpisodeCategory.extra
+                : EpisodeCategory.main,
+          );
+      final batch = SubtitleBatchMatcher(
+        'A',
+        SubtitleMatcher.prepare(paths, episodeParser: parser),
+        episodeParser: parser,
+      );
+      for (final video in [
+        'A/Name.mkv',
+        'A/Name_01.mkv',
+        r'A\Other_S2.mkv',
+        'A/Missing.mkv',
+        'A/Other_S1.mkv',
+        'A/NAME.mkv',
+        'A/${'[Release] ' * 100}Long.mkv',
+      ]) {
+        final expected = SubtitleMatcher.matchForVideo(
+          videoRelativePath: video,
+          allSubtitleRelativePaths: paths,
+          episodeParser: parser,
+        );
+        final actual = batch.match(video);
+        expect(actual.subtitlePaths, expected.subtitlePaths, reason: video);
+        expect(
+          actual.subtitleGroupHint,
+          expected.subtitleGroupHint,
+          reason: video,
+        );
+      }
+      expect(batch.match('B/Name.mkv').subtitlePaths, isEmpty);
+    });
+
+    test('纯前缀命中不调用集号解析，延后解析的条目仍按原顺序合并', () {
+      final parsed = <String>[];
+      SubtitleEpisodeProbe parser(String name, {String? relativePath}) {
+        parsed.add(name);
+        return const SubtitleEpisodeProbe(episode: 1);
+      }
+
+      final matcher = SubtitleBatchMatcher(
+        '',
+        SubtitleMatcher.prepare([
+          'Show_A.ass',
+          'Show_B.ass',
+        ], episodeParser: parser),
+        episodeParser: parser,
+      );
+      expect(matcher.match('Show.mkv').subtitlePaths, [
+        'Show_A.ass',
+        'Show_B.ass',
+      ]);
+      expect(parsed, isEmpty);
+      expect(matcher.match('Show_A.mkv').subtitlePaths, [
+        'Show_A.ass',
+        'Show_B.ass',
+      ]);
+      expect(parsed, ['Show_A.mkv', 'Show_B.ass']);
+      expect(matcher.match('Other.mkv').subtitlePaths, [
+        'Show_A.ass',
+        'Show_B.ass',
+      ]);
+      expect(parsed, ['Show_A.mkv', 'Show_B.ass', 'Other.mkv', 'Show_A.ass']);
+    });
+
     test('预处理后的匹配结果与逐视频完整匹配逐条一致', () {
       const dir = '动画/孤独摇滚';
       final subs = <String>[
@@ -357,6 +442,50 @@ void main() {
   });
 
   group('目录扫描器', () {
+    for (final count in [12, 400]) {
+      test('同目录 $count 集双语字幕的挂载顺序与提示保持一致', () async {
+        String stem(int i) => "Show - ${i.toString().padLeft(3, '0')}";
+        final subtitles = [
+          for (var i = 1; i <= count; i++) ...[
+            'Series/Subs/${stem(i)}.cht.ass',
+            'Series/Subs/[Group] ${stem(i)}.chs.ass',
+          ],
+        ];
+        final videos = [
+          for (var i = 1; i <= count; i++) 'Series/${stem(i)}.mkv',
+        ];
+        final tree = <String, List<RemoteEntry>>{
+          '': [_dir('Series')],
+          'Series': [_dir('Series/Subs'), ...videos.map(_file)],
+          'Series/Subs': subtitles.map(_file).toList(),
+        };
+        final prepared = SubtitleMatcher.prepare(subtitles);
+        final reference = {
+          for (final path in videos)
+            path: SubtitleMatcher.matchPrepared(
+              videoRelativePath: path,
+              subtitles: prepared,
+            ),
+        };
+        final times = <int>[];
+        for (var round = 0; round <= 5; round++) {
+          final gateway = _TreeGateway(tree);
+          final watch = Stopwatch()..start();
+          final result = await const DirectoryScanner().scan(gateway);
+          watch.stop();
+          if (round > 0) times.add(watch.elapsedMicroseconds);
+          expect(result.files, hasLength(count));
+          for (final file in result.files) {
+            final expected = reference[file.relativePath]!;
+            expect(file.externalSubtitles, expected.subtitlePaths);
+            expect(file.externalSubtitles, hasLength(2));
+            expect(file.subtitleGroupHint, expected.subtitleGroupHint);
+          }
+        }
+        stdout.writeln('$count 集外挂字幕扫描（微秒）$times');
+      });
+    }
+
     test('大目录收尾汇总期间主动让出事件循环，且字幕挂载正确', () async {
       const dir = '动画/大合集';
       final entries = <RemoteEntry>[

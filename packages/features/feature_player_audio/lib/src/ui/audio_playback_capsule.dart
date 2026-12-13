@@ -10,444 +10,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 import '../data/data.dart';
 import '../state/state.dart';
 
-/// 仅直连控制器叶子 `ValueNotifier<Duration>` 的流光音频进度条，拖动过程绝不重建外围舞台。
-class AudioLeafDurationScrubber extends StatefulWidget {
-  /// 构造叶子进度条组件。
-  const AudioLeafDurationScrubber({
-    super.key,
-    required this.positionListenable,
-    required this.durationListenable,
-    required this.onSeekTo,
-    this.compact = false,
-  });
-
-  /// 叶子当前逻辑播放位置。
-  final ValueListenable<Duration> positionListenable;
-
-  /// 叶子当前曲目总时长。
-  final ValueListenable<Duration> durationListenable;
-
-  /// 松手定位回调。
-  final Future<void> Function(Duration position) onSeekTo;
-
-  /// 是否使用紧凑视觉尺寸（适配手机端）。
-  final bool compact;
-
-  @override
-  State<AudioLeafDurationScrubber> createState() =>
-      _AudioLeafDurationScrubberState();
-}
-
-class _AudioLeafDurationScrubberState extends State<AudioLeafDurationScrubber> {
-  double? _draggingSeconds;
-  bool _hovering = false;
-
-  void _updateDragFraction(double dx, double width, double totalSec) {
-    if (totalSec <= 0.1 || width <= 0) return;
-    final ratio = (dx / width).clamp(0.0, 1.0);
-    setState(() => _draggingSeconds = ratio * totalSec);
-  }
-
-  void _commitDragFraction(double dx, double width, double totalSec) {
-    if (totalSec <= 0.1 || width <= 0) return;
-    final ratio = (dx / width).clamp(0.0, 1.0);
-    final targetSec = ratio * totalSec;
-    setState(() => _draggingSeconds = null);
-    unawaited(
-      widget.onSeekTo(Duration(milliseconds: (targetSec * 1000.0).round())),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final fill = KonataPlaybackTokens.capsuleProgressFillFor(p);
-    final track = KonataPlaybackTokens.capsuleProgressTrackFor(p);
-    return RepaintBoundary(
-      child: ValueListenableBuilder<Duration>(
-        valueListenable: widget.durationListenable,
-        builder: (context, duration, _) {
-          final totalSec = duration.inMilliseconds > 0
-              ? duration.inMilliseconds / 1000.0
-              : 0.0;
-          return ValueListenableBuilder<Duration>(
-            valueListenable: widget.positionListenable,
-            builder: (context, position, _) {
-              final rawPosSec = position.inMilliseconds / 1000.0;
-              final displaySec =
-                  _draggingSeconds ??
-                  (totalSec > 0 ? rawPosSec.clamp(0.0, totalSec) : 0.0);
-              final fraction = totalSec > 0.1
-                  ? (displaySec / totalSec).clamp(0.0, 1.0)
-                  : 0.0;
-              final isActive = _hovering || _draggingSeconds != null;
-              final trackHeight = isActive ? 4.0 : (widget.compact ? 3.0 : 3.5);
-              final thumbSize = isActive ? 12.0 : 9.0;
-              final timeStyle = TextStyle(
-                color: p.textSecondary,
-                fontSize: widget.compact ? 11.0 : 11.5,
-                fontFeatures: const [FontFeature.tabularFigures()],
-                fontWeight: FontWeight.w500,
-              );
-
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  MouseRegion(
-                    cursor: totalSec > 0.1
-                        ? SystemMouseCursors.click
-                        : MouseCursor.defer,
-                    onEnter: (_) => setState(() => _hovering = true),
-                    onExit: (_) => setState(() => _hovering = false),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final trackW = math.max(1.0, constraints.maxWidth);
-                        final thumbLeft = (trackW * fraction - thumbSize * 0.5)
-                            .clamp(0.0, math.max(0.0, trackW - thumbSize))
-                            .toDouble();
-                        return GestureDetector(
-                          key: const ValueKey('audio_leaf_scrubber_track'),
-                          behavior: HitTestBehavior.opaque,
-                          onTapDown: totalSec > 0.1
-                              ? (details) => _commitDragFraction(
-                                  details.localPosition.dx,
-                                  trackW,
-                                  totalSec,
-                                )
-                              : null,
-                          onHorizontalDragStart: totalSec > 0.1
-                              ? (details) => _updateDragFraction(
-                                  details.localPosition.dx,
-                                  trackW,
-                                  totalSec,
-                                )
-                              : null,
-                          onHorizontalDragUpdate: totalSec > 0.1
-                              ? (details) => _updateDragFraction(
-                                  details.localPosition.dx,
-                                  trackW,
-                                  totalSec,
-                                )
-                              : null,
-                          onHorizontalDragEnd: (_) {
-                            final sec = _draggingSeconds;
-                            if (sec == null) return;
-                            setState(() => _draggingSeconds = null);
-                            unawaited(
-                              widget.onSeekTo(
-                                Duration(milliseconds: (sec * 1000.0).round()),
-                              ),
-                            );
-                          },
-                          child: SizedBox(
-                            height: 24,
-                            child: Stack(
-                              alignment: Alignment.centerLeft,
-                              children: [
-                                Container(
-                                  height: trackHeight,
-                                  decoration: BoxDecoration(
-                                    color: track,
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                ),
-                                FractionallySizedBox(
-                                  widthFactor: fraction,
-                                  child: Container(
-                                    height: trackHeight,
-                                    decoration: BoxDecoration(
-                                      color: fill.withValues(alpha: 0.94),
-                                      borderRadius: BorderRadius.circular(999),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: fill.withValues(alpha: 0.42),
-                                          blurRadius: 8,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                Positioned(
-                                  left: thumbLeft,
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 120),
-                                    width: thumbSize,
-                                    height: thumbSize,
-                                    decoration: BoxDecoration(
-                                      color: fill,
-                                      shape: BoxShape.circle,
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: fill.withValues(alpha: 0.55),
-                                          blurRadius: isActive ? 10 : 6,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          PlaybackRecordHelper.formatClock(displaySec.round()),
-                          style: timeStyle,
-                        ),
-                        Text(
-                          totalSec > 0
-                              ? PlaybackRecordHelper.formatClock(
-                                  totalSec.round(),
-                                )
-                              : '--:--',
-                          style: timeStyle,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            },
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// Salt 宽屏烟熏胶囊顶边细发光进度线：点击或拖动顶边即可定位曲目进度。
-class _TopEdgeGlowProgressBar extends StatefulWidget {
-  const _TopEdgeGlowProgressBar({
-    required this.positionListenable,
-    required this.durationListenable,
-    required this.onSeekTo,
-  });
-
-  final ValueListenable<Duration> positionListenable;
-  final ValueListenable<Duration> durationListenable;
-  final Future<void> Function(Duration position) onSeekTo;
-
-  @override
-  State<_TopEdgeGlowProgressBar> createState() =>
-      _TopEdgeGlowProgressBarState();
-}
-
-class _TopEdgeGlowProgressBarState extends State<_TopEdgeGlowProgressBar> {
-  double? _draggingSeconds;
-  bool _hovering = false;
-
-  void _updateDrag(double dx, double width, double totalSec) {
-    if (totalSec <= 0.1 || width <= 0) return;
-    final ratio = (dx / width).clamp(0.0, 1.0);
-    setState(() => _draggingSeconds = ratio * totalSec);
-  }
-
-  void _commitSeek(double dx, double width, double totalSec) {
-    if (totalSec <= 0.1 || width <= 0) return;
-    final ratio = (dx / width).clamp(0.0, 1.0);
-    final sec = ratio * totalSec;
-    setState(() => _draggingSeconds = null);
-    unawaited(widget.onSeekTo(Duration(milliseconds: (sec * 1000.0).round())));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final fill = KonataPlaybackTokens.capsuleProgressFillFor(p);
-    final track = KonataPlaybackTokens.capsuleProgressTrackFor(p);
-    return RepaintBoundary(
-      child: ValueListenableBuilder<Duration>(
-        valueListenable: widget.durationListenable,
-        builder: (context, duration, _) {
-          final totalSec = duration.inMilliseconds > 0
-              ? duration.inMilliseconds / 1000.0
-              : 0.0;
-          return ValueListenableBuilder<Duration>(
-            valueListenable: widget.positionListenable,
-            builder: (context, position, _) {
-              final rawPosSec = position.inMilliseconds / 1000.0;
-              final displaySec =
-                  _draggingSeconds ??
-                  (totalSec > 0 ? rawPosSec.clamp(0.0, totalSec) : 0.0);
-              final fraction = totalSec > 0.1
-                  ? (displaySec / totalSec).clamp(0.0, 1.0)
-                  : 0.0;
-              final active = _hovering || _draggingSeconds != null;
-              final barH = active ? 3.5 : 2.2;
-
-              return MouseRegion(
-                cursor: totalSec > 0.1
-                    ? SystemMouseCursors.click
-                    : MouseCursor.defer,
-                onEnter: (_) => setState(() => _hovering = true),
-                onExit: (_) => setState(() => _hovering = false),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final w = math.max(1.0, constraints.maxWidth);
-                    final dotSize = active ? 8.0 : 0.0;
-                    final dotLeft = (w * fraction - dotSize * 0.5)
-                        .clamp(0.0, math.max(0.0, w - dotSize))
-                        .toDouble();
-                    return GestureDetector(
-                      key: const ValueKey('salt_smoke_top_progress_line'),
-                      behavior: HitTestBehavior.opaque,
-                      onTapDown: totalSec > 0.1
-                          ? (d) => _commitSeek(d.localPosition.dx, w, totalSec)
-                          : null,
-                      onHorizontalDragStart: totalSec > 0.1
-                          ? (d) => _updateDrag(d.localPosition.dx, w, totalSec)
-                          : null,
-                      onHorizontalDragUpdate: totalSec > 0.1
-                          ? (d) => _updateDrag(d.localPosition.dx, w, totalSec)
-                          : null,
-                      onHorizontalDragEnd: (_) {
-                        final sec = _draggingSeconds;
-                        if (sec == null) return;
-                        setState(() => _draggingSeconds = null);
-                        unawaited(
-                          widget.onSeekTo(
-                            Duration(milliseconds: (sec * 1000.0).round()),
-                          ),
-                        );
-                      },
-                      child: SizedBox(
-                        height: 12,
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          alignment: Alignment.topLeft,
-                          children: [
-                            Container(
-                              height: barH,
-                              decoration: BoxDecoration(
-                                color: track,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                            ),
-                            FractionallySizedBox(
-                              widthFactor: fraction,
-                              child: Container(
-                                height: barH,
-                                decoration: BoxDecoration(
-                                  color: fill.withValues(alpha: 0.94),
-                                  borderRadius: BorderRadius.circular(999),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: fill.withValues(alpha: 0.55),
-                                      blurRadius: 8,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            if (dotSize > 0)
-                              Positioned(
-                                left: dotLeft,
-                                top: -(dotSize - barH) * 0.5,
-                                child: Container(
-                                  width: dotSize,
-                                  height: dotSize,
-                                  decoration: BoxDecoration(
-                                    color: fill,
-                                    shape: BoxShape.circle,
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: fill.withValues(alpha: 0.65),
-                                        blurRadius: 10,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              );
-            },
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// 仅直连播放进度与总时长通知器的紧凑双时钟标签，避免父级胶囊随帧率重建。
-class _LeafCapsuleClock extends StatelessWidget {
-  const _LeafCapsuleClock({
-    super.key,
-    required this.positionListenable,
-    required this.durationListenable,
-    this.stacked = false,
-  });
-
-  final ValueListenable<Duration> positionListenable;
-  final ValueListenable<Duration> durationListenable;
-  final bool stacked;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final style = TextStyle(
-      color: p.textSecondary,
-      fontSize: 11.5,
-      fontWeight: FontWeight.w500,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
-    return RepaintBoundary(
-      child: ValueListenableBuilder<Duration>(
-        valueListenable: durationListenable,
-        builder: (context, duration, _) {
-          final totalSec = duration.inMilliseconds > 0
-              ? (duration.inMilliseconds / 1000.0).round()
-              : 0;
-          return ValueListenableBuilder<Duration>(
-            valueListenable: positionListenable,
-            builder: (context, position, _) {
-              final posSec = math.max(
-                0,
-                (position.inMilliseconds / 1000.0).round(),
-              );
-              final current = Text(
-                PlaybackRecordHelper.formatClock(posSec),
-                style: style,
-              );
-              final totalLabel = totalSec > 0
-                  ? PlaybackRecordHelper.formatClock(totalSec)
-                  : '--:--';
-              final totalStyle = style.copyWith(color: p.textSecondary);
-              if (stacked) {
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    current,
-                    Text('/ $totalLabel', style: totalStyle),
-                  ],
-                );
-              }
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  current,
-                  Text(' / ', style: style.copyWith(color: p.textMuted)),
-                  Text(totalLabel, style: totalStyle),
-                ],
-              );
-            },
-          );
-        },
-      ),
-    );
-  }
-}
+part 'audio_playback_progress.dart';
 
 /// 沉浸式音频舞台底部 Salt 超轻烟熏玻璃隐形播控胶囊。
 class AudioPlaybackCapsule extends StatelessWidget {
@@ -531,6 +94,7 @@ class AudioPlaybackCapsule extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             AudioLeafDurationScrubber(
+              key: ValueKey(snapshot.currentItem?.itemId),
               positionListenable: controller.positionListenable,
               durationListenable: controller.durationListenable,
               onSeekTo: controller.seekToTrackPosition,
@@ -608,29 +172,9 @@ class AudioPlaybackCapsule extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final gap = constraints.maxWidth < 640 ? 4.0 : 8.0;
-        // 保留字号及双时间，空间不足时仅在时钟自身内纵向排列，不另加舞台信息行。
-        final durationSeconds = controller.durationListenable.value.inSeconds;
-        final clockSample = PlaybackRecordHelper.formatClock(
-          math.max(60, durationSeconds),
-        );
-        final clockPainter = TextPainter(
-          text: TextSpan(
-            text: '$clockSample / $clockSample',
-            style: const TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w500,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-        )..layout();
-        final clockWidth = clockPainter.width;
-        clockPainter.dispose();
         final controlsWidth = touch ? 256.0 : 229.0;
         final metadataWidth =
             constraints.maxWidth - 38 - controlsWidth - 3 * gap;
-        final stackClock = metadataWidth - clockWidth < 220;
         return KonataGlassCapsule(
           key: const ValueKey('salt_smoke_playback_capsule'),
           radius: 999,
@@ -680,7 +224,7 @@ class AudioPlaybackCapsule extends StatelessWidget {
                       key: const ValueKey('audio_capsule_clock'),
                       positionListenable: controller.positionListenable,
                       durationListenable: controller.durationListenable,
-                      stacked: stackClock,
+                      metadataWidth: metadataWidth,
                     ),
                     SizedBox(width: gap),
                     Row(
@@ -746,13 +290,16 @@ class AudioPlaybackCapsule extends StatelessWidget {
                           onTap: onToggleQueue,
                         ),
                         if (!touch)
-                          KonataVolumeControl(
-                            volume: snapshot.volume / 100.0,
-                            isMuted: snapshot.isMuted,
-                            onVolumeChanged: (v) =>
-                                unawaited(controller.setVolume(v * 100.0)),
-                            onToggleMute: () =>
-                                unawaited(controller.toggleMute()),
+                          ValueListenableBuilder(
+                            valueListenable: controller.volumeListenable,
+                            builder: (context, level, _) => KonataVolumeControl(
+                              volume: level.volume / 100.0,
+                              isMuted: level.isMuted,
+                              onVolumeChanged: (v) =>
+                                  unawaited(controller.setVolume(v * 100.0)),
+                              onToggleMute: () =>
+                                  unawaited(controller.toggleMute()),
+                            ),
                           ),
                       ],
                     ),
@@ -836,7 +383,8 @@ class AudioPlaybackCapsule extends StatelessWidget {
                 left: 30,
                 right: 30,
                 top: 0,
-                child: _TopEdgeGlowProgressBar(
+                child: AudioLeafDurationScrubber._topEdge(
+                  key: ValueKey(snapshot.currentItem?.itemId),
                   positionListenable: controller.positionListenable,
                   durationListenable: controller.durationListenable,
                   onSeekTo: controller.seekToTrackPosition,

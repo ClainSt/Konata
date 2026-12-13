@@ -70,9 +70,11 @@ class AudioPlaybackAssets {
 
   final LinkedHashMap<String, Uint8List> _coverMemoryCache = LinkedHashMap();
   final Map<String, List<RemoteEntry>> _dirSiblingsCache = {};
+  ({Object session, CueAudioHeaderBuffer header})? _cueBuffer;
   final Map<
     ({
       String coverKey,
+      CueAudioHeaderBuffer? header,
       bool probeLyrics,
       String? lyricItemId,
       String? cueTrackTitle,
@@ -82,18 +84,39 @@ class AudioPlaybackAssets {
   _inFlightAuxiliary = {};
 
   /// 构建或读取指定曲目的封面与内嵌/随附歌词资源。
+  /// 仅指定物理会话时跨分轨复用母轨首段，更换物理文件或重开会话须更换标识。
   Future<ResolvedTrackAuxiliaryResult> resolveTrackAuxiliary({
     required AudioQueueItem item,
     required MediaSourceGatewayFactoryPort gatewayFactory,
     PhotosStorage? photosStorage,
     ArtworkCacheStore? artworkCacheStore,
     bool probeLyrics = true,
+    Object? physicalSession,
   }) {
     final memKey = _buildCoverMemoryKey(item);
+    CueAudioHeaderBuffer? header;
+    if (item.isCueTrack && physicalSession != null) {
+      final current = _cueBuffer;
+      if (current != null &&
+          current.session == physicalSession &&
+          current.header.matches(item.source, item.variant, gatewayFactory)) {
+        header = current.header;
+      } else {
+        header = CueAudioHeaderBuffer(
+          source: item.source,
+          variant: item.variant,
+          gatewayFactory: gatewayFactory,
+        );
+        _cueBuffer = (session: physicalSession, header: header);
+      }
+    } else if (physicalSession != null) {
+      releaseCueHeader();
+    }
     // 封面按物理文件共享，但歌词提取依赖逻辑曲目及 CUE 曲名。
     // 不同分轨不得共用含歌词的在途结果，同轨重复请求仍可去重。
     final inflightKey = (
       coverKey: memKey,
+      header: header,
       probeLyrics: probeLyrics,
       lyricItemId: probeLyrics ? item.itemId : null,
       cueTrackTitle: probeLyrics ? item.cueTrackTitle : null,
@@ -105,6 +128,7 @@ class AudioPlaybackAssets {
         _resolveInternal(
           item: item,
           memKey: memKey,
+          cueHeader: header,
           gatewayFactory: gatewayFactory,
           photosStorage: photosStorage,
           artworkCacheStore: artworkCacheStore,
@@ -216,16 +240,26 @@ class AudioPlaybackAssets {
   void clearCaches() {
     _coverMemoryCache.clear();
     _dirSiblingsCache.clear();
+    releaseCueHeader();
+  }
+
+  /// 停止播放或切换到普通音轨时立即释放当前母轨的首段。
+  void releaseCueHeader() {
+    _cueBuffer = null;
   }
 
   Future<ResolvedTrackAuxiliaryResult> _resolveInternal({
     required AudioQueueItem item,
     required String memKey,
+    required CueAudioHeaderBuffer? cueHeader,
     required MediaSourceGatewayFactoryPort gatewayFactory,
     PhotosStorage? photosStorage,
     ArtworkCacheStore? artworkCacheStore,
     required bool probeLyrics,
   }) async {
+    // 允许旧请求返回给原调用方，但切换母轨或清缓存后不能把旧目录和封面写回。
+    bool canPublish() =>
+        cueHeader == null || identical(cueHeader, _cueBuffer?.header);
     var cachedCover = _peekMemory(memKey);
     if (cachedCover == null && photosStorage != null) {
       try {
@@ -235,7 +269,7 @@ class AudioPlaybackAssets {
           cacheKey: memKey,
           title: item.album,
         );
-        if (cachedCover != null && cachedCover.isNotEmpty) {
+        if (cachedCover != null && cachedCover.isNotEmpty && canPublish()) {
           _putMemory(memKey, cachedCover);
         }
       } catch (_) {}
@@ -259,6 +293,7 @@ class AudioPlaybackAssets {
           variant: item.variant,
           gatewayFactory: gatewayFactory,
           cueTrackTitle: item.cueTrackTitle,
+          cueHeader: cueHeader,
           probeEmbeddedCover: cachedCover == null,
           probeEmbeddedLyrics: probeLyrics,
           probeEmbeddedTags: true,
@@ -271,7 +306,7 @@ class AudioPlaybackAssets {
         metadataAlbum = aux.metadataAlbum;
         metadataDurationSeconds = aux.metadataDurationSeconds;
         siblings = aux.siblings ?? const [];
-        if (siblings.isNotEmpty) {
+        if (siblings.isNotEmpty && canPublish()) {
           _dirSiblingsCache[dirKey] = siblings;
         }
         final resolvedBytes = aux.embeddedCover ?? aux.folderCover;
@@ -279,8 +314,8 @@ class AudioPlaybackAssets {
             resolvedBytes != null &&
             resolvedBytes.isNotEmpty) {
           cachedCover = resolvedBytes;
-          _putMemory(memKey, resolvedBytes);
-          if (photosStorage != null) {
+          if (canPublish()) _putMemory(memKey, resolvedBytes);
+          if (photosStorage != null && canPublish()) {
             try {
               await photosStorage.writeArtwork(
                 workId: item.workId.value,
@@ -346,7 +381,7 @@ class AudioPlaybackAssets {
                 _posterCropsInFlight.remove(key);
               }));
       if (square != null && square.isNotEmpty) {
-        _putMemory(key, square);
+        if (canPublish()) _putMemory(key, square);
         return buildResult(
           MemoryAudioCover(square),
           coverBytes: square,

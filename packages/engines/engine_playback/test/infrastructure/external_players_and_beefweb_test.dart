@@ -9,6 +9,30 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:test/test.dart';
 
+import '../support/playback_test_fixtures.dart' show FakeLocalStreamBridge;
+
+class _AudioFile implements File {
+  _AudioFile(this.present);
+
+  final bool present;
+
+  @override
+  bool existsSync() => present;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _LocalPlayer implements Process {
+  @override
+  Stream<List<int>> get stdout => const Stream.empty();
+  @override
+  Stream<List<int>> get stderr => const Stream.empty();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _InMemoryWebDavGateway
     implements MediaSourceGateway, ByteRangeReadableGateway {
   _InMemoryWebDavGateway(this.files);
@@ -63,6 +87,23 @@ class _InMemoryWebDavGateway
   @override
   Future<void> close() async {
     closed = true;
+  }
+}
+
+class _ChunkedGateway extends _InMemoryWebDavGateway {
+  _ChunkedGateway(this.chunks) : super({});
+
+  final Stream<List<int>> chunks;
+  int reads = 0;
+
+  @override
+  Future<Stream<List<int>>> openByteRange(
+    String relativePath, {
+    required int start,
+    int? endInclusive,
+  }) async {
+    reads++;
+    return chunks;
   }
 }
 
@@ -361,6 +402,157 @@ void main() {
     expect(discovered?.kind, ExternalPlayerKind.mpv);
     expect(discovered?.executablePath, mpv.path);
   }, skip: !Platform.isWindows);
+
+  test('本地接力按原路径验证母轨，保留每条分轨映射，下次接力重新检查', () async {
+    final source = MediaSourceView(
+      id: SourceId('local'),
+      kind: MediaSourceKind.local,
+      label: '合成音轨',
+      location: Directory.current.path,
+    );
+    const work = WorkRecord(id: WorkId.trusted('music'), title: '专辑');
+    final checked = <String>[];
+    final manifests = <String>[];
+    final launches = <List<String>>[];
+    var missing = false;
+    final launcher = RealExternalPlayerLauncher(
+      streamBridge: FakeLocalStreamBridge(),
+      gatewayFactory: _FakeGatewayFactory(_InMemoryWebDavGateway({})),
+      verifyExecutableExists: false,
+      shadowCueWriter: ({required seedKey, required normalizedCueText}) async {
+        manifests.add(normalizedCueText);
+        return 'album.cue';
+      },
+      processStarter: (_, args) async {
+        launches.add(args);
+        return _LocalPlayer();
+      },
+    );
+    Future<LaunchPlaybackResult> relay(List<String> paths) =>
+        IOOverrides.runZoned(
+          () => launcher.launchAudioAlbum(
+            player: const ExternalPlayerConfig(
+              id: 'music',
+              name: '模拟播放器',
+              kind: ExternalPlayerKind.audioPlayer,
+              executablePath: 'player.exe',
+            ),
+            request: ExternalAudioAlbumRelayRequest(
+              work: work,
+              source: source,
+              parsedCueSheet: CueSheet(
+                tracks: [
+                  for (final (i, path) in paths.indexed)
+                    CueTrack(
+                      trackNumber: i + 1,
+                      title: '曲目$i',
+                      fileName: path,
+                      startSeconds: i * 60.0,
+                    ),
+                ],
+              ),
+              tracks: [
+                for (final (i, path) in paths.indexed)
+                  ExternalAudioTrackDescriptor(
+                    recordId: 'r$i',
+                    episodeId: EpisodeId('t$i'),
+                    variant: MediaVariantRecord(
+                      id: VariantId('v$i'),
+                      workId: work.id,
+                      sourceId: source.id,
+                      relativePath: path,
+                      fileName: 'album.flac',
+                      fileSize: 2048,
+                      assetKind: AssetKind.cdAlbum,
+                    ),
+                    title: '曲目$i',
+                    trackNumber: i + 1,
+                    isCueSubtrack: true,
+                  ),
+              ],
+            ),
+          ),
+          createFile: (path) {
+            final relative = path
+                .substring(source.location.length + 1)
+                .replaceAll('\\', '/');
+            checked.add(relative);
+            return _AudioFile(!missing || relative != 'CD/B/album.flac');
+          },
+        );
+    const first = 'CD/A/album.flac';
+    const second = 'CD/B/album.flac';
+    const paths = [first, first, second, first];
+    expect((await relay(paths)).launched, isTrue);
+    expect(checked, [first, second]);
+    expect(launches.single, ['album.cue']);
+    final manifest = manifests.single.replaceAll('\\', '/');
+    final root = source.location.replaceAll('\\', '/');
+    expect(
+      RegExp(r'FILE "([^"]+)" WAVE').allMatches(manifest).map((m) => m[1]),
+      ['$root/$first', '$root/$second', '$root/$first'],
+    );
+    expect(RegExp('TRACK [0-9]+ AUDIO').allMatches(manifest), hasLength(4));
+    missing = true;
+    expect((await relay(paths)).launched, isFalse);
+    expect(checked, [first, second, first, second]);
+    expect((await relay([first, 'CD/../album.flac'])).launched, isFalse);
+    expect(checked.last, first);
+    expect(manifests, hasLength(1));
+    expect(launches, hasLength(1));
+  });
+
+  test('范围读取立即复制复用的缓冲区，超长末块仅截取剩余字节并停止订阅', () async {
+    final buffer = Uint8List.fromList([10, 11, 12]);
+    var overRead = false;
+    var closed = false;
+    Stream<List<int>> chunks() async* {
+      try {
+        yield const [];
+        yield buffer;
+        buffer.fillRange(0, buffer.length, 13);
+        yield buffer;
+        yield [14, 15, 16, 17];
+        overRead = true;
+      } finally {
+        closed = true;
+      }
+    }
+
+    final gateway = _ChunkedGateway(chunks());
+    final bytes = await AudioAssetExtractor.readBoundedBytes(
+      gateway,
+      'track',
+      maxBytes: 8,
+    );
+    buffer.fillRange(0, buffer.length, 0);
+    expect(bytes, [10, 11, 12, 13, 13, 13, 14, 15]);
+    expect(overRead, isFalse);
+    expect(closed, isTrue);
+    expect(gateway.reads, 1);
+  });
+
+  test('范围读取对空输入、零上限和中途异常不发布部分内容', () async {
+    final empty = _ChunkedGateway(const Stream.empty());
+    expect(
+      await AudioAssetExtractor.readBoundedBytes(empty, 'empty', maxBytes: 0),
+      isNull,
+    );
+    expect(empty.reads, 0);
+    expect(await AudioAssetExtractor.readBoundedBytes(empty, 'empty'), isNull);
+    Stream<List<int>> broken() async* {
+      yield [1, 2, 3];
+      throw StateError('中途中断');
+    }
+
+    expect(
+      await AudioAssetExtractor.readBoundedBytes(
+        _ChunkedGateway(broken()),
+        'track',
+      ),
+      isNull,
+    );
+  });
 
   test('严格云盘范围读取不越过短文件 EOF', () async {
     final data = Uint8List.fromList([1, 2, 3, 4, 5]);

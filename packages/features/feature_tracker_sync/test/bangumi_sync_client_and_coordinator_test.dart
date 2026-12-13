@@ -443,6 +443,109 @@ void main() {
     expect(log.capturedMessages.join('\n'), isNot(contains(secretPat)));
   });
 
+  test('回写多集完播只通知一次，并保留网络请求期间产生的断点与版本', () async {
+    await secureStorage.write(
+      BangumiSyncConfigStore.patStorageKey,
+      'test_only',
+    );
+    const work = WorkId.trusted('work_1');
+    const first = EpisodeId.trusted('ep_1');
+    const second = EpisodeId.trusted('ep_2');
+    const src = SourceId.trusted('s');
+    db.library.mediaSources.upsert(
+      const MediaSourceRecord(
+        id: src,
+        kind: MediaSourceKind.local,
+        label: '测试',
+        location: 'D:/测试',
+      ),
+    );
+    for (final (id, episode) in [('a', first), ('b', second), ('c', second)]) {
+      db.library.mediaVariants.upsert(
+        MediaVariantRecord(
+          id: VariantId(id),
+          workId: work,
+          episodeId: episode,
+          sourceId: src,
+          relativePath: '$id.mkv',
+          fileName: '$id.mkv',
+          fileSize: 1024,
+          assetKind: AssetKind.video,
+        ),
+      );
+    }
+    final expectedSecond = db.library.mediaVariants
+        .listByWork(work)
+        .firstWhere((v) => v.episodeId == second)
+        .id;
+    final records = db.userState.playbackRecords;
+    final mock = MockClient((request) async {
+      if (request.url.path == '/v0/users/-/collections/400602/episodes') {
+        records.upsert(
+          const PlaybackRecordEntity(
+            id: 'during',
+            workId: work,
+            episodeId: first,
+            variantId: VariantId.trusted('user-choice'),
+            playedAtMs: 300,
+            positionSeconds: 90,
+            durationSeconds: 123,
+            sourceKind: MediaSourceKind.smb,
+          ),
+        );
+        return _jsonResponse({
+          'total': 2,
+          'data': [
+            for (final i in [1, 2])
+              {
+                'type': 2,
+                'episode': {'id': 1000 + i, 'type': 0, 'sort': i, 'ep': i},
+              },
+          ],
+        });
+      }
+      if (request.url.path == '/v0/users/-/collections/400602') {
+        return _jsonResponse({'type': 2});
+      }
+      return _jsonResponse({}, statusCode: 404);
+    });
+    final client = BangumiSyncClient(httpClient: mock, diagnosticLog: log);
+    addTearDown(client.close);
+    final coordinator = TrackerSyncCoordinator(
+      databases: db,
+      domainEventBus: eventBus,
+      diagnosticLog: log,
+      configStore: BangumiSyncConfigStore(
+        scopedPrefs: scopedPrefs,
+        secureStorage: secureStorage,
+        syncMetaDao: db.userState.syncMeta,
+      ),
+      client: client,
+    );
+    addTearDown(coordinator.dispose);
+    var notices = 0;
+    final sub = records.watchChanges().skip(1).listen((_) => notices++);
+    addTearDown(sub.cancel);
+    final result = await coordinator.syncWork(work);
+    await Future<void>.delayed(Duration.zero);
+    expect(result.errorMessage, isNull);
+    expect(result.pulledEpisodes, 2);
+    expect(result.pushedEpisodes, 0);
+    expect(notices, 2);
+    expect(records.listAllWithTombstones(), hasLength(2));
+    final row = records.findLatestByEpisode(first)!;
+    expect(row.id, 'during');
+    expect(row.variantId.value, 'user-choice');
+    expect(row.playedAtMs, 300);
+    expect(row.positionSeconds, 90);
+    expect(row.durationSeconds, 123);
+    expect(row.sourceKind, MediaSourceKind.smb);
+    expect(row.isCompleted, isTrue);
+    expect(records.findLatestByEpisode(second)?.variantId, expectedSecond);
+    expect(records.completedEpisodeIds([first, second]), {first, second});
+    expect(coordinator.pendingCount, 0);
+  });
+
   test('监听完播事件自动入队并在离线后按指数退避恢复补推', () async {
     const secretPat = 'bgm_pat_offline_test_123456';
     await secureStorage.write(BangumiSyncConfigStore.patStorageKey, secretPat);
@@ -516,7 +619,24 @@ void main() {
     );
     addTearDown(coordinator.dispose);
 
-    // 触发第 1 集完播和特典完播（特典应被忽略，仅第 1 集入队）。
+    // 第一集的事件覆盖未完播快照，第二集重看后未完播，特典不参与统计。
+    for (final (id, time, done) in [
+      ('ep_1', 1, false),
+      ('ep_2', 2, true),
+      ('ep_2', 3, false),
+      ('ep_sp', 4, true),
+    ]) {
+      db.userState.playbackRecords.upsert(
+        PlaybackRecordEntity(
+          id: 'r$time',
+          workId: const WorkId.trusted('work_1'),
+          episodeId: EpisodeId(id),
+          variantId: VariantId('v$time'),
+          playedAtMs: time,
+          isCompleted: done,
+        ),
+      );
+    }
     eventBus.publish(
       EpisodeCompletionChangedEvent(
         workId: const WorkId.trusted('work_1'),
@@ -537,6 +657,9 @@ void main() {
 
     expect(coordinator.pendingCount, equals(1));
     final queuedItem = coordinator.pendingBangumiItems.single;
+    final payload = jsonDecode(queuedItem.payloadJson) as Map<String, dynamic>;
+    expect(payload['localMainEpisodeCount'], 2);
+    expect(payload['localCompletedCount'], 1);
     expect(queuedItem.episodeNumber, equals(1));
     expect(queuedItem.retryCount, equals(1));
     expect(

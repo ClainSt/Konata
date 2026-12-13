@@ -10,10 +10,23 @@ extension VideoPlaybackControllerWindowAndPersistence
     unawaited(persistProgressNow(positionSeconds: position));
   }
 
-  double _positionForPersistence() =>
-      _relayPosition ??
-      (_state.hasFirstFrame ? _session?.readPositionForPersistence() : null) ??
-      positionNotifier.value.inMilliseconds / 1000.0;
+  double _positionForPersistence() {
+    final relay = _relayPosition;
+    if (relay != null) return relay;
+    final session = _session;
+    if (_state.hasFirstFrame && session != null) {
+      final position = session.readPositionForPersistence();
+      if (!session.isPositionObservationEnabled) {
+        // 退订后界面时钟停在旧帧。原生时间短暂不可用时沿用本片最近一次有效采样。
+        if (position != null) _hiddenSampleSeconds = position;
+        final sampled = _hiddenSampleSeconds;
+        if (sampled != null) return sampled;
+      } else if (position != null) {
+        return position;
+      }
+    }
+    return positionNotifier.value.inMilliseconds / 1000.0;
+  }
 
   /// 持久化当前播放位置与完播状态，仅在完播状态首次达成时发布领域事件。
   Future<void> persistProgressNow({double? positionSeconds}) =>
@@ -647,6 +660,7 @@ extension VideoPlaybackControllerWindowAndPersistence
           (positionSeconds, durationSeconds, {required isFinal}) async {
             if (!stillCurrent() || positionSeconds < 0) return;
             // 接力期间原生播放器停在交接点，不能用旧时间覆盖外部播放器回报。
+            _hiddenSampleSeconds = null;
             _relayPosition = positionSeconds.toDouble();
             handleDurationUpdate(durationSeconds.toDouble());
             positionNotifier.value = Duration(seconds: positionSeconds);

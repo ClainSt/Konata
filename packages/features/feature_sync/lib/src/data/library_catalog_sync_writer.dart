@@ -4,6 +4,62 @@ import 'package:konata_storage/konata_storage.dart';
 import 'library_catalog_sync_models.dart';
 import 'sync_models.dart';
 
+/// 只更新墓碑元数据，保留已删除行的版本、原始图片字段、外部字幕和人工锁。
+void _markReplacedCatalog(
+  SqliteTransaction tx,
+  SyncTransactionContext context,
+  LibraryCatalogMergePlan plan,
+) {
+  // 表名来自库内结构常量，六个目录表的主键和墓碑列同名。
+  void mark(String table, {String extra = '', List<String> ids = const []}) {
+    tx.execute(
+      'UPDATE $table SET deleted_at_ms = ?, updated_at_ms = ?, source_device_id = ? '
+      'WHERE deleted_at_ms IS NULL$extra',
+      [context.appliedAtMs, context.appliedAtMs, context.localDeviceId, ...ids],
+    );
+    if (tx.rawDatabase.updatedRows > 0) tx.markTablesChanged({table});
+  }
+
+  void markExcept(String table, Set<String> keep) {
+    if (keep.isEmpty) {
+      mark(table);
+      return;
+    }
+    // 先计算完整差集，再对需要清理的主键分批绑定，避免误删下一批保留项。
+    final active = tx.select(
+      'SELECT id FROM $table WHERE deleted_at_ms IS NULL',
+    );
+    final removed = [
+      for (final row in active)
+        if (!keep.contains(row['id'])) row['id'] as String,
+    ];
+    const limit = 500;
+    for (var i = 0; i < removed.length; i += limit) {
+      final chunk = removed.sublist(i, (i + limit).clamp(0, removed.length));
+      final placeholders = List.filled(chunk.length, '?').join(',');
+      mark(table, extra: ' AND id IN ($placeholders)', ids: chunk);
+    }
+  }
+
+  mark(MediaVariantsSchema.table);
+  // 分集仅清理归属有效作品的行，须先于作品本身标记。
+  mark(
+    EpisodesSchema.table,
+    extra:
+        ' AND ${EpisodesSchema.colWorkId} IN ('
+        'SELECT ${WorksSchema.colId} FROM ${WorksSchema.table} '
+        'WHERE ${WorksSchema.colDeletedAtMs} IS NULL)',
+  );
+  mark(WorksSchema.table);
+  mark(SeriesGroupsSchema.table);
+  markExcept(IgnoredFoldersSchema.table, {
+    for (final folder in plan.ignoredFoldersToUpsert) folder.id,
+  });
+  markExcept(MediaSourcesSchema.table, {
+    for (final src in plan.sourcesToUpsert) src.id,
+  });
+}
+
 /// 在宿主已开启的事务内执行目录合并，不另开事务。
 void applyLibraryCatalogTransaction(
   LibraryDatabase db,
@@ -12,151 +68,7 @@ void applyLibraryCatalogTransaction(
   LibraryCatalogMergePlan data,
 ) {
   if (data.clearExistingBeforeApply) {
-    final keepSourceIds = <String>{for (final s in data.sourcesToUpsert) s.id};
-    for (final v in db.mediaVariants.listAll()) {
-      db.mediaVariants.upsertInTx(
-        libTx,
-        MediaVariantRecord(
-          id: v.id,
-          canonicalKey: v.canonicalKey,
-          workId: v.workId,
-          episodeId: v.episodeId,
-          sourceId: v.sourceId,
-          relativePath: v.relativePath,
-          fileName: v.fileName,
-          fileSize: v.fileSize,
-          remoteFileId: v.remoteFileId,
-          assetKind: v.assetKind,
-          releaseGroup: v.releaseGroup,
-          subtitleGroup: v.subtitleGroup,
-          videoCodec: v.videoCodec,
-          bitDepth: v.bitDepth,
-          resolution: v.resolution,
-          audioCodec: v.audioCodec,
-          externalSubtitles: v.externalSubtitles,
-          mappingLocked: v.mappingLocked,
-          workLocked: v.workLocked,
-          assetScope: v.assetScope,
-          scopeLocked: v.scopeLocked,
-          updatedAtMs: txCtx.appliedAtMs,
-          sourceDeviceId: txCtx.localDeviceId,
-          deletedAtMs: txCtx.appliedAtMs,
-        ),
-      );
-    }
-    for (final w in db.works.listAll()) {
-      for (final ep in db.episodes.listByWork(w.id)) {
-        db.episodes.upsertInTx(
-          libTx,
-          EpisodeRecord(
-            id: ep.id,
-            canonicalKey: ep.canonicalKey,
-            workId: ep.workId,
-            seasonNumber: ep.seasonNumber,
-            episodeNumber: ep.episodeNumber,
-            episodeNumberEnd: ep.episodeNumberEnd,
-            category: ep.category,
-            extraType: ep.extraType,
-            title: ep.title,
-            overview: ep.overview,
-            stillPath: ep.stillPath,
-            updatedAtMs: txCtx.appliedAtMs,
-            sourceDeviceId: txCtx.localDeviceId,
-            deletedAtMs: txCtx.appliedAtMs,
-          ),
-        );
-      }
-      db.works.upsertInTx(
-        libTx,
-        WorkRecord(
-          id: w.id,
-          canonicalKey: w.canonicalKey,
-          tmdbId: w.tmdbId,
-          tmdbMediaType: w.tmdbMediaType,
-          bangumiId: w.bangumiId,
-          tvdbId: w.tvdbId,
-          matchedSeason: w.matchedSeason,
-          title: w.title,
-          originalTitle: w.originalTitle,
-          year: w.year,
-          overview: w.overview,
-          posterRef: w.posterRef,
-          posterFallback: w.posterFallback,
-          bangumiPosterPath: w.bangumiPosterPath,
-          backdropRef: w.backdropRef,
-          portraitBackdropRef: w.portraitBackdropRef,
-          logoRef: w.logoRef,
-          voteAverage: w.voteAverage,
-          bangumiScore: w.bangumiScore,
-          folderTmdbHint: w.folderTmdbHint,
-          isManualLocked: w.isManualLocked,
-          metadataLocked: w.metadataLocked,
-          scrapeStatus: w.scrapeStatus,
-          reviewReason: w.reviewReason,
-          seriesId: w.seriesId,
-          seriesOrder: w.seriesOrder,
-          seriesLabel: w.seriesLabel,
-          seriesLocked: w.seriesLocked,
-          updatedAtMs: txCtx.appliedAtMs,
-          sourceDeviceId: txCtx.localDeviceId,
-          deletedAtMs: txCtx.appliedAtMs,
-        ),
-      );
-    }
-    for (final g in db.seriesGroups.listAll()) {
-      db.seriesGroups.upsertInTx(
-        libTx,
-        SeriesGroupRecord(
-          id: g.id,
-          canonicalKey: g.canonicalKey,
-          title: g.title,
-          tmdbCollectionId: g.tmdbCollectionId,
-          rootFolderHint: g.rootFolderHint,
-          createdAtMs: g.createdAtMs,
-          updatedAtMs: txCtx.appliedAtMs,
-          sourceDeviceId: txCtx.localDeviceId,
-          deletedAtMs: txCtx.appliedAtMs,
-        ),
-      );
-    }
-    final restoredFolderIds = {
-      for (final folder in data.ignoredFoldersToUpsert) folder.id,
-    };
-    for (final folder in db.ignoredFolders.listAll()) {
-      if (restoredFolderIds.contains(folder.id)) continue;
-      db.ignoredFolders.upsertInTx(
-        libTx,
-        IgnoredFolderRecord(
-          id: folder.id,
-          canonicalKey: folder.canonicalKey,
-          sourceId: folder.sourceId,
-          relativePath: folder.relativePath,
-          createdAtMs: folder.createdAtMs,
-          updatedAtMs: txCtx.appliedAtMs,
-          sourceDeviceId: txCtx.localDeviceId,
-          deletedAtMs: txCtx.appliedAtMs,
-        ),
-      );
-    }
-    for (final s in db.mediaSources.listAll()) {
-      if (!keepSourceIds.contains(s.id.value)) {
-        db.mediaSources.upsertInTx(
-          libTx,
-          MediaSourceRecord(
-            id: s.id,
-            canonicalKey: s.canonicalKey,
-            kind: s.kind,
-            label: s.label,
-            location: s.location,
-            username: s.username,
-            createdAtMs: s.createdAtMs,
-            updatedAtMs: txCtx.appliedAtMs,
-            sourceDeviceId: txCtx.localDeviceId,
-            deletedAtMs: txCtx.appliedAtMs,
-          ),
-        );
-      }
-    }
+    _markReplacedCatalog(libTx, txCtx, data);
   }
 
   // 严格按外键依赖顺序写入：media_sources -> series_groups -> works -> episodes -> media_variants -> ignored_folders。
@@ -167,32 +79,25 @@ void applyLibraryCatalogTransaction(
     db.seriesGroups.upsertInTx(libTx, group.toRecord());
   }
   for (final work in data.worksToUpsert) {
-    final existing = db.works.findById(
-      WorkId.trusted(work.id),
-      includeDeleted: true,
-    );
+    final existing = data.clearExistingBeforeApply
+        ? null
+        : db.works.findById(WorkId.trusted(work.id), includeDeleted: true);
     final preservePoster =
-        !data.clearExistingBeforeApply &&
-            work.posterRef == null &&
-            existing?.posterRef is LocalCustomArtworkRef
+        work.posterRef == null && existing?.posterRef is LocalCustomArtworkRef
         ? existing!.posterRef
         : null;
     final preserveBackdrop =
-        !data.clearExistingBeforeApply &&
-            work.backdropRef == null &&
+        work.backdropRef == null &&
             existing?.backdropRef is LocalCustomArtworkRef
         ? existing!.backdropRef
         : null;
     final preservePortraitBackdrop =
-        !data.clearExistingBeforeApply &&
-            work.portraitBackdropRef == null &&
+        work.portraitBackdropRef == null &&
             existing?.portraitBackdropRef is LocalCustomArtworkRef
         ? existing!.portraitBackdropRef
         : null;
     final preserveLogo =
-        !data.clearExistingBeforeApply &&
-            work.logoRef == null &&
-            existing?.logoRef is LocalCustomArtworkRef
+        work.logoRef == null && existing?.logoRef is LocalCustomArtworkRef
         ? existing!.logoRef
         : null;
     db.works.upsertInTx(
@@ -205,12 +110,14 @@ void applyLibraryCatalogTransaction(
       ),
     );
   }
-  for (final ep in data.episodesToUpsert) {
-    db.episodes.upsertInTx(libTx, ep.toRecord());
-  }
-  for (final v in data.variantsToUpsert) {
-    db.mediaVariants.upsertInTx(libTx, v.toRecord());
-  }
+  db.episodes.upsertBatchInTx(
+    libTx,
+    data.episodesToUpsert.map((ep) => ep.toRecord()),
+  );
+  db.mediaVariants.upsertBatchInTx(
+    libTx,
+    data.variantsToUpsert.map((v) => v.toRecord()),
+  );
   // 完成归属重映射后再收敛父墓碑，避免删除已合并到其他作品的资源。
   for (final id in data.reconcileWorkIds) {
     db.works.reconcileDeletedRelationsInTx(libTx, WorkId.trusted(id));

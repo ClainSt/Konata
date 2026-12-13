@@ -23,6 +23,52 @@ import '../scraping/scrape_rules.dart' as rules;
 import 'library_repository.dart';
 import 'work_artwork_storage.dart';
 
+/// 单次批量扫描中随成功写入更新的文件索引。扫描开始时的归属快照仍由管线独立保存。
+final class ScanVariantIndex {
+  ScanVariantIndex(Iterable<MediaVariant> variants)
+    : _byId = {for (final variant in variants) variant.id: variant};
+
+  final Map<String, MediaVariant> _byId;
+  Map<String, MediaVariant>? _byPath;
+
+  /// 读取当前批次内最新写入的文件。
+  MediaVariant? operator [](String id) => _byId[id];
+
+  /// 同源同路径按导入顺序选择，手动锁定文件优先。
+  MediaVariant? findByPath(String sourceId, String relativePath) =>
+      _paths['$sourceId::$relativePath'];
+
+  Map<String, MediaVariant> get _paths =>
+      _byPath ??= ScrapeWorkPersister.indexVariantsByPath(_byId.values);
+
+  /// 在写入成功后更新。发生迁移或锁定优先级改变时，按原始顺序重建以免选错同路径记录。
+  void recordPersisted(Iterable<MediaVariant> variants) {
+    for (final variant in variants) {
+      final previous = _byId[variant.id];
+      _byId[variant.id] = variant;
+      final paths = _byPath;
+      if (paths == null) continue;
+      final key = '${variant.sourceId}::${variant.relativePath}';
+      if (previous != null &&
+          (previous.sourceId != variant.sourceId ||
+              previous.relativePath != variant.relativePath ||
+              _locked(previous) != _locked(variant))) {
+        _byPath = null;
+        continue;
+      }
+      final winner = paths[key];
+      if (winner == null ||
+          winner.id == variant.id ||
+          (!_locked(winner) && _locked(variant))) {
+        paths[key] = variant;
+      }
+    }
+  }
+
+  static bool _locked(MediaVariant v) =>
+      v.mappingLocked || v.workLocked || v.scopeLocked;
+}
+
 /// 刮削结果持久化器。
 ///
 /// 负责将归组作品、季级详情、Top-5 复核候选、逻辑剧集与多版本物理文件写入仓储。
@@ -406,12 +452,8 @@ class ScrapeWorkPersister {
       final key = '${variant.sourceId}::${variant.relativePath}';
       final previous = sourceVariantByPath[key];
       if (previous == null ||
-          (!previous.mappingLocked &&
-              !previous.workLocked &&
-              !previous.scopeLocked &&
-              (variant.mappingLocked ||
-                  variant.workLocked ||
-                  variant.scopeLocked))) {
+          (!ScanVariantIndex._locked(previous) &&
+              ScanVariantIndex._locked(variant))) {
         sourceVariantByPath[key] = variant;
       }
     }
@@ -574,6 +616,7 @@ class ScrapeWorkPersister {
   /// 全部剧集与物理文件写入收口至单一 SQLite 事务批量提交；当提供 [preloadedSourceVariantsById]
   /// 时直接复用内存中的源级变体索引并同步维护更新，消除批量扫描期间重复反序列化整源数据。
   /// 若调用方持有外层事务，传入 [deferredStillCleanup]，提交成功后再清理本地抽帧。
+  /// 跨作品连续写入时直接传入 [scanIndex]，避免逐作品重建整源路径表。
   Future<void> syncEpisodesAndVariants({
     required Work work,
     required GroupedWorkFolder folder,
@@ -583,8 +626,10 @@ class ScrapeWorkPersister {
     String? seasonName,
     bool resetManualLocks = false,
     Map<String, MediaVariant>? preloadedSourceVariantsById,
+    ScanVariantIndex? scanIndex,
     List<String>? deferredStillCleanup,
   }) async {
+    assert(scanIndex == null || preloadedSourceVariantsById == null);
     final tmdbByKey = <String, TmdbEpisodeDetail>{
       for (final ep in tmdbEpisodes)
         '${ep.seasonNumber}:${ep.episodeNumber}': ep,
@@ -617,7 +662,9 @@ class ScrapeWorkPersister {
       for (final v in existingVariants) v.id: v,
     };
     final Map<String, MediaVariant> sourceVariantById;
-    if (preloadedSourceVariantsById != null) {
+    if (scanIndex != null) {
+      sourceVariantById = scanIndex._byId;
+    } else if (preloadedSourceVariantsById != null) {
       sourceVariantById = preloadedSourceVariantsById;
     } else {
       sourceVariantById = <String, MediaVariant>{};
@@ -629,7 +676,8 @@ class ScrapeWorkPersister {
         }
       }
     }
-    final sourceVariantByPath = indexVariantsByPath(sourceVariantById.values);
+    final sourceVariantByPath =
+        scanIndex?._paths ?? indexVariantsByPath(sourceVariantById.values);
     String resolveVariantId(MediaVariant variant) {
       final key = '${variant.sourceId}::${variant.relativePath}';
       return sourceVariantByPath[key]?.id ?? deterministicId(key);
@@ -1217,9 +1265,20 @@ class ScrapeWorkPersister {
       await deleteSupersededStills(work.id, supersededLocalStills);
     }
 
-    if (preloadedSourceVariantsById != null) {
-      for (final variant in variantsToUpsert) {
-        preloadedSourceVariantsById[variant.id] = variant;
+    if (scanIndex != null || preloadedSourceVariantsById != null) {
+      void publish() {
+        scanIndex?.recordPersisted(variantsToUpsert);
+        if (preloadedSourceVariantsById != null) {
+          for (final variant in variantsToUpsert) {
+            preloadedSourceVariantsById[variant.id] = variant;
+          }
+        }
+      }
+
+      if (_repository case final LibraryCommitHooks hooks) {
+        hooks.afterCommit(publish);
+      } else {
+        publish();
       }
     }
   }

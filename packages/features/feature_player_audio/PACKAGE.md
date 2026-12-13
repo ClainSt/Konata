@@ -4,6 +4,13 @@ Konata v3 全屏流光音乐舞台、专辑队列、发烧音频安全链与悬�
 
 ## 职责边界
 
+- 进度条、迷你唱片与胶囊轮廓按毫秒位置直接重绘，时间文字只在显示秒数变化时更新。手动定位期间优先展示预览，取消手势或切换曲目时丢弃旧预览。时长晚到时横屏双时钟按实际显示位数重新排版。
+- 缓冲、解码位宽、声道数和内部播放顺序游标写入完整快照。编码、采样率或已核实的源位深变化时，仅更新播控、标题与菜单内的规格，不重建封面和歌词。迷你栏独立监听曲目、封面和窗口布局，播放开关与进度各自更新。
+
+- 音频建队按本次输入复用排序键和目录专辑名。历史恢复和桌面接力读取配对 CUE 后，在首轮队列中展开同源匹配项，保留孤立清单、分轨身份、起止时间和原有顺序。
+- 控制器发布的队列和分轨展开路径只读，长队列补标签时仅复制相应分段和分段表，按曲目更新可见行。分轨按媒体源、物理版本和清单路径连续分组，同名清单可按点击行独立展开或折叠。完整快照保留动态码率，舞台、音量控件和桌面小窗布局各自监听所需状态。
+- 桌面接力按原队列首个位置编号，CUE 按同号首项逐轨核对物理路径。切换同一母轨的分轨时按控制器与物理播放代数复用音频头，换源、换版本、重开会话、清缓存和停止播放时失效。
+
 - **严格零横向导入**：仅依赖 `flutter/widgets.dart`、`konata_design_system`、`konata_contracts`、`konata_storage`、`engine_sources`、`engine_playback`，绝不导入 `feature_lyrics` 或直引 `material.dart`/`cupertino.dart`/`material_ui`/`cupertino_ui`。
 - **Salt 级恒定深邃流光舞台与三端定版布局**：
   - 四象限高饱和丝绒流光取色（`ArtworkPaletteCache` / `clusterAuroraPaletteArgb`）与恒定深邃 `#0E0B12` 暗光域（`AudioAuroraBackdrop`，严禁随浅色系统主题漂白，全舞台统一纯白发光排版）；
@@ -19,7 +26,7 @@ Konata v3 全屏流光音乐舞台、专辑队列、发烧音频安全链与悬�
 ## 公开出口
 
 - 数据模型与队列：`AudioPlaybackPreferences`、`AudioPlaybackPrefsData`、`AudioReplayGainMode`、`AudioPlaybackQueueBuilder`、`AudioQueueItem`、`AudioPlaybackAssets`、`ArtworkPaletteCache`、`SmartCoverAlignmentCache`
-- 控制器：`AudioPlaybackController`（含 `positionListenable`、`durationListenable`、`playingListenable`、`activeListenable`、`snapshotListenable`）
+- 控制器：`AudioPlaybackController`（含 `positionListenable`、`durationListenable`、`playingListenable`、`activeListenable`、`snapshotListenable`、`stageListenable`、`stageContentListenable`、`miniBarListenable`、`volumeListenable`、`desktopMiniLayoutListenable`）
 - 界面组件：`ImmersiveAudioPage`、`MiniAudioBar`、`SettingsAudioPanel`、`AudioLyricsViewportContext`、`AudioLyricsViewportBuilder`、`showAudiophileSafetyDialog`
 - 装配契约与清单：`FeaturePlayerAudioDependencies`、`featurePlayerAudioDependenciesProvider`、`audioPlaybackControllerProvider`、`audioPlaybackPrefsRepoProvider`、`featurePlayerAudioManifest`
 

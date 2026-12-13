@@ -631,6 +631,101 @@ void main() {
     await controller.reload();
     expect(notifications, 0);
   });
+  test('入库序切换方向时保留相关性分层，稀疏筛选和刷新后按新数据排序', () async {
+    void put(int i) => db.library.works.upsert(
+      WorkRecord(
+        id: WorkId('w$i'),
+        title: i.isEven ? 'Anime ${40 - i}' : 'New Anime $i',
+        year: i % 16 == 0 ? 2025 : 2024,
+        scrapeStatus: i == 3 ? ScrapeStatus.needsReview : ScrapeStatus.matched,
+      ),
+    );
+    for (var i = 0; i < 32; i++) {
+      put(i);
+    }
+    final controller = LibraryController(
+      databases: db,
+      scopedPrefs: prefs,
+      eventBus: eventBus,
+      autoStart: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.reload();
+    final initial = controller.displayedItems;
+    final raw = controller.allVisibleItems;
+    final visible = [
+      for (var i = 0; i < 32; i++)
+        if (i != 3) i,
+    ];
+    Iterable<String> ids() => controller.displayedItems.map((e) => e.work.id);
+    expect(ids(), [for (final i in visible) 'w$i']);
+    controller.setSearchQuery('Anime');
+    var notifications = 0;
+    controller.addListener(() => notifications++);
+    controller.toggleSortOrder();
+    controller.setSortOrder(LibrarySortOrder.descending);
+    expect(notifications, 1);
+    expect(ids(), [
+      for (final i in visible.reversed)
+        if (i.isEven) 'w$i',
+      for (final i in visible.reversed)
+        if (i.isOdd) 'w$i',
+    ]);
+    expect(controller.allVisibleItems, same(raw));
+    expect(initial.first.work.id, 'w0');
+    controller.setSearchQuery('');
+    expect(ids(), [for (final i in visible.reversed) 'w$i']);
+    expect(() => controller.displayedItems.clear(), throwsUnsupportedError);
+    controller.setYearFilter(2025);
+    expect(ids(), ['w16', 'w0']);
+    controller.toggleSortOrder();
+    expect(ids(), ['w0', 'w16']);
+    controller.setYearFilter(1900);
+    controller.toggleSortOrder();
+    expect(ids(), isEmpty);
+    db.library.works.softDelete(WorkId('w16'), deletedAtMs: 100);
+    put(32);
+    await controller.reload();
+    controller.setYearFilter(2025);
+    expect(ids(), ['w32', 'w0']);
+    controller.toggleSortOrder();
+    expect(ids(), ['w0', 'w32']);
+    controller.setSortMode(LibrarySortMode.year);
+    controller.toggleSortOrder();
+    expect(ids(), ['w32', 'w0']);
+    controller.toggleSortOrder();
+    expect(ids(), ['w32', 'w0']);
+  });
+
+  test('偏好通知中断后切换入库方向会重新应用筛选', () async {
+    for (final year in [2024, 2025]) {
+      db.library.works.upsert(
+        WorkRecord(
+          id: WorkId('w$year'),
+          title: '作品 $year',
+          year: year,
+          scrapeStatus: ScrapeStatus.matched,
+        ),
+      );
+    }
+    var fail = false;
+    final controller = LibraryController(
+      databases: db,
+      scopedPrefs: prefs,
+      eventBus: eventBus,
+      nowMs: () => fail ? throw StateError('中断通知') : 100,
+      autoStart: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.reload();
+    expect(controller.displayedItems, hasLength(2));
+    fail = true;
+    expect(() => controller.setYearFilter(2025), throwsStateError);
+    fail = false;
+    controller.toggleSortOrder();
+    expect(controller.displayedItems.single.work.id, 'w2025');
+  });
+
   test('搜索复用有序快照且筛选排序及数据变更使快照失效', () async {
     void put(String id, String title, int year) {
       db.library.works.upsert(

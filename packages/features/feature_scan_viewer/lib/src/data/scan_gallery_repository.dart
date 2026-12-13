@@ -28,8 +28,8 @@ final class ScanWorkDataset {
     showSeriesSharedBadge: false,
   );
 
-  /// 目标作品记录（未找到或已软删除时为 `null`）。
-  final WorkRecord? work;
+  /// 画廊只需要当前作品的标识与标题。未找到或已软删除时为空。
+  final ({WorkId id, String title})? work;
 
   /// 按当前作品优先与相对路径排序的可用扫图变体列表。
   final List<MediaVariant> scanVariants;
@@ -75,44 +75,24 @@ abstract final class ScanGalleryRepository {
   }
 
   /// 快速统计作品下可见的扫图总张数（含同系列 `seriesShared` 扫图变体）。
-  static int countScansForWork(
-    KonataDatabaseBundle databases,
-    WorkId workId,
-  ) {
-    return _collectVisibleScanRecords(databases, workId).records.length;
+  static int countScansForWork(KonataDatabaseBundle databases, WorkId workId) {
+    final library = databases.library;
+    final work = _findWork(library, workId);
+    if (work == null) return 0;
+    final members = _members(library, work);
+    final paths = library.mediaVariants.scanPathsForWorks([
+      work.id,
+      ..._sharedOwners(work, members),
+    ], includeExclusiveFor: work.id);
+    return {
+      for (final path in paths)
+        '${path.sourceId.value}::${path.relativePath.toLowerCase()}',
+    }.length;
   }
 
-  /// 快速判断作品下是否存在可用扫图资产（供详情页动态控制「扫图」标签显示）。
-  static bool hasScansForWork(
-    KonataDatabaseBundle databases,
-    WorkId workId,
-  ) {
-    final work = databases.library.works.findById(workId);
-    if (work == null) return false;
-
-    final ownVariants = databases.library.mediaVariants.listByWork(workId);
-    for (final v in ownVariants) {
-      if (v.assetKind == AssetKind.scanGallery) return true;
-    }
-
-    final seriesId = work.seriesId;
-    if (seriesId == null) return false;
-    final members = databases.library.works.listBySeries(seriesId);
-    for (final member in members) {
-      if (member.id == work.id || _isSameInstallment(work, member)) {
-        continue;
-      }
-      final memberVariants = databases.library.mediaVariants.listByWork(
-        member.id,
-      );
-      for (final v in memberVariants) {
-        if (v.assetKind == AssetKind.scanGallery &&
-            v.assetScope == SupplementaryAssetScope.seriesShared) {
-          return true;
-        }
-      }
-    }
-    return false;
+  /// 仅判断标签可见性，不加载作品详情和整套系列的艺术图。
+  static bool hasScansForWork(KonataDatabaseBundle databases, WorkId workId) {
+    return databases.library.mediaVariants.hasVisibleScansForWork(workId);
   }
 
   /// 查询指定作品可见的全部扫图变体、同系列共享变体及所属媒体源映射。
@@ -121,13 +101,39 @@ abstract final class ScanGalleryRepository {
     WorkId workId, {
     PhotosStorage? photosStorage,
   }) {
-    final collected = _collectVisibleScanRecords(
-      databases,
-      workId,
-      photosStorage: photosStorage,
-    );
-    final work = collected.work;
+    final library = databases.library;
+    final work = _findWork(library, workId);
     if (work == null) return ScanWorkDataset.empty;
+
+    photosStorage?.cacheWorkTitle(work.id.value, work.title);
+    final members = _members(library, work);
+    for (final member in members) {
+      photosStorage?.cacheWorkTitle(member.id.value, member.title);
+    }
+    final owners = [work.id, ..._sharedOwners(work, members)];
+    final grouped = library.mediaVariants.scansByWork(
+      owners,
+      includeExclusiveFor: work.id,
+    );
+    // 同源路径冲突时，优先当前作品，再按系列成员顺序和作品内的路径、主键取首条。
+    final seen = <String>{};
+    final scans = <({MediaVariantRecord record, String path})>[];
+    for (final owner in owners) {
+      final records = grouped[owner];
+      if (records == null) continue;
+      for (final record in records) {
+        final path = record.relativePath.toLowerCase();
+        if (seen.add('${record.sourceId.value}::$path')) {
+          scans.add((record: record, path: path));
+        }
+      }
+    }
+    scans.sort((a, b) {
+      final aOwn = a.record.workId == work.id;
+      final bOwn = b.record.workId == work.id;
+      if (aOwn != bOwn) return aOwn ? -1 : 1;
+      return a.path.compareTo(b.path);
+    });
 
     final sources = databases.library.mediaSources.listAll();
     final sourcesById = <String, MediaSourceRecord>{
@@ -137,96 +143,81 @@ abstract final class ScanGalleryRepository {
       for (final src in sources) src.id.value: src.toReadView(),
     };
 
-    final variants = collected.records
-        .map(toDomainVariant)
-        .toList(growable: false);
+    final variants = [for (final scan in scans) toDomainVariant(scan.record)];
     final scanSummary = SupplementarySubclassifier.groupScanVariants(variants);
 
     return ScanWorkDataset(
-      work: work,
+      work: (id: work.id, title: work.title),
       scanVariants: List<MediaVariant>.unmodifiable(variants),
       sourcesById: Map<String, MediaSourceRecord>.unmodifiable(sourcesById),
-      sourceViewsById: Map<String, MediaSourceView>.unmodifiable(sourceViewsById),
+      sourceViewsById: Map<String, MediaSourceView>.unmodifiable(
+        sourceViewsById,
+      ),
       scanSummary: scanSummary,
-      showSeriesSharedBadge: collected.seriesMemberCount >= 2,
+      showSeriesSharedBadge: members.length >= 2,
     );
   }
 
-  static ({
-    WorkRecord? work,
-    List<MediaVariantRecord> records,
-    int seriesMemberCount,
-  })
-  _collectVisibleScanRecords(
-    KonataDatabaseBundle databases,
-    WorkId workId, {
-    PhotosStorage? photosStorage,
-  }) {
-    final work = databases.library.works.findById(workId);
-    if (work == null) {
-      return (work: null, records: const <MediaVariantRecord>[], seriesMemberCount: 0);
-    }
-    photosStorage?.cacheWorkTitle(work.id.value, work.title);
+  // 只读取画廊需要的字段，避免解析每一季的艺术图，损坏的封面也不会影响扫图。
+  static const _workFields =
+      '${WorksSchema.colId}, ${WorksSchema.colTitle}, ${WorksSchema.colSeriesId}, '
+      '${WorksSchema.colTmdbId}, ${WorksSchema.colTmdbMediaType}, ${WorksSchema.colMatchedSeason}';
+  static final _mediaTypes = TmdbMediaType.values.asNameMap();
 
-    final ownVariants = databases.library.mediaVariants.listByWork(workId);
-    final seenPaths = <String>{};
-    final scanRecords = <MediaVariantRecord>[];
+  static _ScanWork _decodeWork(Map<String, Object?> row) => (
+    id: WorkId.trusted(row[WorksSchema.colId] as String),
+    title: row[WorksSchema.colTitle] as String,
+    seriesId: row[WorksSchema.colSeriesId] as String?,
+    tmdbId: row[WorksSchema.colTmdbId] as int?,
+    tmdbMediaType: _mediaTypes[row[WorksSchema.colTmdbMediaType]],
+    matchedSeason: row[WorksSchema.colMatchedSeason] as int?,
+  );
 
-    for (final v in ownVariants) {
-      if (v.assetKind != AssetKind.scanGallery) continue;
-      final pathKey = '${v.sourceId.value}::${v.relativePath.toLowerCase()}';
-      if (seenPaths.add(pathKey)) {
-        scanRecords.add(v);
-      }
-    }
-
-    var memberCount = 1;
-    final seriesId = work.seriesId;
-    if (seriesId != null) {
-      final members = databases.library.works.listBySeries(seriesId);
-      memberCount = members.isEmpty ? 1 : members.length;
-      for (final member in members) {
-        photosStorage?.cacheWorkTitle(member.id.value, member.title);
-        if (member.id == work.id || _isSameInstallment(work, member)) {
-          continue;
-        }
-        final memberVariants = databases.library.mediaVariants.listByWork(
-          member.id,
-        );
-        for (final v in memberVariants) {
-          if (v.assetKind != AssetKind.scanGallery ||
-              v.assetScope != SupplementaryAssetScope.seriesShared) {
-            continue;
-          }
-          final pathKey =
-              '${v.sourceId.value}::${v.relativePath.toLowerCase()}';
-          if (seenPaths.add(pathKey)) {
-            scanRecords.add(v);
-          }
-        }
-      }
-    }
-
-    scanRecords.sort((a, b) {
-      final aOwn = a.workId == work.id;
-      final bOwn = b.workId == work.id;
-      if (aOwn != bOwn) return aOwn ? -1 : 1;
-      return a.relativePath.toLowerCase().compareTo(
-        b.relativePath.toLowerCase(),
-      );
-    });
-
-    return (
-      work: work,
-      records: scanRecords,
-      seriesMemberCount: memberCount,
+  static _ScanWork? _findWork(LibraryDatabase library, WorkId id) {
+    final rows = library.engine.selectRepeated(
+      'SELECT $_workFields FROM ${WorksSchema.table} '
+      'WHERE ${WorksSchema.colId} = ? AND ${WorksSchema.colDeletedAtMs} IS NULL;',
+      [id.value],
     );
+    return rows.isEmpty ? null : _decodeWork(rows.first);
   }
 
-  static bool _isSameInstallment(WorkRecord current, WorkRecord candidate) {
+  static List<_ScanWork> _members(LibraryDatabase library, _ScanWork work) {
+    final series = work.seriesId;
+    if (series == null || series.isEmpty) return const [];
+    final rows = library.engine.selectRepeated(
+      'SELECT $_workFields FROM ${WorksSchema.table} '
+      'WHERE ${WorksSchema.colSeriesId} = ? AND ${WorksSchema.colDeletedAtMs} IS NULL '
+      'ORDER BY ${WorksSchema.colSeriesOrder}, ${WorksSchema.colYear}, ${WorksSchema.colTitle};',
+      [series],
+    );
+    return [for (final row in rows) _decodeWork(row)];
+  }
+
+  static Iterable<WorkId> _sharedOwners(
+    _ScanWork work,
+    List<_ScanWork> members,
+  ) sync* {
+    for (final member in members) {
+      if (member.id != work.id && !_isSameInstallment(work, member)) {
+        yield member.id;
+      }
+    }
+  }
+
+  static bool _isSameInstallment(_ScanWork current, _ScanWork candidate) {
     return current.tmdbId != null &&
         candidate.tmdbId == current.tmdbId &&
         candidate.tmdbMediaType == current.tmdbMediaType &&
         candidate.matchedSeason == current.matchedSeason;
   }
 }
+
+typedef _ScanWork = ({
+  WorkId id,
+  String title,
+  String? seriesId,
+  int? tmdbId,
+  TmdbMediaType? tmdbMediaType,
+  int? matchedSeason,
+});

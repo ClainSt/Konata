@@ -502,6 +502,10 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
                 listenable: widget.controller,
                 builder: (context, _) {
                   final state = widget.controller.state;
+                  final progressSource = (
+                    state.currentEpisode.id,
+                    state.currentVariant.id,
+                  );
                   final workTitle = state.currentWork?.title.trim() ?? '';
                   final epTitle = EpisodeTitleFormatter.formatCardTitle(
                     episode: state.currentEpisode.toSummaryView(),
@@ -620,6 +624,7 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
                                     key: const ValueKey(
                                       'embedded_video_bottom_capsule',
                                     ),
+                                    progressSource: progressSource,
                                     isPlaying: state.isPlaying,
                                     hasPreviousEpisode:
                                         widget.controller.hasPreviousEpisode,
@@ -659,9 +664,20 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
                                     onTogglePlayPause: () => unawaited(
                                       widget.controller.togglePlayPause(),
                                     ),
-                                    onSeek: (sec) => unawaited(
-                                      widget.controller.seekToSeconds(sec),
-                                    ),
+                                    onSeek: (sec) {
+                                      // 控制器切换后到下一帧之间，旧轨道可能仍收到松手事件。
+                                      final current = widget.controller.state;
+                                      if (progressSource !=
+                                          (
+                                            current.currentEpisode.id,
+                                            current.currentVariant.id,
+                                          )) {
+                                        return;
+                                      }
+                                      unawaited(
+                                        widget.controller.seekToSeconds(sec),
+                                      );
+                                    },
                                     onPreviousEpisode: () => unawaited(
                                       widget.controller.playPreviousEpisode(),
                                     ),

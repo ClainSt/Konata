@@ -61,6 +61,30 @@ class AudioQueueListView extends StatefulWidget {
 class _AudioQueueListViewState extends State<AudioQueueListView> {
   final _scrollController = ScrollController();
   ({String id, int index, int count, double extent})? _lastTarget;
+  List<AudioQueueDisplayRow>? _rows;
+  Widget? _body;
+  double? _extent;
+
+  @override
+  void didUpdateWidget(AudioQueueListView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final snapshot = widget.snapshot;
+    final previous = oldWidget.snapshot;
+    // 外部传入的可变列表可能原地改名或调序，不按长度或曲目标识猜测是否相同。
+    final published = widget.controller.snapshot;
+    if (!identical(snapshot.queue, published.queue) ||
+        !AudioPlaybackController.sharesQueueLayout(
+          snapshot.queue,
+          previous.queue,
+        )) {
+      _rows = null;
+      _body = null;
+    } else if (!identical(widget.controller, oldWidget.controller) ||
+        !identical(snapshot.expandedCuePaths, published.expandedCuePaths) ||
+        !identical(snapshot.expandedCuePaths, previous.expandedCuePaths)) {
+      _body = null;
+    }
+  }
 
   @override
   void dispose() {
@@ -68,9 +92,31 @@ class _AudioQueueListViewState extends State<AudioQueueListView> {
     super.dispose();
   }
 
+  // 展开头和首轨共用队列下标，按有序下标取最后一个匹配行，折叠头则只有一行。
+  int _activeRow(List<AudioQueueDisplayRow> rows) {
+    final current = widget.snapshot.currentIndex;
+    final count = widget.snapshot.queue.length;
+    if (current < 0 || current >= count) return -1;
+    if (rows.length == count) return current;
+    var low = current;
+    var high = rows.length;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (rows[mid].queueIndex <= current) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low - 1;
+  }
+
   // 仅在当前曲目或列表结构改变时定位，普通滚动和播放进度不抢占用户操作。
-  void _revealActive(List<AudioQueueDisplayRow> rows, double extent) {
-    final index = rows.indexWhere((row) => row.isActive);
+  void _revealActive(
+    List<AudioQueueDisplayRow> rows,
+    int index,
+    double extent,
+  ) {
     if (index < 0) {
       _lastTarget = null;
       return;
@@ -104,9 +150,9 @@ class _AudioQueueListViewState extends State<AudioQueueListView> {
 
   @override
   Widget build(BuildContext context) {
-    final rows = AudioPlaybackQueueBuilder.buildDisplayRows(
+    final rows = _rows ??= AudioPlaybackQueueBuilder.buildDisplayRows(
       queue: widget.snapshot.queue,
-      currentIndex: widget.snapshot.currentIndex,
+      currentIndex: -1,
     );
     if (rows.isEmpty) {
       _lastTarget = null;
@@ -127,7 +173,22 @@ class _AudioQueueListViewState extends State<AudioQueueListView> {
         1.3 *
             (scaler.scale(KonataPlaybackTokens.queueRowTitleActiveFontSize) +
                 scaler.scale(KonataPlaybackTokens.queueRowSubtitleFontSize));
-    _revealActive(rows, extent);
+    final active = _activeRow(rows);
+    _revealActive(rows, active, extent);
+    if (_extent != extent) {
+      _extent = extent;
+      _body = null;
+    }
+    return _QueueItems(
+      queue: widget.snapshot.queue,
+      child: _ActiveQueueRow(
+        index: active,
+        child: _body ??= _buildList(rows, extent),
+      ),
+    );
+  }
+
+  Widget _buildList(List<AudioQueueDisplayRow> rows, double extent) {
     return KonataDraggableScrollbar(
       controller: _scrollController,
       trackInsets: const EdgeInsets.only(top: 24, bottom: 32, right: 4),
@@ -149,52 +210,61 @@ class _AudioQueueListViewState extends State<AudioQueueListView> {
           padding: const EdgeInsets.fromLTRB(4, 24, 6, 32),
           itemCount: rows.length,
           itemExtent: extent,
-          itemBuilder: (context, idx) {
-            final row = rows[idx];
-            final item = row.item;
-            final isActive = row.isActive;
-            final isCueHeader = row.kind == AudioQueueDisplayRowKind.cueHeader;
-            final cuePath = item.cueSheetPath;
-            final isCueExpanded =
-                cuePath != null &&
-                widget.snapshot.expandedCuePaths.contains(
-                  AudioPlaybackQueueBuilder.normalizeQueuePath(
-                    cuePath,
-                  ).toLowerCase(),
+          itemBuilder: (_, idx) => Builder(
+            builder: (context) {
+              final row = rows[idx];
+              final item = InheritedModel.inheritFrom<_QueueItems>(
+                context,
+                aspect: row.queueIndex,
+              )!.queue[row.queueIndex];
+              final isCueHeader =
+                  row.kind == AudioQueueDisplayRowKind.cueHeader;
+              final cuePath = item.cueSheetPath;
+
+              if (isCueHeader && cuePath != null) {
+                final isCueExpanded =
+                    item.isCueTrack &&
+                    widget.snapshot.expandedCuePaths.contains(
+                      AudioPlaybackQueueBuilder.normalizeQueuePath(
+                        cuePath,
+                      ).toLowerCase(),
+                    );
+                return _QueueRowTile(
+                  title: item.isCueTrack ? item.album : item.title,
+                  subtitle: null,
+                  leadingText: row.displayOrdinal?.toString().padLeft(2, '0'),
+                  trailingText: isCueExpanded ? '收起' : '展开',
+                  rowIndex: idx,
+                  playing: widget.controller.playingListenable,
+                  onTap: () => unawaited(
+                    widget.controller.toggleCueExpansion(
+                      cuePath,
+                      queueIndex: row.queueIndex,
+                    ),
+                  ),
                 );
+              }
 
-            if (isCueHeader && cuePath != null) {
+              final durSec = item.durationSeconds.round();
               return _QueueRowTile(
-                title: item.isCueTrack ? item.album : item.title,
-                subtitle: null,
+                title: item.title,
+                subtitle: item.artist.isNotEmpty ? item.artist : item.album,
                 leadingText: row.displayOrdinal?.toString().padLeft(2, '0'),
-                trailingText: isCueExpanded ? '收起' : '展开',
-                isActive: isActive,
+                trailingText: durSec > 0
+                    ? PlaybackRecordHelper.formatClock(durSec)
+                    : null,
+                rowIndex: idx,
                 playing: widget.controller.playingListenable,
-                onTap: () =>
-                    unawaited(widget.controller.toggleCueExpansion(cuePath)),
-              );
-            }
-
-            final durSec = item.durationSeconds.round();
-            return _QueueRowTile(
-              title: item.title,
-              subtitle: item.artist.isNotEmpty ? item.artist : item.album,
-              leadingText: row.displayOrdinal?.toString().padLeft(2, '0'),
-              trailingText: durSec > 0
-                  ? PlaybackRecordHelper.formatClock(durSec)
-                  : null,
-              isActive: isActive,
-              playing: widget.controller.playingListenable,
-              indented: row.kind == AudioQueueDisplayRowKind.cueTrack,
-              onTap: () => unawaited(
-                widget.controller.playQueueIndex(
-                  row.queueIndex,
-                  manualSelection: true,
+                indented: row.kind == AudioQueueDisplayRowKind.cueTrack,
+                onTap: () => unawaited(
+                  widget.controller.playQueueIndex(
+                    row.queueIndex,
+                    manualSelection: true,
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -233,9 +303,10 @@ Future<void> showAudiophileSafetyDialog(
             });
           }
 
-          return ValueListenableBuilder<AudioPlaybackSnapshot>(
-            valueListenable: controller.snapshotListenable,
-            builder: (context, snap, _) {
+          return ListenableBuilder(
+            listenable: controller.stageListenable,
+            builder: (context, _) {
+              final snap = controller.snapshot;
               final p = context.palette;
               final plan = snap.audiophilePlan;
               final safety = snap.audiophileSafetyState;
@@ -443,6 +514,49 @@ Future<void> showAudiophileSafetyDialog(
   );
 }
 
+// 按已挂载行对比新旧曲目，合并帧内多首歌的标签变更也不会漏掉。
+class _QueueItems extends InheritedModel<int> {
+  const _QueueItems({required this.queue, required super.child});
+
+  final List<AudioQueueItem> queue;
+
+  @override
+  bool updateShouldNotify(_QueueItems oldWidget) =>
+      !identical(queue, oldWidget.queue);
+
+  @override
+  bool updateShouldNotifyDependent(
+    _QueueItems oldWidget,
+    Set<int> dependencies,
+  ) {
+    for (final index in dependencies) {
+      if (index >= queue.length ||
+          index >= oldWidget.queue.length ||
+          !identical(queue[index], oldWidget.queue[index])) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+// 切歌时只通知旧、新活动行，音量和码率变化不重建可见列表。
+class _ActiveQueueRow extends InheritedModel<int> {
+  const _ActiveQueueRow({required this.index, required super.child});
+
+  final int index;
+
+  @override
+  bool updateShouldNotify(_ActiveQueueRow oldWidget) =>
+      oldWidget.index != index;
+
+  @override
+  bool updateShouldNotifyDependent(
+    _ActiveQueueRow oldWidget,
+    Set<int> dependencies,
+  ) => dependencies.contains(oldWidget.index) || dependencies.contains(index);
+}
+
 class _QueueRowTile extends StatelessWidget {
   const _QueueRowTile({
     required this.title,
@@ -450,7 +564,7 @@ class _QueueRowTile extends StatelessWidget {
     this.leadingText,
 
     this.trailingText,
-    required this.isActive,
+    required this.rowIndex,
     required this.onTap,
     this.indented = false,
     this.playing,
@@ -461,13 +575,19 @@ class _QueueRowTile extends StatelessWidget {
   final String? leadingText;
 
   final String? trailingText;
-  final bool isActive;
+  final int rowIndex;
   final VoidCallback onTap;
   final bool indented;
   final ValueListenable<bool>? playing;
 
   @override
   Widget build(BuildContext context) {
+    final isActive =
+        InheritedModel.inheritFrom<_ActiveQueueRow>(
+          context,
+          aspect: rowIndex,
+        )!.index ==
+        rowIndex;
     return GestureDetector(
       onTap: onTap,
       child: Container(

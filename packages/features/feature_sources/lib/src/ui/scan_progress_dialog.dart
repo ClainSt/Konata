@@ -40,6 +40,12 @@ class _ScanProgressDialog extends ConsumerStatefulWidget {
 
 class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
   late _ProgressTab _activeTab;
+  ({
+    SourceScrapeController controller,
+    String sourceId,
+    Stream<List<SourcePendingReviewWork>> stream,
+  })?
+  _reviews;
 
   @override
   void initState() {
@@ -76,6 +82,7 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
         final titleSuffix = displayLabel.isNotEmpty ? ' · $displayLabel' : '';
 
         if (activeSourceId.isEmpty) {
+          _reviews = null;
           return _buildDialogFrame(
             context,
             p: p,
@@ -88,8 +95,20 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
           );
         }
 
+        // 进度与标签切换复用当前订阅。换源时同时丢弃旧快照，避免短暂展示上一个来源的作品。
+        var reviews = _reviews;
+        if (reviews == null ||
+            !identical(reviews.controller, scrapeController) ||
+            reviews.sourceId != activeSourceId) {
+          _reviews = reviews = (
+            controller: scrapeController,
+            sourceId: activeSourceId,
+            stream: scrapeController.watchNeedsReviewForSource(activeSourceId),
+          );
+        }
         return StreamBuilder<List<SourcePendingReviewWork>>(
-          stream: scrapeController.watchNeedsReviewForSource(activeSourceId),
+          key: ObjectKey(reviews.stream),
+          stream: reviews.stream,
           builder: (context, snapshot) {
             final reviewItems =
                 snapshot.data ?? const <SourcePendingReviewWork>[];

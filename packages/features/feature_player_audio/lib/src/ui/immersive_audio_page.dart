@@ -257,9 +257,10 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
       focusNode: _keyboardFocusNode,
       autofocus: true,
       onKeyEvent: _handleKeyEvent,
-      child: ValueListenableBuilder<AudioPlaybackSnapshot>(
-        valueListenable: widget.controller.snapshotListenable,
-        builder: (context, snap, _) {
+      child: ListenableBuilder(
+        listenable: widget.controller.stageContentListenable,
+        builder: (context, _) {
+          final snap = widget.controller.snapshot;
           if (snap.layoutDesktopMiniWindow) {
             if (widget.desktopMiniHostedExternally) {
               return const SizedBox.shrink();
@@ -280,183 +281,195 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
             child: KonataNavigationRefractionScope(
               enabled: KonataNavigationRefractionScope.prototypeEnabled,
               child: AudioAuroraBackdrop(
-              cover: snap.cover,
-              coverVariantTag: snap.coverVariantTag,
-              paletteCache: widget.paletteCache,
-              child: SafeArea(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final width = constraints.maxWidth;
-                    final height = constraints.maxHeight;
-                    final scale =
-                        MediaQuery.textScalerOf(context).scale(16) / 16;
-                    final touch = widget.platform != KonataPlatform.windows;
-                    // 横屏至少容纳五个播控热区、两侧曲目信息、时钟和边距；短横屏仍保留双栏。
-                    final isVertical =
-                        !KonataLayoutSpace.fromConstraints(
-                          constraints,
-                          fallback: MediaQuery.sizeOf(context),
-                        ).fits(
-                          minWidth: touch
-                              ? 600 + 80 * (scale - 1).clamp(0, 1)
-                              : 720 + 120 * (scale - 1).clamp(0, 1),
-                          minHeight: touch ? 280 : 440,
-                          minAspectRatio: 1,
-                        );
-                    final isTabletPortrait = isVertical && width >= 600;
-                    return Stack(
-                      children: [
-                        Column(
-                          children: [
-                            // 顶栏：手机竖屏封面态极简留白（左 ⌄ + 右菜单），歌词态顶部中央淡入迷你封面胶囊；
-                            // 宽屏顶栏常态静默隐形（0.36 -> 悬停 0.92）并完整保留宿主窗口控制。
-                            isVertical
-                                ? _buildPortraitTopBar(
-                                    context: context,
-                                    snap: snap,
-                                    currentItem: currentItem,
-                                  )
-                                : _buildWidescreenTopBar(
-                                    context: context,
-                                    snap: snap,
-                                    currentItem: currentItem,
-                                    sidePanels: sidePanels,
-                                  ),
-                            // 核心舞台：横屏共享双栏，竖屏保留单栏封面与歌词切换。
-                            Expanded(
-                              child: isVertical
-                                  ? AnimatedSwitcher(
-                                      duration: KonataTheme.motionStandard,
-                                      child:
-                                          (_rightTab ==
-                                              AudioStageRightTab.queue)
-                                          ? Padding(
-                                              key: const ValueKey(
-                                                'audio_portrait_queue_stage',
-                                              ),
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 18,
-                                                  ),
-                                              child: AudioQueueListView(
+                cover: snap.cover,
+                coverVariantTag: snap.coverVariantTag,
+                paletteCache: widget.paletteCache,
+                child: SafeArea(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = constraints.maxWidth;
+                      final height = constraints.maxHeight;
+                      final scale =
+                          MediaQuery.textScalerOf(context).scale(16) / 16;
+                      final touch = widget.platform != KonataPlatform.windows;
+                      // 横屏至少容纳五个播控热区、两侧曲目信息、时钟和边距；短横屏仍保留双栏。
+                      final isVertical =
+                          !KonataLayoutSpace.fromConstraints(
+                            constraints,
+                            fallback: MediaQuery.sizeOf(context),
+                          ).fits(
+                            minWidth: touch
+                                ? 600 + 80 * (scale - 1).clamp(0, 1)
+                                : 720 + 120 * (scale - 1).clamp(0, 1),
+                            minHeight: touch ? 280 : 440,
+                            minAspectRatio: 1,
+                          );
+                      final isTabletPortrait = isVertical && width >= 600;
+                      return Stack(
+                        children: [
+                          Column(
+                            children: [
+                              // 顶栏：手机竖屏封面态极简留白（左 ⌄ + 右菜单），歌词态顶部中央淡入迷你封面胶囊；
+                              // 宽屏顶栏常态静默隐形（0.36 -> 悬停 0.92）并完整保留宿主窗口控制。
+                              isVertical
+                                  ? _buildPortraitTopBar(
+                                      context: context,
+                                      snap: snap,
+                                      currentItem: currentItem,
+                                    )
+                                  : _buildWidescreenTopBar(
+                                      context: context,
+                                      snap: snap,
+                                      currentItem: currentItem,
+                                      sidePanels: sidePanels,
+                                    ),
+                              // 核心舞台：横屏共享双栏，竖屏保留单栏封面与歌词切换。
+                              Expanded(
+                                child: isVertical
+                                    ? AnimatedSwitcher(
+                                        duration: KonataTheme.motionStandard,
+                                        child:
+                                            (_rightTab ==
+                                                AudioStageRightTab.queue)
+                                            ? Padding(
+                                                key: const ValueKey(
+                                                  'audio_portrait_queue_stage',
+                                                ),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 18,
+                                                    ),
+                                                child: AudioQueueListView(
+                                                  controller: widget.controller,
+                                                  snapshot: snap,
+                                                ),
+                                              )
+                                            : PortraitPhoneAudioStage(
                                                 controller: widget.controller,
                                                 snapshot: snap,
+                                                alignmentCache:
+                                                    widget.alignmentCache,
+                                                showingLyrics:
+                                                    _portraitShowLyrics,
+                                                isTabletPortrait:
+                                                    isTabletPortrait,
+                                                onToggleShowLyrics: () =>
+                                                    setState(
+                                                      () => _portraitShowLyrics =
+                                                          !_portraitShowLyrics,
+                                                    ),
+                                                lyricsViewportBuilder: widget
+                                                    .lyricsViewportBuilder,
                                               ),
-                                            )
-                                          : PortraitPhoneAudioStage(
-                                              controller: widget.controller,
-                                              snapshot: snap,
-                                              alignmentCache:
-                                                  widget.alignmentCache,
-                                              showingLyrics:
-                                                  _portraitShowLyrics,
+                                      )
+                                    : DesktopAudioDualStage(
+                                        controller: widget.controller,
+                                        snapshot: snap,
+                                        alignmentCache: widget.alignmentCache,
+                                        rightTab: _rightTab,
+
+                                        lyricsViewportBuilder:
+                                            widget.lyricsViewportBuilder,
+                                      ),
+                              ),
+                              // 仅恢复底部播控的宿主主题，不改变封面、歌词或顶栏。
+                              isVertical
+                                  ? Theme(
+                                      data: controlTheme,
+                                      child: Builder(
+                                        builder: (context) =>
+                                            _buildPortraitBottomControls(
+                                              context: context,
+                                              snap: snap,
                                               isTabletPortrait:
                                                   isTabletPortrait,
-                                              onToggleShowLyrics: () =>
-                                                  setState(
-                                                    () => _portraitShowLyrics =
-                                                        !_portraitShowLyrics,
-                                                  ),
-                                              lyricsViewportBuilder:
-                                                  widget.lyricsViewportBuilder,
                                             ),
+                                      ),
                                     )
-                                  : DesktopAudioDualStage(
-                                      controller: widget.controller,
-                                      snapshot: snap,
-                                      alignmentCache: widget.alignmentCache,
-                                      rightTab: _rightTab,
-
-                                      lyricsViewportBuilder:
-                                          widget.lyricsViewportBuilder,
-                                    ),
-                            ),
-                            // 仅恢复底部播控的宿主主题，不改变封面、歌词或顶栏。
-                            isVertical
-                                ? Theme(
-                                    data: controlTheme,
-                                    child: Builder(
-                                      builder: (context) =>
-                                          _buildPortraitBottomControls(
-                                            context: context,
-                                            snap: snap,
-                                            isTabletPortrait: isTabletPortrait,
+                                  : Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        24,
+                                        4,
+                                        24,
+                                        KonataPlaybackTokens
+                                            .capsuleBottomOffset,
+                                      ),
+                                      child: Center(
+                                        child: ConstrainedBox(
+                                          constraints: BoxConstraints(
+                                            maxWidth:
+                                                KonataPlaybackTokens
+                                                    .capsuleAudioMaxWidth +
+                                                240 * (scale - 1).clamp(0, 1),
                                           ),
-                                    ),
-                                  )
-                                : Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      24,
-                                      4,
-                                      24,
-                                      KonataPlaybackTokens.capsuleBottomOffset,
-                                    ),
-                                    child: Center(
-                                      child: ConstrainedBox(
-                                        constraints: BoxConstraints(
-                                          maxWidth:
-                                              KonataPlaybackTokens
-                                                  .capsuleAudioMaxWidth +
-                                              240 * (scale - 1).clamp(0, 1),
-                                        ),
-                                        child: Theme(
-                                          data: controlTheme,
-                                          child: AudioPlaybackCapsule(
-                                            controller: widget.controller,
-                                            snapshot: snap,
-                                            platform: widget.platform,
-                                            sidePanels: const [],
-                                            compact: false,
-                                            isQueueOpen:
-                                                _rightTab ==
-                                                AudioStageRightTab.queue,
-                                            activeSidePanelId:
-                                                _activeSidePanel?.id,
-                                            onToggleQueue: () =>
-                                                _handleToggleQueue(),
+                                          child: Theme(
+                                            data: controlTheme,
+                                            child: ListenableBuilder(
+                                              listenable: widget
+                                                  .controller
+                                                  .stageListenable,
+                                              builder: (_, _) =>
+                                                  AudioPlaybackCapsule(
+                                                    controller:
+                                                        widget.controller,
+                                                    snapshot: widget
+                                                        .controller
+                                                        .snapshot,
+                                                    platform: widget.platform,
+                                                    sidePanels: const [],
+                                                    compact: false,
+                                                    isQueueOpen:
+                                                        _rightTab ==
+                                                        AudioStageRightTab
+                                                            .queue,
+                                                    activeSidePanelId:
+                                                        _activeSidePanel?.id,
+                                                    onToggleQueue: () =>
+                                                        _handleToggleQueue(),
 
-                                            onOpenSidePanel:
-                                                _handleSidePanelTap,
+                                                    onOpenSidePanel:
+                                                        _handleSidePanelTap,
+                                                  ),
+                                            ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                          ],
-                        ),
-                        // 独立扩展面板不占用歌词与队列的舞台切换路径。
-                        if (_activeSidePanel != null && !isVertical)
-                          Positioned.fill(
-                            child: KonataGlassSideSheet(
-                              title: _activeSidePanel!.label,
-                              width: math.min(420.0, width * 0.46),
-                              bottomInset: 96.0,
-                              onClose: () =>
-                                  setState(() => _activeSidePanel = null),
-                              child: _buildSidePanelContent(
-                                context,
-                                _activeSidePanel!,
-                                currentItem,
+                            ],
+                          ),
+                          // 独立扩展面板不占用歌词与队列的舞台切换路径。
+                          if (_activeSidePanel != null && !isVertical)
+                            Positioned.fill(
+                              child: KonataGlassSideSheet(
+                                title: _activeSidePanel!.label,
+                                width: math.min(420.0, width * 0.46),
+                                bottomInset: 96.0,
+                                onClose: () =>
+                                    setState(() => _activeSidePanel = null),
+                                child: _buildSidePanelContent(
+                                  context,
+                                  _activeSidePanel!,
+                                  currentItem,
+                                ),
                               ),
                             ),
-                          ),
-                        // 右上角菜单统一弹层：整合双语译文、歌词延迟、词源切换与无损输出链路信息。
-                        if (_menuOpen)
-                          _buildUnifiedMenuOverlay(
-                            context: context,
-                            snap: snap,
-                            currentItem: currentItem,
-                            sidePanels: sidePanels,
-                            isVertical: isVertical,
-                            viewportW: width,
-                            viewportH: height,
-                          ),
-                      ],
-                    );
-                  },
+                          // 右上角菜单统一弹层：整合双语译文、歌词延迟、词源切换与无损输出链路信息。
+                          if (_menuOpen)
+                            _buildUnifiedMenuOverlay(
+                              context: context,
+                              snap: snap,
+                              currentItem: currentItem,
+                              sidePanels: sidePanels,
+                              isVertical: isVertical,
+                              viewportW: width,
+                              viewportH: height,
+                            ),
+                        ],
+                      );
+                    },
+                  ),
                 ),
               ),
-            ),
             ),
           );
           return KonataSystemBars(
@@ -783,9 +796,14 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
             Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                AudioTrackHeading(snapshot: snap),
+                ListenableBuilder(
+                  listenable: widget.controller.stageListenable,
+                  builder: (_, _) =>
+                      AudioTrackHeading(snapshot: widget.controller.snapshot),
+                ),
                 const SizedBox(height: 6),
                 AudioLeafDurationScrubber(
+                  key: ValueKey(snap.currentItem?.itemId),
                   positionListenable: widget.controller.positionListenable,
                   durationListenable: widget.controller.durationListenable,
                   onSeekTo: widget.controller.seekToTrackPosition,
@@ -881,10 +899,6 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
       AudioOutputRouteMode.bitstreamPassthrough => 'HDMI / S/PDIF 透传',
       AudioOutputRouteMode.androidBitPerfectUsb => 'USB DAC 逐位直通',
     };
-    final detailSpec = [
-      if (snap.audioSpecDescription.isNotEmpty) snap.audioSpecDescription,
-      '输出模式：$routeLabel（当前策略）',
-    ].join(' · ');
 
     final menuBody = SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
@@ -927,12 +941,22 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  detailSpec,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.72),
-                    fontSize: 12.5,
-                  ),
+                ListenableBuilder(
+                  listenable: widget.controller.stageListenable,
+                  builder: (_, _) {
+                    final spec =
+                        widget.controller.snapshot.audioSpecDescription;
+                    return Text(
+                      [
+                        if (spec.isNotEmpty) spec,
+                        '输出模式：$routeLabel（当前策略）',
+                      ].join(' · '),
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.72),
+                        fontSize: 12.5,
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 12),
                 Wrap(

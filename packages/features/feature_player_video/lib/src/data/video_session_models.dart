@@ -215,10 +215,26 @@ abstract final class VideoSeriesHelper {
       }
     }
 
-    for (final ep in bundle.episodes) {
-      final vars = bundle.variantsForEpisode(ep.id);
-      if (vars.isNotEmpty) {
-        return (episode: ep, variant: vars.first);
+    if (bundle.episodes.isNotEmpty) {
+      // 常见的首集可播场景直接返回。缺集时再按原顺序索引每集首个视频。
+      final first = bundle.episodes.first;
+      for (final v in bundle.variants) {
+        if (v.assetKind == AssetKind.video && v.episodeId == first.id) {
+          return (episode: first, variant: v);
+        }
+      }
+      if (bundle.episodes.length > 1) {
+        final firstVideos = <EpisodeId, MediaVariantRecord>{};
+        for (final v in bundle.variants) {
+          final id = v.episodeId;
+          if (id != null && v.assetKind == AssetKind.video) {
+            firstVideos[id] ??= v;
+          }
+        }
+        for (final ep in bundle.episodes.skip(1)) {
+          final video = firstVideos[ep.id];
+          if (video != null) return (episode: ep, variant: video);
+        }
       }
     }
 
@@ -323,10 +339,12 @@ abstract final class VideoBundleLoader {
   static Map<String, PlaybackRecordEntity> _episodeHistory(
     List<EpisodeRecord> episodes,
     PlaybackRecordDao records,
-  ) => Map.unmodifiable({
-    for (final episode in episodes)
-      episode.id.value: ?records.findLatestByEpisode(episode.id),
-  });
+  ) {
+    final latest = records.findLatestByEpisodes(episodes.map((ep) => ep.id));
+    return Map.unmodifiable({
+      for (final episode in episodes) episode.id.value: ?latest[episode.id],
+    });
+  }
 
   /// 查询并组装指定作品的完整视频播控数据包。
   static Future<VideoWorkBundle?> load({
@@ -342,7 +360,10 @@ abstract final class VideoBundleLoader {
     final episodes = VideoSeriesHelper.sortEpisodesMainFirst(
       lib.episodes.listByWork(workId),
     );
-    final variants = lib.mediaVariants.listByWork(workId);
+    final variants = lib.mediaVariants.listByWork(
+      workId,
+      assetKind: AssetKind.video,
+    );
     final sources = lib.mediaSources.listAll();
     final sourcesById = <SourceId, MediaSourceRecord>{
       for (final source in sources) source.id: source,
@@ -361,10 +382,7 @@ abstract final class VideoBundleLoader {
     return VideoWorkBundle(
       work: work,
       episodes: episodes,
-      variants: List<MediaVariantRecord>.unmodifiable(<MediaVariantRecord>[
-        for (final v in variants)
-          if (v.assetKind == AssetKind.video) v,
-      ]),
+      variants: List<MediaVariantRecord>.unmodifiable(variants),
       sourcesById: Map<SourceId, MediaSourceRecord>.unmodifiable(sourcesById),
       playbackByEpisodeId: _episodeHistory(episodes, user.playbackRecords),
       seriesGroup: seriesGroup,

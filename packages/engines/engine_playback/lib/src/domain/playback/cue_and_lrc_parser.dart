@@ -75,8 +75,9 @@ class CueTrack {
           : null);
 
   /// `INDEX 01` 精确起始秒数（由整数扇区直接相除得出）。
-  double get startSeconds =>
-      _sectorStart != null ? _sectorStart / sectorsPerSecond : _fallbackStartSeconds;
+  double get startSeconds => _sectorStart != null
+      ? _sectorStart / sectorsPerSecond
+      : _fallbackStartSeconds;
 
   /// 精确结束秒数（由整数扇区直接相除，或来自显式音频总时长）。
   double? get endSeconds =>
@@ -391,7 +392,8 @@ class CueParser {
 
       final fileMatch = _fileRegex.firstMatch(line);
       if (fileMatch != null) {
-        final declared = (fileMatch.group(1) ?? fileMatch.group(2) ?? '').trim();
+        final declared = (fileMatch.group(1) ?? fileMatch.group(2) ?? '')
+            .trim();
         if (CueTrack.isSafeRelativeFileReference(declared)) {
           currentFile = declared;
           currentFileSafe = true;
@@ -429,8 +431,8 @@ class CueParser {
 
       final performerMatch = _performerRegex.firstMatch(line);
       if (performerMatch != null) {
-        final value =
-            (performerMatch.group(1) ?? performerMatch.group(2) ?? '').trim();
+        final value = (performerMatch.group(1) ?? performerMatch.group(2) ?? '')
+            .trim();
         if (currentTrackNum == null) {
           albumPerformer = value;
         } else {
@@ -445,8 +447,7 @@ class CueParser {
         final mm = int.tryParse(indexMatch.group(2) ?? '0') ?? 0;
         final ss = int.tryParse(indexMatch.group(3) ?? '0') ?? 0;
         final ff = int.tryParse(indexMatch.group(4) ?? '0') ?? 0;
-        final sectorFrames =
-            (mm * 60 + ss) * CueTrack.sectorsPerSecond + ff;
+        final sectorFrames = (mm * 60 + ss) * CueTrack.sectorsPerSecond + ff;
         if (idxNum == 0) {
           currentIndex00Sectors = sectorFrames;
         } else if (idxNum == 1) {
@@ -461,7 +462,8 @@ class CueParser {
       final item = rawTracks[i];
       int? endSectors;
       double? explicitEndSeconds;
-      if (i + 1 < rawTracks.length && rawTracks[i + 1].fileName == item.fileName) {
+      if (i + 1 < rawTracks.length &&
+          rawTracks[i + 1].fileName == item.fileName) {
         endSectors =
             rawTracks[i + 1].pregapIndex00SectorFrames ??
             rawTracks[i + 1].startSectorFrames;
@@ -525,9 +527,7 @@ class LrcParser {
   );
   static final RegExp _kanaRegex = RegExp(r'[\u3040-\u309F\u30A0-\u30FF]');
   static final RegExp _cjkHanRegex = RegExp(r'[\u4E00-\u9FFF]');
-  static final RegExp _metaTagRegex = RegExp(
-    r'^\[([a-zA-Z]+):(.*)\]$',
-  );
+  static final RegExp _metaTagRegex = RegExp(r'^\[([a-zA-Z]+):(.*)\]$');
 
   /// 判断单行文本是否更像日文/外文原文而非中文译文，防止双语翻译因毫秒偏移倒挂为主行。
   static bool _isLikelyOriginalOverChineseTranslation(
@@ -568,7 +568,15 @@ class LrcParser {
     var offsetMillis = 0;
 
     final rawEntries =
-        <({double timeSeconds, String text, String rawBody, bool isRomaji, bool isHarmony})>[];
+        <
+          ({
+            double timeSeconds,
+            String text,
+            String rawBody,
+            bool isRomaji,
+            bool isHarmony,
+          })
+        >[];
 
     for (final rawLine in decoded.split(RegExp(r'\r?\n'))) {
       final line = rawLine.trim();
@@ -642,7 +650,8 @@ class LrcParser {
 
     final offsetSeconds = offsetMillis / 1000.0;
     final romajiEntries = <CueTimedLyricEntry>[];
-    final harmonyEntries = <({double timeSeconds, List<TimedLyricSpan> spans})>[];
+    final harmonyEntries =
+        <({double timeSeconds, List<TimedLyricSpan> spans})>[];
     final bodyEntries = <CueTimedLyricEntry>[];
     for (final e in rawEntries) {
       final t = (e.timeSeconds - offsetSeconds) < 0
@@ -681,7 +690,10 @@ class LrcParser {
     if (splitIndex != null) {
       final firstTrack = _collapseExactSlot(bodyEntries.sublist(0, splitIndex));
       final secondTrack = _collapseExactSlot(bodyEntries.sublist(splitIndex));
-      final aligned = CueLyricAlignmentHelper.alignTrackWithDp(firstTrack, secondTrack);
+      final aligned = CueLyricAlignmentHelper.alignTrackWithDp(
+        firstTrack,
+        secondTrack,
+      );
       grouped = <LrcCueLine>[];
       for (var i = 0; i < firstTrack.length; i++) {
         final primary = firstTrack[i];
@@ -729,39 +741,8 @@ class LrcParser {
       );
     }
 
-    // 挂载 `bg:` 和声片段至对应时间槽的主唱行；若该槽仅存在和声则独立成行。
     if (harmonyEntries.isNotEmpty) {
-      harmonyEntries.sort((a, b) => a.timeSeconds.compareTo(b.timeSeconds));
-      for (final h in harmonyEntries) {
-        var bestIdx = -1;
-        var bestDelta = CueLyricAlignmentHelper.tightMatchToleranceSeconds;
-        for (var i = 0; i < grouped.length; i++) {
-          final dt = (grouped[i].startSeconds - h.timeSeconds).abs();
-          if (dt <= bestDelta) {
-            bestDelta = dt;
-            bestIdx = i;
-          }
-        }
-        if (bestIdx >= 0) {
-          final target = grouped[bestIdx];
-          grouped[bestIdx] = target.copyWith(
-            harmonyWords: List<TimedLyricSpan>.unmodifiable([
-              ...target.harmonyWords,
-              ...h.spans,
-            ]),
-          );
-        } else {
-          final plain = h.spans.map((s) => s.text).join().trim();
-          grouped.add(
-            LrcCueLine(
-              startSeconds: h.timeSeconds,
-              primaryText: plain,
-              harmonyWords: List<TimedLyricSpan>.unmodifiable(h.spans),
-            ),
-          );
-        }
-      }
-      grouped.sort((a, b) => a.startSeconds.compareTo(b.startSeconds));
+      _attachHarmony(grouped, harmonyEntries);
     }
 
     // 通过 DP 将独立 `roma:` 罗马音行对齐挂载到对应行的 `romajiText` 字段。
@@ -818,6 +799,67 @@ class LrcParser {
       secondsPerMora: secondsPerMora,
       isJapaneseSong: isJapaneseSong,
     );
+  }
+
+  // 两组时间均单调递增，最近主唱行只会向后移动。距离相同时仍取后一个下标。
+  static void _attachHarmony(
+    List<LrcCueLine> grouped,
+    List<({double timeSeconds, List<TimedLyricSpan> spans})> harmonies,
+  ) {
+    harmonies.sort((a, b) => a.timeSeconds.compareTo(b.timeSeconds));
+    final leadCount = grouped.length;
+    var nearest = 0;
+    var pendingIndex = -1;
+    final pending = <TimedLyricSpan>[];
+
+    // 连续和声可能落在同一行，换行时再一次性生成只读片段列表。
+    void flush() {
+      if (pendingIndex < 0) return;
+      grouped[pendingIndex] = grouped[pendingIndex].copyWith(
+        harmonyWords: List<TimedLyricSpan>.unmodifiable(pending),
+      );
+      pending.clear();
+    }
+
+    for (final h in harmonies) {
+      var target = -1;
+      var distance = CueLyricAlignmentHelper.tightMatchToleranceSeconds;
+      if (leadCount > 0) {
+        var delta = (grouped[nearest].startSeconds - h.timeSeconds).abs();
+        while (nearest + 1 < leadCount) {
+          final next = (grouped[nearest + 1].startSeconds - h.timeSeconds)
+              .abs();
+          if (next > delta) break;
+          nearest++;
+          delta = next;
+        }
+        if (delta <= distance) {
+          distance = delta;
+          target = nearest;
+        }
+      }
+      // 独立成行的和声全在主唱段之后，只有最后一条可能最近，等距时它优先。
+      if (grouped.length > leadCount &&
+          h.timeSeconds - grouped.last.startSeconds <= distance) {
+        target = grouped.length - 1;
+      }
+      if (target < 0) {
+        target = grouped.length;
+        grouped.add(
+          LrcCueLine(
+            startSeconds: h.timeSeconds,
+            primaryText: h.spans.map((s) => s.text).join().trim(),
+          ),
+        );
+      }
+      if (target != pendingIndex) {
+        flush();
+        pendingIndex = target;
+      }
+      pending.addAll(h.spans);
+    }
+    flush();
+    grouped.sort((a, b) => a.startSeconds.compareTo(b.startSeconds));
   }
 
   static List<TimedLyricSpan> _extractLeadWords(
@@ -891,14 +933,12 @@ class LrcParser {
       ..sort((a, b) => a.timeSeconds.compareTo(b.timeSeconds));
 
     const exactTolerance = 0.05;
-    const crossLangTolerance = CueLyricAlignmentHelper.tightMatchToleranceSeconds;
+    const crossLangTolerance =
+        CueLyricAlignmentHelper.tightMatchToleranceSeconds;
     final grouped = <LrcCueLine>[];
 
     for (final entry in adjusted) {
-      final entryWords = _extractLeadWords(
-        entry,
-        offsetSeconds: offsetSeconds,
-      );
+      final entryWords = _extractLeadWords(entry, offsetSeconds: offsetSeconds);
       if (grouped.isNotEmpty) {
         final prev = grouped.last;
         final dt = (entry.timeSeconds - prev.startSeconds).abs();
@@ -1051,7 +1091,9 @@ abstract final class CueSheetSerializer {
 
   /// 将归一化 `.cue` 文本编码为带 UTF-8 BOM 的字节数组。
   static Uint8List encodeCueWithUtf8Bom(String cueText) {
-    final body = List<int>.from(cueText.codeUnits.isEmpty ? const <int>[] : _utf8Encode(cueText));
+    final body = List<int>.from(
+      cueText.codeUnits.isEmpty ? const <int>[] : _utf8Encode(cueText),
+    );
     final out = Uint8List(utf8BomBytes.length + body.length);
     out.setRange(0, utf8BomBytes.length, utf8BomBytes);
     out.setRange(utf8BomBytes.length, out.length, body);

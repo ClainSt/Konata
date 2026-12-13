@@ -66,7 +66,7 @@ class SettingsAudioPanel extends StatelessWidget {
             // 一、发烧音频安全链路与直通策略。
             ListenableBuilder(
               listenable:
-                  controller?.snapshotListenable ??
+                  controller?.stageListenable ??
                   const AlwaysStoppedAnimation(0),
               builder: (context, _) {
                 final active = controller?.snapshot;

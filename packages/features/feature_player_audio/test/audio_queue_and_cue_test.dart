@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -28,6 +29,238 @@ FILE "album.flac" WAVE
 ''';
 
   group('AudioPlaybackQueueBuilder 纯队列与 CUE 构建测试', () {
+    test('历史展开保留同源同路径的全部版本、其他来源与孤立清单，不修改原队列', () {
+      final work = makeTestWork();
+      final a = makeTestSource(id: 'a'), b = makeTestSource(id: 'b');
+      final sheet = CueParser.parseText(sampleCue);
+      final first = makeTestCdVariant(
+        id: 'audio1',
+        sourceId: 'a',
+        relativePath: 'CD/Album.flac',
+      );
+      final cue = makeTestCdVariant(
+        id: 'cue',
+        sourceId: 'a',
+        relativePath: 'CD/Album.cue',
+      );
+      final orphan = makeTestCdVariant(
+        id: 'orphan',
+        sourceId: 'b',
+        relativePath: 'Alt/Album.cue',
+      );
+      final queue = AudioPlaybackQueueBuilder.buildInitialQueue(
+        work: work,
+        variants: [
+          first,
+          cue,
+          orphan,
+          makeTestCdVariant(
+            id: 'audio2',
+            sourceId: 'a',
+            relativePath: r'CD\ALBUM.FLAC',
+          ),
+          makeTestCdVariant(
+            id: 'audio3',
+            sourceId: 'b',
+            relativePath: 'CD/Album.flac',
+          ),
+          makeTestCdVariant(
+            id: 'other',
+            sourceId: 'b',
+            relativePath: 'CD/Album.cue',
+          ),
+        ],
+        sourceById: {'a': a, 'b': b},
+      );
+      expect(queue, hasLength(4));
+      for (final variant in [first, cue]) {
+        final expanded = AudioPlaybackQueueBuilder.expandInitialCue(
+          queue: queue,
+          work: work,
+          initialVariant: variant,
+          sheet: sheet,
+        );
+        expect(expanded, hasLength(8));
+        expect(queue.every((item) => !item.isCueTrack), isTrue);
+        expect(expanded.last.variantId, orphan.id);
+        for (final id in ['audio1', 'audio2']) {
+          final tracks = expanded.where((item) => item.variantId.value == id);
+          expect(tracks.map((item) => item.cueTrackIndex), [1, 2, 3]);
+          expect(tracks.map((item) => item.startSeconds), [0, 203, 435]);
+          expect(tracks.map((item) => item.endSeconds), [203, 435, null]);
+          expect(
+            tracks.every((item) => item.cueSheetPath == cue.relativePath),
+            isTrue,
+          );
+        }
+        expect(
+          expanded
+              .where((item) => item.sourceId == b.id)
+              .every((item) => !item.isCueTrack),
+          isTrue,
+        );
+        expect(
+          AudioPlaybackQueueBuilder.expandInitialCue(
+            queue: expanded,
+            work: work,
+            initialVariant: variant,
+            sheet: sheet,
+          ),
+          same(expanded),
+        );
+      }
+      expect(
+        AudioPlaybackQueueBuilder.expandInitialCue(
+          queue: queue,
+          work: work,
+          initialVariant: orphan,
+          sheet: sheet,
+        ),
+        same(queue),
+      );
+    });
+
+    test('专辑筛选保持路径大小写、多碟通用名和原始排序，失效时回退全部', () {
+      final source = makeTestSource();
+      final variants = [
+        for (final path in [
+          'CD/Album/Disc 2/Track02.flac',
+          'CD/ALBUM/CD1/Track01.flac',
+          'CD/Other/03. Song.flac',
+          '/CD/Album/CD1/04. Finale.flac',
+        ])
+          makeTestCdVariant(id: 'file-$path', relativePath: path),
+      ];
+      List<AudioQueueItem> build(String key) =>
+          AudioPlaybackQueueBuilder.buildInitialQueue(
+            work: makeTestWork(),
+            variants: variants,
+            sourceById: {source.id.value: source},
+            activeAlbumKey: key,
+          );
+      final filtered = build('  CD/album ');
+      expect(filtered.map((v) => v.album), ['Album', 'ALBUM', 'Album']);
+      expect(filtered.map((v) => v.title), [
+        'Finale',
+        'ALBUM · Disc 1 · Track01',
+        'Album · Disc 2 · Track02',
+      ]);
+      expect(build('CD/removed').last.title, 'Song');
+      expect(build('CD/removed'), hasLength(4));
+      expect(variants.first.relativePath, 'CD/Album/Disc 2/Track02.flac');
+    });
+
+    test('两个源的同一路径独立建队，异名回退与分轨定位不跨源', () {
+      final a = makeTestSource(id: 'a');
+      final b = makeTestSource(id: 'b');
+      final cue = makeTestCdVariant(
+        id: 'cue',
+        sourceId: 'b',
+        relativePath: 'CD/album.cue',
+      );
+      final queue = AudioPlaybackQueueBuilder.buildInitialQueue(
+        work: makeTestWork(),
+        variants: [
+          for (final source in ['a', 'b'])
+            makeTestCdVariant(
+              id: source,
+              sourceId: source,
+              relativePath: 'CD/album.flac',
+            ),
+          cue,
+          makeTestCdVariant(
+            id: 'other',
+            sourceId: 'a',
+            relativePath: 'Alt/Other.cue',
+          ),
+          makeTestCdVariant(
+            id: 'only',
+            sourceId: 'b',
+            relativePath: 'Alt/Only.flac',
+          ),
+        ],
+        sourceById: {'a': a, 'b': b},
+        initialVariant: cue,
+        initialCueSheet: CueParser.parseText(sampleCue),
+      );
+      final standalone = queue.singleWhere((v) => v.variantId.value == 'a');
+      expect(standalone.cueSheetPath, isNull);
+      expect(
+        queue.singleWhere((v) => v.variantId.value == 'only').cueSheetPath,
+        isNull,
+      );
+      expect(queue.last.variantId.value, 'other');
+      final tracks = queue.where((v) => v.variantId.value == 'b');
+      expect(tracks.map((v) => v.cueTrackIndex), [1, 2, 3]);
+      final target = AudioPlaybackQueueBuilder.resolveTargetQueueIndex(
+        queue: [standalone, ...tracks],
+        initialVariant: tracks.first.variant,
+      );
+      expect(target, 1);
+    });
+
+    test('同名音频优先，目录中有多首候选时保留孤立清单', () {
+      final source = makeTestSource();
+      final queue = AudioPlaybackQueueBuilder.buildInitialQueue(
+        work: makeTestWork(),
+        variants: [
+          for (final path in [
+            'Disc/A.wav',
+            'Disc/A.flac',
+            'Disc/B.flac',
+            'Disc/a.CUE',
+            'Disc/Other.cue',
+            'single/Only.ape',
+            r'/Single\Whole.cue',
+            'empty/NoAudio.cue',
+          ])
+            makeTestCdVariant(id: 'v$path', relativePath: path),
+        ],
+        sourceById: {source.id.value: source},
+      );
+      expect(queue.map((item) => (item.relativePath, item.cueSheetPath)), [
+        ('Disc/A.flac', 'Disc/a.CUE'),
+        ('Disc/A.wav', null),
+        ('Disc/B.flac', null),
+        ('single/Only.ape', r'/Single\Whole.cue'),
+        ('Disc/Other.cue', 'Disc/Other.cue'),
+        ('empty/NoAudio.cue', 'empty/NoAudio.cue'),
+      ]);
+    });
+
+    test('批量异名清单仅配对同目录唯一音频并保持队列顺序', () {
+      final work = makeTestWork();
+      final source = makeTestSource();
+      final albums = List.generate(
+        200,
+        (i) => 'CD/专辑${i.toString().padLeft(3, '0')}',
+      );
+      final variants = [
+        for (final album in albums.reversed) ...[
+          makeTestCdVariant(id: 'cue-$album', relativePath: '$album/Disc.cue'),
+          makeTestCdVariant(
+            id: 'audio-$album',
+            relativePath: '$album/Album.flac',
+          ),
+        ],
+      ];
+      final times = <int>[];
+      for (var round = 0; round <= 5; round++) {
+        final watch = Stopwatch()..start();
+        final queue = AudioPlaybackQueueBuilder.buildInitialQueue(
+          work: work,
+          variants: variants,
+          sourceById: {source.id.value: source},
+        );
+        watch.stop();
+        if (round > 0) times.add(watch.elapsedMicroseconds);
+        expect(queue.map((item) => (item.relativePath, item.cueSheetPath)), [
+          for (final album in albums) ('$album/Album.flac', '$album/Disc.cue'),
+        ]);
+      }
+      stdout.writeln('异名清单配对建队（微秒）$times');
+    });
+
     test('支持过滤非 CD 资产、配对整轨 .cue、自动展开虚拟分轨与安全折叠', () {
       final work = makeTestWork();
       final source = makeTestSource();
@@ -116,6 +349,38 @@ FILE "album.flac" WAVE
       expect(order.first, 4);
       expect(order.toSet().length, 6);
     });
+
+    test('随机起点和余项顺序保持一致，游标过期仍能定位目标', () {
+      for (final length in [0, 1, 2, 17, 150]) {
+        for (final current in [-1, 0, length ~/ 2, length - 1, length]) {
+          final random = math.Random(97);
+          final expected = List<int>.generate(length, (i) => i);
+          final pinned = expected.remove(current);
+          expected.shuffle(random);
+          if (pinned) expected.insert(0, current);
+          final actual = AudioPlaybackQueueBuilder.buildPlayOrder(
+            length: length,
+            currentIndex: current,
+            shuffle: true,
+            random: math.Random(97),
+          );
+          expect(actual, expected);
+          for (final index in [-1, 0, length ~/ 2, length - 1, length]) {
+            final pos = expected.indexOf(index);
+            for (final hint in [null, -1, pos, pos + 1, length]) {
+              expect(
+                AudioPlaybackQueueBuilder.playOrderPosition(
+                  actual,
+                  index,
+                  hint: hint,
+                ),
+                pos,
+              );
+            }
+          }
+        }
+      }
+    });
   });
 
   group('AudioPlaybackController 队列、CUE 无感切轨与连续坏文件熔断测试', () {
@@ -166,6 +431,411 @@ FILE "album.flac" WAVE
         },
       );
     }
+
+    test('首曲等待远端地址时忽略空闲回报，切换循环模式不能抢先预取', () async {
+      final bridge = FakeStreamBridge();
+      final hold = Completer<void>();
+      bridge.beforeRegistrationCompletes = (path) async {
+        if (path == 'CD/01.flac') await hold.future;
+      };
+      final controller = buildController(
+        files: {
+          'CD/01.flac': Uint8List.fromList([1]),
+          'CD/02.flac': Uint8List.fromList([2]),
+        },
+        streamBridge: bridge,
+      );
+      addTearDown(controller.dispose);
+      final opening = controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [
+          makeTestCdVariant(id: 'v1', relativePath: 'CD/01.flac'),
+          makeTestCdVariant(id: 'v2', relativePath: 'CD/02.flac'),
+        ],
+        sources: [makeTestSource()],
+      );
+      await pumpEventQueue();
+      final client = spawnedClients.single;
+      try {
+        expect(controller.snapshot.status, AudioPlaybackStatus.loading);
+        expect(controller.snapshot.isBuffering, isTrue);
+        for (final idle in [true, false]) {
+          client.emitEvent(
+            MpvPropertyChangeEvent(
+              name: 'core-idle',
+              replyUserdata: 1,
+              format: MpvFormat.flag,
+              boolValue: idle,
+            ),
+          );
+          await pumpEventQueue();
+          controller.setLoopMode(AudioLoopMode.loopOne);
+          controller.setLoopMode(AudioLoopMode.loopAll);
+          await pumpEventQueue();
+          expect(client.commands.where((c) => c.first == 'loadfile'), isEmpty);
+          expect(controller.snapshot.isBuffering, isTrue);
+          expect(engine.prefetchStreamLease, isNull);
+        }
+      } finally {
+        hold.complete();
+        await opening;
+      }
+      client.emitEvent(const MpvFileLoadedEvent());
+      await pumpEventQueue();
+      expect(controller.snapshot.isBuffering, isFalse);
+      expect(
+        client.commands.where((c) => c.first == 'loadfile').map((c) => c[2]),
+        ['replace', 'append'],
+      );
+      expect(engine.prefetchStreamLease, isNotNull);
+    });
+
+    test('暂停时清除缓冲，空闲与载入重复回报不再发布快照', () async {
+      final controller = buildController(
+        files: {
+          'CD/one.flac': Uint8List.fromList([1, 2, 3]),
+        },
+      );
+      addTearDown(controller.dispose);
+      await controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [makeTestCdVariant(id: 'v1', relativePath: 'CD/one.flac')],
+        sources: [makeTestSource()],
+      );
+      final client = spawnedClients.single;
+      client.emitEvent(const MpvFileLoadedEvent());
+      await pumpEventQueue();
+      const idle = MpvPropertyChangeEvent(
+        name: 'core-idle',
+        replyUserdata: 1,
+        format: MpvFormat.flag,
+        boolValue: true,
+      );
+      client.emitEvent(idle);
+      await pumpEventQueue();
+      expect(controller.snapshot.isBuffering, isTrue);
+      await controller.setPlaying(false);
+      expect(controller.snapshot.isBuffering, isFalse);
+      final paused = controller.snapshot;
+      client.emitEvent(idle);
+      client.emitEvent(const MpvFileLoadedEvent());
+      await pumpEventQueue();
+      expect(controller.snapshot, same(paused));
+      await controller.setPlaying(true);
+      client.emitEvent(idle);
+      await pumpEventQueue();
+      expect(controller.snapshot.isBuffering, isTrue);
+      safetyCoordinator.handleExternalDeviceRemoved('usb_unplugged');
+      await pumpEventQueue();
+      expect(controller.snapshot.status, AudioPlaybackStatus.paused);
+      expect(controller.snapshot.isBuffering, isFalse);
+      expect(client.getPropertyFlag('mute'), isTrue);
+      expect(client.getPropertyFlag('pause'), isTrue);
+    });
+
+    test('长队列连续跨段补标签，旧快照、未改项、迭代和末尾索引保持一致', () async {
+      const positions = [0, 127, 128, 255, 256, 512, 128];
+      final variants = List.generate(
+        513,
+        (i) => makeTestCdVariant(
+          id: 'v$i',
+          relativePath: 'CD/Track${i.toString().padLeft(4, '0')}.flac',
+        ),
+      );
+      final controller = buildController(
+        files: {
+          for (final v in variants) v.relativePath: Uint8List.fromList([1]),
+        },
+      );
+      addTearDown(controller.dispose);
+      await controller.playCdCollection(
+        work: makeTestWork(),
+        variants: variants,
+        sources: [makeTestSource()],
+      );
+      controller.setLoopMode(AudioLoopMode.loopOne);
+      await pumpEventQueue();
+      final initial = controller.snapshot.queue;
+      final versions = <List<AudioQueueItem>>[initial];
+      for (final (step, index) in positions.indexed) {
+        if (index != controller.snapshot.currentIndex) {
+          await controller.playQueueIndex(index, manualSelection: true);
+          await pumpEventQueue();
+        }
+        final client = spawnedClients.last;
+        client.properties['metadata/by-key/album'] = '专辑$step';
+        client.emitEvent(const MpvFileLoadedEvent());
+        await pumpEventQueue();
+        final updated = controller.snapshot.queue;
+        expect(updated[index].album, '专辑$step');
+        expect(updated[index].itemId, initial[index].itemId);
+        expect(updated[129], same(initial[129]));
+        expect(updated, isNot(same(versions.last)));
+        expect(
+          AudioPlaybackController.sharesQueueLayout(initial, updated),
+          isTrue,
+        );
+        versions.add(updated);
+      }
+      final albums = initial.map((item) => item.album).toList();
+      for (final (version, queue) in versions.indexed) {
+        if (version > 0) albums[positions[version - 1]] = '专辑${version - 1}';
+        expect(queue.length, variants.length);
+        expect(queue.map((item) => item.album), albums);
+        expect(queue.cast<AudioQueueItem>().last.album, albums.last);
+        expect(
+          queue.sublist(125, 131).map((item) => item.album),
+          albums.sublist(125, 131),
+        );
+        expect(() => queue[0] = initial[0], throwsUnsupportedError);
+        expect(() => queue[-1], throwsRangeError);
+        expect(() => queue[queue.length], throwsRangeError);
+      }
+      await controller.stopAndClose();
+      expect(versions.last[128].album, '专辑6');
+    });
+
+    test('队列发布后只读，同值音量仍执行硬件写入，音频重配按有效值更新', () async {
+      final controller = buildController(
+        files: {
+          'CD/one.flac': Uint8List.fromList([1, 2, 3]),
+        },
+      );
+      addTearDown(controller.dispose);
+      await controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [makeTestCdVariant(id: 'v1', relativePath: 'CD/one.flac')],
+        sources: [makeTestSource()],
+      );
+      final client = spawnedClients.single;
+      client.emitEvent(const MpvFileLoadedEvent());
+      await pumpEventQueue();
+      final queue = controller.snapshot.queue;
+      expect(() => queue[0] = queue[0], throwsUnsupportedError);
+      expect(
+        () => controller.snapshot.expandedCuePaths.add('test.cue'),
+        throwsUnsupportedError,
+      );
+      await controller.setVolume(35);
+      final writes = client.recordedVolumes.length;
+      var snapshots = 0;
+      var stages = 0;
+      var levels = 0;
+      var layouts = 0;
+      controller.stageListenable.addListener(() => stages++);
+      controller.volumeListenable.addListener(() => levels++);
+      controller.desktopMiniLayoutListenable.addListener(() => layouts++);
+      controller.snapshotListenable.addListener(() => snapshots++);
+      await controller.setVolume(35);
+      expect(snapshots, 0);
+      expect(client.recordedVolumes, hasLength(writes + 1));
+      expect(client.recordedVolumes.last, 35);
+      await controller.toggleMute();
+      expect(controller.snapshot.isMuted, isTrue);
+      await controller.setVolume(35);
+      expect(controller.snapshot.isMuted, isFalse);
+      expect(snapshots, 2);
+      expect(levels, 2);
+      expect(controller.volumeListenable.value, (volume: 35.0, isMuted: false));
+      client.properties['audio-bitrate'] = 726100;
+      client.emitEvent(const MpvAudioReconfigEvent());
+      await pumpEventQueue();
+      expect(controller.snapshot.bitrateKbps, 726);
+      expect(snapshots, 3);
+      expect(stages, 0);
+      client.properties['audio-bitrate'] = 726200;
+      client.emitEvent(const MpvAudioReconfigEvent());
+      await pumpEventQueue();
+      expect(snapshots, 3);
+      client.properties['audio-params/samplerate'] = 96000;
+      client.emitEvent(const MpvAudioReconfigEvent());
+      await pumpEventQueue();
+      expect(controller.snapshot.sampleRateHz, 96000);
+      expect(snapshots, 4);
+      client.properties.remove('audio-params/samplerate');
+      client.emitEvent(const MpvAudioReconfigEvent());
+      await pumpEventQueue();
+      expect(snapshots, 4);
+      expect(controller.snapshot.sampleRateHz, 96000);
+      expect(controller.snapshot.queue, same(queue));
+      expect(stages, 1);
+      expect(levels, 2);
+      expect(layouts, 0);
+      for (final event in const [
+        MpvPropertyChangeEvent(
+          name: 'core-idle',
+          replyUserdata: 12,
+          format: MpvFormat.flag,
+          boolValue: true,
+        ),
+        MpvPropertyChangeEvent(
+          name: 'audio-params/format',
+          replyUserdata: 14,
+          format: MpvFormat.string,
+          stringValue: 's32',
+        ),
+        MpvPropertyChangeEvent(
+          name: 'audio-params/channel-count',
+          replyUserdata: 15,
+          format: MpvFormat.int64,
+          intValue: 6,
+        ),
+      ]) {
+        client.emitEvent(event);
+      }
+      await pumpEventQueue();
+      expect(controller.snapshot.isBuffering, isTrue);
+      expect(controller.snapshot.bitDepth, 32);
+      expect(controller.snapshot.channelCount, 6);
+      expect(controller.snapshot.formattedAudioSpec, isNot(contains('32-bit')));
+      expect(snapshots, 7);
+      expect(stages, 1);
+      client.properties['audio-params/channel-count'] = 2;
+      client.properties['audio-params/format'] = 's16';
+      client.emitEvent(const MpvAudioReconfigEvent());
+      client.emitEvent(const MpvFileLoadedEvent());
+      await pumpEventQueue();
+      expect(controller.snapshot.isBuffering, isFalse);
+      expect(controller.snapshot.bitDepth, 16);
+      expect(controller.snapshot.channelCount, 2);
+      expect(snapshots, 9);
+      expect(stages, 1);
+      client.properties['audio-codec-name'] = 'flac';
+      client.emitEvent(const MpvAudioReconfigEvent());
+      await pumpEventQueue();
+      expect(controller.snapshot.audioCodecName, 'flac');
+      expect(snapshots, 10);
+      expect(stages, 2);
+      await controller.setPlaying(false);
+      expect(controller.playingListenable.value, isFalse);
+      expect(controller.snapshot.status, AudioPlaybackStatus.paused);
+      expect(snapshots, 11);
+      expect(stages, 2);
+      await controller.stopAndClose();
+      expect(controller.snapshot.queue, isEmpty);
+      expect(queue.single.variantId.value, 'v1');
+    });
+
+    test('跨来源同名清单独立折叠，保留中间的播放项和另一组分轨', () async {
+      const path = 'CD/album.cue';
+      final controller = buildController(
+        files: {
+          path: Uint8List.fromList(utf8.encode(sampleCue)),
+          for (final ext in ['flac', 'mp3', 'wav'])
+            'CD/album.$ext': Uint8List.fromList([1, 2, 3]),
+        },
+      );
+      addTearDown(controller.dispose);
+      final original = makeTestCdVariant(
+        id: 'original',
+        sourceId: 'c',
+        relativePath: 'CD/album.mp3',
+      );
+      await controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [
+          makeTestCdVariant(
+            id: 'left',
+            sourceId: 'a',
+            relativePath: 'CD/album.flac',
+          ),
+          makeTestCdVariant(id: 'cue1', sourceId: 'a', relativePath: path),
+          original,
+          makeTestCdVariant(
+            id: 'right',
+            sourceId: 'b',
+            relativePath: 'CD/album.wav',
+          ),
+          makeTestCdVariant(id: 'cue2', sourceId: 'b', relativePath: path),
+        ],
+        sources: [
+          for (final id in ['a', 'b', 'c']) makeTestSource(id: id),
+        ],
+        initialVariant: original,
+      );
+      controller.setLoopMode(AudioLoopMode.loopOne);
+      await pumpEventQueue();
+      final initial = controller.snapshot.queue;
+      expect(initial.map((item) => item.itemId), ['left', 'original', 'right']);
+      await controller.playQueueIndex(0, manualSelection: true);
+      await controller.playQueueIndex(4, manualSelection: true);
+      await controller.playQueueIndex(3, manualSelection: true);
+      await pumpEventQueue();
+      final expanded = controller.snapshot.queue;
+      expect(expanded.length, 7);
+      expect(
+        AudioPlaybackController.sharesQueueLayout(initial, expanded),
+        isFalse,
+      );
+      final client = spawnedClients.single;
+      client.properties['metadata/by-key/album'] = '标签补全';
+      client.emitEvent(const MpvFileLoadedEvent());
+      await pumpEventQueue();
+      final enriched = controller.snapshot.queue;
+      expect(
+        AudioPlaybackController.sharesQueueLayout(expanded, enriched),
+        isTrue,
+      );
+      expect(enriched[3].album, '标签补全');
+      await controller.toggleCueExpansion(path);
+      final result = controller.snapshot;
+      expect(result.currentItem!.variantId, original.id);
+      expect(result.currentIndex, 1);
+      expect(result.currentItem!.album, '标签补全');
+      expect(result.queue.map((item) => item.itemId), [
+        'left',
+        'original',
+        'right#cue:1',
+        'right#cue:2',
+        'right#cue:3',
+      ]);
+      expect(result.playOrder[result.playOrderPos], 1);
+      expect(result.expandedCuePaths, {'cd/album.cue'});
+      expect(
+        AudioPlaybackController.sharesQueueLayout(enriched, result.queue),
+        isFalse,
+      );
+      expect(expanded[3].album, isNot('标签补全'));
+      await controller.toggleCueExpansion(path, queueIndex: 0);
+      expect(controller.snapshot.queue.length, 7);
+      await controller.playQueueIndex(0, manualSelection: true);
+      final both = controller.snapshot.queue;
+      await controller.toggleCueExpansion(path, queueIndex: 0);
+      expect(controller.snapshot.queue, same(both));
+      await controller.toggleCueExpansion(path, queueIndex: 4);
+      expect(controller.snapshot.currentItem!.itemId, 'left#cue:1');
+      expect(controller.snapshot.queue.map((item) => item.itemId), [
+        'left#cue:1',
+        'left#cue:2',
+        'left#cue:3',
+        'original',
+        'right',
+      ]);
+      expect(controller.snapshot.expandedCuePaths, {'cd/album.cue'});
+      final adjacent = [...both.take(3), ...both.skip(4)];
+      final rows = AudioPlaybackQueueBuilder.buildDisplayRows(
+        queue: adjacent,
+        currentIndex: 4,
+      );
+      expect(
+        rows
+            .where((row) => row.kind == AudioQueueDisplayRowKind.cueHeader)
+            .map((row) => row.queueIndex),
+        [0, 3],
+      );
+      expect(
+        rows.singleWhere((row) => row.isActive).item.itemId,
+        'right#cue:2',
+      );
+      await controller.playQueueIndex(3, manualSelection: true);
+      await controller.toggleCueExpansion(path, queueIndex: 0);
+      expect(controller.snapshot.queue.map((item) => item.itemId), [
+        'left',
+        'original',
+        'right',
+      ]);
+      expect(controller.snapshot.expandedCuePaths, isEmpty);
+    });
 
     test('CUE 物理版本历史续播定位第二轨及相对断点', () async {
       final controller = buildController(

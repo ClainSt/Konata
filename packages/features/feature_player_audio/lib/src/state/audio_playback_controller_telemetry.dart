@@ -131,8 +131,10 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
         durationSeconds: nextDuration,
         embeddedLrcText: hasNewLyrics ? extractedLyricsText : null,
       );
-      nextQueue = List<AudioQueueItem>.from(nextQueue);
-      nextQueue[snap.currentIndex] = updatedItem;
+      nextQueue = (snap.queue as _PublishedAudioQueue).withMetadata(
+        snap.currentIndex,
+        updatedItem,
+      );
       if (nextDuration > 0 && currentTrackDurationSeconds <= 0) {
         _applyLogicalTrackDuration(updatedItem);
       }
@@ -161,6 +163,7 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
       _assets
           .resolveTrackAuxiliary(
             item: item,
+            physicalSession: (_cueHeaderOwner, _engine.physicalMediaEpoch),
             gatewayFactory: _gatewayFactory,
             photosStorage: _photosStorage,
             artworkCacheStore: _artworkCacheStore,

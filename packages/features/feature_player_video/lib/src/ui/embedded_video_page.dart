@@ -263,7 +263,7 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
                         child: VideoTouchGestureLayer(
                           isPlaying: state.isPlaying,
                           durationSeconds: state.durationSeconds,
-                          positionListenable: controller.positionNotifier,
+                          readPositionSeconds: controller.readSeekOriginSeconds,
                           currentVolume: state.volume,
                           currentBrightness: state.windowBrightness,
                           enableTouchGestures: isTouchPlatform,

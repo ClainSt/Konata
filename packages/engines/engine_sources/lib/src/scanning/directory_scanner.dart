@@ -686,6 +686,7 @@ class DirectoryScanner {
     }
 
     // 汇总阶段为纯计算：按时间片主动让出事件循环，大目录扫描收尾时不阻塞主线程。
+    final subtitleIndexes = <String, SubtitleBatchMatcher>{};
     final slice = Stopwatch()..start();
     final outputs = <ScannedFileEntry>[];
     for (final entry in rawFiles) {
@@ -698,14 +699,27 @@ class DirectoryScanner {
       final kind = _classifyAssetKind(folder, ext);
       if (kind == null) continue;
 
-      final subtitleMatch = kind == AssetKind.video
-          ? SubtitleMatcher.matchPrepared(
+      MatchedSubtitleSet? subtitleMatch;
+      if (kind == AssetKind.video) {
+        final subtitles = subtitlesByLogicalDir[folder];
+        if (subtitles != null && subtitles.isNotEmpty) {
+          // 小目录直接比对，避免为少量字幕分配和排序索引。
+          if (subtitles.length < 32) {
+            subtitleMatch = SubtitleMatcher.matchPrepared(
               videoRelativePath: entry.relativePath,
-              subtitles:
-                  subtitlesByLogicalDir[folder] ?? const <PreparedSubtitle>[],
+              subtitles: subtitles,
               episodeParser: effectiveEpisodeParser,
-            )
-          : null;
+            );
+          } else {
+            final index = subtitleIndexes[folder] ??= SubtitleBatchMatcher(
+              folder,
+              subtitles,
+              episodeParser: effectiveEpisodeParser,
+            );
+            subtitleMatch = index.match(entry.relativePath);
+          }
+        }
+      }
 
       outputs.add(
         ScannedFileEntry(

@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_sources/feature_sources.dart';
+import 'package:feature_sources/src/providers.dart'
+    show ignoredFolderIndexStreamProvider, sourceMetadataProvider;
 import 'package:feature_sources/src/ui/source_card.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
@@ -421,7 +423,488 @@ Future<void> _captureScanResult(WidgetTester tester, String name) async {
   });
 }
 
+FeatureSourcesDependencies _scanDependencies() {
+  final db = KonataDatabaseBundle.openInMemory();
+  addTearDown(db.close);
+  final bus = InMemoryDomainEventBus();
+  addTearDown(bus.dispose);
+  final root = TestStorageRoot('D:/Fixture');
+  final prefs = ScopedPrefsStore(db.userState);
+  final http = _FakeHttpClient();
+  final gateway = _FakeGatewayFactory();
+  return FeatureSourcesDependencies(
+    databases: db,
+    storageRoot: root,
+    secureStorage: InMemorySecureStorage(),
+    diagnosticLog: _FakeDiagnosticLog(),
+    scopedPrefs: prefs,
+    domainEventBus: bus,
+    navigator: _FakeNavigator(),
+    filePicker: _FakeFilePicker(null),
+    httpClient: http,
+    gatewayFactory: gateway,
+    photosStorage: PhotosStorage(storageRoot: root),
+    platform: KonataPlatform.androidPhone,
+  );
+}
+
+class _ReviewProgressController extends SourceScrapeController {
+  _ReviewProgressController(FeatureSourcesDependencies deps)
+    : super(
+        databases: deps.databases,
+        storageRoot: deps.storageRoot,
+        scopedPrefs: deps.scopedPrefs,
+        eventBus: deps.domainEventBus,
+        httpClient: deps.httpClient,
+        gatewayFactory: deps.gatewayFactory,
+      );
+  final requests =
+      <({String id, StreamController<List<SourcePendingReviewWork>> stream})>[];
+  ScrapeTaskPhase _current = const ScrapeIdlePhase();
+
+  @override
+  ScrapeTaskPhase get phase => _current;
+
+  void finish(String id) {
+    _current = ScrapeCompletedPhase(sourceId: id, sourceLabel: id);
+    notifyListeners();
+  }
+
+  void progress(String id, {int count = 0}) {
+    _current = id.isEmpty
+        ? const ScrapeIdlePhase()
+        : ScrapeScanningPhase(
+            sourceId: id,
+            sourceLabel: id,
+            scannedDirectories: count,
+          );
+    notifyListeners();
+  }
+
+  @override
+  Stream<List<SourcePendingReviewWork>> watchNeedsReviewForSource(
+    String sourceId,
+  ) {
+    final stream = StreamController<List<SourcePendingReviewWork>>();
+    addTearDown(() => stream.close());
+    requests.add((id: sourceId, stream: stream));
+    return stream.stream;
+  }
+}
+
 void main() {
+  testWidgets('忽略目录和扫描时间按来源刷新，休眠退订，回到列表首帧不丢标签', (tester) async {
+    final deps = _scanDependencies();
+    final db = deps.databases;
+    tester.view.physicalSize = const Size(1024, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (var i = 0; i < 32; i++) {
+      db.library.mediaSources.upsert(
+        MediaSourceRecord(
+          id: SourceId.trusted('s$i'),
+          kind: MediaSourceKind.local,
+          label: '来源$i',
+          location: 'D:/目录/$i',
+          createdAtMs: i + 1,
+        ),
+      );
+    }
+    final toast = KonataToastController();
+    addTearDown(toast.dispose);
+    final visible = ValueNotifier(true);
+    addTearDown(visible.dispose);
+    await tester.pumpWidget(
+      await _wrapTestApp(
+        deps: deps,
+        toastCtrl: toast,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: visible,
+          child: const SourcesPage(),
+          builder: (_, enabled, child) =>
+              TickerMode(enabled: enabled, child: child!),
+        ),
+      ),
+    );
+    await _pumpFrames(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SourcesPage)),
+      listen: false,
+    );
+    final controller = container.read(sourcesControllerProvider);
+    KonataSurfaceCard surface(String id) => tester.widget<KonataSurfaceCard>(
+      find.descendant(
+        of: find.byWidgetPredicate(
+          (w) => w is MediaSourceCard && w.source.id == id,
+        ),
+        matching: find.byType(KonataSurfaceCard),
+      ),
+    );
+    final other = surface('s1');
+    expect(container.read(sourceMetadataProvider(true).exists), isTrue);
+    await controller.addIgnoredFolder('s0', '预告片');
+    await _pumpFrames(tester);
+    expect(find.text('预告片'), findsOneWidget);
+    expect(surface('s1'), same(other));
+    await tester.tap(find.text('预告片'));
+    await _pumpFrames(tester);
+    expect(find.text('预告片'), findsNothing);
+    expect(surface('s1'), same(other));
+    SourceScopePrefs.writeLastScannedAtMs(
+      deps.scopedPrefs,
+      's0',
+      1700000000000,
+    );
+    await _pumpFrames(tester);
+    expect(find.textContaining('上次扫描'), findsOneWidget);
+    expect(surface('s1'), same(other));
+    await controller.addIgnoredFolder('s0', '花絮');
+    await _pumpFrames(tester);
+    final scroll = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!;
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await _pumpFrames(tester);
+    expect(find.text('花絮'), findsNothing);
+    expect(container.read(ignoredFolderIndexStreamProvider.exists), isTrue);
+    scroll.jumpTo(0);
+    await tester.pump();
+    expect(find.text('花絮'), findsOneWidget);
+    await _pumpFrames(tester);
+    expect(container.read(ignoredFolderIndexStreamProvider.exists), isTrue);
+    visible.value = false;
+    await _pumpFrames(tester);
+    expect(container.read(ignoredFolderIndexStreamProvider.exists), isFalse);
+    expect(container.read(sourceMetadataProvider(true).exists), isFalse);
+    await controller.removeIgnoredFolder('s0', '花絮');
+    await controller.addIgnoredFolder('s0', '访谈');
+    SourceScopePrefs.removeSourceMetadata(deps.scopedPrefs, 's0');
+    await _pumpFrames(tester);
+    expect(find.text('花絮'), findsOneWidget);
+    expect(find.text('访谈'), findsNothing);
+    visible.value = true;
+    await tester.pump();
+    expect(find.text('访谈'), findsOneWidget);
+    expect(find.text('花絮'), findsNothing);
+    expect(find.textContaining('上次扫描'), findsNothing);
+    await _pumpFrames(tester);
+    expect(container.read(sourceMetadataProvider(true).exists), isTrue);
+    expect(
+      container.read(ignoredFolderIndexStreamProvider).requireValue['s0'],
+      ['访谈'],
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('扫描进度只更新横幅，换源、入库、完成和重新扫描会更新卡片', (tester) async {
+    final deps = _scanDependencies();
+    final db = deps.databases;
+
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final id in ['a', 'b']) {
+      db.library.mediaSources.upsert(
+        MediaSourceRecord(
+          id: SourceId.trusted(id),
+          kind: MediaSourceKind.local,
+          label: '来源$id',
+          location: 'D:/$id',
+        ),
+      );
+    }
+    final controller = _ReviewProgressController(deps);
+    addTearDown(controller.dispose);
+    final toast = KonataToastController();
+    addTearDown(toast.dispose);
+    final visible = ValueNotifier(true);
+    addTearDown(visible.dispose);
+    await tester.pumpWidget(
+      await _wrapTestApp(
+        deps: deps,
+        toastCtrl: toast,
+        scrapeControllerOverride: controller,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: visible,
+          child: const SourcesPage(),
+          builder: (_, enabled, child) =>
+              TickerMode(enabled: enabled, child: child!),
+        ),
+      ),
+    );
+    await _pumpFrames(tester);
+    MediaSourceCard card(String id) => tester
+        .widgetList<MediaSourceCard>(find.byType(MediaSourceCard))
+        .singleWhere((item) => item.source.id == id);
+    KonataPillButton action(String label) => tester.widget<KonataPillButton>(
+      find.ancestor(
+        of: find.text(label),
+        matching: find.byType(KonataPillButton),
+      ),
+    );
+    expect(card('a').anyScanning, isFalse);
+    controller.progress('a');
+    await _pumpFrames(tester);
+    final first = card('a');
+    final other = card('b');
+    final scroll = tester.widget<CustomScrollView>(
+      find.byType(CustomScrollView),
+    );
+    expect(first.scanning, isTrue);
+    expect(other.scanning, isFalse);
+    expect(other.anyScanning, isTrue);
+    expect(action('选择目录').onPressed, isNull);
+    expect(action('查看进度').onPressed, isNotNull);
+    for (var i = 1; i <= 6; i++) {
+      controller.progress('a', count: i);
+      await tester.pump();
+      expect(find.text('目录 $i'), findsOneWidget);
+      expect(card('a'), same(first));
+      expect(card('b'), same(other));
+      expect(
+        tester.widget<CustomScrollView>(find.byType(CustomScrollView)),
+        same(scroll),
+      );
+    }
+    visible.value = false;
+    await _pumpFrames(tester);
+    controller.progress('a', count: 15);
+    await _pumpFrames(tester);
+    expect(find.text('目录 6'), findsOneWidget);
+    expect(find.text('目录 15'), findsNothing);
+    visible.value = true;
+    await _pumpFrames(tester);
+    expect(find.text('目录 15'), findsOneWidget);
+    controller.progress('b', count: 7);
+    await tester.pump();
+    expect(card('a').scanning, isFalse);
+    expect(card('b').scanning, isTrue);
+    expect(find.text('目录 7'), findsOneWidget);
+    await tester.tap(find.text('查看详情'));
+    await _pumpFrames(tester);
+    expect(controller.requests.single.id, 'b');
+    Navigator.of(tester.element(find.byType(SourcesPage))).pop();
+    await _pumpFrames(tester);
+    expect(controller.requests.single.stream.hasListener, isFalse);
+    db.library.works.upsert(
+      const WorkRecord(
+        id: WorkId.trusted('work'),
+        title: '作品',
+        scrapeStatus: ScrapeStatus.needsReview,
+      ),
+    );
+    db.library.mediaVariants.upsert(
+      const MediaVariantRecord(
+        id: VariantId.trusted('file'),
+        workId: WorkId.trusted('work'),
+        sourceId: SourceId.trusted('b'),
+        relativePath: '01.mkv',
+        fileName: '01.mkv',
+        fileSize: 30,
+      ),
+    );
+    await _pumpFrames(tester);
+    final updated = card('b');
+    expect(updated.stats.reviewCount, 1);
+    expect(updated.stats.videoCount, 1);
+    expect(find.text('1 部 · 1 视频'), findsOneWidget);
+    controller.progress('b', count: 8);
+    await tester.pump();
+    expect(card('b'), same(updated));
+    expect(find.text('目录 8'), findsOneWidget);
+    db.library.works.upsert(
+      const WorkRecord(
+        id: WorkId.trusted('work'),
+        title: '更新后的标题',
+        scrapeStatus: ScrapeStatus.needsReview,
+      ),
+    );
+    controller.progress('b', count: 9);
+    await _pumpFrames(tester);
+    expect(card('b'), same(updated));
+    expect(find.text('目录 9'), findsOneWidget);
+    expect(find.text('待复核 1 ↗'), findsOneWidget);
+    db.library.works.upsert(
+      const WorkRecord(
+        id: WorkId.trusted('work'),
+        title: '更新后的标题',
+        scrapeStatus: ScrapeStatus.matched,
+      ),
+    );
+    await _pumpFrames(tester);
+    expect(card('b').stats.reviewCount, 0);
+    expect(find.text('待复核 1 ↗'), findsNothing);
+    controller.finish('b');
+    SourceScopePrefs.writeLastScannedAtMs(deps.scopedPrefs, 'b', 1700000000000);
+    await _pumpFrames(tester);
+    expect(find.text('扫描完成'), findsOneWidget);
+    expect(find.textContaining('上次扫描'), findsOneWidget);
+    expect(card('b').anyScanning, isFalse);
+    expect(card('b').scanning, isFalse);
+    expect(find.text('选择目录'), findsNWidgets(2));
+    controller.progress('b', count: 1);
+    await _pumpFrames(tester);
+    expect(card('b').scanning, isTrue);
+    expect(action('选择目录').onPressed, isNull);
+    controller.progress('');
+    await _pumpFrames(tester);
+    expect(card('a').anyScanning, isFalse);
+    expect(card('b').anyScanning, isFalse);
+    expect(find.byType(ScrapeProgressBanner), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('媒体源首页休眠时释放统计订阅，恢复时显示最新统计并保持原计数过渡', (tester) async {
+    final deps = _scanDependencies();
+    final db = deps.databases;
+    const source = SourceId.trusted('test');
+    const work = WorkId.trusted('series');
+    db.library.mediaSources.upsert(
+      const MediaSourceRecord(
+        id: source,
+        kind: MediaSourceKind.local,
+        label: '本地盘',
+        location: 'D:/Fixture',
+      ),
+    );
+    db.library.works.upsert(
+      const WorkRecord(
+        id: work,
+        title: '测试',
+        scrapeStatus: ScrapeStatus.needsReview,
+      ),
+    );
+    void add(String id) {
+      db.library.mediaVariants.upsert(
+        MediaVariantRecord(
+          id: VariantId.trusted(id),
+          workId: work,
+          sourceId: source,
+          relativePath: '$id.mkv',
+          fileName: '$id.mkv',
+          fileSize: 1024,
+        ),
+      );
+    }
+
+    add('first');
+    final toast = KonataToastController();
+    addTearDown(toast.dispose);
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    await tester.pumpWidget(
+      await _wrapTestApp(
+        deps: deps,
+        toastCtrl: toast,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: active,
+          child: const SourcesPage(),
+          builder: (_, visible, child) =>
+              TickerMode(enabled: visible, child: child!),
+        ),
+      ),
+    );
+    await _pumpFrames(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SourcesPage)),
+      listen: false,
+    );
+    expect(container.read(sourceStatsStreamProvider.exists), isTrue);
+    expect(find.text('1 部 · 1 视频'), findsOneWidget);
+    expect(find.text('待复核 1 ↗'), findsOneWidget);
+    active.value = false;
+    await _pumpFrames(tester);
+    expect(container.read(sourceStatsStreamProvider.exists), isFalse);
+    add('second');
+    db.library.works.upsert(
+      const WorkRecord(
+        id: work,
+        title: '已复核',
+        scrapeStatus: ScrapeStatus.matched,
+      ),
+    );
+    await _pumpFrames(tester);
+    expect(container.read(sourceStatsStreamProvider.exists), isFalse);
+    expect(find.text('1 部 · 1 视频'), findsOneWidget);
+    active.value = true;
+    await tester.pump();
+    expect(find.text('1 部 · 1 视频'), findsOneWidget);
+    await _pumpFrames(tester);
+    expect(container.read(sourceStatsStreamProvider.exists), isTrue);
+    expect(find.text('1 部 · 2 视频'), findsOneWidget);
+    expect(find.text('待复核 1 ↗'), findsNothing);
+    add('third');
+    await _pumpFrames(tester);
+    expect(find.text('1 部 · 3 视频'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('扫描进度复用订阅，切换来源立即清除旧结果，空闲与退出均退订', (tester) async {
+    final deps = _scanDependencies();
+    final controller = _ReviewProgressController(deps);
+    addTearDown(controller.dispose);
+    final toast = KonataToastController();
+    addTearDown(toast.dispose);
+    await tester.pumpWidget(
+      await _wrapTestApp(
+        deps: deps,
+        toastCtrl: toast,
+        scrapeControllerOverride: controller,
+        child: Builder(
+          builder: (context) => KonataPillButton.secondary(
+            label: '打开扫描',
+            onPressed: () =>
+                showScanProgressDialog(context, initialTabIndex: 1),
+          ),
+        ),
+      ),
+    );
+    controller.progress('a');
+    await tester.tap(find.text('打开扫描'));
+    await _pumpFrames(tester);
+    final a = controller.requests.single;
+    expect(a.id, 'a');
+    a.stream.add(const [
+      SourcePendingReviewWork(
+        work: Work(id: 'a', title: '来源甲作品'),
+        variantCount: 2,
+      ),
+    ]);
+    await _pumpFrames(tester);
+    expect(find.text('来源甲作品'), findsOneWidget);
+    for (var i = 1; i <= 6; i++) {
+      controller.progress('a', count: i);
+      await tester.pump();
+    }
+    expect(controller.requests, hasLength(1));
+    expect(a.stream.hasListener, isTrue);
+    controller.progress('b');
+    await tester.pump();
+    expect(find.text('来源甲作品'), findsNothing);
+    expect(a.stream.hasListener, isFalse);
+    final b = controller.requests.last;
+    expect(b.id, 'b');
+    b.stream.add(const [
+      SourcePendingReviewWork(
+        work: Work(id: 'b', title: '来源乙作品'),
+        variantCount: 1,
+      ),
+    ]);
+    await _pumpFrames(tester);
+    expect(find.text('来源乙作品'), findsOneWidget);
+    controller.progress('');
+    await _pumpFrames(tester);
+    expect(b.stream.hasListener, isFalse);
+    expect(find.text('来源乙作品'), findsNothing);
+    controller.progress('b');
+    await _pumpFrames(tester);
+    expect(controller.requests, hasLength(3));
+    expect(controller.requests.last.stream.hasListener, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(controller.requests.last.stream.hasListener, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
   _registerRealSourcePillInkRegression();
   for (final (size, rootCount) in [
     (const Size(710, 103.5), 1),
@@ -1341,9 +1824,31 @@ void main() {
     expect(find.text('待复核条目 (1)'), findsOneWidget);
     expect(find.text('2024/Frieren'), findsOneWidget);
 
+    Stream<List<SourcePendingReviewWork>>? reviewStream() => tester
+        .widget<StreamBuilder<List<SourcePendingReviewWork>>>(
+          find.byType(StreamBuilder<List<SourcePendingReviewWork>>),
+        )
+        .stream;
+    final beforeTabSwitch = reviewStream();
+    expect(beforeTabSwitch, isNotNull);
     await tester.tap(find.text('待复核条目 (1)'));
     await _pumpFrames(tester);
+    expect(reviewStream(), same(beforeTabSwitch));
     expect(find.text('孤独摇滚待复核'), findsOneWidget);
+    expect(find.text('1 个文件'), findsOneWidget);
+    await repo.upsertMediaVariant(
+      const MediaVariant(
+        id: 'var_rev_new',
+        workId: 'w_rev_ui',
+        sourceId: 'src_scan_ui',
+        relativePath: 'Bocchi/02.mkv',
+        fileName: '02.mkv',
+        fileSize: 1024,
+      ),
+    );
+    await _pumpFrames(tester);
+    expect(find.text('2 个文件'), findsOneWidget);
+    expect(reviewStream(), same(beforeTabSwitch));
     expect(find.text('多个候选分数接近，需人工核实'), findsOneWidget);
 
     await tester.tap(find.text('查看详情').last);

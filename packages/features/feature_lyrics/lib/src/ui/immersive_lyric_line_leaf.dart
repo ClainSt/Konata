@@ -84,8 +84,9 @@ class ImmersiveLyricLineLeaf extends StatelessWidget {
   /// 曲目是否属于日文语境。
   final bool? isJapaneseSong;
 
-  static int _distanceBucket(int lineIdx, int activeIdx) {
-    final d = (lineIdx - activeIdx).abs();
+  /// 前奏以第一句为中心，视口与绘制共用相同的模糊、透明度分级。
+  static int distanceBucket(int lineIdx, int activeIdx) {
+    final d = (lineIdx - (activeIdx < 0 ? 0 : activeIdx)).abs();
     if (d == 0) return 0;
     if (d == 1) return 1;
     if (d == 2) return 2;
@@ -100,10 +101,7 @@ class ImmersiveLyricLineLeaf extends StatelessWidget {
     const pureWhite = KonataTheme.pureWhite;
     final isActive = activeLyricIndex == index;
     final isIntroStandby = activeLyricIndex < 0 && index == 0;
-    final bucket = _distanceBucket(
-      index,
-      activeLyricIndex < 0 ? 0 : activeLyricIndex,
-    );
+    final bucket = distanceBucket(index, activeLyricIndex);
     final romajiText = showRomaji ? line.romajiText.trim() : '';
     final isFocused = isActive || isIntroStandby;
 
@@ -176,8 +174,7 @@ class ImmersiveLyricLineLeaf extends StatelessWidget {
     final Widget primaryBody;
     if (isActive) {
       final resolvedMoraPace =
-          secondsPerMora ??
-          (estimatedSecondsPerChar * 0.78).clamp(0.10, 0.36);
+          secondsPerMora ?? (estimatedSecondsPerChar * 0.78).clamp(0.10, 0.36);
       primaryBody = _ActiveKaraokeSweepLeaf(
         leadText: effectiveLeadText,
         romajiText: line.romajiText,
@@ -691,7 +688,9 @@ class _ActiveKaraokeSweepLeafState extends State<_ActiveKaraokeSweepLeaf>
             spans: widget.leadSpans,
             romajiText: widget.romajiText,
             isJapaneseSong: widget.isJapaneseSong,
-            textAlign: widget.centerAligned ? TextAlign.center : TextAlign.start,
+            textAlign: widget.centerAligned
+                ? TextAlign.center
+                : TextAlign.start,
           ),
         if (harmonyText.isNotEmpty) ...[
           const SizedBox(height: 5),
@@ -704,7 +703,9 @@ class _ActiveKaraokeSweepLeafState extends State<_ActiveKaraokeSweepLeaf>
             windowStartSeconds: _windowStart,
             windowEndSeconds: _windowEnd,
             spans: widget.harmonySpans,
-            textAlign: widget.centerAligned ? TextAlign.center : TextAlign.start,
+            textAlign: widget.centerAligned
+                ? TextAlign.center
+                : TextAlign.start,
           ),
         ],
       ],

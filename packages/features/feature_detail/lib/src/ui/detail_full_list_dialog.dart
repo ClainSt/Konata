@@ -70,46 +70,41 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
   final _updatedPlayback = <String, PlaybackRecord>{};
   late String _activeTab = widget.initialTabId;
   String _filter = 'all';
-  String _query = '';
+  final _query = ValueNotifier<String>('');
   Size? _resizedSize;
-  late List<Episode> _mains;
-  late List<Episode> _extras;
-  late List<MediaVariant> _cds;
-  late CdAlbumGroupSummary _cdGroups;
-  late List<DetailMainSeasonGroup> _seasonGroups;
-
-  @override
-  void initState() {
-    super.initState();
-    _rebuildDerivedIndexes();
-  }
+  late DetailListIndex _index = DetailListIndex(widget.bundle);
 
   @override
   void didUpdateWidget(covariant DetailFullListDialog oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.bundle, widget.bundle)) {
-      _rebuildDerivedIndexes();
+      _index = DetailListIndex(widget.bundle);
+      if (_filter != 'all') {
+        final valid = _activeTab == DetailDrawerTabIds.cd
+            ? _index.cdGroups.chips.any((chip) => chip.key == _filter)
+            : _filteredEpisodes().isNotEmpty;
+        if (!valid) _filter = 'all';
+      }
     }
-  }
-
-  void _rebuildDerivedIndexes() {
-    final b = widget.bundle;
-    _mains = b.mainEpisodes;
-    _extras = b.extraEpisodes;
-    _cds = b.cdVariants;
-    _cdGroups = SupplementarySubclassifier.groupCdVariants(_cds);
-    _seasonGroups = DetailSupplementaryHelper.groupMainBySeason(_mains);
   }
 
   void _resetScroll() {
     if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
   }
 
-  bool _matches(String value) =>
-      value.toLowerCase().contains(_query.trim().toLowerCase());
+  List<Episode> _filteredEpisodes() {
+    final extras = _activeTab == DetailDrawerTabIds.extras;
+    if (_filter == 'all') return extras ? _index.extras : _index.mains;
+    if (extras) return _index.extrasByKind[_filter] ?? const [];
+    for (final group in _index.seasonGroups) {
+      if (group.seasonNumber.toString() == _filter) return group.episodes;
+    }
+    return const [];
+  }
 
   @override
   void dispose() {
+    _query.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -117,11 +112,10 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
   @override
   Widget build(BuildContext context) {
     final b = widget.bundle;
-    final mains = _mains;
-    final extras = _extras;
-    final cds = _cds;
-    final cdGroups = _cdGroups;
-    final groups = _seasonGroups;
+    final mains = _index.mains;
+    final extras = _index.extras;
+    final cds = b.cdVariants;
+    final groups = _index.seasonGroups;
     final multiSeason = groups.length > 1;
 
     final externalTabs = widget.displayPreferences.filterTabs(b.visibleTabs);
@@ -139,11 +133,7 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
     } else if (_activeTab == DetailDrawerTabIds.extras) {
       filters.add((id: 'all', label: '全部', count: extras.length));
       for (final kind in SupplementarySubclassifier.extraKindDisplayOrder) {
-        final count = extras
-            .where(
-              (e) => DetailSupplementaryHelper.resolvedExtraKind(b, e) == kind,
-            )
-            .length;
+        final count = _index.extrasByKind[kind.name]?.length ?? 0;
         if (count > 0) {
           filters.add((
             id: kind.name,
@@ -154,35 +144,10 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
       }
     } else if (_activeTab == DetailDrawerTabIds.cd) {
       filters.add((id: 'all', label: '全部', count: cds.length));
-      for (final chip in cdGroups.chips) {
+      for (final chip in _index.cdGroups.chips) {
         filters.add((id: chip.key, label: chip.label, count: chip.count));
       }
     }
-    final visibleCds = cds
-        .where(
-          (v) =>
-              (_filter == 'all' ||
-                  cdGroups.byVariantId[v.id]?.albumKey == _filter) &&
-              (_matches(v.fileName) || _matches(v.relativePath)),
-        )
-        .toList();
-    final isExtra = _activeTab == DetailDrawerTabIds.extras;
-    final visibleEpisodes = (isExtra ? extras : mains)
-        .where(
-          (e) =>
-              (_filter == 'all' ||
-                  (isExtra
-                      ? DetailSupplementaryHelper.resolvedExtraKind(
-                              b,
-                              e,
-                            ).name ==
-                            _filter
-                      : '${e.seasonNumber}' == _filter)) &&
-              (_matches(e.title ?? '') ||
-                  _matches('${e.episodeNumber ?? ''}') ||
-                  b.variantsForEpisode(e.id).any((v) => _matches(v.fileName))),
-        )
-        .toList();
     final screen = MediaQuery.sizeOf(context);
     final safe = MediaQuery.paddingOf(context);
     final maxWidth = math.max(240.0, screen.width - safe.horizontal - 24);
@@ -205,18 +170,6 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
         ? defaultHeight
         : (_resizedSize?.height ?? defaultHeight).clamp(minHeight, maxHeight);
     final canResize = !compact && !KonataAdaptiveTokens.isAndroid;
-    final externalView = external?.viewBuilder(
-      ViewSlotContext(
-        platformContext: context,
-        workId: WorkId.trusted(b.work.id),
-        arguments: {
-          'workTitle': b.work.title,
-          'seriesId': b.work.seriesId,
-          'inlineRail': false,
-          'searchQuery': _query,
-        },
-      ),
-    );
 
     return KonataGlassDialog(
       width: dialogWidth.toDouble(),
@@ -230,7 +183,7 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
           key: const ValueKey('detail_full_list_search'),
           onChanged: (value) {
             _resetScroll();
-            setState(() => _query = value);
+            _query.value = value;
           },
         ),
       ),
@@ -243,7 +196,7 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
             extraEpisodeCount: extras.length,
             cdCount: widget.displayPreferences.showCdTab ? cds.length : 0,
             externalTabs: externalTabs,
-            scanCount: b.visibleScanCount,
+            scanCount: _index.scanCount,
             onDarkBackdrop: context.palette.isDark,
             compact: screen.width < KonataAdaptiveTokens.compactContentWidth,
             subFilterChips: filters,
@@ -262,9 +215,26 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: externalView is Widget
-                ? externalView
-                : _buildGrid(context, visibleEpisodes, visibleCds, multiSeason),
+            child: ValueListenableBuilder<String>(
+              valueListenable: _query,
+              builder: (context, query, _) {
+                final externalView = external?.viewBuilder(
+                  ViewSlotContext(
+                    platformContext: context,
+                    workId: WorkId.trusted(b.work.id),
+                    arguments: {
+                      'workTitle': b.work.title,
+                      'seriesId': b.work.seriesId,
+                      'inlineRail': false,
+                      'searchQuery': query,
+                    },
+                  ),
+                );
+                return externalView is Widget
+                    ? externalView
+                    : _buildGrid(context, multiSeason, query);
+              },
+            ),
           ),
           if (canResize)
             Align(
@@ -307,15 +277,17 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
     );
   }
 
-  Widget _buildGrid(
-    BuildContext context,
-    List<Episode> episodes,
-    List<MediaVariant> cds,
-    bool multiSeason,
-  ) {
+  Widget _buildGrid(BuildContext context, bool multiSeason, String input) {
     final b = widget.bundle;
-    final mains = _mains;
+    final query = input.trim().toLowerCase();
+    bool matches(String value) => value.toLowerCase().contains(query);
     if (_activeTab == DetailDrawerTabIds.cd) {
+      final album = _index.tracksForAlbum(_filter);
+      final cds = query.isEmpty
+          ? album
+          : album
+                .where((v) => matches(v.fileName) || matches(v.relativePath))
+                .toList(growable: false);
       return _buildRows<MediaVariant>(
         items: cds,
         maxExtent: 176,
@@ -337,8 +309,20 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
         ),
       );
     }
+    final episodes = _filteredEpisodes();
     return _buildRows<Episode>(
-      items: episodes,
+      items: query.isEmpty
+          ? episodes
+          : episodes
+                .where(
+                  (e) =>
+                      matches(e.title ?? '') ||
+                      matches('${e.episodeNumber ?? ''}') ||
+                      b
+                          .variantsForEpisode(e.id)
+                          .any((v) => matches(v.fileName)),
+                )
+                .toList(growable: false),
       maxExtent: 256,
       itemBuilder: (ep, colWidth, scaler) => EpisodeDrawerCard(
         key: ValueKey('full_list_episode_${ep.id}'),
@@ -348,7 +332,7 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
         imageLoader: widget.imageLoader,
         workTitle: b.work.title,
         workMediaType: b.work.tmdbMediaType,
-        mainEpisodeCount: mains.length,
+        mainEpisodeCount: _index.mains.length,
         showSeasonPrefix: multiSeason && ep.category == EpisodeCategory.main,
         showStillThumbnail:
             widget.displayPreferences.showEpisodeStillThumbnails,

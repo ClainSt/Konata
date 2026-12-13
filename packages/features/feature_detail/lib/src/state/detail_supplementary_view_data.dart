@@ -138,6 +138,45 @@ class DetailMainSeasonGroup {
   final List<Episode> episodes;
 }
 
+/// 同一份详情数据的展示索引，抽屉和完整列表按需构建，数据包更换时整体失效。
+class DetailListIndex {
+  DetailListIndex(this.bundle);
+
+  final WorkDetailBundle bundle;
+  late final mains = bundle.mainEpisodes;
+  late final extras = bundle.extraEpisodes;
+  late final seasonGroups = DetailSupplementaryHelper.groupMainBySeason(mains);
+  late final cdGroups = SupplementarySubclassifier.groupCdVariants(
+    bundle.cdVariants,
+  );
+  late final scanCount = bundle.visibleScanCount;
+  late final extrasByKind = _groupExtras();
+  late final _tracksByAlbum = _groupTracks();
+
+  /// 只在选定某张专辑时分配曲目列表，保留原有播放顺序和同名音轨。
+  List<MediaVariant> tracksForAlbum(String key) =>
+      key == 'all' ? bundle.cdVariants : _tracksByAlbum[key] ?? const [];
+
+  Map<String, List<MediaVariant>> _groupTracks() {
+    final groups = <String, List<MediaVariant>>{};
+    final albums = cdGroups;
+    for (final track in bundle.cdVariants) {
+      final key = albums.albumKeyFor(track);
+      if (key != null) (groups[key] ??= []).add(track);
+    }
+    return groups;
+  }
+
+  Map<String, List<Episode>> _groupExtras() {
+    final groups = <String, List<Episode>>{};
+    for (final episode in extras) {
+      final kind = DetailSupplementaryHelper.resolvedExtraKind(bundle, episode);
+      (groups[kind.name] ??= []).add(episode);
+    }
+    return groups;
+  }
+}
+
 /// 详情页抽屉筛选标签与目录聚合 helper。
 abstract final class DetailSupplementaryHelper {
   /// 将正片剧集按季号聚合为有序分季列表。

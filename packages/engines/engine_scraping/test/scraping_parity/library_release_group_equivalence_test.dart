@@ -41,6 +41,11 @@ void main() {
           resolveTitleAndSeason: false,
         );
         expect(fast.releaseGroup, full.releaseGroup, reason: name);
+        expect(
+          BdripParser.extractReleaseGroup(name),
+          full.releaseGroup,
+          reason: name,
+        );
         count++;
       }
     }

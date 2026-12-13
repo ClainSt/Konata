@@ -33,7 +33,7 @@ class PlaybackHistoryWorkGroup {
     required this.groupKey,
     required this.dateKey,
     required this.workId,
-    required this.records,
+    required this.entries,
   });
 
   /// 唯一分组键（`${dateKey}::${workId.value}`），用于展开状态与组件标识。
@@ -45,14 +45,14 @@ class PlaybackHistoryWorkGroup {
   /// 作品唯一主键。
   final WorkId workId;
 
-  /// 当天该作品全部播放记录（按播放时间降序排列，非空）。
-  final List<PlaybackRecordEntity> records;
+  /// 当天该作品的播放记录及分组时的本地时间，展示时可复用同一次时区转换。
+  final List<({PlaybackRecordEntity record, DateTime localTime})> entries;
 
   /// 当天该作品最近一次播放的记录。
-  PlaybackRecordEntity get latestRecord => records.first;
+  PlaybackRecordEntity get latestRecord => entries.first.record;
 
   /// 当天该作品记录总条数。
-  int get entryCount => records.length;
+  int get entryCount => entries.length;
 }
 
 /// 播放记录时间轴分组与摘要纯领域构造器。
@@ -65,70 +65,59 @@ abstract final class PlaybackHistoryTimelineBuilder {
       return const <PlaybackHistoryDaySection>[];
     }
 
-    final sorted = List<PlaybackRecordEntity>.of(records)
-      ..sort((a, b) {
-        final byTime = b.playedAtMs.compareTo(a.playedAtMs);
-        if (byTime != 0) {
-          return byTime;
-        }
-        final epA = a.episodeNumber ?? -1;
-        final epB = b.episodeNumber ?? -1;
-        if (epA != epB) {
-          return epB.compareTo(epA);
-        }
-        return b.id.compareTo(a.id);
-      });
-
-    final dayOrder = <String>[];
-    final dayDateByKey = <String, DateTime>{};
-    final dayWorkOrder = <String, List<WorkId>>{};
-    final dayWorkRecords = <String, Map<WorkId, List<PlaybackRecordEntity>>>{};
-
-    for (final rec in sorted) {
-      final localTime = rec.playedAt.toLocal();
-      final dayDate = DateTime(localTime.year, localTime.month, localTime.day);
-      final dateKey = formatDateKey(dayDate);
-
-      if (!dayDateByKey.containsKey(dateKey)) {
-        dayOrder.add(dateKey);
-        dayDateByKey[dateKey] = dayDate;
-        dayWorkOrder[dateKey] = <WorkId>[];
-        dayWorkRecords[dateKey] = <WorkId, List<PlaybackRecordEntity>>{};
-      }
-
-      final worksMap = dayWorkRecords[dateKey]!;
-      final workBucket = worksMap.putIfAbsent(rec.workId, () {
-        dayWorkOrder[dateKey]!.add(rec.workId);
-        return <PlaybackRecordEntity>[];
-      });
-      workBucket.add(rec);
+    // 按插入顺序保留首次出现的日期和作品，每个自然日只构造一次本地零点。
+    final days =
+        <
+          (int, int, int),
+          Map<WorkId, List<({PlaybackRecordEntity record, DateTime localTime})>>
+        >{};
+    for (final rec in _newestFirst(records)) {
+      final local = DateTime.fromMillisecondsSinceEpoch(rec.playedAtMs);
+      final date = (local.year, local.month, local.day);
+      final works = days[date] ??= {};
+      (works[rec.workId] ??= []).add((record: rec, localTime: local));
     }
-
-    return dayOrder
-        .map((dateKey) {
-          final dayDate = dayDateByKey[dateKey]!;
-          final worksMap = dayWorkRecords[dateKey]!;
-          final works = dayWorkOrder[dateKey]!
-              .map(
-                (workId) => PlaybackHistoryWorkGroup(
-                  groupKey: '$dateKey::${workId.value}',
-                  dateKey: dateKey,
-                  workId: workId,
-                  records: List<PlaybackRecordEntity>.unmodifiable(
-                    worksMap[workId]!,
-                  ),
-                ),
-              )
-              .toList(growable: false);
-
+    return days.entries
+        .map((day) {
+          final (year, month, number) = day.key;
+          final dayDate = DateTime(year, month, number);
+          final dateKey = formatDateKey(dayDate);
           return PlaybackHistoryDaySection(
             dateKey: dateKey,
             dayDate: dayDate,
             dateLabel: formatDayHeaderLabel(dayDate),
-            works: List<PlaybackHistoryWorkGroup>.unmodifiable(works),
+            works: List<PlaybackHistoryWorkGroup>.unmodifiable(
+              day.value.entries.map(
+                (work) => PlaybackHistoryWorkGroup(
+                  groupKey: '$dateKey::${work.key.value}',
+                  dateKey: dateKey,
+                  workId: work.key,
+                  entries: List.unmodifiable(work.value),
+                ),
+              ),
+            ),
           );
         })
         .toList(growable: false);
+  }
+
+  static int _compare(PlaybackRecordEntity a, PlaybackRecordEntity b) {
+    final time = b.playedAtMs.compareTo(a.playedAtMs);
+    if (time != 0) return time;
+    final episode = (b.episodeNumber ?? -1).compareTo(a.episodeNumber ?? -1);
+    return episode != 0 ? episode : b.id.compareTo(a.id);
+  }
+
+  static List<PlaybackRecordEntity> _newestFirst(
+    List<PlaybackRecordEntity> records,
+  ) {
+    // 数据库已按时间倒序返回，仍需检查同一毫秒内的集号和主键次序。
+    for (var i = 1; i < records.length; i++) {
+      if (_compare(records[i - 1], records[i]) > 0) {
+        return List.of(records)..sort(_compare);
+      }
+    }
+    return records;
   }
 
   /// 生成规范自然日键（`YYYY-MM-DD`）。

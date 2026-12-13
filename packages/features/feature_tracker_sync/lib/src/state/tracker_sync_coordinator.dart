@@ -631,18 +631,16 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
               ep.seasonNumber > 0,
         )
         .toList();
-    var completedCount = 0;
-    for (final ep in workEpisodes) {
-      final isEpDone = ep.id == event.episodeId
-          ? event.completed
-          : (_databases.userState.playbackRecords
-                    .findLatestByEpisode(ep.id)
-                    ?.isCompleted ??
-                false);
-      if (isEpDone) {
-        completedCount++;
-      }
-    }
+    // 事件可能早于断点写入，当前正片以事件为准。
+    final otherCompleted = _databases.userState.playbackRecords
+        .completedEpisodeIds(
+          workEpisodes
+              .where((ep) => ep.id != event.episodeId)
+              .map((ep) => ep.id),
+        );
+    final currentCompleted =
+        event.completed && workEpisodes.any((ep) => ep.id == event.episodeId);
+    final completedCount = otherCompleted.length + (currentCompleted ? 1 : 0);
 
     var enqueuedAny = false;
     final nowMs = _clock().toUtc().millisecondsSinceEpoch;
@@ -906,15 +904,8 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       }
 
       final episodes = _databases.library.episodes.listByWork(work.id);
-      final completedIds = <EpisodeId>{};
-      for (final ep in episodes) {
-        final latest = _databases.userState.playbackRecords.findLatestByEpisode(
-          ep.id,
-        );
-        if (latest != null && latest.isCompleted) {
-          completedIds.add(ep.id);
-        }
-      }
+      final completedIds = _databases.userState.playbackRecords
+          .completedEpisodeIds(episodes.map((ep) => ep.id));
 
       final remoteEpisodes = await _client.fetchSubjectEpisodes(
         token: token,
@@ -1170,49 +1161,57 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     required List<EpisodeId> pulledEpisodeIds,
   }) {
     final variants = _databases.library.mediaVariants.listByWork(work.id);
+    final firstByEpisode = <EpisodeId, VariantId>{};
+    for (final variant in variants) {
+      final id = variant.episodeId;
+      if (id != null && !variant.isDeleted) {
+        firstByEpisode[id] ??= variant.id;
+      }
+    }
     final epById = <EpisodeId, EpisodeRecord>{
       for (final ep in episodes) ep.id: ep,
     };
     final nowMs = _clock().toUtc().millisecondsSinceEpoch;
 
-    for (final epId in pulledEpisodeIds) {
-      final ep = epById[epId];
-      if (ep == null) {
-        continue;
-      }
-      final existing = _databases.userState.playbackRecords.findLatestByEpisode(
-        epId,
-      );
-      final variantId =
-          existing?.variantId ??
-          variants
-              .where((v) => v.episodeId == epId && !v.isDeleted)
-              .map((v) => v.id)
-              .firstOrNull ??
-          variants.map((v) => v.id).firstOrNull ??
-          VariantId.trusted('tracker_sync_${work.id.value}');
+    // 网络请求期间可能又有进度写入，在回写事务内读取当前断点并统一通知。
+    final records = _databases.userState.playbackRecords;
+    _databases.userState.engine.runTransaction((tx) {
+      final latest = records.findLatestByEpisodes(pulledEpisodeIds);
+      for (final epId in pulledEpisodeIds) {
+        final ep = epById[epId];
+        if (ep == null) {
+          continue;
+        }
+        final existing = latest[epId];
+        final variantId =
+            existing?.variantId ??
+            firstByEpisode[epId] ??
+            variants.firstOrNull?.id ??
+            VariantId.trusted('tracker_sync_${work.id.value}');
 
-      // 从远端回写本地完成状态时直接更新播放记录表，避免再次触发出站推送循环。
-      _databases.userState.playbackRecords.upsert(
-        PlaybackRecordEntity(
-          id: existing?.id ?? 'tracker_pull_${work.id.value}_${epId.value}',
-          canonicalKey: existing?.canonicalKey ?? ep.canonicalKey,
-          workId: work.id,
-          episodeId: epId,
-          variantId: variantId,
-          seasonNumber: ep.seasonNumber,
-          episodeNumber: ep.episodeNumber,
-          episodeTitle: ep.title ?? '',
-          sourceKind: existing?.sourceKind ?? MediaSourceKind.local,
-          playedAtMs: existing?.playedAtMs ?? nowMs,
-          positionSeconds: existing?.positionSeconds ?? 0,
-          durationSeconds: existing?.durationSeconds ?? 0,
-          isCompleted: true,
-          updatedAtMs: nowMs,
-          sourceDeviceId: 'bangumi_tracker',
-        ),
-      );
-    }
+        // 从远端回写本地完成状态时直接更新播放记录表，避免再次触发出站推送循环。
+        records.upsertInTx(
+          tx,
+          PlaybackRecordEntity(
+            id: existing?.id ?? 'tracker_pull_${work.id.value}_${epId.value}',
+            canonicalKey: existing?.canonicalKey ?? ep.canonicalKey,
+            workId: work.id,
+            episodeId: epId,
+            variantId: variantId,
+            seasonNumber: ep.seasonNumber,
+            episodeNumber: ep.episodeNumber,
+            episodeTitle: ep.title ?? '',
+            sourceKind: existing?.sourceKind ?? MediaSourceKind.local,
+            playedAtMs: existing?.playedAtMs ?? nowMs,
+            positionSeconds: existing?.positionSeconds ?? 0,
+            durationSeconds: existing?.durationSeconds ?? 0,
+            isCompleted: true,
+            updatedAtMs: nowMs,
+            sourceDeviceId: 'bangumi_tracker',
+          ),
+        );
+      }
+    });
   }
 
   bool _hasQueuedBangumiItems() => _databases.userState.trackerSyncQueue

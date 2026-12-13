@@ -131,6 +131,28 @@ class SourceLibraryStats {
 
   /// 是否已有任何入库记录。
   bool get hasAnyIndexed => workCount > 0 || totalFileCount > 0;
+
+  bool _sameCounts(SourceLibraryStats? other) =>
+      other != null &&
+      workCount == other.workCount &&
+      reviewCount == other.reviewCount &&
+      videoCount == other.videoCount &&
+      totalFileCount == other.totalFileCount;
+}
+
+/// 忽略目录按来源惰性读取。一次表变更只让当前仍展示的来源重新查询。
+final class IgnoredFolderIndex {
+  IgnoredFolderIndex._(this._controller, this._previous);
+
+  final SourcesController _controller;
+  final Map<String, List<String>> _previous;
+  final Map<String, List<String>> _loaded = {};
+
+  /// 同一来源的路径排序与重复项均未改变时，沿用上一轮的只读列表。
+  List<String> operator [](String sourceId) => _loaded.putIfAbsent(
+    sourceId,
+    () => _controller._readIgnoredPaths(sourceId, _previous[sourceId]),
+  );
 }
 
 /// 媒体源核心业务控制器（零 `Riverpod` 纯构造注入状态机）。
@@ -196,26 +218,40 @@ class SourcesController extends ChangeNotifier {
 
   /// 实时监听各媒体源关联的作品数、视频数与待复核计数统计快照。
   Stream<Map<String, SourceLibraryStats>> watchSourceStats() {
-    return databases.library.engine.watchQuery<Map<String, SourceLibraryStats>>(
+    final engine = databases.library.engine;
+    Object? snapshot;
+    Map<String, SourceLibraryStats>? previous;
+    return engine.watchQuery<Map<String, SourceLibraryStats>>(
       tables: const <String>{MediaVariantsSchema.table, WorksSchema.table},
-      query: (db) {
-        final rs = db.select(
+      query: (_) {
+        // 多次提交排队时保留每次通知，同一稳定快照只统计一次。事务内始终重新查询。
+        final before = engine.readSnapshotToken;
+        final cached = previous;
+        if (before != null && cached != null && before == snapshot) {
+          return cached;
+        }
+        previous = null;
+        // 先按来源和路径排列，减少两次路径去重时的随机插入。作品按表内唯一行号去重，
+        // 同一路径可属于多个作品，视频与全部文件的路径集合仍须分别统计。
+        final rs = engine.selectRepeated(
           '''
-SELECT
-  mv.${MediaVariantsSchema.colSourceId} AS source_id,
-  COUNT(DISTINCT mv.${MediaVariantsSchema.colWorkId}) AS work_count,
-  COUNT(DISTINCT CASE
-    WHEN w.${WorksSchema.colScrapeStatus} = ?
-    THEN mv.${MediaVariantsSchema.colWorkId}
-  END) AS review_count,
-  COUNT(DISTINCT CASE WHEN mv.${MediaVariantsSchema.colAssetKind} = ? THEN mv.${MediaVariantsSchema.colRelativePath} END) AS video_count,
-  COUNT(DISTINCT mv.${MediaVariantsSchema.colRelativePath}) AS total_file_count
-FROM ${MediaVariantsSchema.table} mv
-INNER JOIN ${WorksSchema.table} w
-  ON w.${WorksSchema.colId} = mv.${MediaVariantsSchema.colWorkId}
-WHERE mv.${MediaVariantsSchema.colDeletedAtMs} IS NULL
-  AND w.${WorksSchema.colDeletedAtMs} IS NULL
-GROUP BY mv.${MediaVariantsSchema.colSourceId};
+SELECT source_id, COUNT(DISTINCT work_row) AS work_count,
+       COUNT(DISTINCT work_row) FILTER (WHERE status = ?) AS review_count,
+       COUNT(DISTINCT path) FILTER (WHERE kind = ?) AS video_count,
+       COUNT(DISTINCT path) AS total_file_count
+FROM (
+  SELECT mv.${MediaVariantsSchema.colSourceId} AS source_id,
+         w.rowid AS work_row,
+         w.${WorksSchema.colScrapeStatus} AS status,
+         mv.${MediaVariantsSchema.colRelativePath} AS path,
+         mv.${MediaVariantsSchema.colAssetKind} AS kind
+  FROM ${MediaVariantsSchema.table} mv
+  JOIN ${WorksSchema.table} w ON w.${WorksSchema.colId} = mv.${MediaVariantsSchema.colWorkId}
+  WHERE w.${WorksSchema.colDeletedAtMs} IS NULL
+    AND mv.${MediaVariantsSchema.colDeletedAtMs} IS NULL
+  ORDER BY source_id, path
+)
+GROUP BY source_id;
 ''',
           <Object?>[ScrapeStatus.needsReview.name, AssetKind.video.name],
         );
@@ -230,7 +266,19 @@ GROUP BY mv.${MediaVariantsSchema.colSourceId};
             totalFileCount: (row['total_file_count'] as int?) ?? 0,
           );
         }
-        return Map<String, SourceLibraryStats>.unmodifiable(map);
+        // 标题和路径变更未必改变计数。仍然逐次发送查询结果，内容相同时沿用只读对象，
+        // 让界面跳过重复刷新，同时保留错误恢复和事务回滚后的通知。
+        final result =
+            cached != null &&
+                cached.length == map.length &&
+                map.keys.every((id) => map[id]!._sameCounts(cached[id]))
+            ? cached
+            : Map<String, SourceLibraryStats>.unmodifiable(map);
+        if (before != null && before == engine.readSnapshotToken) {
+          snapshot = before;
+          previous = result;
+        }
+        return result;
       },
     );
   }
@@ -245,15 +293,47 @@ GROUP BY mv.${MediaVariantsSchema.colSourceId};
     return _repository.findSourceById(sourceId);
   }
 
-  /// 持续监听指定媒体源下的忽略相对目录列表。
+  List<String> _readIgnoredPaths(String sourceId, List<String>? previous) {
+    final rows = databases.library.engine.selectRepeated(
+      '''
+SELECT ${IgnoredFoldersSchema.colRelativePath}
+FROM ${IgnoredFoldersSchema.table}
+WHERE ${IgnoredFoldersSchema.colSourceId} = ?
+  AND ${IgnoredFoldersSchema.colDeletedAtMs} IS NULL
+ORDER BY ${IgnoredFoldersSchema.colRelativePath};
+''',
+      [sourceId],
+    );
+    if (rows.isEmpty) return const [];
+    final paths = [for (final row in rows) row.columnAt(0) as String];
+    if (previous != null && listEquals(previous, paths)) return previous;
+    return List<String>.unmodifiable(paths);
+  }
+
+  /// 卡片初次挂载和休眠转场时立即读取所需的目录。
+  IgnoredFolderIndex ignoredFolderIndex() =>
+      IgnoredFolderIndex._(this, const {});
+
+  /// 卡片共用目录变更通知，只保留上一轮已读取的路径，不串联历史查询。
+  Stream<IgnoredFolderIndex> watchIgnoredFolderIndex() {
+    Map<String, List<String>> previous = const {};
+    return databases.library.engine.watchQuery(
+      tables: const {IgnoredFoldersSchema.table},
+      query: (_) {
+        final index = IgnoredFolderIndex._(this, previous);
+        previous = index._loaded;
+        return index;
+      },
+    );
+  }
+
+  /// 单独订阅某个来源时逐次交付不可变路径，保留提交时的快照。
   Stream<List<String>> watchIgnoredFolders(String sourceId) {
-    return databases.library.ignoredFolders
-        .watchBySource(SourceId.trusted(sourceId))
-        .map(
-          (records) => List<String>.unmodifiable([
-            for (final rec in records) rec.relativePath,
-          ]),
-        );
+    List<String>? previous;
+    return databases.library.engine.watchQuery(
+      tables: const {IgnoredFoldersSchema.table},
+      query: (_) => previous = _readIgnoredPaths(sourceId, previous),
+    );
   }
 
   /// 查询指定媒体源下全部已忽略相对目录。

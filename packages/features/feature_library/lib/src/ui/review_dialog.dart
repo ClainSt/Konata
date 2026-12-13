@@ -1,4 +1,5 @@
 import 'package:engine_scraping/engine_scraping.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:konata_contracts/konata_contracts.dart'
@@ -24,6 +25,36 @@ class _ReviewDialog extends ConsumerStatefulWidget {
   ConsumerState<_ReviewDialog> createState() => _ReviewDialogState();
 }
 
+/// 媒体库每次刷新都发布不可变列表，进度和卡片状态更新时复用同一份队列摘要。
+class _ReviewQueue {
+  _ReviewQueue(this.works, _ReviewQueue? previous)
+    : summaryKey = previous != null && previous._matches(works)
+          ? previous.summaryKey
+          : Object(),
+      networkWorks = works
+          .where(
+            (w) => ReviewReasonLabels.isNetworkDegradedReason(w.reviewReason),
+          )
+          .toList(growable: false);
+
+  final List<Work> works;
+  final Object summaryKey;
+  final List<Work> networkWorks;
+
+  // 只在媒体库换列表时比较。标题更新不影响目录与候选，移出后重新加入必须重读。
+  bool _matches(List<Work> next) {
+    if (works.length != next.length) return false;
+    for (var i = 0; i < works.length; i++) {
+      final before = works[i];
+      final after = next[i];
+      if (before.id != after.id || before.reviewReason != after.reviewReason) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
 class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
   final ScrollController _scrollController = ScrollController();
   final Map<String, String> _folderLabels = <String, String>{};
@@ -33,35 +64,54 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
   final Set<String> _loadingCandidateIds = <String>{};
   final Set<String> _busyWorkIds = <String>{};
 
+  _ReviewQueue? _queue;
   bool _loadingMeta = false;
-  String _loadedFingerprint = '';
-  String? _failedFingerprint;
+  Object? _loadedSummaryKey;
+  Object? _failedSummaryKey;
   bool _batchRetrying = false;
-  int _batchDone = 0;
+  final _batchDone = ValueNotifier<int>(0);
   int _batchTotal = 0;
 
   @override
   void dispose() {
+    _batchDone.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
-  String _fingerprint(List<Work> pending) =>
-      pending.map((w) => '${w.id}:${w.reviewReason ?? ""}').join('|');
+  _ReviewQueue _queueFor(List<Work> pending) {
+    final cached = _queue;
+    if (cached != null && identical(cached.works, pending)) return cached;
+    if (pending.isEmpty) {
+      _folderLabels.clear();
+      _variantCounts.clear();
+      _candidatesByWork.clear();
+    }
+    return _queue = _ReviewQueue(pending, cached);
+  }
 
   Future<void> _syncWorkSummaries(
-    List<Work> pending, {
+    _ReviewQueue queue, {
     bool retry = false,
   }) async {
-    final fingerprint = _fingerprint(pending);
+    final key = queue.summaryKey;
     if (_loadingMeta ||
-        fingerprint == _loadedFingerprint ||
-        (!retry && fingerprint == _failedFingerprint)) {
+        key == _loadedSummaryKey ||
+        (!retry && key == _failedSummaryKey)) {
       return;
     }
+    final controller = ref.read(libraryControllerProvider);
+    final route = ModalRoute.of(context);
+    // 弹窗退场时组件尚未卸载，继续打开子对话框则仍可读当前队列。
+    bool isCurrent() =>
+        mounted &&
+        route?.isActive != false &&
+        _queueFor(controller.reviewWorks).summaryKey == key;
+
+    if (!isCurrent()) return;
     setState(() {
       _loadingMeta = true;
-      _failedFingerprint = null;
+      _failedSummaryKey = null;
     });
     try {
       final mgmt = ref.read(workManagementControllerProvider);
@@ -69,22 +119,30 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
       final nextFolders = <String, String>{};
       final nextCounts = <String, int>{};
       final nextCands = <String, List<ScrapeCandidateSummary>>{};
-      for (final w in pending) {
-        final variants = await mgmt.getVariantsByWork(w.id);
-        nextFolders[w.id] = MediaDisplayFormatter.summarizeWorkFolderLabel(
-          variants,
-          sourcesById: sourcesById,
-        );
-        nextCounts[w.id] = variants.length;
-        nextCands[w.id] = await mgmt.getScrapeCandidates(w.id);
+      final works = queue.works;
+      const batchSize = 128;
+      for (var start = 0; start < works.length; start += batchSize) {
+        if (!isCurrent()) return;
+        final end = (start + batchSize).clamp(0, works.length);
+        final ids = [for (var i = start; i < end; i++) works[i].id];
+        final paths = await mgmt.loadReviewPaths(ids);
+        for (final id in ids) {
+          if (!isCurrent()) return;
+          final variants = paths[id] ?? const <ReviewVariantPath>[];
+          nextFolders[id] = MediaDisplayFormatter.summarizeReviewFolderLabel(
+            variants,
+            sourcesById: sourcesById,
+          );
+          nextCounts[id] = variants.length;
+          nextCands[id] = await mgmt.getScrapeCandidates(id);
+        }
       }
-      if (!mounted ||
-          fingerprint !=
-              _fingerprint(ref.read(libraryControllerProvider).reviewWorks)) {
+      if (!isCurrent() ||
+          !identical(controller, ref.read(libraryControllerProvider))) {
         return;
       }
       setState(() {
-        _loadedFingerprint = fingerprint;
+        _loadedSummaryKey = key;
         _folderLabels
           ..clear()
           ..addAll(nextFolders);
@@ -107,7 +165,7 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
             error: error,
             stackTrace: stack,
           );
-      setState(() => _failedFingerprint = fingerprint);
+      if (isCurrent()) setState(() => _failedSummaryKey = key);
     } finally {
       if (mounted) setState(() => _loadingMeta = false);
     }
@@ -164,7 +222,7 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
     if (_batchRetrying || targets.isEmpty) return;
     setState(() {
       _batchRetrying = true;
-      _batchDone = 0;
+      _batchDone.value = 0;
       _batchTotal = targets.length;
     });
 
@@ -202,9 +260,7 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
             stackTrace: stack,
           );
         }
-        if (mounted) {
-          setState(() => _batchDone++);
-        }
+        if (mounted) _batchDone.value++;
       }
       if (!mounted) return;
       await library.reload();
@@ -333,23 +389,28 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
     final controller = ref.watch(libraryControllerProvider);
     final dialogMaxHeight = MediaQuery.sizeOf(context).height * 0.84;
 
+    // 同一轮构建只响应复核队列替换。弹窗自身状态或主题、视口变化会重新创建此闭包。
+    List<Work>? displayed;
+    Widget? dialog;
     return ListenableBuilder(
       listenable: controller,
       builder: (_, _) {
         final pending = controller.reviewWorks;
-        final summaryFailed = _failedFingerprint == _fingerprint(pending);
-        if (pending.isNotEmpty) {
+        if (dialog != null && identical(displayed, pending)) return dialog!;
+        displayed = pending;
+        final queue = _queueFor(pending);
+        final summaryFailed = _failedSummaryKey == queue.summaryKey;
+        if (pending.isNotEmpty &&
+            !_loadingMeta &&
+            !summaryFailed &&
+            queue.summaryKey != _loadedSummaryKey) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _syncWorkSummaries(pending);
+            if (mounted) _syncWorkSummaries(queue);
           });
         }
-        final networkWorks = pending
-            .where(
-              (w) => ReviewReasonLabels.isNetworkDegradedReason(w.reviewReason),
-            )
-            .toList(growable: false);
+        final networkWorks = queue.networkWorks;
 
-        return KonataGlassDialog(
+        return dialog = KonataGlassDialog(
           width: 820,
           maxHeight: dialogMaxHeight,
           title: '待复核队列',
@@ -417,8 +478,7 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    if (_failedFingerprint ==
-                        _fingerprint(pending)) ...<Widget>[
+                    if (summaryFailed) ...<Widget>[
                       Row(
                         children: [
                           Expanded(
@@ -432,8 +492,7 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
                             compact: true,
                             onPressed: _loadingMeta
                                 ? null
-                                : () =>
-                                      _syncWorkSummaries(pending, retry: true),
+                                : () => _syncWorkSummaries(queue, retry: true),
                           ),
                         ],
                       ),
@@ -516,7 +575,7 @@ class _ReviewNetworkBatchRetryBar extends StatelessWidget {
 
   final int count;
   final bool retrying;
-  final int done;
+  final ValueListenable<int> done;
   final int total;
   final VoidCallback onRetry;
 
@@ -535,15 +594,18 @@ class _ReviewNetworkBatchRetryBar extends StatelessWidget {
           Icon(Icons.wifi_off_rounded, size: 16, color: p.warningBadge.fg),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              retrying
-                  ? '正在重连匹配网络异常条目（$done / $total）…'
-                  : '有 $count 项因网络波动、证书校验或接口限流未能自动刮削，可直接批量重试',
-              style: KonataTheme.textStyle(
-                color: p.warningBadge.fg,
-                fontSize: KonataTheme.fontSizeCaption,
-                weight: KonataTheme.weightActive,
-                tabularFigures: true,
+            child: ValueListenableBuilder<int>(
+              valueListenable: done,
+              builder: (_, completed, _) => Text(
+                retrying
+                    ? '正在重连匹配网络异常条目（$completed / $total）…'
+                    : '有 $count 项因网络波动、证书校验或接口限流未能自动刮削，可直接批量重试',
+                style: KonataTheme.textStyle(
+                  color: p.warningBadge.fg,
+                  fontSize: KonataTheme.fontSizeCaption,
+                  weight: KonataTheme.weightActive,
+                  tabularFigures: true,
+                ),
               ),
             ),
           ),

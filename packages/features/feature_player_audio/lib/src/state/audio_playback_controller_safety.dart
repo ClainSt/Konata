@@ -175,18 +175,28 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
     final pending = <void Function()>[];
     try {
       CueSheet? sheet;
-      var items = queue
-          .where(
-            (entry) =>
-                entry.workId == item.workId &&
-                entry.sourceId == item.sourceId &&
-                entry.albumKey == item.albumKey &&
-                (item.isCueTrack
-                    ? entry.isCueTrack &&
-                          entry.cueSheetPath == item.cueSheetPath
-                    : !entry.isCueTrack && entry.cueSheetPath == null),
-          )
-          .toList(growable: false);
+      final items = <AudioQueueItem>[];
+      final positions = <AudioQueueItem, int>{};
+      final firstByNumber = <int, AudioQueueItem>{};
+      for (var i = 0; i < queue.length; i++) {
+        final entry = queue[i];
+        if (entry.workId != item.workId ||
+            entry.sourceId != item.sourceId ||
+            entry.albumKey != item.albumKey ||
+            entry.isCueTrack != item.isCueTrack ||
+            entry.cueSheetPath !=
+                (item.isCueTrack ? item.cueSheetPath : null)) {
+          continue;
+        }
+        items.add(entry);
+        // 普通曲目沿用全队列首个位置，分轨按首个同号条目校验物理文件。
+        final number = entry.cueTrackIndex;
+        if (number == null) {
+          positions[entry] ??= i + 1;
+        } else {
+          firstByNumber[number] ??= entry;
+        }
+      }
       if (item.isCueTrack) {
         final path = item.cueSheetPath;
         if (path == null) {
@@ -200,36 +210,38 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
           cueRelativePath: path,
           gatewayFactory: _gatewayFactory,
         );
-        final numbers = items.map((entry) => entry.cueTrackIndex).toSet();
+        final cueDir = p.posix.dirname(
+          AudioPlaybackQueueBuilder.normalizeQueuePath(path),
+        );
+        final expectedByFile = <String, String>{};
+        final actualByPath = <String, String>{};
         if (sheet == null ||
             sheet.rejectedUnsafeFileCount > 0 ||
             items.length != sheet.tracks.length ||
             !sheet.tracks.every((track) {
-              if (!numbers.contains(track.trackNumber)) return false;
-              final mapped = items.firstWhere(
-                (entry) => entry.cueTrackIndex == track.trackNumber,
-              );
-              // 当前队列仅能可靠表达已解析的物理映射；多 FILE 清单不能错指同一母轨。
-              final cueDir = p.posix.dirname(
-                AudioPlaybackQueueBuilder.normalizeQueuePath(path),
-              );
-              final expectedPath = p.posix.normalize(
-                p.posix.join(cueDir, track.fileName.replaceAll('\\', '/')),
-              );
-              final actualPath = p.posix.normalize(
-                AudioPlaybackQueueBuilder.normalizeQueuePath(
-                  mapped.relativePath,
-                ),
-              );
-              return expectedPath.toLowerCase() == actualPath.toLowerCase();
+              final mapped = firstByNumber[track.trackNumber];
+              if (mapped == null) return false;
+              // 多文件清单仍须逐轨比对，仅复用相同原始路径的规范化结果。
+              final expected = expectedByFile[track.fileName] ??= p.posix
+                  .normalize(
+                    p.posix.join(cueDir, track.fileName.replaceAll('\\', '/')),
+                  )
+                  .toLowerCase();
+              final actual = actualByPath[mapped.relativePath] ??= p.posix
+                  .normalize(
+                    AudioPlaybackQueueBuilder.normalizeQueuePath(
+                      mapped.relativePath,
+                    ),
+                  )
+                  .toLowerCase();
+              return expected == actual;
             })) {
           return const LaunchPlaybackResult(
             launched: false,
             message: 'CUE 分轨未完整关联，不能安全移交专辑',
           );
         }
-        items = [...items]
-          ..sort((a, b) => a.cueTrackIndex!.compareTo(b.cueTrackIndex!));
+        items.sort((a, b) => a.cueTrackIndex!.compareTo(b.cueTrackIndex!));
       }
       final initialIndex = items.indexWhere(
         (entry) => entry.itemId == item.itemId,
@@ -255,7 +267,7 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
             title: entry.title,
             performer: entry.artist,
             albumTitle: entry.album,
-            trackNumber: entry.cueTrackIndex ?? (queue.indexOf(entry) + 1),
+            trackNumber: entry.cueTrackIndex ?? positions[entry]!,
             isCueSubtrack: entry.isCueTrack,
             cueStartSeconds: entry.isCueTrack ? entry.startSeconds : null,
             cueEndSeconds: entry.endSeconds,
@@ -376,6 +388,7 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
     _updateSnapshot(
       _snapshotNotifier.value.copyWith(
         status: AudioPlaybackStatus.paused,
+        isBuffering: false,
         audiophileSafetyState: _safetyCoordinator.deviceSafetyState,
         audiophilePlan: _safetyCoordinator.activePlan,
       ),

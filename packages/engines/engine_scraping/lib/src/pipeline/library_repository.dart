@@ -6,6 +6,9 @@ import '../models/series_group.dart';
 import '../models/tmdb_models.dart';
 import '../models/work.dart';
 
+/// 跨作品附属资源及其同作品有效分集，保留独享资源供手动调整归属。
+typedef SupplementaryVariant = ({MediaVariant variant, Episode? episode});
+
 /// 同一资料库事务内读取的原作品与目标作品快照。
 typedef WorkMergeSnapshot = ({
   Work source,
@@ -24,6 +27,12 @@ typedef WorkRelationMergePlan = ({
   List<String> retiredEpisodeIds,
   bool retireSource,
 });
+
+/// 支持嵌套事务的仓储在最外层成功提交后才发布内存状态。
+abstract interface class LibraryCommitHooks {
+  /// 没有待提交的事务时立即执行，所属事务或保存点回滚时丢弃回调。
+  void afterCommit(void Function() publish);
+}
 
 /// 媒体库核心持久化仓储抽象接口（纯 Dart 领域端口，隔离具体 SQLite DAO 实现）。
 abstract interface class LibraryRepository {
@@ -75,11 +84,20 @@ abstract interface class LibraryRepository {
   /// 查询指定作品关联的全部物理文件版本。
   Future<List<MediaVariant>> getVariantsByWork(String workId);
 
-  /// 批量查询多个作品关联的全部物理文件版本。
-  Future<List<MediaVariant>> getVariantsByWorkIds(List<String> workIds);
+  /// 按作品批量读取特典、音乐和扫图，保留每个作品的版本顺序。
+  Future<Map<String, List<SupplementaryVariant>>> getSupplementaryByWorkIds(
+    List<String> workIds,
+  );
 
   /// 查询指定媒体源下全部已入库的物理文件版本。
   Future<List<MediaVariant>> getVariantsBySource(String sourceId);
+
+  /// 读取同源其他作品已占用的有效相对路径，可按原样包含的目录名预筛。
+  Future<List<String>> getOtherWorkPaths(
+    String sourceId,
+    String workId, {
+    String? containing,
+  });
 
   /// 查询库内全部物理文件版本。
   Future<List<MediaVariant>> getAllVariants();
@@ -153,6 +171,11 @@ abstract interface class LibraryRepository {
 
   /// 查询指定作品下全部已记录剧集的播放进度。
   Future<List<PlaybackRecord>> getPlaybacksByWork(String workId);
+
+  /// 仅按指定的剧集与原归属作品读取最新有效视频进度，忽略音频与旧的错误归属。
+  Future<Map<String, PlaybackRecord>> getSharedVideoPlaybacks(
+    Map<String, String> episodeOwners,
+  );
 
   /// 查询指定作品最近一次播放记录。
   Future<PlaybackRecord?> getLatestPlaybackForWork(String workId);

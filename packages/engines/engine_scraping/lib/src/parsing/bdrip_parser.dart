@@ -133,6 +133,59 @@ class BdripParser {
   static FolderTmdbHint parseFolderName(String folderName) =>
       BdripFolderCleaner.parseFolderName(folderName);
 
+  /// 海报墙只显示压制组，沿用完整解析的分组优先级，省去技术规格和季集解析。
+  static String? extractReleaseGroup(String fileName) {
+    final base = _stripExtension(fileName);
+    return _readGroupBlocks(base, releaseOnly: true).releaseGroup ??
+        MediaTechParser.extractTrailingSceneGroup(base);
+  }
+
+  static ({String? releaseGroup, String? subtitleGroup, int? year})
+  _readGroupBlocks(String base, {bool releaseOnly = false}) {
+    String? releaseGroup;
+    String? subtitleGroup;
+    int? year;
+    var blockIndex = 0;
+    for (final match in _bracketOrParen.allMatches(base)) {
+      final raw = match.group(0)!;
+      final inner = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? '').trim();
+      final idx = blockIndex++;
+      if (inner.isEmpty) continue;
+
+      final yearMatch = _yearBlock.firstMatch(inner);
+      if (yearMatch != null) {
+        year ??= int.tryParse(yearMatch.group(1)!);
+        continue;
+      }
+      if (_pureEpBlock.hasMatch(inner) ||
+          CloudMediaClassifier.extractBundledOvaEpisode(raw) != null) {
+        continue;
+      }
+      final assigned = _assignGroupFromBlock(
+        inner,
+        isLeadingBlock:
+            idx == 0 &&
+            match.start <= 48 &&
+            releaseGroup == null &&
+            subtitleGroup == null,
+        isAtVeryStart: idx == 0 && match.start == 0,
+        isNonLeadingBlock: idx > 0,
+        releaseGroup: releaseGroup,
+        subtitleGroup: subtitleGroup,
+      );
+      if (assigned.consumed) {
+        releaseGroup ??= assigned.releaseGroup;
+        if (releaseOnly && releaseGroup != null) break;
+        subtitleGroup ??= assigned.subtitleGroup;
+      }
+    }
+    return (
+      releaseGroup: releaseGroup,
+      subtitleGroup: subtitleGroup,
+      year: year,
+    );
+  }
+
   /// 解析单个媒体文件名，提取压制组、字幕组、技术规格、季集与特典信息。
   ///
   /// 调用方若已由上游完成集号/特典/季号判定，可通过 [resolveEpisode]、
@@ -155,9 +208,9 @@ class BdripParser {
     int? year;
 
     final needAfterBlocks = resolveEpisode || resolveTitleAndSeason;
-    var blockIndex = 0;
     String afterBlocks;
     if (needAfterBlocks) {
+      var blockIndex = 0;
       // 1. 识别括号块中的年份、压制组/字幕组与纯技术参数块，并构建待提取集号的净化文本。
       afterBlocks = base.replaceAllMapped(_bracketOrParen, (match) {
         final raw = match.group(0)!;
@@ -214,41 +267,11 @@ class BdripParser {
         return ' $raw ';
       });
     } else {
-      // 仅需提取年份与压制组/字幕组时，直接遍历括号块，跳过整串重建与逐块技术清洗。
       afterBlocks = '';
-      for (final match in _bracketOrParen.allMatches(base)) {
-        final raw = match.group(0)!;
-        final inner = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? '')
-            .trim();
-        final idx = blockIndex++;
-        if (inner.isEmpty) continue;
-
-        final yearMatch = _yearBlock.firstMatch(inner);
-        if (yearMatch != null) {
-          year ??= int.tryParse(yearMatch.group(1)!);
-          continue;
-        }
-        if (_pureEpBlock.hasMatch(inner) ||
-            CloudMediaClassifier.extractBundledOvaEpisode(raw) != null) {
-          continue;
-        }
-        final assigned = _assignGroupFromBlock(
-          inner,
-          isLeadingBlock:
-              idx == 0 &&
-              match.start <= 48 &&
-              releaseGroup == null &&
-              subtitleGroup == null,
-          isAtVeryStart: idx == 0 && match.start == 0,
-          isNonLeadingBlock: idx > 0,
-          releaseGroup: releaseGroup,
-          subtitleGroup: subtitleGroup,
-        );
-        if (assigned.consumed) {
-          releaseGroup ??= assigned.releaseGroup;
-          subtitleGroup ??= assigned.subtitleGroup;
-        }
-      }
+      final blocks = _readGroupBlocks(base);
+      releaseGroup = blocks.releaseGroup;
+      subtitleGroup = blocks.subtitleGroup;
+      year = blocks.year;
     }
 
     releaseGroup ??= MediaTechParser.extractTrailingSceneGroup(base);

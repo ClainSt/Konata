@@ -76,7 +76,11 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
       _playingNotifier.value = true;
       _applyLogicalTrackDuration(targetItem);
 
-      final playOrderPos = snap.playOrder.indexOf(index);
+      final playOrderPos = AudioPlaybackQueueBuilder.playOrderPosition(
+        snap.playOrder,
+        index,
+        hint: snap.playOrderPos,
+      );
       _updateSnapshot(
         snap.copyWith(
           status: AudioPlaybackStatus.playing,
@@ -147,7 +151,11 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
       _pendingReplacementEntryId = null;
       _clearPrefetchTracking(releaseBridge: true);
 
-      final playOrderPos = snap.playOrder.indexOf(index);
+      final playOrderPos = AudioPlaybackQueueBuilder.playOrderPosition(
+        snap.playOrder,
+        index,
+        hint: snap.playOrderPos,
+      );
       _rawDurationSeconds = targetItem.durationSeconds;
       _lastConfirmedAudioPosSeconds = absStart;
       _positionNotifier.value = Duration(
@@ -239,10 +247,7 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
         final loadArgs = <String>['loadfile', targetUri, 'replace'];
         final rc = activeClient is LibMpvSourceAudioPrecision
             ? (activeClient as LibMpvSourceAudioPrecision)
-                  .loadFileReplaceTracked(
-                    physicalEpoch: epoch,
-                    args: loadArgs,
-                  )
+                  .loadFileReplaceTracked(physicalEpoch: epoch, args: loadArgs)
             : activeClient.command(loadArgs);
         if (rc < 0) {
           throw StateError(
@@ -312,9 +317,16 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
     if (_disposed || sheet == null || sheet.tracks.isEmpty) return 0;
 
     final currentSnap = _snapshotNotifier.value;
-    final resolvedIndex = currentSnap.queue.indexWhere(
-      (q) => q.itemId == item.itemId,
-    );
+    final resolvedIndex =
+        AudioPlaybackController.sharesQueueLayout(snap.queue, currentSnap.queue)
+        ? index
+        : currentSnap.queue.indexWhere(
+            (q) =>
+                q.itemId == item.itemId &&
+                q.sourceId == item.sourceId &&
+                q.cueSheetPath == item.cueSheetPath &&
+                !q.isCueTrack,
+          );
     if (resolvedIndex < 0) return 0;
 
     AudioQueueItem hostItem = currentSnap.queue[resolvedIndex];
@@ -375,9 +387,10 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
       currentIndex: nextCurrentIndex,
       shuffle: currentSnap.loopMode == AudioLoopMode.shuffle,
     );
-    final nextOrderPos = nextCurrentIndex >= 0
-        ? nextOrder.indexOf(nextCurrentIndex)
-        : -1;
+    final nextOrderPos = AudioPlaybackQueueBuilder.playOrderPosition(
+      nextOrder,
+      nextCurrentIndex,
+    );
 
     _updateSnapshot(
       currentSnap.copyWith(
@@ -392,7 +405,7 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
   }
 
   /// 将已展开的 `.cue` 分轨群组重新折叠为单条清单代表行。
-  Future<void> collapseCueGroup(String cueRelativePath) async {
+  Future<void> collapseCueGroup(String cueRelativePath, int groupIndex) async {
     final currentSnap = _snapshotNotifier.value;
     final norm = AudioPlaybackQueueBuilder.normalizeQueuePath(
       cueRelativePath,
@@ -402,11 +415,10 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
     final activeItem = currentSnap.currentItem;
     final activeInThisCue =
         activeItem != null &&
-        activeItem.isCueTrack &&
-        AudioPlaybackQueueBuilder.normalizeQueuePath(
-              activeItem.cueSheetPath ?? '',
-            ).toLowerCase() ==
-            norm;
+        AudioPlaybackQueueBuilder.sameCueGroup(
+          activeItem,
+          currentSnap.queue[groupIndex],
+        );
     if (activeInThisCue) {
       return;
     }
@@ -415,17 +427,29 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
       queue: currentSnap.queue,
       currentIndex: currentSnap.currentIndex,
       cueRelativePath: cueRelativePath,
+      groupIndex: groupIndex,
     );
-    final updatedExpanded = Set<String>.from(currentSnap.expandedCuePaths)
-      ..remove(norm);
+    if (identical(collapsed.queue, currentSnap.queue)) return;
+    final stillExpanded = collapsed.queue.any(
+      (item) =>
+          item.isCueTrack &&
+          AudioPlaybackQueueBuilder.normalizeQueuePath(
+                item.cueSheetPath ?? '',
+              ).toLowerCase() ==
+              norm,
+    );
+    final updatedExpanded = stillExpanded
+        ? currentSnap.expandedCuePaths
+        : (Set<String>.of(currentSnap.expandedCuePaths)..remove(norm));
     final nextOrder = AudioPlaybackQueueBuilder.buildPlayOrder(
       length: collapsed.queue.length,
       currentIndex: collapsed.newCurrentIndex,
       shuffle: currentSnap.loopMode == AudioLoopMode.shuffle,
     );
-    final nextOrderPos = collapsed.newCurrentIndex >= 0
-        ? nextOrder.indexOf(collapsed.newCurrentIndex)
-        : -1;
+    final nextOrderPos = AudioPlaybackQueueBuilder.playOrderPosition(
+      nextOrder,
+      collapsed.newCurrentIndex,
+    );
 
     _updateSnapshot(
       currentSnap.copyWith(
@@ -451,7 +475,10 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
         openSeq == _mediaOpenSeq &&
         physicalEpoch == _engine.physicalMediaEpoch &&
         logicalEpoch == _engine.logicalTrackEpoch;
-    _updateSnapshot(snap.copyWith(audioTrackEndActionPending: true));
+    _updateSnapshot(
+      snap.copyWith(audioTrackEndActionPending: true),
+      refresh: _StageRefresh.none,
+    );
     try {
       await _persistPlaybackHistory(force: true, markCompleted: true);
       if (!isCurrent()) return;
@@ -487,8 +514,10 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
         _updateSnapshot(
           _snapshotNotifier.value.copyWith(
             status: AudioPlaybackStatus.paused,
+            isBuffering: false,
             audioTrackEndActionPending: false,
           ),
+          refresh: _StageRefresh.none,
         );
         _reconcileClockObservation();
         return;
@@ -536,12 +565,14 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
           playOrderPos: nextOrderPos,
           audioTrackEndActionPending: false,
         ),
+        refresh: _StageRefresh.none,
       );
       await _playQueueIndexInternal(nextQueueIdx, manualSelection: false);
     } finally {
       if (isCurrent() && _snapshotNotifier.value.audioTrackEndActionPending) {
         _updateSnapshot(
           _snapshotNotifier.value.copyWith(audioTrackEndActionPending: false),
+          refresh: _StageRefresh.none,
         );
       }
     }
@@ -685,7 +716,9 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
 
   Future<void> _prefetchNextTrackIfPossible() async {
     final snap = _snapshotNotifier.value;
-    if (snap.loopMode == AudioLoopMode.loopOne || snap.queue.length <= 1) {
+    if (snap.status == AudioPlaybackStatus.loading ||
+        snap.loopMode == AudioLoopMode.loopOne ||
+        snap.queue.length <= 1) {
       return;
     }
     final nextOrderPos = _resolveNextPlayOrderPos(manual: false);
@@ -785,7 +818,11 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
     _loadedPhysicalItem = nextItem;
     _rawDurationSeconds = nextItem.durationSeconds;
     _lastConfirmedAudioPosSeconds = nextItem.startSeconds;
-    final playOrderPos = snap.playOrder.indexOf(targetIdx);
+    final playOrderPos = AudioPlaybackQueueBuilder.playOrderPosition(
+      snap.playOrder,
+      targetIdx,
+      hint: _resolveNextPlayOrderPos(manual: false),
+    );
     _positionNotifier.value = Duration.zero;
     _applyLogicalTrackDuration(nextItem);
 
@@ -935,18 +972,25 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
     final ch = client.getPropertyInt64('audio-params/channel-count') ?? 0;
     final codec = client.getPropertyString('audio-codec-name') ?? '';
     final bps = client.getPropertyInt64('audio-bitrate') ?? 0;
+    final current = snapshot;
+    // 播控规格只展示编码、采样率和单独核实的源位深。解码位宽与声道数仍写入快照。
+    final labelChanged =
+        (sr > 0 && sr != current.sampleRateHz) ||
+        (codec.isNotEmpty && codec != current.audioCodecName);
+    final decoderChanged =
+        (depth > 0 && depth != current.bitDepth) ||
+        (ch > 0 && ch != current.channelCount);
+    final kbps = bps > 0 ? (bps / 1000.0).round() : current.bitrateKbps;
+    if (!labelChanged && !decoderChanged && kbps == current.bitrateKbps) return;
     _updateSnapshot(
-      _snapshotNotifier.value.copyWith(
-        sampleRateHz: sr > 0 ? sr : _snapshotNotifier.value.sampleRateHz,
-        bitDepth: depth > 0 ? depth : _snapshotNotifier.value.bitDepth,
-        channelCount: ch > 0 ? ch : _snapshotNotifier.value.channelCount,
-        audioCodecName: codec.isNotEmpty
-            ? codec
-            : _snapshotNotifier.value.audioCodecName,
-        bitrateKbps: bps > 0
-            ? (bps / 1000.0).round()
-            : _snapshotNotifier.value.bitrateKbps,
+      current.copyWith(
+        sampleRateHz: sr > 0 ? sr : null,
+        bitDepth: depth > 0 ? depth : null,
+        channelCount: ch > 0 ? ch : null,
+        audioCodecName: codec.isNotEmpty ? codec : null,
+        bitrateKbps: kbps,
       ),
+      refresh: labelChanged ? _StageRefresh.specification : _StageRefresh.none,
     );
   }
 }

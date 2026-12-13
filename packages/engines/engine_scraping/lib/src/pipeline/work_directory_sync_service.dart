@@ -128,6 +128,7 @@ class WorkDirectorySyncService {
     required Work work,
     required GroupedWorkFolder folder,
     Map<String, MediaVariant>? preloadedSourceVariantsById,
+    ScanVariantIndex? scanIndex,
     Future<void> Function(Future<void> Function() action)? runPersist,
     bool Function()? isCancelled,
   }) async {
@@ -270,6 +271,7 @@ class WorkDirectorySyncService {
           remapPlan: remapPlan,
           seasonName: seasonName,
           preloadedSourceVariantsById: preloadedSourceVariantsById,
+          scanIndex: scanIndex,
           deferredStillCleanup: pendingStills,
         );
       });
@@ -300,6 +302,7 @@ class WorkDirectorySyncService {
         tmdbEpisodes: const [],
         bangumiEpisodes: bgmEpisodes,
         preloadedSourceVariantsById: preloadedSourceVariantsById,
+        scanIndex: scanIndex,
         deferredStillCleanup: pendingStills,
       );
     });
@@ -334,18 +337,33 @@ class WorkDirectorySyncService {
       final source = await _repository.findSourceById(sourceId);
       if (source == null) continue;
 
-      final allSourceVariants = await _repository.getVariantsBySource(sourceId);
+      // 同一逻辑根下的路径在分隔符规范化前后都含有根目录名，混合根与源根不预筛。
+      final rootsByLeaf = <String, String>{};
+      for (final variant in sourceWorkVariants) {
+        final leaf = _parentDirOf(_normalizePath(variant.relativePath));
+        rootsByLeaf.putIfAbsent(leaf, () => _climbPastSubfolders(leaf));
+      }
+      final roots = rootsByLeaf.values.toSet();
+      final segment = roots.length == 1 ? roots.single.split('/').last : '';
+      final pathFilter = segment.isEmpty ? null : segment;
+      final otherWorkPaths = <String>{};
+      final otherWorkDirs = <String>{};
+      for (final path in await _repository.getOtherWorkPaths(
+        sourceId,
+        workId,
+        containing: pathFilter,
+      )) {
+        final normalized = _normalizePath(path);
+        otherWorkPaths.add(normalized);
+        final dir = _parentDirOf(normalized);
+        if (dir.isNotEmpty) otherWorkDirs.add(dir);
+      }
       final scopes = _resolveWorkRootScopes(
-        workId: workId,
         workVariants: sourceWorkVariants,
-        allSourceVariants: allSourceVariants,
+        rootsByLeaf: rootsByLeaf,
+        otherWorkDirs: otherWorkDirs,
       );
       if (scopes.isEmpty) continue;
-
-      final otherWorkPaths = <String>{
-        for (final v in allSourceVariants)
-          if (v.workId != workId) _normalizePath(v.relativePath),
-      };
 
       MediaSourceGateway? gateway;
       try {
@@ -356,7 +374,7 @@ class WorkDirectorySyncService {
           gateway: gateway,
           scopes: scopes,
           otherWorkPaths: otherWorkPaths,
-          allSourceVariants: allSourceVariants,
+          pathFilter: pathFilter,
           isCancelled: isCancelled,
         );
         totalAdded += outcome.added;
@@ -431,7 +449,7 @@ class WorkDirectorySyncService {
     required MediaSourceGateway gateway,
     required List<_WorkRootScope> scopes,
     required Set<String> otherWorkPaths,
-    required List<MediaVariant> allSourceVariants,
+    required String? pathFilter,
     bool Function()? isCancelled,
   }) async {
     final removedVariants = <String, MediaVariant>{};
@@ -455,6 +473,14 @@ class WorkDirectorySyncService {
       }
 
       final liveFiles = scanOutcome.files;
+      // 网关返回根目录以外的文件时，先补齐占用路径，再按原有拆簇规则判定归属。
+      final filter = pathFilter;
+      if (filter != null &&
+          liveFiles.any((f) => !f.relativePath.contains(filter))) {
+        final paths = await _repository.getOtherWorkPaths(source.id, work.id);
+        otherWorkPaths.addAll(paths.map(_normalizePath));
+        pathFilter = null;
+      }
       final liveByNormPath = <String, ScannedFileInput>{
         for (final f in liveFiles) _normalizePath(f.relativePath): f,
       };
@@ -522,6 +548,7 @@ class WorkDirectorySyncService {
       for (final file in survivingAndNewFiles)
         _normalizePath(file.relativePath),
     };
+    final sourceVariantsById = <String, MediaVariant>{};
     var committed = false;
     // 网络请求与分组在事务外完成。写入前复核本作品归属，新增和失效清理必须同成同败。
     Future<void> commit([Future<void> Function()? persist]) async {
@@ -549,7 +576,15 @@ class WorkDirectorySyncService {
           return;
         }
 
-        if (persist != null) await persist();
+        if (persist != null) {
+          // 只在写入时构造完整索引，沿用归属复核时读取的版本，排除本轮待移除项。
+          for (final variant in current) {
+            if (!removedVariants.containsKey(variant.id)) {
+              sourceVariantsById[variant.id] = variant;
+            }
+          }
+          await persist();
+        }
         if (removedVariants.isNotEmpty) {
           await _repository.pruneStaleSourceEntries(
             source: source,
@@ -573,10 +608,7 @@ class WorkDirectorySyncService {
       await syncMatchedWorkEpisodesOnly(
         work: work,
         folder: folder,
-        preloadedSourceVariantsById: {
-          for (final v in allSourceVariants)
-            if (!removedVariants.containsKey(v.id)) v.id: v,
-        },
+        preloadedSourceVariantsById: sourceVariantsById,
         runPersist: commit,
         isCancelled: isCancelled,
       );
@@ -717,39 +749,31 @@ class WorkDirectorySyncService {
     }
   }
 
-  /// 根据作品既有变体与同源全部变体，精确解析每个待扫描作品根目录及其独占/共享属性。
+  /// 根据作品既有变体与同源其他作品目录，解析待扫描范围及其独占或共享属性。
   static List<_WorkRootScope> _resolveWorkRootScopes({
-    required String workId,
     required List<MediaVariant> workVariants,
-    required List<MediaVariant> allSourceVariants,
+    required Map<String, String> rootsByLeaf,
+    required Set<String> otherWorkDirs,
   }) {
-    final otherWorkDirs = <String>{};
-    for (final v in allSourceVariants) {
-      if (v.workId == workId) continue;
-      final norm = _normalizePath(v.relativePath);
-      final dir = _parentDirOf(norm);
-      if (dir.isNotEmpty) {
-        otherWorkDirs.add(dir);
-      }
-    }
-
-    bool hasOtherWorkUnder(String candidateRoot) {
-      if (candidateRoot.isEmpty) return otherWorkDirs.isNotEmpty;
-      final prefix = '$candidateRoot/';
-      for (final otherDir in otherWorkDirs) {
-        if (otherDir == candidateRoot || otherDir.startsWith(prefix)) {
-          return true;
-        }
-      }
-      return false;
-    }
+    final shared = <String, bool>{};
+    bool hasOtherWorkUnder(String candidateRoot) =>
+        shared.putIfAbsent(candidateRoot, () {
+          if (candidateRoot.isEmpty) return otherWorkDirs.isNotEmpty;
+          final prefix = '$candidateRoot/';
+          for (final otherDir in otherWorkDirs) {
+            if (otherDir == candidateRoot || otherDir.startsWith(prefix)) {
+              return true;
+            }
+          }
+          return false;
+        });
 
     // 先把每个变体向上归并到跳过季/特典/BDMV子目录后的候选作品根目录。
     final candidateByVariant = <String, List<MediaVariant>>{};
     for (final v in workVariants) {
       final norm = _normalizePath(v.relativePath);
       final leafDir = _parentDirOf(norm);
-      final logicalRoot = _climbPastSubfolders(leafDir);
+      final logicalRoot = rootsByLeaf[leafDir]!;
       // 若向上爬升后意外撞到了包含其他作品的公共父目录，则退回叶目录并标记共享。
       final chosenRoot =
           (logicalRoot != leafDir && hasOtherWorkUnder(logicalRoot))
@@ -993,10 +1017,24 @@ class WorkDirectorySyncService {
     return false;
   }
 
-  static String _normalizePath(String raw) =>
-      raw.trim().replaceAll('\\', '/').replaceAll(_trimSlashes, '');
+  static String _normalizePath(String raw) {
+    final trimmed = raw.trim();
+    final path = trimmed.contains('\\')
+        ? trimmed.replaceAll('\\', '/')
+        : trimmed;
+    return path.startsWith('/') || path.endsWith('/')
+        ? path.replaceAll(_trimSlashes, '')
+        : path;
+  }
 
   static String _parentDirOf(String normalizedPath) {
+    // 常规相对路径直接截取末段，保留重复分隔符等特殊路径的原有解析语义。
+    final slash = normalizedPath.lastIndexOf('/');
+    if (slash < 0) return '';
+    if (slash > 0 && !normalizedPath.contains('//')) {
+      final parent = normalizedPath.substring(0, slash);
+      return parent == '.' ? '' : parent;
+    }
     final parent = p.posix.dirname(normalizedPath);
     return (parent == '.' || parent == '/') ? '' : parent;
   }

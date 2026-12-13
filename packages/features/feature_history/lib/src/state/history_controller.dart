@@ -17,7 +17,7 @@ enum HistorySelectionAction {
 
 /// 播放记录时间轴业务控制器（状态层严格保持零 Riverpod）。
 ///
-/// 监听 `PlaybackRecordDao.watchRecent()` 与作品库变更，组装自然日作品时间轴，
+/// 监听播放记录与作品库变更，组装自然日作品时间轴，
 /// 处理搜索过滤、点击续播路由跳转、作品详情跳转、标记完播与单条/批量/清空软删除墓碑。
 final class HistoryController extends ChangeNotifier {
   static final _cueHistoryId = RegExp(r'^cd::(.+)(#cue:|::track_)(\d+)$');
@@ -31,28 +31,29 @@ final class HistoryController extends ChangeNotifier {
     DateTime Function()? clock,
     int recentLimit = 500,
     HistoryMediaFilter initialFilter = HistoryMediaFilter.all,
-  }) : _recentLimit = recentLimit,
-       _clock = clock ?? DateTime.now,
+  }) : _clock = clock ?? DateTime.now,
        _filter = initialFilter {
+    // 首屏同步加载，两张表订阅时的初始通知无需重复构建时间轴。
+    refresh(limit: recentLimit);
     _recentSub = _databases.userState.playbackRecords
-        .watchRecent(limit: recentLimit)
-        .listen(_onRecentRecords);
-    _worksSub = _databases.library.works.watchAll().listen((_) {
-      _rebuildGroups();
-    });
-    _latestRecords = _loadInitialRecent(recentLimit);
-    _rebuildGroups();
+        .watchChanges()
+        .skip(1)
+        .listen((_) => refresh(limit: _recentLimit));
+    _worksSub = _databases.library.works
+        .watchChanges()
+        .skip(1)
+        .listen((_) => _rebuildGroups());
   }
 
   final KonataDatabaseBundle _databases;
   final AppNavigator _navigator;
   final DiagnosticLogPort _diagnosticLog;
   final String _sourceDeviceId;
-  int _recentLimit;
+  late int _recentLimit;
   final DateTime Function() _clock;
 
-  StreamSubscription<List<PlaybackRecordEntity>>? _recentSub;
-  StreamSubscription<List<WorkRecord>>? _worksSub;
+  late final StreamSubscription<void> _recentSub;
+  late final StreamSubscription<void> _worksSub;
   bool _disposed = false;
 
   List<PlaybackRecordEntity> _latestRecords = const <PlaybackRecordEntity>[];
@@ -298,7 +299,7 @@ final class HistoryController extends ChangeNotifier {
           return (records.listRecent(limit: _recentLimit), count);
         });
     _latestRecords = nextRecords;
-    _rebuildGroups(refreshMetadata: false);
+    _rebuildGroups();
     _diagnosticLog.logEvent(
       subsystem: DiagnosticSubsystem.ui,
       code: 'HISTORY_MARK_COMPLETED',
@@ -309,37 +310,14 @@ final class HistoryController extends ChangeNotifier {
 
   /// 软删除单条播放记录（写入带时间戳墓碑，支持跨设备同步）。
   void softDeleteRecord(String recordId) {
-    final nowMs = _clock().toUtc().millisecondsSinceEpoch;
-    _databases.userState.playbackRecords.softDelete(
-      recordId,
-      deletedAtMs: nowMs,
-      sourceDeviceId: _sourceDeviceId,
-    );
-    _selectedRecordIds.remove(recordId);
-    _latestRecords = _latestRecords
-        .where((rec) => rec.id != recordId)
-        .toList(growable: false);
-    _rebuildGroups(refreshMetadata: false);
+    _softDeleteIds({recordId});
   }
 
   /// 软删除同一自然日内某作品分组下的全部记录。
   void softDeleteGroup(HistoryWorkGroupEntry group) {
-    final nowMs = _clock().toUtc().millisecondsSinceEpoch;
-    final deletedIds = <String>{};
-    for (final item in group.items) {
-      _databases.userState.playbackRecords.softDelete(
-        item.record.id,
-        deletedAtMs: nowMs,
-        sourceDeviceId: _sourceDeviceId,
-      );
-      deletedIds.add(item.record.id);
-      _selectedRecordIds.remove(item.record.id);
-    }
-    _expandedGroupKeys.remove(group.groupKey);
-    _latestRecords = _latestRecords
-        .where((rec) => !deletedIds.contains(rec.id))
-        .toList(growable: false);
-    _rebuildGroups(refreshMetadata: false);
+    _softDeleteIds({
+      for (final item in group.items) item.record.id,
+    }, groupKey: group.groupKey);
   }
 
   /// 批量软删除当前选中的所有播放记录并退出多选模式。
@@ -348,17 +326,27 @@ final class HistoryController extends ChangeNotifier {
       exitSelectionMode();
       return;
     }
-    final nowMs = _clock().toUtc().millisecondsSinceEpoch;
-    final targets = Set<String>.of(_selectedRecordIds);
-    for (final id in targets) {
-      _databases.userState.playbackRecords.softDelete(
-        id,
-        deletedAtMs: nowMs,
-        sourceDeviceId: _sourceDeviceId,
-      );
+    _softDeleteIds(Set.of(_selectedRecordIds), exitSelection: true);
+  }
+
+  void _softDeleteIds(
+    Set<String> targets, {
+    String? groupKey,
+    bool exitSelection = false,
+  }) {
+    final count = _databases.userState.playbackRecords.softDeleteActiveIds(
+      targets,
+      deletedAtMs: _clock().toUtc().millisecondsSinceEpoch,
+      sourceDeviceId: _sourceDeviceId,
+    );
+    _selectedRecordIds.removeAll(targets);
+    if (groupKey != null) _expandedGroupKeys.remove(groupKey);
+    if (exitSelection) _isSelectionMode = false;
+    // 未命中有效行时不会收到变更通知，仍需同步当前窗口。
+    if (count == 0) {
+      refresh(limit: _recentLimit);
+      return;
     }
-    _isSelectionMode = false;
-    _selectedRecordIds.clear();
     _latestRecords = _latestRecords
         .where((rec) => !targets.contains(rec.id))
         .toList(growable: false);
@@ -387,32 +375,19 @@ final class HistoryController extends ChangeNotifier {
 
   /// 主动从数据库重新拉取最新播放记录与作品元数据。
   void refresh({int limit = 500}) {
-    _recentLimit = limit;
-    _latestRecords = _loadInitialRecent(limit);
+    _recentLimit = RangeError.checkNotNegative(limit, 'limit');
+    _latestRecords = _databases.userState.playbackRecords.listRecent(
+      limit: limit,
+    );
     _rebuildGroups();
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _recentSub?.cancel();
-    _worksSub?.cancel();
+    _recentSub.cancel();
+    _worksSub.cancel();
     super.dispose();
-  }
-
-  List<PlaybackRecordEntity> _loadInitialRecent(int limit) {
-    final active =
-        _databases.userState.playbackRecords
-            .listAllWithTombstones()
-            .where((rec) => !rec.isDeleted)
-            .toList()
-          ..sort((a, b) => b.playedAtMs.compareTo(a.playedAtMs));
-    return active.take(limit).toList(growable: false);
-  }
-
-  void _onRecentRecords(List<PlaybackRecordEntity> records) {
-    _latestRecords = records;
-    _rebuildGroups();
   }
 
   void _rebuildGroups({bool refreshMetadata = true}) {
@@ -421,46 +396,17 @@ final class HistoryController extends ChangeNotifier {
     }
 
     if (refreshMetadata) {
-      final workMap = <WorkId, WorkRecord>{};
-      final epMap = <EpisodeId, EpisodeRecord>{};
-      final variantMap = <VariantId, MediaVariantRecord>{};
-      final mainEpCounts = <WorkId, int>{};
-
+      final library = _databases.library;
       final neededWorkIds = _latestRecords.map((r) => r.workId).toSet();
-      for (final work in _databases.library.works.listAll()) {
-        workMap[work.id] = work;
-      }
-      for (final workId in neededWorkIds) {
-        if (!workMap.containsKey(workId)) {
-          final fallback = _databases.library.works.findById(
-            workId,
-            includeDeleted: true,
-          );
-          if (fallback != null) {
-            workMap[workId] = fallback;
-          }
-        }
-        final eps = _databases.library.episodes.listByWork(workId);
-        var mainCount = 0;
-        for (final ep in eps) {
-          epMap[ep.id] = ep;
-          if (!ep.isDeleted &&
-              ep.category == EpisodeCategory.main &&
-              ep.seasonNumber > 0) {
-            mainCount++;
-          }
-        }
-        mainEpCounts[workId] = mainCount;
-      }
-
-      for (final variant in _databases.library.mediaVariants.listAll()) {
-        variantMap[variant.id] = variant;
-      }
-
-      _worksById = workMap;
-      _episodesById = epMap;
-      _variantsById = variantMap;
-      _mainEpisodeCounts = mainEpCounts;
+      _worksById = library.works.findByIds(neededWorkIds, includeDeleted: true);
+      // 仅沿用窗口内作品的剧集，迁出窗口的剧集仍使用播放时的标题。
+      _episodesById = library.episodes.findByIds(
+        _latestRecords.map((r) => r.episodeId),
+      )..removeWhere((_, episode) => !neededWorkIds.contains(episode.workId));
+      _variantsById = library.mediaVariants.findByIds(
+        _latestRecords.map((r) => r.variantId),
+      );
+      _mainEpisodeCounts = library.episodes.countMainByWorkIds(neededWorkIds);
     }
 
     _dayGroups = HistoryTimelineGrouper.buildGroups(

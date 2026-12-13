@@ -41,6 +41,66 @@ typedef EmbeddedAudioHeaderTags = ({
   double? durationSeconds,
 });
 
+/// 单次物理播放内复用 CUE 母轨的首段字节，补读、封面选择与歌词匹配仍按次处理。
+final class CueAudioHeaderBuffer {
+  CueAudioHeaderBuffer({
+    required this.source,
+    required this.variant,
+    required this.gatewayFactory,
+  });
+
+  final MediaSourceView source;
+  final MediaVariantRecord variant;
+  final MediaSourceGatewayFactoryPort gatewayFactory;
+  Future<Uint8List?>? _pending;
+  int _limit = 0;
+  ({
+    bool probeCover,
+    LegacyCodePageDecoder? decoder,
+    String? lyrics,
+    EmbeddedAudioHeaderTags tags,
+  })?
+  _metadata;
+
+  /// 仅同一组只读来源、变体和网关实例可共用首段。
+  bool matches(
+    MediaSourceView current,
+    MediaVariantRecord file,
+    MediaSourceGatewayFactoryPort factory,
+  ) =>
+      identical(current, source) &&
+      identical(file, variant) &&
+      identical(factory, gatewayFactory);
+
+  Future<Uint8List?> _read(ByteRangeReadableGateway gateway, int limit) async {
+    final pending = _pending;
+    final initialLimit = _limit;
+    if (pending != null && initialLimit >= limit) {
+      final bytes = await pending;
+      if (bytes != null && bytes.length == initialLimit) {
+        return bytes.length == limit
+            ? bytes
+            : Uint8List.sublistView(bytes, 0, limit);
+      }
+    }
+    // 短读和失败不作为后续分轨的有效结果，较小的探测也不能替代封面探测。
+    final read = AudioAssetExtractor.readBoundedRange(
+      gateway,
+      variant.relativePath,
+      start: 0,
+      maxBytes: limit,
+    );
+    _limit = limit;
+    _pending = read;
+    final bytes = await read;
+    // 孤立清单补出的宿主可能沿用清单大小，不能用索引长度推断文件已读完。
+    if (identical(_pending, read) && bytes?.length != limit) {
+      _pending = null;
+    }
+    return bytes;
+  }
+}
+
 /// 纯内存音频内嵌封面解析与 CD `.cue`/`.lrc` 加载工具（严格流式定额读头部，原文件零落盘）。
 class AudioAssetExtractor {
   AudioAssetExtractor._();
@@ -769,16 +829,21 @@ class AudioAssetExtractor {
         start: start,
         endInclusive: end,
       );
-      final chunks = <int>[];
+      // 网关可能复用分块缓冲区，收到时立即复制；超长末块只保留限额内的字节。
+      final chunks = BytesBuilder();
       await for (final chunk in stream) {
-        chunks.addAll(chunk);
-        if (chunks.length >= maxBytes) break;
+        final remaining = maxBytes - chunks.length;
+        if (chunk.length > remaining) {
+          final result = Uint8List(maxBytes);
+          final offset = chunks.length;
+          if (offset > 0) result.setRange(0, offset, chunks.takeBytes());
+          result.setRange(offset, maxBytes, chunk);
+          return result;
+        }
+        chunks.add(chunk);
+        if (chunks.length == maxBytes) break;
       }
-      if (chunks.isEmpty) return null;
-      if (chunks.length > maxBytes) {
-        return Uint8List.fromList(chunks.sublist(0, maxBytes));
-      }
-      return Uint8List.fromList(chunks);
+      return chunks.isEmpty ? null : chunks.takeBytes();
     } catch (_) {
       return null;
     }
@@ -792,7 +857,10 @@ class AudioAssetExtractor {
   }) => readBoundedRange(gateway, relativePath, start: 0, maxBytes: maxBytes);
 
   /// 探测音频头部并按需一次提取内嵌封面、内嵌歌词与基础曲目标签，无封面或只需歌词时绝不冗余拉流。
-  static Future<({Uint8List? cover, String? lyrics, EmbeddedAudioHeaderTags tags})>
+  /// 传入分轨缓冲时，调用方须保证当前网关属于同一媒体源和物理播放会话。
+  static Future<
+    ({Uint8List? cover, String? lyrics, EmbeddedAudioHeaderTags tags})
+  >
   readEmbeddedHeaderAssets(
     ByteRangeReadableGateway gateway,
     String relativePath, {
@@ -800,6 +868,7 @@ class AudioAssetExtractor {
     required bool probeLyrics,
     bool probeTags = true,
     LegacyCodePageDecoder? legacyDecoder,
+    CueAudioHeaderBuffer? cueHeader,
   }) async {
     const emptyTags = (
       title: null,
@@ -810,15 +879,29 @@ class AudioAssetExtractor {
     if (!probeCover && !probeLyrics && !probeTags) {
       return (cover: null, lyrics: null, tags: emptyTags);
     }
+    // 只复用同一探测范围内的内嵌文本。外挂歌词、补读和图片均不进入该结果。
+    final headerBuffer = cueHeader?.variant.relativePath == relativePath
+        ? cueHeader
+        : null;
+    final metadata = headerBuffer?._metadata;
+    if (metadata != null &&
+        probeLyrics &&
+        probeTags &&
+        metadata.probeCover == probeCover &&
+        identical(metadata.decoder, legacyDecoder)) {
+      return (cover: null, lyrics: metadata.lyrics, tags: metadata.tags);
+    }
     final initialLimit = probeCover
         ? _fastEmbeddedCoverProbeBytes
         : _fastEmbeddedLyricsOnlyProbeBytes;
-    final head = await readBoundedRange(
-      gateway,
-      relativePath,
-      start: 0,
-      maxBytes: initialLimit,
-    );
+    final head =
+        await (headerBuffer?._read(gateway, initialLimit) ??
+            readBoundedRange(
+              gateway,
+              relativePath,
+              start: 0,
+              maxBytes: initialLimit,
+            ));
     if (head == null || head.length < 16) {
       return (cover: null, lyrics: null, tags: emptyTags);
     }
@@ -832,13 +915,25 @@ class AudioAssetExtractor {
       offload: head.length >= 64 * 1024 && legacyDecoder == null,
     );
 
-    if (!probeCover ||
-        (firstPass.cover != null && firstPass.cover!.isNotEmpty)) {
+    if (firstPass.cover != null && firstPass.cover!.isNotEmpty) {
       return firstPass;
     }
 
-    final requiredTotal = _estimateRequiredCoverHeaderBytes(head);
+    final requiredTotal = probeCover
+        ? _estimateRequiredCoverHeaderBytes(head)
+        : head.length;
     if (requiredTotal <= head.length) {
+      if (headerBuffer != null &&
+          probeLyrics &&
+          probeTags &&
+          head.length == initialLimit) {
+        headerBuffer._metadata = (
+          probeCover: probeCover,
+          decoder: legacyDecoder,
+          lyrics: firstPass.lyrics,
+          tags: firstPass.tags,
+        );
+      }
       return firstPass;
     }
     final remaining = requiredTotal - head.length;
@@ -880,7 +975,9 @@ class AudioAssetExtractor {
     );
   }
 
-  static Future<({Uint8List? cover, String? lyrics, EmbeddedAudioHeaderTags tags})>
+  static Future<
+    ({Uint8List? cover, String? lyrics, EmbeddedAudioHeaderTags tags})
+  >
   _extractEmbeddedHeaderAssets(
     Uint8List bytes, {
     required bool probeCover,
@@ -1007,6 +1104,7 @@ class AudioAssetExtractor {
     bool probeFolderCover = true,
     List<RemoteEntry>? cachedSiblings,
     LegacyCodePageDecoder? legacyDecoder,
+    CueAudioHeaderBuffer? cueHeader,
   }) async {
     final gateway = await gatewayFactory.create(source);
     try {
@@ -1028,6 +1126,10 @@ class AudioAssetExtractor {
           final embedded = await readEmbeddedHeaderAssets(
             byteGateway,
             variant.relativePath,
+            cueHeader:
+                cueHeader?.matches(source, variant, gatewayFactory) == true
+                ? cueHeader
+                : null,
             probeCover: probeEmbeddedCover,
             probeLyrics: probeEmbeddedLyrics,
             probeTags: probeEmbeddedTags,

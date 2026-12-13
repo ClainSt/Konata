@@ -146,7 +146,32 @@ void main() {
     );
     addTearDown(controller.dispose);
 
+    final events = <List<String>>[];
+    final sub = controller.watchIgnoredFolders(local.value).listen(events.add);
+    addTearDown(sub.cancel);
+    final indexed = <List<String>>[];
+    final stream = controller.watchIgnoredFolderIndex().listen((index) {
+      final paths = index[local.value];
+      expect(index[local.value], same(paths));
+      expect(index[other.value], ['SP']);
+      indexed.add(paths);
+    });
+    addTearDown(stream.cancel);
+    await Future<void>.delayed(Duration.zero);
+    expect(events.single, ['SP', 'SP', 'SP2']);
+    expect(indexed.single, events.single);
+    expect(indexed.single.clear, throwsUnsupportedError);
+    expect(events.single.clear, throwsUnsupportedError);
+    put('other-ignore-source::SP', other, 'SP');
+    await Future<void>.delayed(Duration.zero);
+    expect(events, hasLength(2));
+    expect(events.last, same(events.first));
+    expect(indexed, hasLength(2));
+    expect(indexed.last, same(indexed.first));
     await controller.removeIgnoredFolder(local.value, 'SP');
+    await Future<void>.delayed(Duration.zero);
+    expect(events.last, ['SP2']);
+    expect(events.first, ['SP', 'SP', 'SP2']);
     final localRows = db.library.ignoredFolders.listBySource(
       local,
       includeDeleted: true,
@@ -173,6 +198,10 @@ void main() {
       db.library.ignoredFolders.listBySource(other).single.relativePath,
       'SP',
     );
+    put('local-ignore-source::SP2', local, 'SP3');
+    await Future<void>.delayed(Duration.zero);
+    expect(events.last, ['SP3']);
+    expect(indexed, events);
   });
 
   test('1246 项大目录往返复用同一浏览网关，关闭后重新读取', () async {
@@ -700,6 +729,160 @@ void main() {
       'Season 10',
       'readme.txt',
     ]);
+  });
+
+  test('来源统计仅复用订阅内稳定快照，按来源去重并排除作品与文件墓碑', () async {
+    final controller = SourcesController(
+      databases: db,
+      credentialStore: credentialStore,
+      gatewayFactory: _FakeGatewayFactory((_, _, _) => _FakeGateway()),
+      eventBus: eventBus,
+      scopedPrefs: prefs,
+    );
+    addTearDown(controller.dispose);
+    final library = db.library;
+    for (final id in ['a', 'b', 'empty']) {
+      library.mediaSources.upsert(
+        MediaSourceRecord(
+          id: SourceId.trusted(id),
+          kind: MediaSourceKind.local,
+          label: id,
+          location: 'D:/$id',
+        ),
+      );
+    }
+    void putWork(String id, ScrapeStatus status, {int? deleted}) {
+      library.works.upsert(
+        WorkRecord(
+          id: WorkId.trusted(id),
+          title: '同名作品',
+          scrapeStatus: status,
+          isManualLocked: id == 'first',
+          deletedAtMs: deleted,
+        ),
+      );
+    }
+
+    void put(
+      String id,
+      String owner,
+      String source,
+      String path,
+      AssetKind kind, {
+      int? deleted,
+    }) {
+      library.mediaVariants.upsert(
+        MediaVariantRecord(
+          id: VariantId.trusted(id),
+          workId: WorkId.trusted(owner),
+          sourceId: SourceId.trusted(source),
+          relativePath: path,
+          fileName: id,
+          fileSize: 42,
+          assetKind: kind,
+          deletedAtMs: deleted,
+        ),
+      );
+    }
+
+    putWork('first', ScrapeStatus.needsReview);
+    putWork('second', ScrapeStatus.matched);
+    putWork('gone', ScrapeStatus.needsReview, deleted: 1);
+    putWork('no-files', ScrapeStatus.unmatched);
+    put('movie', 'first', 'a', '同路.mkv', AssetKind.video);
+    put('shared', 'second', 'a', '同路.mkv', AssetKind.video);
+    put('scan', 'second', 'a', '同路.mkv', AssetKind.scanGallery);
+    put('cd', 'second', 'a', 'CD', AssetKind.cdAlbum);
+    put('other-case', 'second', 'a', 'cd', AssetKind.scanGallery);
+    put('foreign', 'first', 'b', '同路.mkv', AssetKind.scanGallery);
+    put('removed', 'no-files', 'empty', '旧视频', AssetKind.video, deleted: 1);
+    put('ghost', 'gone', 'a', '已删除', AssetKind.video);
+
+    final events = <Map<String, SourceLibraryStats>>[];
+    final sub = controller.watchSourceStats().listen(events.add);
+    addTearDown(sub.cancel);
+    await Future<void>.delayed(Duration.zero);
+    (int, int, int, int) counts(String source) {
+      final entry = events.last[source]!;
+      return (
+        entry.workCount,
+        entry.reviewCount,
+        entry.videoCount,
+        entry.totalFileCount,
+      );
+    }
+
+    expect(events.single.keys, ['a', 'b']);
+    expect(events.single.clear, throwsUnsupportedError);
+    expect(counts('a'), (2, 1, 1, 3));
+    expect(counts('b'), (1, 1, 0, 1));
+    putWork('first', ScrapeStatus.matched);
+    putWork('second', ScrapeStatus.needsReview);
+    await Future<void>.delayed(Duration.zero);
+    expect(events, hasLength(3));
+    expect(events[1], same(events[2]));
+    expect(events[1], isNot(same(events[0])));
+    expect(counts('a'), (2, 1, 1, 3));
+    expect(counts('b'), (1, 0, 0, 1));
+
+    put('movie', 'first', 'b', '同路.mkv', AssetKind.video);
+    await Future<void>.delayed(Duration.zero);
+    expect(counts('a'), (1, 1, 1, 3));
+    expect(counts('b'), (1, 0, 1, 1));
+    library.mediaVariants.softDelete(
+      const VariantId.trusted('shared'),
+      deletedAtMs: 2,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(counts('a'), (1, 1, 0, 3));
+    final engine = library.engine;
+    void changeStatus() => engine.execute(
+      'UPDATE ${WorksSchema.table} SET ${WorksSchema.colScrapeStatus} = ? WHERE ${WorksSchema.colId} = ?',
+      [ScrapeStatus.matched.name, 'second'],
+    );
+    void signal() => engine.changeBus.notifyTables(const {WorksSchema.table});
+    engine.execute('BEGIN');
+    try {
+      changeStatus();
+      signal();
+      await Future<void>.delayed(Duration.zero);
+      expect(counts('a'), (1, 0, 0, 3));
+    } finally {
+      engine.execute('ROLLBACK');
+    }
+    signal();
+    await Future<void>.delayed(Duration.zero);
+    expect(counts('a'), (1, 1, 0, 3));
+    changeStatus();
+    signal();
+    await Future<void>.delayed(Duration.zero);
+    expect(counts('a'), (1, 0, 0, 3));
+    putWork('second', ScrapeStatus.matched, deleted: 3);
+    await Future<void>.delayed(Duration.zero);
+    expect(events.last.keys, ['b']);
+    expect(counts('b'), (1, 0, 1, 1));
+    library.mediaVariants.softDelete(
+      const VariantId.trusted('movie'),
+      deletedAtMs: 4,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(counts('b'), (1, 0, 0, 1));
+    final before = events.last;
+    final count = events.length;
+    put('foreign', 'first', 'b', '改名.mkv', AssetKind.scanGallery);
+    await Future<void>.delayed(Duration.zero);
+    expect(events, hasLength(count + 1));
+    expect(events.last, same(before));
+    put('foreign', 'first', 'a', '改名.mkv', AssetKind.scanGallery);
+    await Future<void>.delayed(Duration.zero);
+    expect(events.last.keys, ['a']);
+    expect(counts('a'), (1, 0, 0, 1));
+    put('booklet', 'first', 'a', '附册', AssetKind.scanGallery);
+    await Future<void>.delayed(Duration.zero);
+    expect(counts('a'), (1, 0, 0, 2));
+    put('second-booklet', 'no-files', 'a', '附册', AssetKind.scanGallery);
+    await Future<void>.delayed(Duration.zero);
+    expect(counts('a'), (2, 0, 0, 2));
   });
 
   test('媒体源统计流准确聚合关联作品数、视频数与待复核条目数', () async {

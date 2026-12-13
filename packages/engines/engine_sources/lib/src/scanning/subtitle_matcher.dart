@@ -188,11 +188,7 @@ class SubtitleMatcher {
       final lowerCleanSub = sub.lowerCleanStem;
 
       // 优先按剥离语言后缀后的同前缀或完全同主干匹配。
-      if (lowerCleanSub == lowerVideoStem ||
-          lowerCleanSub.startsWith('$lowerVideoStem.') ||
-          lowerCleanSub.startsWith('${lowerVideoStem}_') ||
-          lowerCleanSub.startsWith('$lowerVideoStem ') ||
-          lowerCleanSub.startsWith('$lowerVideoStem[')) {
+      if (_matchesStem(lowerCleanSub, lowerVideoStem)) {
         prefixMatches.add(sub.path);
         continue;
       }
@@ -213,6 +209,22 @@ class SubtitleMatcher {
       }
     }
 
+    return _merge(prefixMatches, episodeMatches);
+  }
+
+  // 点、下划线、空格与左方括号是主干后允许出现的分隔符。
+  static bool _isBoundary(int code) =>
+      code == 0x2e || code == 0x5f || code == 0x20 || code == 0x5b;
+
+  static bool _matchesStem(String subtitle, String stem) =>
+      subtitle.startsWith(stem) &&
+      (subtitle.length == stem.length ||
+          _isBoundary(subtitle.codeUnitAt(stem.length)));
+
+  static MatchedSubtitleSet _merge(
+    List<String> prefixMatches,
+    Iterable<String> episodeMatches,
+  ) {
     final merged = <String>[...prefixMatches];
     for (final epSub in episodeMatches) {
       if (!merged.contains(epSub)) merged.add(epSub);
@@ -250,8 +262,10 @@ class SubtitleMatcher {
     return 3;
   }
 
+  static final _groupPattern = RegExp(r'^\[([^\[\]]+)\]');
+
   static String? _extractSubtitleGroup(String subFileName) {
-    final m = RegExp(r'^\[([^\[\]]+)\]').firstMatch(subFileName.trim());
+    final m = _groupPattern.firstMatch(subFileName.trim());
     if (m != null) {
       final token = m.group(1)!.trim();
       if (token.isNotEmpty && token.length <= 32) return token;
@@ -269,4 +283,94 @@ class SubtitleMatcher {
   }
 
   static String _toPosix(String path) => path.replaceAll('\\', '/');
+}
+
+/// 一次目录扫描内复用的字幕索引。保持输入次序，匹配结果与逐视频比对一致。
+class SubtitleBatchMatcher {
+  /// 仅收录指定逻辑目录及其字幕子目录的条目。
+  SubtitleBatchMatcher(
+    this.directory,
+    Iterable<PreparedSubtitle> subtitles, {
+    SubtitleEpisodeProbeParser? episodeParser,
+  }) : _parser = episodeParser ?? SubtitleMatcher.parseEpisodeFallback,
+       _subtitles = [
+         for (final sub in subtitles)
+           if (sub.logicalDir == directory) sub,
+       ];
+
+  /// 字幕子目录折叠后的相对目录。
+  final String directory;
+  final SubtitleEpisodeProbeParser _parser;
+  final List<PreparedSubtitle> _subtitles;
+  final _byEpisode = <(int, int), List<int>>{};
+  late final _pending = List<int>.generate(_subtitles.length, (i) => i);
+  // 只排序下标，避免为长文件名的每个分隔符复制一份前缀字符串。
+  late final _byStem = List<int>.generate(_subtitles.length, (i) => i)
+    ..sort(
+      (a, b) =>
+          _subtitles[a].lowerCleanStem.compareTo(_subtitles[b].lowerCleanStem),
+    );
+
+  List<String> _prefixPaths(String stem) {
+    var lo = 0;
+    var hi = _byStem.length;
+    while (lo < hi) {
+      final mid = (lo + hi) ~/ 2;
+      if (_subtitles[_byStem[mid]].lowerCleanStem.compareTo(stem) < 0) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    final matches = <int>[];
+    for (var i = lo; i < _byStem.length; i++) {
+      final index = _byStem[i];
+      final candidate = _subtitles[index].lowerCleanStem;
+      if (!candidate.startsWith(stem)) break;
+      if (SubtitleMatcher._matchesStem(candidate, stem)) matches.add(index);
+    }
+    if (matches.length > 1) matches.sort();
+    return [for (final i in matches) _subtitles[i].path];
+  }
+
+  /// 按主干和季集号匹配。纯前缀命中的字幕不提前调用外部集号解析器。
+  MatchedSubtitleSet match(String videoRelativePath) {
+    final path = SubtitleMatcher._toPosix(videoRelativePath);
+    if (SubtitleMatcher._dirname(path) != directory) {
+      return const MatchedSubtitleSet(subtitlePaths: []);
+    }
+    final file = p.posix.basename(path);
+    final stem = p.posix.basenameWithoutExtension(file).toLowerCase();
+    final prefix = _prefixPaths(stem);
+    if (prefix.length == _subtitles.length) {
+      return SubtitleMatcher._merge(prefix, const []);
+    }
+    final video = _parser(file, relativePath: path);
+    if (video.category != EpisodeCategory.main || video.episode == null) {
+      return SubtitleMatcher._merge(prefix, const []);
+    }
+
+    // 首次需要跨文件名匹配时只解析未命中前缀的条目，后续视频至多补齐剩余条目。
+    if (_pending.isNotEmpty) {
+      _pending.removeWhere((i) {
+        final sub = _subtitles[i];
+        if (SubtitleMatcher._matchesStem(sub.lowerCleanStem, stem)) {
+          return false;
+        }
+        final parsed = sub._parsed;
+        if (parsed.category == EpisodeCategory.main && parsed.episode != null) {
+          (_byEpisode[(parsed.season, parsed.episode!)] ??= []).add(i);
+        }
+        return true;
+      });
+    }
+    final sameEpisode = _byEpisode[(video.season, video.episode!)];
+    if (sameEpisode == null) return SubtitleMatcher._merge(prefix, const []);
+    // 补录可能改变插入顺序，合并前恢复原枚举顺序，保留同优先级字幕的先后关系。
+    if (sameEpisode.length > 1) sameEpisode.sort();
+    return SubtitleMatcher._merge(
+      prefix,
+      sameEpisode.map((i) => _subtitles[i].path),
+    );
+  }
 }

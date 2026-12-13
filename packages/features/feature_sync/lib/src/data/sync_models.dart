@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -197,7 +198,17 @@ abstract final class SyncSanitizer {
 
   /// 归一化相对路径为不含首尾斜杠的正斜杠格式。
   static String normalizeRelativePath(String raw) {
-    return raw.trim().replaceAll('\\', '/').replaceAll(RegExp(r'^/+|/+$'), '');
+    // 先去外围空白再统一分隔符，只扫描两端，保留路径内部空白和重复斜杠。
+    final path = raw.trim().replaceAll('\\', '/');
+    var start = 0;
+    var end = path.length;
+    while (start < end && path.codeUnitAt(start) == 0x2f) {
+      start++;
+    }
+    while (end > start && path.codeUnitAt(end - 1) == 0x2f) {
+      end--;
+    }
+    return path.substring(start, end);
   }
 
   /// 生成按键排序后的确定性 JSON 字符串，保障同内容切片产出稳定一致的 `SHA-256`。
@@ -211,17 +222,24 @@ abstract final class SyncSanitizer {
     required int schemaVersion,
     required Map<String, Object?> data,
   }) {
-    final encoded = canonicalJsonEncode(<String, Object?>{
+    return computeMapSha256(<String, Object?>{
       'sliceId': sliceId,
       'schemaVersion': schemaVersion,
       'data': data,
     });
-    return sha256.convert(utf8.encode(encoded)).toString();
   }
+
+  static final _digestEncoder = JsonUtf8Encoder(null, null, 1024);
 
   /// 计算跨切片集合的确定性 `SHA-256` 十六进制摘要。
   static String computeMapSha256(Map<String, Object?> payload) {
-    return sha256.convert(utf8.encode(canonicalJsonEncode(payload))).toString();
+    // 直接向摘要器提交规范 JSON 的字节块，避免同时持有完整字符串与字节数组。
+    final output = _DigestSink();
+    final input = sha256.startChunkedConversion(output);
+    _digestEncoder.startChunkedConversion(input)
+      ..add(_canonicalizeValue(payload))
+      ..close();
+    return output.digest.toString();
   }
 
   /// 将动态键值表安全规范化为 `Map<String, Object?>`。
@@ -233,7 +251,21 @@ abstract final class SyncSanitizer {
     };
   }
 
-  static Object? _canonicalizeValue(Object? value) {
+  static Object? _canonicalizeValue(Object? value, [_RowKeyOrder? rows]) {
+    if (value is Map<String, Object?>) {
+      if (value.isEmpty) return const <String, Object?>{};
+      final keys = rows?.keysFor(value) ?? (value.keys.toList()..sort());
+      final values = List<Object?>.filled(keys.length, null);
+      var duplicate = false;
+      for (var i = 0; i < keys.length; i++) {
+        final key = keys[i];
+        if (i > 0 && key == keys[i - 1]) duplicate = true;
+        values[i] = _canonicalizeValue(value[key]);
+      }
+      // 按对象身份区分的映射可能含同名字符串，仍按排序后最后一值覆盖。
+      if (duplicate) return Map<String, Object?>.fromIterables(keys, values);
+      return _CanonicalJsonMap(keys, values);
+    }
     if (value is Map) {
       final sortedKeys = value.keys.map((k) => k.toString()).toList()..sort();
       final originalByKey = <String, Object?>{
@@ -245,9 +277,71 @@ abstract final class SyncSanitizer {
       };
     }
     if (value is List) {
-      return <Object?>[for (final item in value) _canonicalizeValue(item)];
+      if (value.isEmpty) return const <Object?>[];
+      final order = _RowKeyOrder();
+      return <Object?>[
+        for (final item in value) _canonicalizeValue(item, order),
+      ];
     }
     return value;
+  }
+}
+
+/// 接收单次编码结束时产生的唯一摘要。
+final class _DigestSink implements Sink<Digest> {
+  late final Digest digest;
+
+  @override
+  void add(Digest value) => digest = value;
+
+  @override
+  void close() {}
+}
+
+/// 同一列表仅复用上一行完全相同的键序，不缓存值或跨次共享状态。
+final class _RowKeyOrder {
+  List<String>? _previous;
+  late List<String> _sorted;
+
+  List<String> keysFor(Map<String, Object?> row) {
+    final previous = _previous;
+    if (previous != null && previous.length == row.length) {
+      var index = 0;
+      for (final key in row.keys) {
+        if (!identical(key, previous[index])) break;
+        index++;
+      }
+      if (index == previous.length) return _sorted;
+    }
+    final keys = row.keys.toList(growable: false);
+    _previous = keys;
+    _sorted = keys.toList(growable: false)..sort();
+    return _sorted;
+  }
+}
+
+/// 规范编码仅需有序遍历。按排序后的键序保存值快照，省去逐行重建哈希表。
+final class _CanonicalJsonMap extends UnmodifiableMapBase<String, Object?> {
+  _CanonicalJsonMap(this._keys, this._values);
+
+  final List<String> _keys;
+  final List<Object?> _values;
+
+  @override
+  Iterable<String> get keys => _keys;
+
+  @override
+  Object? operator [](Object? key) {
+    if (key is! String) return null;
+    final index = _keys.indexOf(key);
+    return index < 0 ? null : _values[index];
+  }
+
+  @override
+  void forEach(void Function(String, Object?) action) {
+    for (var i = 0; i < _keys.length; i++) {
+      action(_keys[i], _values[i]);
+    }
   }
 }
 
@@ -391,12 +485,17 @@ final class KonataBackupArchive {
 
   /// 解析并强制校验归档格式与 `SHA-256` 完整性；损坏或篡改时抛出 [FormatException]。
   factory KonataBackupArchive.parseAndVerify(String rawJson) {
-    final dynamic decoded;
+    final Object? decoded;
     try {
       decoded = jsonDecode(rawJson);
     } catch (_) {
       throw const FormatException('备份文件不是有效的 JSON 格式');
     }
+    return KonataBackupArchive.fromDecodedAndVerify(decoded);
+  }
+
+  /// 对已解析的归档执行版本、切片和完整性校验，供旧版格式识别后复用。
+  factory KonataBackupArchive.fromDecodedAndVerify(Object? decoded) {
     if (decoded is! Map) {
       throw const FormatException('备份文件顶层结构无效');
     }

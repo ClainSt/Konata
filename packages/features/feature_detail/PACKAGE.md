@@ -4,6 +4,10 @@ Konata v3 番剧详情页、正片 / 特典 / CD 编排、正片单并发流式�
 
 ## 职责边界
 
+- 抽屉和完整列表按当前详情数据包延迟建立专辑索引。选中专辑后仅搜索该专辑内的曲目，保留原始顺序，数据更换后重新验证选项。
+
+- 仅由播放历史触发刷新时，若同一媒体库在读取前后均未变化，可复用上次发布的只读分集、版本、来源与共享资源。当前作品、系列、候选、共享特典原属进度、续播与扩展每次重新读取或计算。手动刷新、目录变更及相关领域事件优先完整加载。自动刷新遇到写事务延后重读，失败或事务内读取不参与后续复用。
+
 - **依赖隔离**：仅导入 `package:flutter/widgets.dart`、`konata_design_system`、`konata_contracts`、`konata_storage`、`engine_sources`、`engine_scraping`、`engine_playback`（UI 层额外允许 `flutter_riverpod`）。严禁直接导入 `material.dart`、`cupertino.dart`、`material_ui/*`、`cupertino_ui/*` 或横向互引 `feature_scan_viewer`、`feature_library`、`feature_sources`。
 - **0 Riverpod 状态与数据层**：`lib/src/data/` 与 `lib/src/state/` 严格保持纯 Dart 构造函数注入，仅 `lib/src/providers.dart`、`lib/src/manifest.dart` 与 `lib/src/ui/` 使用 Riverpod。
 - **跨包扩展挂载**：外部详情标签页（例如扫图画廊）通过注入的 `List<DetailTabContribution> detailTabs`（调用 `isVisibleForWork` 与 `viewBuilder(ViewSlotContext)`）动态挂载；外部动作按钮与菜单项通过 `List<DetailActionContribution> detailActions` 动态聚合；跨页播放与系列切换通过 `AppNavigator` 执行。
@@ -37,7 +41,7 @@ Konata v3 番剧详情页、正片 / 特典 / CD 编排、正片单并发流式�
 - 通过 `dart run tool/verify.dart guard` 边界检查、`dart run tool/verify.dart analyze packages/features/feature_detail` 零告警静态分析、`dart run tool/verify.dart test packages/features/feature_detail` 单元测试与多视口 Widget 测试，以及 `pwsh -NoProfile -File scripts/check_comments.ps1` 纯简体中文注释校验。
 - 系列共享特典与 CD 路由采用聚合包中逻辑分集或物理版本的原始归属作品 ID，避免播放器按当前季度查询时丢失目标资源；自身分集多版本及默认播放归属保持不变。CD 卡片封面请求及本地直读缓存按实际媒体映射身份隔离，条目 ID 不变但作品归属或路径变化时重载，旧请求迟到不得覆盖当前封面，单纯显示名变化不触发重载。详情可见 CD 投影统一排除 CUE 分轨清单（含大小写变体），分类计数、抽屉及完整列表共用；原始索引、文件管理和分轨解析保留。专辑服务在缓存读取、网关请求和结果返回前核对现存物理记录与媒体源快照；共享轨道键优先于版本化专辑键，旧来源键不再命中，不删除历史文件。
 - 编辑特典、CD 和扫图的共享范围时，一批变更在同一个媒体库事务内提交。同一逻辑分集的多个视频版本迁入同一作品时复用目标分集，迁移保留物理版本 ID 和路径。
-- 详情页仅对可见跨季共享特典按归属作品补充最新分集历史，每个可见资源归属作品查询一次；不纳入其他季度正片、独享资源或音频历史，当前作品最近记录与续播推荐保持独立。
+- 详情页批量读取同系列其他季的附属项，独享项保留在编辑清单。仅对可见共享特典按原作品与分集批量补充最新视频进度，排除音频和错误归属的历史，当前作品最近记录与续播推荐保持独立。
 - 独立拆包复用资料库同步关系事务，保留剩余资产和源墓碑规则；在线精确绑定与用户历史迁移分离，`WorkSplitOutcome` 明确已提交的目标与未完成后置步骤，界面禁止重复拆包。
 
 - 旧版六项详情展示偏好由本模块声明迁移贡献，复用类型化切片缺省值，保留未涉及字段及标题模式互斥语义。

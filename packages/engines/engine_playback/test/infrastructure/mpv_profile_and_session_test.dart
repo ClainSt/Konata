@@ -798,12 +798,14 @@ void main() {
       expect(client.commands.last[2], equals('subtitles'));
     });
 
-    test('OSD 静默期退订 time-pos 后零回调唤醒，恢复订阅即时同步最新秒数', () async {
+    Future<EmbeddedMpvSession> startClockSession(
+      FakeLibMpvClient client,
+      List<double> receivedPositions,
+    ) async {
       final storage = PortableStorageRootService(
         overrideRootPath: tempRoot.path,
       );
       final bridge = FakeLocalStreamBridge();
-      final client = FakeLibMpvClient();
       final session = EmbeddedMpvSession(
         storageRoot: storage,
         streamBridge: bridge,
@@ -813,7 +815,6 @@ void main() {
       );
       addTearDown(session.dispose);
 
-      final receivedPositions = <double>[];
       session.onPositionChanged = receivedPositions.add;
 
       const variant = MediaVariantRecord(
@@ -831,7 +832,74 @@ void main() {
         ),
         qualityConfig: const PlaybackQualityConfig(),
       );
+      return session;
+    }
 
+    for (final action in ['异常结束', '软解重载', '拒绝跳转', '新位置到达']) {
+      test('跳转后原生时间缺失时，$action使用正确的位置', () async {
+        final client = action == '拒绝跳转'
+            ? _RejectSeekClient()
+            : FakeLibMpvClient();
+        final received = <double>[];
+        final session = await startClockSession(client, received);
+        client.emitEvent(const MpvFileLoadedEvent());
+        client.emitEvent(const MpvPlaybackRestartEvent());
+        await Future<void>.delayed(Duration.zero);
+        session.setPositionObservationEnabled(false);
+        client.doubleProps['time-pos'] = 305;
+        expect(session.readPositionForPersistence(), 305);
+        client.doubleProps.remove('time-pos');
+        session.seekAbsolute(123);
+        if (action == '拒绝跳转') {
+          session.setPositionObservationEnabled(true);
+          expect(received, [305]);
+          return;
+        }
+        client.emitEvent(const MpvSeekEvent());
+        client.emitEvent(const MpvPlaybackRestartEvent());
+        await Future<void>.delayed(Duration.zero);
+        expect(session.readPositionForPersistence(), isNull);
+        if (action == '软解重载') {
+          client.emitEvent(
+            const MpvLogMessageEvent(
+              prefix: 'vd',
+              level: 'fatal',
+              text: 'hwdec',
+            ),
+          );
+          await Future<void>.delayed(Duration.zero);
+          expect(client.doubleProps['start'], 123);
+          expect(
+            client.commands.where((command) => command.first == 'loadfile'),
+            hasLength(2),
+          );
+        } else {
+          if (action == '新位置到达') {
+            client.doubleProps['time-pos'] = 124.5;
+            expect(session.readPositionForPersistence(), 124.5);
+            client.doubleProps.remove('time-pos');
+          }
+          client.emitEvent(
+            const MpvEndFileEvent(
+              reason: MpvEndFileReason.error,
+              errorCode: -1,
+              playlistEntryId: 1,
+            ),
+          );
+          await Future<void>.delayed(Duration.zero);
+          expect(
+            session.readPositionForPersistence(),
+            action == '新位置到达' ? 124.5 : null,
+          );
+        }
+        expect(received, isEmpty);
+      });
+    }
+
+    test('OSD 静默期退订 time-pos 后零回调唤醒，恢复订阅即时同步最新秒数', () async {
+      final client = FakeLibMpvClient();
+      final receivedPositions = <double>[];
+      final session = await startClockSession(client, receivedPositions);
       session.setPositionObservationEnabled(false);
       expect(client.unobservedIds, contains(201));
 
@@ -851,6 +919,12 @@ void main() {
       expect(receivedPositions, equals([58.25]));
     });
   });
+}
+
+class _RejectSeekClient extends FakeLibMpvClient {
+  @override
+  int commandAsync(int replyUserdata, List<String> args) =>
+      args.first == 'seek' ? -1 : super.commandAsync(replyUserdata, args);
 }
 
 class _GatedAsyncMpvClient extends FakeLibMpvClient

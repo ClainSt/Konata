@@ -13,13 +13,22 @@ import '../models/series_group.dart';
 import '../models/tmdb_models.dart';
 import '../models/work.dart';
 import 'library_repository.dart';
+import 'ongoing_work_auto_sync.dart';
 
 final Object _txZoneKey = Object();
+
+/// 待复核目录汇总所需的物理位置，顺序与作品完整版本查询一致。
+typedef ReviewVariantPath = ({
+  String sourceId,
+  String relativePath,
+  String fileName,
+});
 
 final class _AsyncTxContext {
   int depth = 0;
   int savepointCounter = 0;
   final Set<String> dirtyLibraryTables = <String>{};
+  final afterCommit = <void Function()>[];
 }
 
 typedef _SqlExec =
@@ -31,7 +40,8 @@ typedef _SqlExec =
 /// - `user_state.db`：存储 `playback_records`；
 /// - `cache.db`：存储 `scrape_candidates` 与 `artwork_negative_cache`（Logo 负缓存冷却）；
 /// - 作品艺术图通过 [ArtworkRefCodec] 无损转换为 `ArtworkRef.remote(...)` / `ArtworkRef.localCustom(...)` 落盘。
-final class StorageScrapeRepository implements LibraryRepository {
+final class StorageScrapeRepository
+    implements LibraryRepository, LibraryCommitHooks {
   /// 使用三库合一门面构造持久化仓储；可选指定当前设备标识与时间源。
   StorageScrapeRepository(
     this._bundle, {
@@ -40,6 +50,10 @@ final class StorageScrapeRepository implements LibraryRepository {
   }) : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final KonataDatabaseBundle _bundle;
+
+  /// 核对订阅方与仓储是否使用同一组数据库连接，避免混用不同实例的快照。
+  bool usesDatabases(KonataDatabaseBundle databases) =>
+      identical(databases, _bundle);
 
   /// 写入记录时附带的来源设备标识。
   final String sourceDeviceId;
@@ -52,17 +66,29 @@ final class StorageScrapeRepository implements LibraryRepository {
   CacheDatabase get _cache => _bundle.cache;
 
   @override
+  void afterCommit(void Function() publish) {
+    final ctx = Zone.current[_txZoneKey] as _AsyncTxContext?;
+    if (ctx == null) {
+      publish();
+    } else {
+      ctx.afterCommit.add(publish);
+    }
+  }
+
+  @override
   Future<T> runInTransaction<T>(Future<T> Function() action) async {
     final existingCtx = Zone.current[_txZoneKey] as _AsyncTxContext?;
     if (existingCtx != null) {
       final sp = 'konata_scrape_sp_${++existingCtx.savepointCounter}';
       _lib.engine.execute('SAVEPOINT $sp;');
+      final pendingBefore = existingCtx.afterCommit.length;
       existingCtx.depth++;
       try {
         final result = await action();
         _lib.engine.execute('RELEASE SAVEPOINT $sp;');
         return result;
       } catch (_) {
+        existingCtx.afterCommit.length = pendingBefore;
         _lib.engine.execute('ROLLBACK TO SAVEPOINT $sp;');
         _lib.engine.execute('RELEASE SAVEPOINT $sp;');
         rethrow;
@@ -77,6 +103,7 @@ final class StorageScrapeRepository implements LibraryRepository {
     await previous;
 
     final ctx = _AsyncTxContext()..depth = 1;
+    var committed = false;
     try {
       _lib.engine.execute('BEGIN IMMEDIATE;');
       final result = await runZoned(
@@ -84,11 +111,20 @@ final class StorageScrapeRepository implements LibraryRepository {
         zoneValues: <Object, Object?>{_txZoneKey: ctx},
       );
       _lib.engine.execute('COMMIT;');
-      if (ctx.dirtyLibraryTables.isNotEmpty) {
-        _lib.engine.changeBus.notifyTables(ctx.dirtyLibraryTables);
+      committed = true;
+      try {
+        for (final publish in ctx.afterCommit) {
+          publish();
+        }
+      } finally {
+        // 即使内存订阅方异常，已提交的表变更仍须对查询监听者可见。
+        if (ctx.dirtyLibraryTables.isNotEmpty) {
+          _lib.engine.changeBus.notifyTables(ctx.dirtyLibraryTables);
+        }
       }
       return result;
     } catch (_) {
+      if (committed) rethrow;
       try {
         _lib.engine.execute('ROLLBACK;');
       } catch (_) {
@@ -648,24 +684,112 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
     return _mapWork(rec, neg);
   }
 
+  /// 近期播放可包含电影。先核对最近窗口内的作品是否仍有效，名额不足时再统计剧集。
+  Future<List<String>> selectOngoingWorkIds({required DateTime now}) async {
+    final recent = await getPlaybackHistory(limit: 40);
+    final ids = recent.map((rec) => rec.workId).toSet();
+    final active = <String>{};
+    if (ids.isNotEmpty) {
+      final rows = _lib.engine.select(
+        'SELECT ${WorksSchema.colId} FROM ${WorksSchema.table} '
+        'WHERE ${WorksSchema.colDeletedAtMs} IS NULL '
+        'AND ${WorksSchema.colId} IN (${List.filled(ids.length, '?').join(',')});',
+        ids.toList(growable: false),
+      );
+      for (final row in rows) {
+        active.add(row[WorksSchema.colId] as String);
+      }
+    }
+    return OngoingWorkAutoSyncPlanner.selectCandidateWorkIds(
+      activeRecentWorkIds: active,
+      recentPlaybacks: recent,
+      series: _ongoingSeries(),
+      now: now,
+    );
+  }
+
+  // 与版本解码规则一致，未知类别按视频处理。同一集的多版本只计一次，未关联的作品保留空计数。
+  Iterable<OngoingSeriesCandidate> _ongoingSeries() sync* {
+    const work = WorksSchema.colId;
+    const type = WorksSchema.colTmdbMediaType;
+    const owner = MediaVariantsSchema.colWorkId;
+    const episode = MediaVariantsSchema.colEpisodeId;
+    final rows = _lib.engine.select(
+      '''
+SELECT w.$work, w.${WorksSchema.colYear}, v.total
+FROM ${WorksSchema.table} w
+LEFT JOIN (
+  SELECT $owner, COUNT(DISTINCT $episode) AS total
+  FROM ${MediaVariantsSchema.table}
+  WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL
+    AND $episode IS NOT NULL AND $episode <> ''
+    AND ${MediaVariantsSchema.colAssetKind} NOT IN (?, ?)
+  GROUP BY $owner
+) v ON v.$owner = w.$work
+WHERE w.${WorksSchema.colDeletedAtMs} IS NULL AND (w.$type IS NULL OR w.$type <> ?);
+''',
+      [
+        AssetKind.cdAlbum.name,
+        AssetKind.scanGallery.name,
+        TmdbMediaType.movie.name,
+      ],
+    );
+    for (final row in rows) {
+      yield (
+        id: row[work] as String,
+        year: row[WorksSchema.colYear] as int?,
+        episodeCount: row['total'] as int?,
+      );
+    }
+  }
+
   @override
   Future<List<Work>> getAllWorks() async {
-    final negByWork = _loadAllLogoNegatives();
+    final negByWork = _loadLogoNegatives();
     final records = _lib.works.listByUpdatedAt();
     return <Work>[
       for (final rec in records) _mapWork(rec, negByWork[rec.id.value]),
     ];
   }
 
+  /// 主库未变化时，只返回徽标负缓存与现有快照不一致的作品。
+  Map<String, Work> changedLogoNegatives(Iterable<Work> works) {
+    final negatives = _loadLogoNegatives();
+    final changes = <String, Work>{};
+    for (final work in works) {
+      final entry = negatives[work.id];
+      final untilMs = entry?.negativeUntilMs ?? 0;
+      final mask = entry?.probedSourceMask ?? 0;
+      if (work.logoNegativeUntil?.millisecondsSinceEpoch ==
+              (untilMs > 0 ? untilMs : null) &&
+          work.logoNegativeMask == mask) {
+        continue;
+      }
+      // 无到期时间也可以保留已探测来源。先清除旧时间再应用新掩码。
+      final base = untilMs <= 0 && work.logoNegativeUntil != null
+          ? work.copyWith(clearLogoNegative: true)
+          : work;
+      changes[work.id] = base.copyWith(
+        logoNegativeUntil: untilMs > 0
+            ? DateTime.fromMillisecondsSinceEpoch(untilMs)
+            : null,
+        logoNegativeMask: mask,
+      );
+    }
+    return changes;
+  }
+
   @override
   Future<List<Work>> getWorksBySeries(String seriesId) async {
-    final negByWork = _loadAllLogoNegatives();
-    final rs = _lib.engine.select(
+    final rs = _lib.engine.selectRepeated(
       'SELECT * FROM ${WorksSchema.table} '
       'WHERE ${WorksSchema.colSeriesId} = ? '
       'AND ${WorksSchema.colDeletedAtMs} IS NULL;',
       <Object?>[seriesId],
     );
+    final negByWork = _loadLogoNegatives([
+      for (final row in rs) row[WorksSchema.colId] as String,
+    ]);
     return <Work>[
       for (final row in rs)
         _mapWorkRow(row, negByWork[row[WorksSchema.colId] as String]),
@@ -784,6 +908,24 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
       for (final rec in _lib.episodes.listByWork(WorkId.trusted(workId)))
         _mapEpisode(rec),
     ];
+  }
+
+  /// 海报墙只需正片归属和标识，不读取简介、剧照及集名，也不需要按季集排序。
+  Future<Map<String, Set<String>>> getMainEpisodeIdsByWork() async {
+    final rows = _lib.engine.selectRepeated(
+      'SELECT ${EpisodesSchema.colWorkId}, ${EpisodesSchema.colId}, ${EpisodesSchema.colCategory} '
+      'FROM ${EpisodesSchema.table} WHERE ${EpisodesSchema.colDeletedAtMs} IS NULL;',
+    );
+    final ids = <String, Set<String>>{};
+    for (final row in rows) {
+      if (_parseEpisodeCategory(row.columnAt(2) as String?) ==
+          EpisodeCategory.main) {
+        (ids[row.columnAt(0) as String] ??= <String>{}).add(
+          row.columnAt(1) as String,
+        );
+      }
+    }
+    return ids;
   }
 
   @override
@@ -993,28 +1135,147 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
     ];
   }
 
-  @override
-  Future<List<MediaVariant>> getVariantsByWorkIds(List<String> workIds) async {
-    if (workIds.isEmpty) return const <MediaVariant>[];
-    final out = <MediaVariant>[];
-    const chunkSize = 400;
-    for (var i = 0; i < workIds.length; i += chunkSize) {
-      final end = (i + chunkSize) > workIds.length
-          ? workIds.length
-          : i + chunkSize;
-      final chunk = workIds.sublist(i, end);
-      final placeholders = List<String>.filled(chunk.length, '?').join(', ');
-      final rs = _lib.engine.select(
-        'SELECT * FROM ${MediaVariantsSchema.table} '
-        'WHERE ${MediaVariantsSchema.colWorkId} IN ($placeholders) '
-        'AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL;',
+  /// 按本源有效文件聚合待复核作品，保留完整作品信息和原有更新时间排序。
+  List<({Work work, int variantCount, String sampleRelativePath})>
+  getPendingReviewForSource(String sourceId) {
+    // 同一来源的有效记录按行号遍历。先按作品选出首行，再回表取路径，
+    // 避免把字典序最小的文件误当首个文件，也无需读取所有版本的编码和字幕。
+    final rows = _lib.engine.selectRepeated(
+      '''
+SELECT w.*, summary.variant_count, v.${MediaVariantsSchema.colRelativePath} AS sample_path
+FROM (
+  SELECT ${MediaVariantsSchema.colWorkId} AS owner,
+         COUNT(*) AS variant_count, MIN(rowid) AS first_id
+  FROM ${MediaVariantsSchema.table}
+  WHERE ${MediaVariantsSchema.colSourceId} = ?
+    AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL
+    AND ${MediaVariantsSchema.colWorkId} IN (
+      SELECT ${WorksSchema.colId} FROM ${WorksSchema.table}
+      WHERE ${WorksSchema.colDeletedAtMs} IS NULL
+        AND ${WorksSchema.colScrapeStatus} = ?
+    )
+  GROUP BY ${MediaVariantsSchema.colWorkId}
+) summary
+JOIN ${WorksSchema.table} w ON w.${WorksSchema.colId} = summary.owner
+JOIN ${MediaVariantsSchema.table} v ON v.rowid = summary.first_id
+ORDER BY w.${WorksSchema.colUpdatedAtMs} DESC, w.${WorksSchema.colId} ASC;
+''',
+      [sourceId, ScrapeStatus.needsReview.name],
+    );
+    final negatives = _loadLogoNegatives([
+      for (final row in rows) row[WorksSchema.colId] as String,
+    ]);
+    return [
+      for (final row in rows)
+        (
+          work: _mapWorkRow(row, negatives[row[WorksSchema.colId]]),
+          variantCount: row['variant_count'] as int,
+          sampleRelativePath: row['sample_path'] as String,
+        ),
+    ];
+  }
+
+  /// 分批读取未删除的版本路径，避免为目录和数量解码完整媒体信息。
+  Map<String, List<ReviewVariantPath>> getReviewPathsByWorkIds(
+    List<String> ids,
+  ) {
+    final paths = <String, List<ReviewVariantPath>>{};
+    const owner = MediaVariantsSchema.colWorkId;
+    const path = MediaVariantsSchema.colRelativePath;
+    for (final chunk in _idBatches(ids)) {
+      final placeholders = List.filled(chunk.length, '?').join(',');
+      final rows = _lib.engine.selectRepeated(
+        'SELECT $owner, ${MediaVariantsSchema.colSourceId}, $path, ${MediaVariantsSchema.colFileName} '
+        'FROM ${MediaVariantsSchema.table} WHERE $owner IN ($placeholders) '
+        'AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL '
+        'ORDER BY $owner, $path, ${MediaVariantsSchema.colId};',
         chunk,
       );
-      for (final row in rs) {
-        out.add(_mapVariantRow(row));
+      for (final row in rows) {
+        (paths[row.columnAt(0) as String] ??= []).add((
+          sourceId: row.columnAt(1) as String,
+          relativePath: row.columnAt(2) as String,
+          fileName: row.columnAt(3) as String,
+        ));
+      }
+    }
+    return paths;
+  }
+
+  @override
+  Future<Map<String, List<SupplementaryVariant>>> getSupplementaryByWorkIds(
+    List<String> workIds,
+  ) async {
+    final out = <String, List<SupplementaryVariant>>{};
+    const owner = MediaVariantsSchema.colWorkId;
+    for (final chunk in _idBatches(workIds)) {
+      final placeholders = List.filled(chunk.length, '?').join(',');
+      // 先选出本批有效特典，按归属和分集一起匹配，避免为每个正片版本单独查询。
+      // 音乐和扫图没有有效分集时仍可编辑。每批最多绑定两组各四百个作品标识。
+      final rows = _lib.engine.selectRepeated(
+        '''
+SELECT v.* FROM ${MediaVariantsSchema.table} v
+WHERE v.$owner IN ($placeholders)
+  AND v.${MediaVariantsSchema.colDeletedAtMs} IS NULL
+  AND (v.${MediaVariantsSchema.colAssetKind} IN (?, ?) OR
+    (v.$owner, v.${MediaVariantsSchema.colEpisodeId}) IN (
+    SELECT e.${EpisodesSchema.colWorkId}, e.${EpisodesSchema.colId}
+    FROM ${EpisodesSchema.table} e
+    WHERE e.${EpisodesSchema.colWorkId} IN ($placeholders)
+      AND e.${EpisodesSchema.colDeletedAtMs} IS NULL
+      AND e.${EpisodesSchema.colCategory} = ?
+  ))
+ORDER BY v.$owner, v.rowid;
+''',
+        [
+          ...chunk,
+          AssetKind.cdAlbum.name,
+          AssetKind.scanGallery.name,
+          ...chunk,
+          EpisodeCategory.extra.name,
+        ],
+      );
+      final variants = [for (final row in rows) _mapVariantRow(row)];
+      final episodes = _lib.episodes.findByIds([
+        for (final v in variants)
+          if (v.episodeId case final id?) EpisodeId.trusted(id),
+      ]);
+      final byId = {
+        for (final ep in episodes.values) ep.id.value: _mapEpisode(ep),
+      };
+      for (final variant in variants) {
+        final episode = byId[variant.episodeId];
+        final owned = episode?.workId == variant.workId ? episode : null;
+        if (variant.assetKind == AssetKind.video &&
+            owned?.category != EpisodeCategory.extra) {
+          continue;
+        }
+        (out[variant.workId] ??= []).add((variant: variant, episode: owned));
       }
     }
     return out;
+  }
+
+  @override
+  Future<List<String>> getOtherWorkPaths(
+    String sourceId,
+    String workId, {
+    String? containing,
+  }) async {
+    final filter = containing == null
+        ? ''
+        : ' AND instr(${MediaVariantsSchema.colRelativePath}, ?) > 0';
+    final rows = _lib.engine.select(
+      'SELECT ${MediaVariantsSchema.colRelativePath} FROM ${MediaVariantsSchema.table} '
+      'WHERE ${MediaVariantsSchema.colSourceId} = ? '
+      'AND ${MediaVariantsSchema.colWorkId} <> ? '
+      'AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL$filter;',
+      [sourceId, workId, ?containing],
+    );
+    return [
+      for (final row in rows)
+        row[MediaVariantsSchema.colRelativePath] as String,
+    ];
   }
 
   @override
@@ -1030,9 +1291,26 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
 
   @override
   Future<List<MediaVariant>> getAllVariants() async {
+    // 只读取领域对象需要的列。默认值由 _mapVariantRow 还原，避免为每条
+    // 普通视频跨 SQLite 边界重复分配枚举名、解析空字幕数组。
     final rs = _lib.engine.select(
-      'SELECT * FROM ${MediaVariantsSchema.table} '
-      'WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;',
+      '''
+SELECT ${MediaVariantsSchema.colId}, ${MediaVariantsSchema.colWorkId},
+       ${MediaVariantsSchema.colEpisodeId}, ${MediaVariantsSchema.colSourceId},
+       ${MediaVariantsSchema.colRelativePath}, ${MediaVariantsSchema.colRemoteFileId},
+       ${MediaVariantsSchema.colFileName}, ${MediaVariantsSchema.colFileSize},
+       NULLIF(${MediaVariantsSchema.colAssetKind}, ?) AS ${MediaVariantsSchema.colAssetKind},
+       ${MediaVariantsSchema.colReleaseGroup}, ${MediaVariantsSchema.colSubtitleGroup},
+       ${MediaVariantsSchema.colVideoCodec}, ${MediaVariantsSchema.colBitDepth},
+       ${MediaVariantsSchema.colResolution}, ${MediaVariantsSchema.colAudioCodec},
+       NULLIF(${MediaVariantsSchema.colExternalSubtitlesJson}, '[]') AS ${MediaVariantsSchema.colExternalSubtitlesJson},
+       ${MediaVariantsSchema.colMappingLocked}, ${MediaVariantsSchema.colWorkLocked},
+       NULLIF(${MediaVariantsSchema.colAssetScope}, ?) AS ${MediaVariantsSchema.colAssetScope},
+       ${MediaVariantsSchema.colScopeLocked}
+FROM ${MediaVariantsSchema.table}
+WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
+''',
+      [AssetKind.video.name, SupplementaryAssetScope.workExclusive.name],
     );
     return <MediaVariant>[for (final row in rs) _mapVariantRow(row)];
   }
@@ -1342,8 +1620,49 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
   Future<List<PlaybackRecord>> getPlaybacksByWork(String workId) async =>
       _readPlaybacksByWork(workId);
 
+  @override
+  Future<Map<String, PlaybackRecord>> getSharedVideoPlaybacks(
+    Map<String, String> episodeOwners,
+  ) async {
+    const table = PlaybackRecordsSchema.table;
+    const audio = PlaybackRecord.audioEpisodePrefix;
+    final result = <String, PlaybackRecord>{};
+    final ids = episodeOwners.keys
+        .where((id) => !id.startsWith(audio))
+        .toList();
+    // 旧音频记录可能只有主键带音频前缀，在选取最新一行之前排除。
+    for (final batch in _idBatches(ids)) {
+      final values = List.filled(batch.length, '(?, ?)').join(',');
+      final rows = _user.engine.selectRepeated(
+        '''
+SELECT p.* FROM (
+  WITH wanted(ep, owner) AS (VALUES $values)
+  SELECT ep, owner FROM wanted
+) w JOIN $table p ON p.rowid = (
+  SELECT h.rowid FROM $table h
+  WHERE h.${PlaybackRecordsSchema.colEpisodeId} = w.ep
+    AND h.${PlaybackRecordsSchema.colWorkId} = w.owner
+    AND h.${PlaybackRecordsSchema.colDeletedAtMs} IS NULL
+    AND substr(h.${PlaybackRecordsSchema.colId}, 1, ?) <> ?
+  ORDER BY h.${PlaybackRecordsSchema.colPlayedAtMs} DESC, h.rowid ASC LIMIT 1
+);
+''',
+        [
+          for (final id in batch) ...[id, episodeOwners[id]!],
+          audio.length,
+          audio,
+        ],
+      );
+      for (final row in rows) {
+        final record = _mapPlaybackRow(row);
+        result[record.episodeId] = record;
+      }
+    }
+    return result;
+  }
+
   List<PlaybackRecord> _readPlaybacksByWork(String workId) {
-    final rs = _user.engine.select(
+    final rs = _user.engine.selectRepeated(
       'SELECT * FROM ${PlaybackRecordsSchema.table} '
       'WHERE ${PlaybackRecordsSchema.colWorkId} = ? '
       'AND ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL '
@@ -1533,25 +1852,41 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
 
   // 数据模型映射辅助工具。
 
-  Map<String, ArtworkNegativeCacheRecord> _loadAllLogoNegatives() {
-    final rs = _cache.engine.select(
-      'SELECT * FROM ${ArtworkNegativeCacheSchema.table} '
-      'WHERE ${ArtworkNegativeCacheSchema.colSlot} = ?;',
-      <Object?>[ArtworkSlot.logo.name],
-    );
+  static Iterable<List<String>> _idBatches(List<String> ids) sync* {
+    const size = 400;
+    final unique = ids.toSet().toList(growable: false);
+    for (var i = 0; i < unique.length; i += size) {
+      yield unique.sublist(i, (i + size).clamp(0, unique.length));
+    }
+  }
+
+  Map<String, ArtworkNegativeCacheRecord> _loadLogoNegatives([
+    List<String>? ids,
+  ]) {
     final out = <String, ArtworkNegativeCacheRecord>{};
-    for (final row in rs) {
-      final workId = row[ArtworkNegativeCacheSchema.colWorkId] as String;
-      out[workId] = ArtworkNegativeCacheRecord(
-        workId: WorkId.trusted(workId),
-        slot: ArtworkSlot.logo,
-        negativeUntilMs:
-            row[ArtworkNegativeCacheSchema.colNegativeUntilMs] as int? ?? 0,
-        probedSourceMask:
-            row[ArtworkNegativeCacheSchema.colProbedSourceMask] as int? ?? 0,
-        updatedAtMs:
-            row[ArtworkNegativeCacheSchema.colUpdatedAtMs] as int? ?? 0,
+    final batches = ids == null ? const [<String>[]] : _idBatches(ids);
+    for (final batch in batches) {
+      final where = batch.isEmpty
+          ? ''
+          : ' AND ${ArtworkNegativeCacheSchema.colWorkId} IN (${List.filled(batch.length, '?').join(',')})';
+      final rs = _cache.engine.selectRepeated(
+        'SELECT * FROM ${ArtworkNegativeCacheSchema.table} '
+        'WHERE ${ArtworkNegativeCacheSchema.colSlot} = ?$where;',
+        [ArtworkSlot.logo.name, ...batch],
       );
+      for (final row in rs) {
+        final workId = row[ArtworkNegativeCacheSchema.colWorkId] as String;
+        out[workId] = ArtworkNegativeCacheRecord(
+          workId: WorkId.trusted(workId),
+          slot: ArtworkSlot.logo,
+          negativeUntilMs:
+              row[ArtworkNegativeCacheSchema.colNegativeUntilMs] as int? ?? 0,
+          probedSourceMask:
+              row[ArtworkNegativeCacheSchema.colProbedSourceMask] as int? ?? 0,
+          updatedAtMs:
+              row[ArtworkNegativeCacheSchema.colUpdatedAtMs] as int? ?? 0,
+        );
+      }
     }
     return out;
   }
@@ -1850,10 +2185,10 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
     try {
       final decoded = jsonDecode(raw);
       if (decoded is List) {
-        return <String>[
+        return List<String>.unmodifiable([
           for (final item in decoded)
             if (item is String && item.isNotEmpty) item,
-        ];
+        ]);
       }
     } catch (_) {
       return const <String>[];

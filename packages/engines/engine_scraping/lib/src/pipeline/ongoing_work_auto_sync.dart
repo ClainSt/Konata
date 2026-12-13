@@ -1,6 +1,8 @@
 import '../models/episode.dart';
 import '../models/playback_record.dart';
-import '../models/work.dart';
+
+/// 未删除的非电影作品及其视频文件实际关联的不同剧集数，无关联时集数为空。
+typedef OngoingSeriesCandidate = ({String id, int? year, int? episodeCount});
 
 /// 追番与近期活跃作品后台静默巡检的节流与配额配置（统一收口防硬编码）。
 class OngoingWorkAutoSyncConfig {
@@ -36,19 +38,17 @@ class OngoingWorkAutoSyncPlanner {
 
   /// 选出本轮后台静默巡检的作品 ID 列表（去重并按优先级排序）。
   static List<String> selectCandidateWorkIds({
-    required List<Work> works,
+    required Set<String> activeRecentWorkIds,
     required List<PlaybackRecord> recentPlaybacks,
-    Map<String, int> mainEpisodeCountByWorkId = const {},
+    required Iterable<OngoingSeriesCandidate> series,
     DateTime? now,
     int maxCount = OngoingWorkAutoSyncConfig.maxWorksPerCycle,
   }) {
-    if (works.isEmpty || maxCount <= 0) return const [];
+    if (maxCount <= 0) return const [];
     final current = now ?? DateTime.now();
     final cutoff = current.subtract(
       const Duration(days: OngoingWorkAutoSyncConfig.recentPlaybackWindowDays),
     );
-    final workById = <String, Work>{for (final w in works) w.id: w};
-    if (workById.isEmpty) return const [];
 
     final picked = <String>[];
     final seen = <String>{};
@@ -59,7 +59,7 @@ class OngoingWorkAutoSyncPlanner {
     for (final rec in sortedPlaybacks) {
       if (picked.length >= maxCount) break;
       if (rec.playedAt.isBefore(cutoff)) continue;
-      if (!workById.containsKey(rec.workId)) continue;
+      if (!activeRecentWorkIds.contains(rec.workId)) continue;
       if (seen.add(rec.workId)) {
         picked.add(rec.workId);
       }
@@ -69,11 +69,10 @@ class OngoingWorkAutoSyncPlanner {
 
     // 梯队 2：近两年新番或正片集数较少（1~11 集，大概率仍在周更/分卷增量更新）的剧集作品。
     final minOngoingYear = current.year - 1;
-    final secondary = <Work>[];
-    for (final w in workById.values) {
+    final secondary = <OngoingSeriesCandidate>[];
+    for (final w in series) {
       if (seen.contains(w.id)) continue;
-      if (w.tmdbMediaType == TmdbMediaType.movie) continue;
-      final epCount = mainEpisodeCountByWorkId[w.id];
+      final epCount = w.episodeCount;
       final isRecentYear = w.year != null && w.year! >= minOngoingYear;
       final isLikelyIncompleteTv =
           epCount != null && epCount >= 1 && epCount < 12;
@@ -85,8 +84,8 @@ class OngoingWorkAutoSyncPlanner {
       final ya = a.year ?? 0;
       final yb = b.year ?? 0;
       if (ya != yb) return yb.compareTo(ya);
-      final ea = mainEpisodeCountByWorkId[a.id] ?? 999;
-      final eb = mainEpisodeCountByWorkId[b.id] ?? 999;
+      final ea = a.episodeCount ?? 999;
+      final eb = b.episodeCount ?? 999;
       if (ea != eb) return ea.compareTo(eb);
       return a.id.compareTo(b.id);
     });

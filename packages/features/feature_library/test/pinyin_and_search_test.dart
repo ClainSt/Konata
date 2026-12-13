@@ -97,6 +97,50 @@ void main() {
       ]);
     });
 
+    test('汉字拼音同桶时继续比较后文，完全同序时按原字符破平', () async {
+      await ChinesePinyinCollator.prepare();
+      const compare = ChinesePinyinCollator.compareNames;
+      expect(compare('轻10', '青2'), greaterThan(0));
+      expect(compare('轻2', '青2'), lessThan(0));
+      expect(compare('钟啊', '中轻'), lessThan(0));
+      expect(compare('中', '啊'), greaterThan(0));
+      ChinesePinyinCollator.release();
+      expect(compare('中', '啊'), lessThan(0));
+    });
+
+    test('相同前缀后的连续数字按有效位数、数值、前导零依次破平', () async {
+      await ChinesePinyinCollator.prepare();
+      const prefix = '同系列 🎵 第 2026 季 ';
+      final suffixes = [
+        '0',
+        '00',
+        '000',
+        '2',
+        '2A9',
+        '2a10',
+        '02',
+        '10',
+        '10A',
+        '10a',
+        '100',
+        '0100',
+        '${'0' * 500}100',
+        '9' * 500,
+        '1${'0' * 500}',
+      ];
+      final names = [for (final suffix in suffixes) '$prefix$suffix'];
+      for (var i = 0; i < names.length; i++) {
+        for (var j = 0; j < names.length; j++) {
+          expect(
+            ChinesePinyinCollator.compareNames(names[i], names[j]).sign,
+            i.compareTo(j),
+            reason: '第 $i 项与第 $j 项',
+          );
+        }
+      }
+      expect(ChinesePinyinCollator.compareNames(' 10', '10'), lessThan(0));
+    });
+
     test('支持全角折半角、精确前缀与相关性分层排序', () {
       const kon = Work(
         id: 'w1',

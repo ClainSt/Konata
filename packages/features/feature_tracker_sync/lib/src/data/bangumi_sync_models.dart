@@ -113,10 +113,7 @@ enum BangumiEpisodeWatchStatus {
 /// Bangumi 鉴权失效异常（401 或 403）。
 final class BangumiAuthException implements Exception {
   /// 创建鉴权异常实例。
-  const BangumiAuthException({
-    required this.statusCode,
-    required this.message,
-  });
+  const BangumiAuthException({required this.statusCode, required this.message});
 
   /// 服务返回的 HTTP 状态码。
   final int statusCode;
@@ -147,7 +144,8 @@ final class BangumiApiException implements Exception {
   final bool retryable;
 
   @override
-  String toString() => 'BangumiApiException($statusCode, retryable=$retryable): $message';
+  String toString() =>
+      'BangumiApiException($statusCode, retryable=$retryable): $message';
 }
 
 /// 已验证的 Bangumi 用户资料摘要。
@@ -488,14 +486,12 @@ abstract final class BangumiEpisodeAligner {
     }
 
     for (final ep in mainRemote) {
-      if (ep.ep > 0 && ep.ep.round() == episodeNumber && (ep.ep - episodeNumber).abs() < 0.01) {
+      if (_wholeNumber(ep.ep) == episodeNumber) {
         return ep;
       }
     }
     for (final ep in mainRemote) {
-      if (ep.sort > 0 &&
-          ep.sort.round() == episodeNumber &&
-          (ep.sort - episodeNumber).abs() < 0.01) {
+      if (_wholeNumber(ep.sort) == episodeNumber) {
         return ep;
       }
     }
@@ -517,23 +513,24 @@ abstract final class BangumiEpisodeAligner {
     required List<BangumiRemoteEpisodeProgress> remoteEpisodes,
     required BangumiSyncMode syncMode,
   }) {
-    final localMain = localEpisodes
-        .where(
-          (ep) =>
-              !ep.isDeleted &&
-              ep.category == EpisodeCategory.main &&
-              ep.seasonNumber > 0,
-        )
-        .toList()
-      ..sort((a, b) {
-        final seasonCmp = a.seasonNumber.compareTo(b.seasonNumber);
-        if (seasonCmp != 0) {
-          return seasonCmp;
-        }
-        final epA = a.episodeNumber ?? 1;
-        final epB = b.episodeNumber ?? 1;
-        return epA.compareTo(epB);
-      });
+    final localMain =
+        localEpisodes
+            .where(
+              (ep) =>
+                  !ep.isDeleted &&
+                  ep.category == EpisodeCategory.main &&
+                  ep.seasonNumber > 0,
+            )
+            .toList()
+          ..sort((a, b) {
+            final seasonCmp = a.seasonNumber.compareTo(b.seasonNumber);
+            if (seasonCmp != 0) {
+              return seasonCmp;
+            }
+            final epA = a.episodeNumber ?? 1;
+            final epB = b.episodeNumber ?? 1;
+            return epA.compareTo(epB);
+          });
 
     final remoteMain = remoteEpisodes.where((ep) => ep.type == 0).toList()
       ..sort((a, b) => a.sort.compareTo(b.sort));
@@ -550,7 +547,18 @@ abstract final class BangumiEpisodeAligner {
 
     final pushIds = <int>[];
     final pullLocalIds = <EpisodeId>[];
-    final matchedRemoteByIndex = <int, BangumiRemoteEpisodeProgress>{};
+    // 同一批正片只建立一次索引。重复编号保留首项，季度编号优先于总序号。
+    final byEpisode = <int, BangumiRemoteEpisodeProgress>{};
+    final bySort = <int, BangumiRemoteEpisodeProgress>{};
+    for (final remote in remoteMain) {
+      final ep = _wholeNumber(remote.ep);
+      final sort = _wholeNumber(remote.sort);
+      if (ep != null) byEpisode[ep] ??= remote;
+      if (sort != null) bySort[sort] ??= remote;
+    }
+    // 单集回退会对输入再排序一次。并列序号的排序不稳定，沿用相同的回退顺序。
+    late final fallback = List.of(remoteMain)
+      ..sort((a, b) => a.sort.compareTo(b.sort));
 
     for (var i = 0; i < localMain.length; i++) {
       final localEp = localMain[i];
@@ -558,13 +566,16 @@ abstract final class BangumiEpisodeAligner {
         work: work,
         episode: localEp,
       );
-      final remote = resolvedNum != null
-          ? matchRemoteMainEpisode(remoteMain, resolvedNum)
-          : (i < remoteMain.length ? remoteMain[i] : null);
+      final remote = resolvedNum == null
+          ? (i < remoteMain.length ? remoteMain[i] : null)
+          : byEpisode[resolvedNum] ??
+                bySort[resolvedNum] ??
+                (resolvedNum <= remoteMain.length
+                    ? fallback[resolvedNum - 1]
+                    : null);
       if (remote == null) {
         continue;
       }
-      matchedRemoteByIndex[remote.episodeId] = remote;
 
       final localDone = completedLocalEpisodeIds.contains(localEp.id);
       final remoteDone = remote.status == BangumiEpisodeWatchStatus.watched;
@@ -598,5 +609,11 @@ abstract final class BangumiEpisodeAligner {
       allLocalCompletedAfterPull: allLocalDone,
       allRemoteCompletedAfterPush: allRemoteDone,
     );
+  }
+
+  static int? _wholeNumber(double value) {
+    if (value <= 0 || !value.isFinite) return null;
+    final rounded = value.round();
+    return (value - rounded).abs() < 0.01 ? rounded : null;
   }
 }

@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:sqlite3/sqlite3.dart';
 
+import 'session_change_keys.dart';
+
 /// 双库低频同步的持久提交协议；决策与媒体库写入同提交，应用标记与用户库写入同提交。
 abstract final class RecoverablePairCommit {
   static const decisionTable = 'konata_pair_decision';
@@ -311,33 +313,15 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
     );
   }
 
-  /// Session 仅负责定位净变更的主键。重放使用实际行镜像，避免上游 applyTo 忽略原生失败码，
-  /// 同时保留 SQL NULL 与未修改列的区别。
+  /// Session 仅负责定位变化主键，实际值仍逐行读取并验证。
   static Set<_RowKey> _changedKeys(_UserSchema schema, Uint8List bytes) {
-    final keys = <_RowKey>{};
-    if (bytes.isEmpty) return keys;
-    final iterator = Changeset.fromBytes(bytes, sqlite3).iterator;
-    var exhausted = false;
-    try {
-      while (iterator.moveNext()) {
-        final op = iterator.current;
-        if (!_replayTables.contains(op.table)) {
-          throw StateError('双库事务修改了不支持的用户状态表');
-        }
-        final table = schema.tables[op.table]!;
-        final image = op.operation == SqliteUpdateKind.insert
-            ? op.newValues
-            : op.oldValues;
-        final primary = image?[table.primaryIndex];
-        if (primary is! String || !keys.add((table: op.table, key: primary))) {
-          throw StateError('无法唯一定位用户状态变化集记录');
-        }
-      }
-      exhausted = true;
-    } finally {
-      if (!exhausted) iterator.finalize();
-    }
-    return keys;
+    return SessionChangeKeys.read(bytes, {
+      for (final name in _replayTables)
+        name: (
+          columns: schema.tables[name]!.columns.length,
+          primary: schema.tables[name]!.primaryIndex,
+        ),
+    });
   }
 
   static bool _sameRow(List<Object?>? left, List<Object?>? right) {

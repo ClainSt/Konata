@@ -249,6 +249,7 @@ final class SyncBackupController extends ChangeNotifier {
   SyncBackupState _state = const SyncBackupState();
   Timer? _periodicTimer;
   Timer? _playbackStopDebounce;
+  bool _pendingStop = false;
   bool _disposed = false;
   bool _configLoadInFlight = false;
   WebDavConfigRevision? _configRevision;
@@ -338,6 +339,7 @@ final class SyncBackupController extends ChangeNotifier {
       _recordConfigReadFailure(error);
     } finally {
       _configLoadInFlight = false;
+      if (_pendingStop) scheduleMicrotask(_flushPendingStop);
     }
     // 配置读取完成后才交接同步操作，不能由读取期间的互斥门禁吞掉启动同步。
     if (shouldSyncOnStartup && !_disposed) {
@@ -360,6 +362,7 @@ final class SyncBackupController extends ChangeNotifier {
     _periodicTimer = null;
     _playbackStopDebounce?.cancel();
     _playbackStopDebounce = null;
+    _pendingStop = false;
     _setState(
       _state.copyWith(
         webDavConfigAvailable: false,
@@ -434,6 +437,7 @@ final class SyncBackupController extends ChangeNotifier {
       rethrow;
     } finally {
       _configLoadInFlight = false;
+      if (_pendingStop) scheduleMicrotask(_flushPendingStop);
     }
   }
 
@@ -761,12 +765,26 @@ final class SyncBackupController extends ChangeNotifier {
         !config.hasValidServerUrl) {
       return;
     }
+    _pendingStop = false;
     _playbackStopDebounce?.cancel();
     _playbackStopDebounce = Timer(const Duration(seconds: 2), () {
-      if (!_disposed) {
-        unawaited(syncNow(silent: true));
-      }
+      _pendingStop = true;
+      _flushPendingStop();
     });
+  }
+
+  void _flushPendingStop() {
+    if (!_pendingStop || _disposed || _state.isBusy || _configLoadInFlight) {
+      return;
+    }
+    _pendingStop = false;
+    final config = _state.webDavConfig;
+    if (_state.webDavConfigAvailable &&
+        config.enabled &&
+        config.autoSyncOnPlaybackStop &&
+        config.hasValidServerUrl) {
+      unawaited(syncNow(silent: true));
+    }
   }
 
   void _reschedulePeriodicTimer() {
@@ -793,6 +811,7 @@ final class SyncBackupController extends ChangeNotifier {
     if (_disposed) return;
     _state = next;
     notifyListeners();
+    if (_pendingStop) scheduleMicrotask(_flushPendingStop);
   }
 
   @override

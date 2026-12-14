@@ -705,6 +705,49 @@ void main() {
   });
 
   group('EmbeddedVideoPage 舞台渲染、控制层自隐与动态侧栏贡献', () {
+    testWidgets('播放器上的滚轮事件只调整一次音量', (tester) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      final controller = harness.createController(enablePeriodicTimers: false);
+      addTearDown(controller.dispose);
+
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      controller.handleDurationUpdate(1000.0);
+
+      await tester.pumpWidget(
+        wrapVideoTestApp(
+          child: EmbeddedVideoPage(
+            request: VideoLaunchRequest(workId: seeded.work.id),
+            controller: controller,
+            autoHideDelay: const Duration(seconds: 3),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      controller.setVolume(60);
+      await tester.pump();
+      final before = controller.state.volume;
+      await tester.sendEventToBinding(
+        const PointerScrollEvent(
+          position: Offset(640, 360),
+          scrollDelta: Offset(0, 120),
+        ),
+      );
+      await tester.pump();
+      expect(
+        controller.state.volume,
+        closeTo(before - KonataPlaybackTokens.wheelVolumeStep, 0.001),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('未注入自定义画面构建器时优雅展示占位舞台并在 3 秒播放无操作后隐藏控制层', (tester) async {
       tester.view.physicalSize = const Size(1280, 720);
       tester.view.devicePixelRatio = 1.0;

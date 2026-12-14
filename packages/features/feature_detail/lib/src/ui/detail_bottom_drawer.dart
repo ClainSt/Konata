@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:engine_scraping/engine_scraping.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
@@ -278,22 +277,6 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
     widget.onExpandedChanged?.call(true);
   }
 
-  void _handleTrackPointerSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent || !_trackScrollCtrl.hasClients) return;
-    final pos = _trackScrollCtrl.position;
-    final delta = event.scrollDelta.dy.abs() >= event.scrollDelta.dx.abs()
-        ? event.scrollDelta.dy
-        : event.scrollDelta.dx;
-    if (delta == 0) return;
-    final nextOffset = (pos.pixels + delta).clamp(
-      pos.minScrollExtent,
-      pos.maxScrollExtent,
-    );
-    if (nextOffset != pos.pixels) {
-      _trackScrollCtrl.jumpTo(nextOffset);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final mains = _index.mains;
@@ -518,7 +501,8 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
     final cardHeight = _episodeRailHeight;
 
     return Listener(
-      onPointerSignal: _handleTrackPointerSignal,
+      onPointerSignal: (event) =>
+          KonataWheel.horizontalList(event, _trackScrollCtrl),
       child: SizedBox(
         height: cardHeight,
         child: ListView.separated(
@@ -592,7 +576,8 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
     final cardHeight = _cdRailHeight;
 
     return Listener(
-      onPointerSignal: _handleTrackPointerSignal,
+      onPointerSignal: (event) =>
+          KonataWheel.horizontalList(event, _trackScrollCtrl),
       child: SizedBox(
         height: cardHeight,
         child: ListView.separated(

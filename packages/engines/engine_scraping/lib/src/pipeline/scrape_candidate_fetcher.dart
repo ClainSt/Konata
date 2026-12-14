@@ -232,11 +232,13 @@ class ScrapeCandidateFetcher {
       return failures;
     }
 
+    final waveClock = Stopwatch()..start();
     final firstWave = queries.take(3).toList(growable: false);
     // 首波全部失败多为瞬时网络抖动：短暂等待后整体重试一次，避免整部作品静默降级为仅 TMDB 匹配。
     if (await runWave(firstWave) == firstWave.length) {
       ScrapeMeter.current?.retry();
-      await Future<void>.delayed(_bangumiWaveRetryDelay);
+      final pause = _bangumiWaveRetryDelay - waveClock.elapsed;
+      if (pause > Duration.zero) await Future<void>.delayed(pause);
       await runWave(firstWave);
     }
     final wave1Eval = rawById.isEmpty

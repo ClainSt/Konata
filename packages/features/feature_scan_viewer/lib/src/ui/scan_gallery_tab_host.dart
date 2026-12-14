@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:engine_scraping/engine_scraping.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -161,23 +160,8 @@ class _ScanGalleryTabHostState extends ConsumerState<ScanGalleryTabHost> {
       builder: (context, constraints) {
         final width = (constraints.maxHeight - 48).clamp(60.0, 186.0);
         return Listener(
-          onPointerSignal: (event) {
-            final ctrl = _effectiveScrollController;
-            if (event is! PointerScrollEvent ||
-                !ctrl.hasClients ||
-                event.scrollDelta.dy.abs() < event.scrollDelta.dx.abs()) {
-              return;
-            }
-            final pos = ctrl.position;
-            GestureBinding.instance.pointerSignalResolver.register(event, (_) {
-              pos.jumpTo(
-                (pos.pixels + event.scrollDelta.dy).clamp(
-                  pos.minScrollExtent,
-                  pos.maxScrollExtent,
-                ),
-              );
-            });
-          },
+          onPointerSignal: (event) =>
+              KonataWheel.horizontalList(event, _effectiveScrollController),
           child: ListView.separated(
             key: const ValueKey('scan_gallery_inline_rail'),
             controller: _effectiveScrollController,

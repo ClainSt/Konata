@@ -172,6 +172,7 @@ class AdaptiveScanController {
   double? _emaRttMs;
   int _stableSuccessStreak = 0;
   int _rateLimitHits = 0;
+  int _warmSuccesses = 0;
   int _slotCounter = 0;
   DateTime? _nextSlotAt;
   DateTime? _cooldownUntil;
@@ -229,12 +230,20 @@ class AdaptiveScanController {
     final warmMs = profile.warmRttThreshold.inMilliseconds;
     final coldMs = profile.coldRttThreshold.inMilliseconds;
 
+    // 冷却结束且连续低延迟成功后才允许恢复，保留本轮限流次数及退避规则。
+    if (_emaRttMs! <= warmMs && !(_cooldownUntil?.isAfter(_now()) ?? false)) {
+      _warmSuccesses++;
+    } else {
+      _warmSuccesses = 0;
+    }
     if (profile.coldPacing > Duration.zero) {
       if (_emaRttMs! >= coldMs) {
         if (_currentPacing < profile.coldPacing) {
           _currentPacing = profile.coldPacing;
         }
-      } else if (_emaRttMs! <= warmMs && _rateLimitHits == 0) {
+      } else if (_emaRttMs! <= warmMs &&
+          (_rateLimitHits == 0 ||
+              _warmSuccesses >= profile.aimdIncreaseThreshold)) {
         final nextMs = (_currentPacing.inMilliseconds * 0.8).round();
         final floorMs = profile.warmPacing.inMilliseconds;
         _currentPacing = Duration(
@@ -267,6 +276,7 @@ class AdaptiveScanController {
   /// 上报云盘限流与风控信号：瞬间乘性降窗、起搏倍增并设定全局冷静期。
   Duration recordRateLimit({Duration? retryAfter}) {
     _rateLimitHits++;
+    _warmSuccesses = 0;
     _stableSuccessStreak = 0;
 
     final halved = _currentConcurrency ~/ 2;
@@ -308,6 +318,7 @@ class AdaptiveScanController {
 
   /// 上报普通瞬时网络抖动：温和缩窗并小幅放慢起搏，避免弱网雪崩。
   void recordTransientError() {
+    _warmSuccesses = 0;
     _stableSuccessStreak = 0;
     if (_currentConcurrency > profile.minConcurrency) {
       _currentConcurrency--;

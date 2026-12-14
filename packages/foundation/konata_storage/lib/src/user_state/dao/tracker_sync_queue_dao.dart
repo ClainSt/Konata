@@ -146,6 +146,24 @@ ON CONFLICT(${TrackerSyncQueueSchema.colQueueKey}) DO UPDATE SET
     );
   }
 
+  /// 凭据恢复后只重置本平台暂停的条目，保留普通重试的退避时间。
+  void rearmPaused(String trackerId, {required int pausedAtMs}) {
+    _engine.runTransaction((tx) {
+      tx.execute(
+        '''
+UPDATE ${TrackerSyncQueueSchema.table}
+SET ${TrackerSyncQueueSchema.colRetryCount} = 0,
+    ${TrackerSyncQueueSchema.colNextRetryAtMs} = 0,
+    ${TrackerSyncQueueSchema.colLastError} = NULL
+WHERE ${TrackerSyncQueueSchema.colTrackerId} = ?
+  AND ${TrackerSyncQueueSchema.colNextRetryAtMs} = ?;
+''',
+        <Object?>[trackerId, pausedAtMs],
+        _tables,
+      );
+    });
+  }
+
   /// 标记队列项同步失败并记录退避重试时间。
   void markRetryFailed(
     String queueKey, {
@@ -189,7 +207,8 @@ WHERE ${TrackerSyncQueueSchema.colQueueKey} = ?;
       seasonNumber: row[TrackerSyncQueueSchema.colSeasonNumber] as int? ?? 1,
       episodeNumber: row[TrackerSyncQueueSchema.colEpisodeNumber] as int?,
       targetStatus: row[TrackerSyncQueueSchema.colTargetStatus] as int,
-      payloadJson: row[TrackerSyncQueueSchema.colPayloadJson] as String? ?? '{}',
+      payloadJson:
+          row[TrackerSyncQueueSchema.colPayloadJson] as String? ?? '{}',
       enqueuedAtMs: row[TrackerSyncQueueSchema.colEnqueuedAtMs] as int? ?? 0,
       retryCount: row[TrackerSyncQueueSchema.colRetryCount] as int? ?? 0,
       lastError: row[TrackerSyncQueueSchema.colLastError] as String?,

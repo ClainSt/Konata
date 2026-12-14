@@ -229,9 +229,10 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
             ),
           );
 
-          final scrollThreshold = constraints.maxWidth < 400 ? 440.0 : 300.0;
+          final largeText = MediaQuery.textScalerOf(context).scale(16) >= 21;
+          final compact = constraints.maxWidth < 440 || largeText;
           if (constraints.maxHeight.isFinite &&
-              constraints.maxHeight < scrollThreshold) {
+              constraints.maxHeight < (largeText ? 390.0 : 300.0)) {
             return KonataDraggableScrollbar(
               builder: (_, scrollCtrl) => SingleChildScrollView(
                 controller: scrollCtrl,
@@ -259,7 +260,18 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildSummaryCard(p, phase),
+                if (compact)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: targetH * 0.39),
+                    child: KonataDraggableScrollbar(
+                      builder: (_, controller) => SingleChildScrollView(
+                        controller: controller,
+                        child: _buildSummaryCard(p, phase),
+                      ),
+                    ),
+                  )
+                else
+                  _buildSummaryCard(p, phase),
                 const SizedBox(height: 12),
                 tabHeader,
                 const SizedBox(height: 10),
@@ -459,7 +471,21 @@ class _PerformancePane extends StatelessWidget {
         ),
         if (done > 0)
           line(
-            '${stats.speedLabel(done, phase.isActive ? phase.totalWorks : done)} · 单部平均 ${format(stats.workMicros ~/ done)}',
+            '逐部处理 ${stats.speedLabel(done, phase.isActive ? phase.totalWorks : done)} · 单部平均 ${format(stats.workMicros ~/ done)}',
+          ),
+        if (done > 0 && stats.elapsed.inMicroseconds > 0)
+          line(
+            '全流程 ${(done * 60000000 / stats.elapsed.inMicroseconds).toStringAsFixed(1)} 部/分',
+          ),
+        if (stats.scanPasses > 0)
+          line(
+            '目录扫描 ${stats.scanPasses} 轮 · 复用 ${stats.reusedDirectories} 个目录 · 限流退避 ${stats.scanRateLimits} 次',
+          ),
+        if (stats.phases.isNotEmpty)
+          line(
+            stats.phases.entries
+                .map((e) => '${e.key} ${format(e.value)}')
+                .join(' · '),
           ),
         line(
           '匹配 ${phase.matchedWorks} · 待复核 ${phase.reviewWorks} · 未识别 ${phase.unmatchedWorks}',
@@ -484,11 +510,13 @@ class _PerformancePane extends StatelessWidget {
           ),
         for (final row in sorted)
           line(
-            '${row.key}　${row.value.count} 次 · 累计 ${format(row.value.micros)} · 平均 ${format(row.value.micros ~/ row.value.count)}',
+            '${row.key}　${row.value.count} 次 · 累计 ${format(row.value.micros)} · 平均 ${format(row.value.micros ~/ row.value.count)}'
+            ' · 超时 ${stats.timeoutCounts[row.key] ?? 0} · 重试或切线 ${stats.retryCounts[row.key] ?? 0}',
           ),
         line('作品入库累计 ${format(stats.persistMicros)}'),
         line('并发耗时会重叠。TMDB 随详情返回的图集计入「详情含图集」，独立艺术图请求单列。'),
-        if (stats.slowest.isNotEmpty) line('耗时最长的作品 · 最多 10 部', heading: true),
+        if (stats.slowest.isNotEmpty)
+          line('耗时最长的作品 · 整部耗时与累计用时最长的环节（最多 10 部）', heading: true),
         for (final work in stats.slowest)
           line('${work.title}　${format(work.micros)} · ${work.stage}'),
       ],

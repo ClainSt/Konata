@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_audio/feature_player_audio.dart';
 import 'package:feature_player_video/feature_player_video.dart';
+import 'package:feature_sync/feature_sync.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -318,11 +319,23 @@ final class _HostFloatingPlaybackOverlayState
     _audioController?.setAudioFocusDucked(false);
   }
 
+  bool _hadVideo = false;
+  bool _hadAudio = false;
+
   void _syncPlaybackSideEffects() {
     if (!mounted) return;
     final videoMgr = _videoManager;
     final videoCtrl = videoMgr?.controller;
     final audioCtrl = _audioController;
+
+    final videoActive = videoMgr?.hasActiveSession == true;
+    final audioActive = audioCtrl?.activeListenable.value == true;
+    final stopped = (_hadVideo && !videoActive) || (_hadAudio && !audioActive);
+    _hadVideo = videoActive;
+    _hadAudio = audioActive;
+    if (stopped && widget.registry.containsFeature('feature_sync')) {
+      ref.read(syncBackupControllerProvider).notifyPlaybackStopped();
+    }
 
     final showVideoMini =
         videoMgr != null &&

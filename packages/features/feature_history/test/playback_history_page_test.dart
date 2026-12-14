@@ -1,6 +1,7 @@
 import 'package:feature_history/feature_history.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -243,6 +244,117 @@ void main() {
       expect(navigator.videoResumedWorks.single, workId);
     });
   }
+  testWidgets('正片记录滚轮只移动横向列表，到达两端也不带动外页，移出后恢复纵向滚动', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 700);
+    addTearDown(tester.view.reset);
+    final db = KonataDatabaseBundle.openInMemory();
+    addTearDown(db.close);
+    final navigator = _FakeNavigator();
+    final toast = KonataToastController();
+    addTearDown(toast.dispose);
+    const title = '加速世界';
+    const workId = WorkId.trusted('history-responsive-work');
+    db.library.works.upsert(const WorkRecord(id: workId, title: title));
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (var i = 1; i <= 12; i++) {
+      db.userState.playbackRecords.upsert(
+        PlaybackRecordEntity(
+          id: 'history-responsive-$i',
+          workId: workId,
+          episodeId: EpisodeId.trusted('episode-$i'),
+          variantId: VariantId.trusted('variant-$i'),
+          episodeNumber: i,
+          episodeTitle: '第$i话完整的长标题测试',
+          playedAtMs: now - i * 60000,
+          positionSeconds: 180,
+          durationSeconds: 1440,
+        ),
+      );
+    }
+    for (var i = 1; i <= 20; i++) {
+      final id = WorkId.trusted('other-$i');
+      db.library.works.upsert(WorkRecord(id: id, title: '其他作品$i'));
+      db.userState.playbackRecords.upsert(
+        PlaybackRecordEntity(
+          id: 'record-$i',
+          workId: id,
+          episodeId: EpisodeId.trusted('other-ep-$i'),
+          variantId: VariantId.trusted('other-var-$i'),
+          episodeNumber: 1,
+          playedAtMs: now - (60 + i) * 60000,
+          positionSeconds: 10,
+          durationSeconds: 1440,
+        ),
+      );
+    }
+    final deps = FeatureHistoryDependencies(
+      databases: db,
+      navigator: navigator,
+      diagnosticLog: _FakeLog(),
+      platform: KonataPlatform.windows,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [featureHistoryDependenciesProvider.overrideWithValue(deps)],
+        child: MaterialApp(
+          theme: KonataTheme.darkTheme(),
+          home: KonataToastScope(
+            controller: toast,
+            child: const Scaffold(body: PlaybackHistoryPage()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final titleFinder = find.text(title);
+    expect(titleFinder, findsOneWidget);
+    await tester.ensureVisible(titleFinder);
+    await tester.pumpAndSettle();
+
+    await tester.tap(titleFinder.hitTestable());
+    await tester.pumpAndSettle();
+    final row = find.byType(HistoryExpandedEpisodeRow).first;
+    final inner = Scrollable.of(
+      tester.element(row),
+      axis: Axis.horizontal,
+    ).position;
+    final outer = Scrollable.of(
+      tester.element(row),
+      axis: Axis.vertical,
+    ).position;
+    final inside = tester.getCenter(row);
+    final outside = tester.getCenter(titleFinder);
+    final start = outer.pixels;
+    expect(outer.extentAfter, greaterThan(120));
+    expect(inner.extentAfter, greaterThan(120));
+    Future<void> wheel(Offset at, Offset delta) async {
+      await tester.sendEventToBinding(
+        PointerScrollEvent(position: at, scrollDelta: delta),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await wheel(inside, const Offset(0, 120));
+    expect(inner.pixels, 120);
+    expect(outer.pixels, start);
+    await wheel(inside, const Offset(50, 0));
+    expect(inner.pixels, 170);
+    inner.jumpTo(inner.maxScrollExtent);
+    await tester.pumpAndSettle();
+    await wheel(inside, const Offset(0, 120));
+    expect(outer.pixels, start);
+    inner.jumpTo(0);
+    await tester.pumpAndSettle();
+    await wheel(inside, const Offset(0, -120));
+    expect(outer.pixels, start);
+    await wheel(outside, const Offset(0, 120));
+    expect(outer.pixels, greaterThan(start));
+    expect(inner.pixels, 0);
+  });
+
   testWidgets('播放记录时间轴页面适配四组视口并支持展开续播与清空墓碑', (tester) async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);

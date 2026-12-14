@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:engine_scraping/engine_scraping.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -920,61 +919,6 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
       0,
       tx,
       ty,
-      0,
-      1,
-    );
-  }
-
-  void _handleWheelZoom(
-    PointerSignalEvent event,
-    double viewportWidth,
-    double viewportHeight,
-  ) {
-    if (event is! PointerScrollEvent ||
-        (_activeImageProvider == null && _placeholderProvider == null)) {
-      return;
-    }
-    if (event.scrollDelta.dy == 0) return;
-
-    final matrix = _transformController.value;
-    final currentScale = matrix.storage[0] <= 0 ? 1.0 : matrix.storage[0];
-    final currentTx = matrix.storage[12];
-    final currentTy = matrix.storage[13];
-
-    final factor = event.scrollDelta.dy < 0 ? 1.18 : 1 / 1.18;
-    final nextScale = (currentScale * factor).clamp(_minScale, _maxScale);
-    if ((nextScale - currentScale).abs() < 0.001) return;
-
-    if (nextScale <= 1.002) {
-      _resetZoom();
-      return;
-    }
-
-    final ratio = nextScale / currentScale;
-    final focal = event.localPosition;
-    final rawTx = focal.dx - ratio * (focal.dx - currentTx);
-    final rawTy = focal.dy - ratio * (focal.dy - currentTy);
-
-    final minTx = viewportWidth * (1.0 - nextScale);
-    final minTy = viewportHeight * (1.0 - nextScale);
-    final clampedTx = rawTx.clamp(minTx <= 0 ? minTx : 0.0, 0.0);
-    final clampedTy = rawTy.clamp(minTy <= 0 ? minTy : 0.0, 0.0);
-
-    _transformController.value = Matrix4(
-      nextScale,
-      0,
-      0,
-      0,
-      0,
-      nextScale,
-      0,
-      0,
-      0,
-      0,
-      1,
-      0,
-      clampedTx,
-      clampedTy,
       0,
       1,
     );

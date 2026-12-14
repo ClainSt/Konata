@@ -383,6 +383,20 @@ void main() {
   });
 
   group('AdaptiveScanController 与显式编号免读 NFO', () {
+    test('WebDAV 限流后连续稳定响应可恢复，仍保留限流记录', () {
+      var now = DateTime.utc(2026);
+      const profile = DirectoryScanProfile.webdav;
+      final ctrl = AdaptiveScanController(profile, nowProvider: () => now);
+      ctrl.recordSuccess(const Duration(milliseconds: 180));
+      final cooldown = ctrl.recordRateLimit();
+      now = now.add(cooldown);
+      for (var i = 0; i < 100; i++) {
+        ctrl.recordSuccess(const Duration(milliseconds: 20));
+      }
+      expect(ctrl.currentPacing, profile.warmPacing);
+      expect(ctrl.rateLimitHits, 1);
+    });
+
     test(
       'AdaptiveScanController 冷热切换、限流乘性降窗与 DirectoryScanner 跳过 NFO',
       () async {

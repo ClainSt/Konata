@@ -6,6 +6,7 @@ import 'package:engine_scraping/engine_scraping.dart';
 import 'package:engine_sources/engine_sources.dart';
 import 'package:feature_scan_viewer/feature_scan_viewer.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -292,6 +293,33 @@ void main() {
       expect(activeControllers.keys, isNotEmpty);
       final firstActiveId = activeControllers.keys.first;
 
+      final point = tester.getCenter(scanTile);
+      final initialDensity = prefsStore.read(scanGalleryPrefsSlice).density;
+      Future<void> wheel(double dy) async {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(position: point, scrollDelta: Offset(0, dy)),
+        );
+        await tester.pump();
+      }
+
+      expect(scrollController.position.maxScrollExtent, greaterThan(0));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      try {
+        await wheel(80);
+        expect(
+          prefsStore.read(scanGalleryPrefsSlice).density,
+          isNot(initialDensity),
+        );
+        expect(scrollController.offset, 0, reason: '调整画廊密度时不应同时纵向滚动');
+        await wheel(-80);
+      } finally {
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      }
+      await wheel(80);
+      expect(scrollController.offset, greaterThan(0));
+      scrollController.jumpTo(0);
+      await tester.pump();
+
       // 2. 切换为自适应等高瀑布流并验证偏好已持久化。
       await tester.tap(find.text('等高流'));
       await tester.pump();
@@ -340,6 +368,25 @@ void main() {
       expect(find.text('page_00.png'), findsOneWidget);
       expect(find.textContaining('1 / 24'), findsOneWidget);
       expect(find.textContaining('400×300'), findsOneWidget);
+
+      final viewer = find.byType(InteractiveViewer);
+      final transform = tester
+          .widget<InteractiveViewer>(viewer)
+          .transformationController!;
+      final startScale = transform.value.storage[0];
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: tester.getCenter(viewer),
+          scrollDelta: const Offset(0, -120),
+        ),
+      );
+      await tester.pump();
+      expect(
+        transform.value.storage[0],
+        closeTo(startScale * 1.18, 0.001),
+        reason: '同一次滚轮只缩放一次',
+      );
+      expect(scrollController.offset, 0);
 
       // 确认灯箱打开与读取原图期间绝不往磁盘写入任何文件。
       final afterLightboxFiles = tempPhotos

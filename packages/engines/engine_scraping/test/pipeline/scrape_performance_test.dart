@@ -12,6 +12,50 @@ import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('分段时间守恒，取消不污染已完成作品的均值和慢榜', () async {
+    final m = ScrapeMeter();
+    m.enter('目录扫描');
+    final before = m.snapshot();
+    m.enter('逐部刮削');
+    await m.work('已取消', () async => 1, isCancelled: () => true);
+    final result = m.snapshot();
+    expect(result.workMicros, 0);
+    expect(result.slowest, isEmpty);
+    expect(before.phases.containsKey('逐部刮削'), isFalse);
+    expect(
+      result.phases.values.reduce((a, b) => a + b),
+      result.elapsed.inMicroseconds,
+    );
+  });
+
+  test('分集小样本复用同类型完整请求，保留数量和类型范围', () async {
+    var calls = 0;
+    final client = KonataHttpClient(
+      config: const TmdbNetworkConfig(credential: 'fixture'),
+      httpClient: MockClient((request) async {
+        calls++;
+        return http.Response(
+          jsonEncode({
+            'data': [
+              for (var i = 1; i <= 8; i++) {'id': i},
+            ],
+          }),
+          200,
+        );
+      }),
+    );
+    final service = BangumiService(httpClient: client);
+    final results = await Future.wait([
+      service.getSubjectEpisodes(1),
+      service.getSubjectEpisodes(1, limit: 5),
+    ]);
+    expect(results.first, hasLength(8));
+    expect(results.last, hasLength(5));
+    expect(calls, 1);
+    await service.getSubjectEpisodes(1, type: null);
+    expect(calls, 2);
+  });
+
   test('目录未变化时共享快照，新增目录不会污染旧进度', () {
     final tracker = ScrapeProgressTracker(
       sourceId: 'src',
@@ -152,6 +196,8 @@ void main() {
     expect(early.pending.values.single, 1);
     final end = m.snapshot();
     expect(end.pending, isEmpty);
+    expect(end.timeoutCounts['tmdb · 分集'], 1);
+    expect(end.retryCounts['tmdb · 分集'], 1);
     expect(end.timeouts, 1);
     expect(end.retries, 1);
     expect(end.slowest.length, 10);

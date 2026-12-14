@@ -1263,14 +1263,16 @@ class TmdbService {
     }
     if (priority == RequestPriority.background && _memo.containsKey(key)) {
       ScrapeMeter.current?.cache(true);
-      return _memo[key]!;
+      final cached = _memo.remove(key)!;
+      return _memo[key] = cached;
     }
     ScrapeMeter.current?.cache(false);
     if (_memo.length >= _maxMemoEntries && !_memo.containsKey(key)) {
       _memo.remove(_memo.keys.first);
     }
-    final future = load().catchError((Object error) {
-      _memo.remove(key);
+    late final Future<Object?> future;
+    future = load().catchError((Object error) {
+      if (identical(_memo[key], future)) _memo.remove(key);
       throw error;
     });
     _memo[key] = future;

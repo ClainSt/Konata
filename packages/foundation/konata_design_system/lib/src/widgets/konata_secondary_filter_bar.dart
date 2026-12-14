@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_adaptive_tokens.dart';
@@ -7,6 +6,7 @@ import '../tokens/konata_playback_tokens.dart';
 import '../tokens/konata_theme.dart';
 import 'ellipsis_text_with_tooltip.dart';
 import 'konata_adaptive_blur.dart';
+import 'konata_wheel.dart';
 
 /// 横向二级筛选条，共享胶囊视觉、数量文案、触控热区和滚轮滚动行为。
 class KonataSecondaryFilterBar<T> extends StatefulWidget {
@@ -60,23 +60,8 @@ class _KonataSecondaryFilterBarState<T>
       child: SizedBox(
         height: KonataSecondaryFilterBar.heightFor(context, compact: compact),
         child: Listener(
-          onPointerSignal: (event) {
-            if (event is! PointerScrollEvent || !_scrollController.hasClients) {
-              return;
-            }
-            final position = _scrollController.position;
-            final delta = event.scrollDelta.dy != 0
-                ? event.scrollDelta.dy
-                : event.scrollDelta.dx;
-            GestureBinding.instance.pointerSignalResolver.register(event, (_) {
-              if (!_scrollController.hasClients) return;
-              final target = (position.pixels + delta).clamp(
-                position.minScrollExtent,
-                position.maxScrollExtent,
-              );
-              _scrollController.jumpTo(target);
-            });
-          },
+          onPointerSignal: (event) =>
+              KonataWheel.horizontalList(event, _scrollController),
           child: SingleChildScrollView(
             controller: _scrollController,
             scrollDirection: Axis.horizontal,

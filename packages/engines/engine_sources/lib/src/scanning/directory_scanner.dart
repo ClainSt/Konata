@@ -57,6 +57,7 @@ class DirectoryScanResult {
     this.folderVideoCounts = const <String, int>{},
     this.cancelled = false,
     this.reusedDirectories = 0,
+    this.rateLimitHits = 0,
     this.resumedFromCheckpoint = false,
     this.snapshot,
   });
@@ -81,6 +82,9 @@ class DirectoryScanResult {
 
   /// 本次扫描通过目录快照验证标识命中或断点恢复免网络请求的目录数。
   final int reusedDirectories;
+
+  /// 目录与附属信息读取时进入限流退避的次数。
+  final int rateLimitHits;
 
   /// 本次扫描是否自未完成断点检查点续扫恢复。
   final bool resumedFromCheckpoint;
@@ -655,6 +659,7 @@ class DirectoryScanner {
         folderVideoCounts: Map<String, int>.unmodifiable(folderVideoCounts),
         cancelled: true,
         reusedDirectories: reusedDirectories,
+        rateLimitHits: controller.rateLimitHits,
         resumedFromCheckpoint: resumedFromCheckpoint,
         snapshot: await savePartial(),
       );
@@ -741,6 +746,7 @@ class DirectoryScanner {
       scannedDirectories: scannedDirectories,
       folderVideoCounts: Map<String, int>.unmodifiable(folderVideoCounts),
       reusedDirectories: reusedDirectories,
+      rateLimitHits: controller.rateLimitHits,
       resumedFromCheckpoint: resumedFromCheckpoint,
       snapshot: finalSnapshot,
     );

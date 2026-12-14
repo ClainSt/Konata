@@ -5,6 +5,59 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 void main() {
+  testWidgets('横向内容无需滚动时滚轮交给外页，内层控件优先处理', (tester) async {
+    final outer = ScrollController();
+    final inner = ScrollController();
+    addTearDown(outer.dispose);
+    addTearDown(inner.dispose);
+    var clicks = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            controller: outer,
+            children: [
+              Listener(
+                onPointerSignal: (event) =>
+                    KonataWheel.horizontalList(event, inner),
+                child: SizedBox(
+                  height: 160,
+                  child: SingleChildScrollView(
+                    controller: inner,
+                    scrollDirection: Axis.horizontal,
+                    child: Listener(
+                      behavior: HitTestBehavior.opaque,
+                      onPointerSignal: (event) =>
+                          KonataWheel.vertical(event, (_) => clicks++),
+                      child: const SizedBox(width: 100, height: 160),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 1800),
+            ],
+          ),
+        ),
+      ),
+    );
+    Future<void> wheel(double x) async {
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: Offset(x, 60),
+          scrollDelta: const Offset(0, 80),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    expect(inner.position.maxScrollExtent, 0);
+    await wheel(50);
+    expect(clicks, 1);
+    expect(outer.offset, 0);
+    await wheel(250);
+    expect(outer.offset, 80);
+  });
+
   testWidgets('页面筛选与原画筛选共享光学材质且仅按需采样', (tester) async {
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {

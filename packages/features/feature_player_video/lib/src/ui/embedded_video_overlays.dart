@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:engine_playback/engine_playback.dart';
-import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -469,11 +468,8 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
         onHover: widget.isTouchPlatform ? null : (_) => _revealHud(),
         child: Listener(
           behavior: HitTestBehavior.translucent,
-          onPointerSignal: (signal) {
-            if (signal is PointerScrollEvent) {
-              _handleMouseWheelScroll(signal.scrollDelta.dy);
-            }
-          },
+          onPointerSignal: (signal) =>
+              KonataWheel.vertical(signal, _handleMouseWheelScroll),
           child: LayoutBuilder(
             builder: (context, constraints) {
               final mq = MediaQuery.maybeOf(context);

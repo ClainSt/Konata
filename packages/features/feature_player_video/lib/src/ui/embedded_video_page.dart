@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:engine_playback/engine_playback.dart';
-import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -217,16 +216,12 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
                   },
             child: Listener(
               behavior: HitTestBehavior.translucent,
-              onPointerSignal: (signal) {
-                if (signal is PointerScrollEvent) {
-                  final overlayState = _overlaysKey.currentState;
-                  if (overlayState != null) {
-                    (overlayState as dynamic).handlePointerWheel(
-                      signal.scrollDelta.dy,
-                    );
-                  }
+              onPointerSignal: (signal) => KonataWheel.vertical(signal, (dy) {
+                final overlayState = _overlaysKey.currentState;
+                if (overlayState != null) {
+                  (overlayState as dynamic).handlePointerWheel(dy);
                 }
-              },
+              }),
               child: KonataNavigationRefractionScope(
                 enabled:
                     KonataNavigationRefractionScope.prototypeEnabled &&

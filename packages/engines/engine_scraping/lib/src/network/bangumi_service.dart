@@ -20,6 +20,17 @@ class BangumiService {
   static const int _maxMemoEntries = 240;
   static const String _bangumiBucketKey = 'bangumi';
 
+  // 批量扫描仅收紧备用线路的等待时间，单线路和手动操作保留原有容错时间。
+  Duration? _scanTimeout(RequestPriority priority, Uri primary, Uri? backup) =>
+      priority == RequestPriority.background &&
+          ScrapeMeter.current != null &&
+          backup != null &&
+          backup.scheme.isNotEmpty &&
+          backup.host.isNotEmpty &&
+          backup.host != primary.host
+      ? const Duration(seconds: 6)
+      : null;
+
   final KonataHttpClientPort _http;
   final Map<String, Future<Object?>> _memo = {};
 
@@ -69,6 +80,7 @@ class BangumiService {
         priority: priority,
         dedupeKey: 'bgm:$key',
         bucketKey: _bangumiBucketKey,
+        timeoutOverride: _scanTimeout(priority, primaryUri, backupUri),
       );
       if (response.statusCode != 200) {
         // 重定向（镜像迁址时 POST 不会被自动跟随）与服务端错误均视为检索失败而非“无结果”，
@@ -153,6 +165,7 @@ class BangumiService {
         priority: priority,
         dedupeKey: 'bgm:$key',
         bucketKey: _bangumiBucketKey,
+        timeoutOverride: _scanTimeout(priority, primaryUri, backupUri),
       );
       if (response.statusCode == 404) return null;
       if (response.statusCode != 200) {
@@ -175,7 +188,10 @@ class BangumiService {
     RequestPriority priority = RequestPriority.background,
   }) async {
     if (subjectId <= 0) return const [];
-    final key = 'episodes:$subjectId:${type ?? 'all'}:$limit';
+    final prefix = 'episodes:$subjectId:${type ?? 'all'}:';
+    final reuseFull =
+        limit > 0 && limit < 100 && _memo.containsKey('${prefix}100');
+    final key = '$prefix${reuseFull ? 100 : limit}';
     final raw = await _memoized(key, () async {
       final query = <String, String>{
         'subject_id': subjectId.toString(),
@@ -190,6 +206,7 @@ class BangumiService {
         priority: priority,
         dedupeKey: 'bgm:$key',
         bucketKey: _bangumiBucketKey,
+        timeoutOverride: _scanTimeout(priority, primaryUri, backupUri),
       );
       if (response.statusCode != 200) return const <Map<String, Object?>>[];
       final decoded = _tryDecodeJson(response.bodyBytes);
@@ -204,7 +221,7 @@ class BangumiService {
 
     if (raw is! List<Map<String, Object?>>) return const [];
     final out = <BangumiEpisodeEntry>[];
-    for (final row in raw) {
+    for (final row in reuseFull ? raw.take(limit) : raw) {
       final id = (row['id'] as num?)?.toInt();
       if (id == null) continue;
       out.add(
@@ -240,6 +257,7 @@ class BangumiService {
         priority: priority,
         dedupeKey: 'bgm:$key',
         bucketKey: _bangumiBucketKey,
+        timeoutOverride: _scanTimeout(priority, primaryUri, backupUri),
       );
       if (response.statusCode != 200) return const <BangumiRelatedSubject>[];
       final decoded = _tryDecodeJson(response.bodyBytes);
@@ -475,16 +493,18 @@ class BangumiService {
   }
 
   Future<Object?> _memoized(String key, Future<Object?> Function() load) {
-    if (_memo.containsKey(key)) {
+    final cached = _memo.remove(key);
+    if (cached != null) {
       ScrapeMeter.current?.cache(true);
-      return _memo[key]!;
+      return _memo[key] = cached;
     }
     ScrapeMeter.current?.cache(false);
     if (_memo.length >= _maxMemoEntries) {
       _memo.remove(_memo.keys.first);
     }
-    final future = load().catchError((Object e) {
-      _memo.remove(key);
+    late final Future<Object?> future;
+    future = load().catchError((Object e) {
+      if (identical(_memo[key], future)) _memo.remove(key);
       throw e;
     });
     _memo[key] = future;

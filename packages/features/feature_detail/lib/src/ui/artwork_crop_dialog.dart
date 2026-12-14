@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
@@ -157,20 +156,19 @@ class _ArtworkCropDialogState extends State<ArtworkCropDialog> {
                     );
 
                     return Listener(
-                      onPointerSignal: (event) {
-                        if (event is PointerScrollEvent) {
-                          final scale = event.scrollDelta.dy < 0 ? 0.92 : 1.08;
-                          setState(() {
-                            _cropRect = ArtworkCropMath.zoomAroundCenter(
-                              _cropRect,
-                              zoomScale: scale,
-                              imageWidth: widget.source.width,
-                              imageHeight: widget.source.height,
-                              aspectRatio: _aspectRatio,
-                            );
-                          });
-                        }
-                      },
+                      onPointerSignal: (event) =>
+                          KonataWheel.vertical(event, (dy) {
+                            final scale = dy < 0 ? 0.92 : 1.08;
+                            setState(() {
+                              _cropRect = ArtworkCropMath.zoomAroundCenter(
+                                _cropRect,
+                                zoomScale: scale,
+                                imageWidth: widget.source.width,
+                                imageHeight: widget.source.height,
+                                aspectRatio: _aspectRatio,
+                              );
+                            });
+                          }),
                       child: GestureDetector(
                         key: const Key('artworkCropCanvas'),
                         behavior: HitTestBehavior.opaque,
@@ -188,7 +186,8 @@ class _ArtworkCropDialogState extends State<ArtworkCropDialog> {
                           }
                         },
                         onPanUpdate: (details) {
-                          if (displayRect.width <= 0 || displayRect.height <= 0) {
+                          if (displayRect.width <= 0 ||
+                              displayRect.height <= 0) {
                             return;
                           }
                           if (_activeCorner != null) {
@@ -211,7 +210,8 @@ class _ArtworkCropDialogState extends State<ArtworkCropDialog> {
                             });
                           } else if (_draggingMove) {
                             final dNormX = details.delta.dx / displayRect.width;
-                            final dNormY = details.delta.dy / displayRect.height;
+                            final dNormY =
+                                details.delta.dy / displayRect.height;
                             setState(() {
                               _cropRect = ArtworkCropMath.moveRect(
                                 _cropRect,

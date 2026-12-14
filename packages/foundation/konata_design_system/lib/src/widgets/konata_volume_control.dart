@@ -8,6 +8,7 @@ import '../tokens/konata_palette.dart';
 import '../tokens/konata_playback_tokens.dart';
 import '../tokens/konata_theme.dart';
 import 'konata_adaptive_blur.dart';
+import 'konata_wheel.dart';
 
 /// 音视频播控胶囊共用的紧凑音量控件与悬浮竖向音量胶囊。
 class KonataVolumeControl extends StatefulWidget {
@@ -156,10 +157,7 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
     });
   }
 
-  void _handlePointerSignal(PointerSignalEvent signal) {
-    if (signal is! PointerScrollEvent) return;
-    final dy = signal.scrollDelta.dy;
-    if (dy == 0) return;
+  void _adjustVolumeByWheel(double dy) {
     final stepPct =
         (dy < 0
                 ? KonataPlaybackTokens.wheelVolumeStep
@@ -285,7 +283,8 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
           child: Material(
             type: MaterialType.transparency,
             child: Listener(
-              onPointerSignal: _handlePointerSignal,
+              onPointerSignal: (event) =>
+                  KonataWheel.vertical(event, _adjustVolumeByWheel),
               child: MouseRegion(
                 onEnter: (_) {
                   setState(() => _popoverHovered = true);
@@ -541,7 +540,8 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
 
     final touch = KonataAdaptiveTokens.isAndroid;
     final pill = Listener(
-      onPointerSignal: _handlePointerSignal,
+      onPointerSignal: (event) =>
+          KonataWheel.vertical(event, _adjustVolumeByWheel),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: touch

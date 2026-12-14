@@ -62,7 +62,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         .listDueForTracker(
           BangumiTrackerProvider.trackerKey,
           nowMs: nonRetryableNextRetryAtMs,
-          limit: 500,
+          limit: -1,
         );
 
     _eventSub = _domainEventBus.on<EpisodeCompletionChangedEvent>().listen(
@@ -242,7 +242,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         .listDueForTracker(
           BangumiTrackerProvider.trackerKey,
           nowMs: nonRetryableNextRetryAtMs,
-          limit: 500,
+          limit: -1,
         );
     _safeNotify();
   }
@@ -735,7 +735,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         .listDueForTracker(
           BangumiTrackerProvider.trackerKey,
           nowMs: nonRetryableNextRetryAtMs,
-          limit: 500,
+          limit: -1,
         );
     _safeNotify();
 
@@ -907,7 +907,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         .listDueForTracker(
           BangumiTrackerProvider.trackerKey,
           nowMs: nonRetryableNextRetryAtMs,
-          limit: 500,
+          limit: -1,
         );
     if (succeededCount > 0 &&
         _authInvalidByTracker[BangumiTrackerProvider.trackerKey] != true) {
@@ -1542,36 +1542,15 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   }
 
   void _rearmPausedBangumiItems() {
-    final existing = _databases.userState.trackerSyncQueue.listDueForTracker(
+    _databases.userState.trackerSyncQueue.rearmPaused(
       BangumiTrackerProvider.trackerKey,
-      nowMs: nonRetryableNextRetryAtMs,
-      limit: 500,
+      pausedAtMs: nonRetryableNextRetryAtMs,
     );
-    for (final item in existing) {
-      if (item.nextRetryAtMs < nonRetryableNextRetryAtMs) {
-        continue;
-      }
-      _databases.userState.trackerSyncQueue.enqueue(
-        TrackerSyncQueueItem(
-          queueKey: item.queueKey,
-          trackerId: item.trackerId,
-          externalSubjectId: item.externalSubjectId,
-          seasonNumber: item.seasonNumber,
-          episodeNumber: item.episodeNumber,
-          targetStatus: item.targetStatus,
-          payloadJson: item.payloadJson,
-          enqueuedAtMs: item.enqueuedAtMs,
-          retryCount: 0,
-          nextRetryAtMs: 0,
-          lastError: null,
-        ),
-      );
-    }
     _pendingBangumiItems = _databases.userState.trackerSyncQueue
         .listDueForTracker(
           BangumiTrackerProvider.trackerKey,
           nowMs: nonRetryableNextRetryAtMs,
-          limit: 500,
+          limit: -1,
         );
   }
 

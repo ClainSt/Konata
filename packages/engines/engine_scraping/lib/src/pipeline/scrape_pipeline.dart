@@ -283,6 +283,7 @@ class ScrapePipeline {
       );
 
       Future<DirectoryScanResult> scan(DirectoryScanSnapshot? previous) {
+        meter.startScan();
         void handleProgress(String dir, int dirCount, int fileCount) {
           emit(
             tracker.updateScanProgress(
@@ -333,9 +334,11 @@ class ScrapePipeline {
       final variantsBeforeScan = await _repository.getVariantsBySource(
         source.id,
       );
+      meter.enter('目录扫描');
       DirectoryScanResult scanResult;
       try {
         scanResult = await scan(previousSnapshot);
+        meter.recordScan(scanResult);
       } catch (error) {
         // 断点记录的待扫目录可能已被移除，重新列举父目录以确认当前拓扑。
         if (previousSnapshot == null ||
@@ -352,6 +355,7 @@ class ScrapePipeline {
           context: <String, Object?>{'sourceId': source.id},
         );
         scanResult = await scan(null);
+        meter.recordScan(scanResult);
       }
 
       var listingsConsistent = true;
@@ -377,6 +381,7 @@ class ScrapePipeline {
             for (final file in scanResult.files) file.relativePath,
           };
           scanResult = await scan(null);
+          meter.recordScan(scanResult);
           // 复查时文件消失或只恢复部分文件均无法证明目录稳定。
           final confirmed = {
             for (final file in scanResult.files) file.relativePath,
@@ -387,6 +392,7 @@ class ScrapePipeline {
         }
       }
 
+      meter.enter('索引与素材整理');
       if (scanResult.cancelled || (isCancelled?.call() ?? false)) {
         final cancelled = tracker.advance(
           phase: ScrapePhase.cancelled,
@@ -478,6 +484,7 @@ class ScrapePipeline {
         }
       }
 
+      meter.enter('文件分组与筛选');
       final groupedWorksAll = await computeSession.groupFiles(
         sourceId: source.id,
         files: unlockedScanFiles,
@@ -505,6 +512,7 @@ class ScrapePipeline {
         groupedWorks,
       );
 
+      meter.enter('逐部刮削');
       meter.processing.start();
       emit(
         tracker.advance(
@@ -611,6 +619,7 @@ class ScrapePipeline {
                 scanContext: scanContext,
                 isCancelled: isCancelled,
               ),
+              isCancelled: isCancelled,
             );
           } catch (error, stackTrace) {
             meter.failures++;
@@ -686,6 +695,7 @@ class ScrapePipeline {
         }
       }
 
+      meter.enter('清理与合并');
       if (fatalError != null) {
         Error.throwWithStackTrace(fatalError!, fatalStackTrace!);
       }
@@ -825,6 +835,7 @@ class ScrapePipeline {
               scanContext.worksById[id]!.bangumiId!,
         };
         try {
+          meter.enter('系列关联');
           await SeriesAutoLinker.reconcileAll(
             repository: _repository,
             bangumiService: _bangumiService,
@@ -876,6 +887,14 @@ class ScrapePipeline {
           'unmatchedWorks': completed.unmatchedWorks,
           'totalWorks': completed.totalWorks,
           'elapsedMs': completed.performance?.elapsed.inMilliseconds,
+          'phaseMs': completed.performance?.phases.map(
+            (k, v) => MapEntry(k, v ~/ 1000),
+          ),
+          'scanPasses': completed.performance?.scanPasses,
+          'reusedDirectories': completed.performance?.reusedDirectories,
+          'scanRateLimits': completed.performance?.scanRateLimits,
+          'timeoutCounts': completed.performance?.timeoutCounts,
+          'retryCounts': completed.performance?.retryCounts,
           'requests': completed.performance?.requests.map(
             (k, v) => MapEntry(k, {'count': v.count, 'ms': v.micros ~/ 1000}),
           ),

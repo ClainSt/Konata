@@ -387,55 +387,54 @@ extension _ScanLightboxDialogViews on _ScanLightboxDialogState {
         final vh = constraints.maxHeight;
         _lastViewportSize = Size(vw, vh);
 
-        return Listener(
-          onPointerSignal: (event) => _handleWheelZoom(event, vw, vh),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _toggleChromeVisible,
-            onDoubleTapDown: (details) =>
-                _lastDoubleTapLocalPos = details.localPosition,
-            onDoubleTap: () => _toggleDoubleTapZoom(vw, vh),
-            onHorizontalDragStart: isUnzoomed && _scopedScans.length > 1
-                ? (_) => _touchSwipeDeltaX = 0.0
-                : null,
-            onHorizontalDragUpdate: isUnzoomed && _scopedScans.length > 1
-                ? (details) => _touchSwipeDeltaX += details.delta.dx
-                : null,
-            onHorizontalDragEnd: isUnzoomed && _scopedScans.length > 1
-                ? (details) {
-                    final velocity = details.primaryVelocity ?? 0.0;
-                    if (_touchSwipeDeltaX <= -48.0 || velocity < -380.0) {
-                      if (safeIdx < _scopedScans.length - 1) {
-                        unawaited(_selectIndex(safeIdx + 1));
-                      }
-                    } else if (_touchSwipeDeltaX >= 48.0 || velocity > 380.0) {
-                      if (safeIdx > 0) {
-                        unawaited(_selectIndex(safeIdx - 1));
-                      }
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _toggleChromeVisible,
+          onDoubleTapDown: (details) =>
+              _lastDoubleTapLocalPos = details.localPosition,
+          onDoubleTap: () => _toggleDoubleTapZoom(vw, vh),
+          onHorizontalDragStart: isUnzoomed && _scopedScans.length > 1
+              ? (_) => _touchSwipeDeltaX = 0.0
+              : null,
+          onHorizontalDragUpdate: isUnzoomed && _scopedScans.length > 1
+              ? (details) => _touchSwipeDeltaX += details.delta.dx
+              : null,
+          onHorizontalDragEnd: isUnzoomed && _scopedScans.length > 1
+              ? (details) {
+                  final velocity = details.primaryVelocity ?? 0.0;
+                  if (_touchSwipeDeltaX <= -48.0 || velocity < -380.0) {
+                    if (safeIdx < _scopedScans.length - 1) {
+                      unawaited(_selectIndex(safeIdx + 1));
                     }
-                    _touchSwipeDeltaX = 0.0;
+                  } else if (_touchSwipeDeltaX >= 48.0 || velocity > 380.0) {
+                    if (safeIdx > 0) {
+                      unawaited(_selectIndex(safeIdx - 1));
+                    }
                   }
-                : null,
-            child: InteractiveViewer(
-              transformationController: _transformController,
-              panEnabled: !isUnzoomed,
-              scaleEnabled: true,
-              minScale: _ScanLightboxDialogState._minScale,
-              maxScale: _ScanLightboxDialogState._maxScale,
-              clipBehavior: Clip.hardEdge,
-              child: SizedBox(
-                width: vw,
-                height: vh,
-                child: Center(
-                  child: Image(
-                    image: displayProvider,
-                    fit: BoxFit.contain,
-                    filterQuality: FilterQuality.medium,
-                    gaplessPlayback: true,
-                    errorBuilder: (_, _, _) => const Text(
-                      '图像解码失败或格式不受支持',
-                      style: TextStyle(color: KonataTheme.overlayWhiteTextDim),
-                    ),
+                  _touchSwipeDeltaX = 0.0;
+                }
+              : null,
+          child: InteractiveViewer(
+            transformationController: _transformController,
+            panEnabled: !isUnzoomed,
+            // 由查看器独立处理焦点缩放，标准滚轮一格约放大至原来的 1.18 倍。
+            scaleFactor: 120 / math.log(1.18),
+            scaleEnabled: true,
+            minScale: _ScanLightboxDialogState._minScale,
+            maxScale: _ScanLightboxDialogState._maxScale,
+            clipBehavior: Clip.hardEdge,
+            child: SizedBox(
+              width: vw,
+              height: vh,
+              child: Center(
+                child: Image(
+                  image: displayProvider,
+                  fit: BoxFit.contain,
+                  filterQuality: FilterQuality.medium,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, _, _) => const Text(
+                    '图像解码失败或格式不受支持',
+                    style: TextStyle(color: KonataTheme.overlayWhiteTextDim),
                   ),
                 ),
               ),

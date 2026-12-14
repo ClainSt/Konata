@@ -143,6 +143,8 @@ final class _FakeWidgetExtraSlice
 }
 
 final class _WidgetFakeWebDavServer {
+  Completer<void>? firstRequest;
+  int manifestReads = 0;
   final Map<String, Uint8List> files = <String, Uint8List>{};
 
   http.Client createClient() => _WidgetFakeHttpClient(this);
@@ -156,6 +158,10 @@ final class _WidgetFakeHttpClient extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final method = request.method.toUpperCase();
     final path = request.url.path;
+    if (method == 'GET' && path.endsWith('/manifest.json')) {
+      _server.manifestReads++;
+      if (_server.manifestReads == 1) await _server.firstRequest?.future;
+    }
     if (method == 'MKCOL') {
       return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 201);
     }
@@ -560,6 +566,62 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('停播上传在忙碌操作结束后执行一次', (tester) async {
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      final prefs = ScopedPrefsStore(db.userState);
+      final vault = _RecoverableVault();
+      final repo = WebDavSyncConfigRepository(
+        scopedPrefs: prefs,
+        secureStorage: vault,
+      );
+      const old = WebDavSyncConfig(
+        enabled: true,
+        autoSyncOnPlaybackStop: true,
+        autoSyncOnStartup: false,
+        autoSyncIntervalMinutes: 0,
+        baseUrl: 'https://dav.example.com/old',
+        password: 'old-fixture-secret',
+      );
+      await repo.save(old);
+      final toast = KonataToastController();
+      addTearDown(toast.dispose);
+      final server = _WidgetFakeWebDavServer();
+
+      await tester.pumpWidget(
+        _wrapForTest(
+          toastController: toast,
+          dependencies: FeatureSyncDependencies(
+            databases: db,
+            scopedPrefs: prefs,
+            secureStorage: vault,
+            httpClientFactory: (_) {
+              return server.createClient();
+            },
+          ),
+          child: const SettingsBackupSyncPanel(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final controller = ProviderScope.containerOf(
+        tester.element(find.byType(SettingsBackupSyncPanel)),
+      ).read(syncBackupControllerProvider);
+      final gate = Completer<void>();
+      server.firstRequest = gate;
+      final pending = controller.syncNow();
+      await tester.pump();
+      expect(server.manifestReads, 1);
+      controller.notifyPlaybackStopped();
+      controller.notifyPlaybackStopped();
+      await tester.pump(const Duration(seconds: 3));
+      expect(server.manifestReads, 1);
+      gate.complete();
+      await tester.pump();
+      await pending;
+      await tester.pumpAndSettle();
+      expect(server.manifestReads, 2);
     });
 
     testWidgets('配置发布挂起时阻止旧配置自动同步和重复操作', (tester) async {

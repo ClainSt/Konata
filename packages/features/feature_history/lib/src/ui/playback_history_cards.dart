@@ -650,21 +650,8 @@ class _ExpandedHistoryWorkEntries extends StatelessWidget {
                     : math.max(thumbHeight, textHeight)),
           );
           return Listener(
-            onPointerSignal: (signal) {
-              if (signal is PointerScrollEvent && scrollController.hasClients) {
-                final delta = signal.scrollDelta.dy != 0
-                    ? signal.scrollDelta.dy
-                    : signal.scrollDelta.dx;
-                final maxScroll = scrollController.position.maxScrollExtent;
-                final next = (scrollController.offset + delta).clamp(
-                  0.0,
-                  maxScroll,
-                );
-                if (next != scrollController.offset) {
-                  scrollController.jumpTo(next);
-                }
-              }
-            },
+            onPointerSignal: (event) =>
+                KonataWheel.horizontalList(event, scrollController),
             child: ScrollConfiguration(
               behavior: const _HistoryHorizontalDragScrollBehavior(),
               child: SizedBox(

@@ -1850,6 +1850,19 @@ void main() {
     expect(find.textContaining('预计剩余 9秒'), findsWidgets);
     expect(find.textContaining('单部平均'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    tester.view.physicalSize = const Size(360, 740);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _pumpFrames(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.text('性能统计').hitTestable(), findsOneWidget);
+    expect(
+      tester.getSize(find.byType(KonataSmoothSectionSwitcher).last).height,
+      greaterThan(100),
+    );
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    tester.view.physicalSize = const Size(780, 390);
+    await _pumpFrames(tester);
     final beforeTabSwitch = reviewStream();
     expect(beforeTabSwitch, isNotNull);
     await tester.tap(find.text('待复核条目 (1)'));

@@ -354,6 +354,44 @@ void main() {
     return coordinator;
   }
 
+  for (final n in [500, 501]) {
+    test('重绑恢复 $n 条', () async {
+      final c = await createSync(
+        MockClient(
+          (req) async => _jsonResponse({
+            'id': 42,
+            'username': 'fixture',
+            'nickname': '测试',
+          }),
+        ),
+      );
+      await c.bindAndVerifyToken('fake-account');
+      final dao = db.userState.trackerSyncQueue;
+      const paused = TrackerSyncCoordinator.nonRetryableNextRetryAtMs;
+      for (var i = 1; i <= n; i++) {
+        dao.enqueue(
+          TrackerSyncQueueItem(
+            queueKey: 'bangumi:400602:s1:e$i',
+            trackerId: 'bangumi',
+            externalSubjectId: '400602',
+            seasonNumber: 1,
+            episodeNumber: i,
+            targetStatus: 2,
+            payloadJson: '{"completed":true}',
+            enqueuedAtMs: 100 + i,
+            retryCount: 1,
+            nextRetryAtMs: paused,
+          ),
+        );
+      }
+      await c.bindAndVerifyToken('fake-rebound');
+      final ready = dao
+          .listDueForTracker('bangumi', nowMs: paused - 1, limit: 999)
+          .length;
+      expect(ready, n);
+      expect(c.pendingCount, n);
+    });
+  }
   test('整部看过补齐未标集，断点和特典不动，再次同步不反推', () async {
     final records = db.userState.playbackRecords;
     records.upsert(

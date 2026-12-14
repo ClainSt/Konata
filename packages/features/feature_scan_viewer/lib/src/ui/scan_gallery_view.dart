@@ -196,18 +196,12 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
   }
 
   void _handleCtrlWheelDensity(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent) return;
     if (!HardwareKeyboard.instance.isControlPressed) return;
-    if (event.scrollDelta.dy == 0) return;
-
-    const order = ScanGalleryDensity.values;
-    final idx = order.indexOf(_effectiveDensity);
-    final nextIdx = event.scrollDelta.dy < 0
-        ? math.min(order.length - 1, idx + 1)
-        : math.max(0, idx - 1);
-    if (nextIdx != idx) {
-      _setDensity(order[nextIdx]);
-    }
+    KonataWheel.vertical(event, (dy) {
+      const order = ScanGalleryDensity.values;
+      final idx = order.indexOf(_effectiveDensity);
+      _setDensity(order[(idx + (dy < 0 ? 1 : -1)).clamp(0, order.length - 1)]);
+    });
   }
 
   double _resolveJustifiedRatio(MediaVariant variant, {required bool freeze}) {
@@ -355,26 +349,33 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
           ),
         ),
         Expanded(
-          child: Listener(
-            onPointerSignal: _handleCtrlWheelDensity,
-            child: KonataDraggableScrollbar(
-              controller: widget.scrollController,
-              builder: (_, ctrl) => LayoutBuilder(
-                builder: (_, constraints) {
-                  final usableWidth = constraints.maxWidth;
-                  if (_effectiveMode == ScanGalleryMode.uniformFrame) {
-                    return _buildUniformFrameGrid(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              KonataDraggableScrollbar(
+                controller: widget.scrollController,
+                builder: (_, ctrl) => LayoutBuilder(
+                  builder: (_, constraints) {
+                    final usableWidth = constraints.maxWidth;
+                    if (_effectiveMode == ScanGalleryMode.uniformFrame) {
+                      return _buildUniformFrameGrid(
+                        usableWidth: usableWidth,
+                        controller: ctrl,
+                      );
+                    }
+                    return _buildJustifiedStream(
                       usableWidth: usableWidth,
                       controller: ctrl,
                     );
-                  }
-                  return _buildJustifiedStream(
-                    usableWidth: usableWidth,
-                    controller: ctrl,
-                  );
-                },
+                  },
+                ),
               ),
-            ),
+              // 在列表登记滚轮前优先处理组合键，透明命中保留普通滚动、点击与拖动。
+              Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerSignal: _handleCtrlWheelDensity,
+              ),
+            ],
           ),
         ),
       ],

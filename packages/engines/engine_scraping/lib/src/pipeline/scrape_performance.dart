@@ -12,6 +12,12 @@ final class ScrapePerformance {
     required this.processing,
     required this.requests,
     this.pending = const {},
+    this.phases = const {},
+    this.scanPasses = 0,
+    this.reusedDirectories = 0,
+    this.scanRateLimits = 0,
+    this.timeoutCounts = const {},
+    this.retryCounts = const {},
     required this.slowest,
     required this.persistMicros,
     required this.timeouts,
@@ -23,8 +29,9 @@ final class ScrapePerformance {
     required this.workMicros,
   });
   final Duration elapsed, processing;
+  final int scanPasses, reusedDirectories, scanRateLimits;
   final Map<String, ScrapeTiming> requests;
-  final Map<String, int> pending;
+  final Map<String, int> pending, phases, timeoutCounts, retryCounts;
   final List<SlowWork> slowest;
   final int persistMicros,
       timeouts,
@@ -58,6 +65,30 @@ final class ScrapeMeter implements RequestObserver {
   static ScrapeMeter? get current => Zone.current[ScrapeMeter] as ScrapeMeter?;
   final _clock = Stopwatch()..start();
   final processing = Stopwatch();
+  int _scanPasses = 0, _reusedDirectories = 0, _scanRateLimits = 0;
+
+  void startScan() {
+    _scanPasses++;
+  }
+
+  void recordScan(DirectoryScanResult result) {
+    _reusedDirectories += result.reusedDirectories;
+    _scanRateLimits += result.rateLimitHits;
+  }
+
+  final _phases = <String, int>{};
+  final _timeoutCounts = <String, int>{};
+  final _retryCounts = <String, int>{};
+  String _phase = '准备与读取快照';
+  int _start = 0;
+
+  void enter(String phase) {
+    final now = _clock.elapsedMicroseconds;
+    _phases[_phase] = (_phases[_phase] ?? 0) + now - _start;
+    _start = now;
+    _phase = phase;
+  }
+
   final _requests = <String, ScrapeTiming>{};
   final _slowest = <SlowWork>[];
   int _persist = 0,
@@ -113,17 +144,26 @@ final class ScrapeMeter implements RequestObserver {
       count: (old?.count ?? 0) + 1,
       micros: (old?.micros ?? 0) + micros,
     );
-    if (timeout) _timeouts++;
-    if (retry) _retries++;
+    if (timeout) {
+      _timeouts++;
+      _timeoutCounts[key] = (_timeoutCounts[key] ?? 0) + 1;
+    }
+    if (retry) {
+      _retries++;
+      _retryCounts[key] = (_retryCounts[key] ?? 0) + 1;
+    }
     _stage(key, micros);
   }
 
-  Future<T> work<T>(String title, Future<T> Function() action) async {
+  Future<T> work<T>(
+    String title,
+    Future<T> Function() action, {
+    bool Function()? isCancelled,
+  }) async {
     final timing = _WorkTiming();
     final clock = Stopwatch()..start();
-    try {
-      return await runZoned(action, zoneValues: {_WorkTiming: timing});
-    } finally {
+    final result = await runZoned(action, zoneValues: {_WorkTiming: timing});
+    if (!(isCancelled?.call() ?? false)) {
       final us = clock.elapsedMicroseconds;
       _workMicros += us;
       if (_slowest.length < 10 || us > _slowest.last.micros) {
@@ -136,6 +176,7 @@ final class ScrapeMeter implements RequestObserver {
         if (_slowest.length > 10) _slowest.removeLast();
       }
     }
+    return result;
   }
 
   Future<T> persist<T>(Future<T> Function() action) async {
@@ -149,19 +190,31 @@ final class ScrapeMeter implements RequestObserver {
     }
   }
 
-  ScrapePerformance snapshot() => ScrapePerformance(
-    elapsed: _clock.elapsed,
-    processing: processing.elapsed,
-    requests: Map.unmodifiable(_requests),
-    pending: Map.unmodifiable(_pending),
-    slowest: List.unmodifiable(_slowest),
-    persistMicros: _persist,
-    timeouts: _timeouts,
-    retries: _retries,
-    hits: _hits,
-    lookups: _lookups,
-    skipped: skipped,
-    failures: failures,
-    workMicros: _workMicros,
-  );
+  ScrapePerformance snapshot() {
+    final elapsed = _clock.elapsed;
+    return ScrapePerformance(
+      elapsed: elapsed,
+      scanPasses: _scanPasses,
+      reusedDirectories: _reusedDirectories,
+      scanRateLimits: _scanRateLimits,
+      phases: Map.unmodifiable({
+        ..._phases,
+        _phase: (_phases[_phase] ?? 0) + elapsed.inMicroseconds - _start,
+      }),
+      timeoutCounts: Map.unmodifiable(_timeoutCounts),
+      retryCounts: Map.unmodifiable(_retryCounts),
+      processing: processing.elapsed,
+      requests: Map.unmodifiable(_requests),
+      pending: Map.unmodifiable(_pending),
+      slowest: List.unmodifiable(_slowest),
+      persistMicros: _persist,
+      timeouts: _timeouts,
+      retries: _retries,
+      hits: _hits,
+      lookups: _lookups,
+      skipped: skipped,
+      failures: failures,
+      workMicros: _workMicros,
+    );
+  }
 }

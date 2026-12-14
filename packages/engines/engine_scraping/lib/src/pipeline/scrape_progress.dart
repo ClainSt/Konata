@@ -1,4 +1,5 @@
 import '../scraping/match_difficulty_classifier.dart';
+import 'scrape_performance.dart';
 
 /// 刮削调度阶段枚举。
 enum ScrapePhase {
@@ -28,6 +29,7 @@ enum ScrapePhase {
 class ScrapeProgress {
   /// 创建刮削进度快照。
   const ScrapeProgress({
+    this.performance,
     this.phase = ScrapePhase.idle,
     this.sourceId,
     this.sourceLabel = '',
@@ -75,6 +77,7 @@ class ScrapeProgress {
 
   /// 已完成刮削处理的作品数。
   final int processedWorks;
+  final ScrapePerformance? performance;
 
   /// 自动高置信匹配的作品数。
   final int matchedWorks;
@@ -141,11 +144,17 @@ class ScrapeProgress {
 
   /// 统计指定勾选子目录树下累计发现的视频文件数。
   int videosUnderRoot(String root) {
-    final norm = root.trim().replaceAll('\\', '/').replaceAll(RegExp(r'^/+|/+$'), '');
+    final norm = root
+        .trim()
+        .replaceAll('\\', '/')
+        .replaceAll(RegExp(r'^/+|/+$'), '');
     if (norm.isEmpty) return totalVideos;
     var sum = 0;
     folderVideoCounts.forEach((folder, count) {
-      final f = folder.trim().replaceAll('\\', '/').replaceAll(RegExp(r'^/+|/+$'), '');
+      final f = folder
+          .trim()
+          .replaceAll('\\', '/')
+          .replaceAll(RegExp(r'^/+|/+$'), '');
       if (f == norm || f.startsWith('$norm/')) {
         sum += count;
       }
@@ -170,6 +179,7 @@ class ScrapeProgress {
     int? foundFiles,
     int? totalWorks,
     int? processedWorks,
+    ScrapePerformance? performance,
     int? matchedWorks,
     int? reviewWorks,
     int? unmatchedWorks,
@@ -186,6 +196,7 @@ class ScrapeProgress {
     String? errorMessage,
   }) {
     return ScrapeProgress(
+      performance: performance ?? this.performance,
       phase: phase ?? this.phase,
       sourceId: sourceId ?? this.sourceId,
       sourceLabel: sourceLabel ?? this.sourceLabel,

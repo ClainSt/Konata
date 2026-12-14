@@ -11,6 +11,7 @@ import '../formatting/image_header_parser.dart';
 import '../models/artwork_storage.dart';
 import '../models/fanart_models.dart';
 import '../models/tmdb_models.dart';
+import '../pipeline/scrape_performance.dart';
 import '../scraping/artwork_ranker.dart';
 import '../scraping/search_query_sanitizer.dart';
 
@@ -181,6 +182,7 @@ class TmdbService {
         priority == RequestPriority.background &&
         !includeImages &&
         _memo.containsKey(fullKey)) {
+      ScrapeMeter.current?.cache(true);
       final cachedFull = await _memo[fullKey]!;
       return cachedFull is TmdbWorkDetail ? cachedFull : null;
     }
@@ -1260,8 +1262,10 @@ class TmdbService {
       return load();
     }
     if (priority == RequestPriority.background && _memo.containsKey(key)) {
+      ScrapeMeter.current?.cache(true);
       return _memo[key]!;
     }
+    ScrapeMeter.current?.cache(false);
     if (_memo.length >= _maxMemoEntries && !_memo.containsKey(key)) {
       _memo.remove(_memo.keys.first);
     }

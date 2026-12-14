@@ -247,6 +247,8 @@ void main() {
       ),
     );
 
+    Completer<void>? waitForEpisodes;
+    var simulateFailure = false;
     final mockHttp = MockClient((request) async {
       if (request.url.path == '/v0/me') {
         return http.Response.bytes(
@@ -267,6 +269,8 @@ void main() {
         );
       }
       if (request.url.path == '/v0/users/-/collections/404804/episodes') {
+        await waitForEpisodes?.future;
+        if (simulateFailure) return http.Response('{}', 500);
         return http.Response.bytes(
           utf8.encode(
             jsonEncode(<String, Object?>{
@@ -381,6 +385,45 @@ void main() {
     await tester.tap(find.text('一键补推'));
     await tester.pumpAndSettle();
     expect(find.text('待重试推送队列：0 条'), findsOneWidget);
+    waitForEpisodes = Completer<void>();
+    final start = find.text('立即同步全库 Bangumi 进度');
+    await tester.ensureVisible(start);
+    await tester.pumpAndSettle();
+    await tester.tap(start);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.textContaining('已处理 0 / 1 部'), findsOneWidget);
+    expect(find.textContaining('正在同步  迷宫饭'), findsOneWidget);
+    expect(find.text('尚未执行全库同步'), findsNothing);
+    expect(find.text('验证并绑定 PAT'), findsOneWidget);
+    waitForEpisodes.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('全库同步完成'), findsOneWidget);
+    expect(find.textContaining('成功 1 部'), findsOneWidget);
+
+    Future<void> clickLabel(String label) async {
+      final target = find.text(label);
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await clickLabel('全库逐集复核');
+    expect(find.text('全库同步完成'), findsOneWidget);
+    await clickLabel('选择作品同步');
+    await tester.enterText(find.byType(TextField).last, '404804');
+    await tester.pumpAndSettle();
+    await clickLabel('迷宫饭');
+    simulateFailure = true;
+    await clickLabel('同步所选 1 部');
+    expect(find.text('同步失败'), findsOneWidget);
+    simulateFailure = false;
+    await clickLabel('仅重试失败的 1 部');
+    expect(find.text('所选作品同步完成'), findsOneWidget);
+    expect(find.text('仅重试失败的 1 部'), findsNothing);
+    expect(find.textContaining('已处理 0 / 1 部'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('手机与窄视口下正常展示鉴权失效重绑提示且零溢出', (tester) async {

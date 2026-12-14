@@ -31,6 +31,7 @@ import 'scrape_artwork_enricher.dart';
 import 'scrape_candidate_fetcher.dart';
 import 'scrape_compute_worker.dart';
 import 'scrape_match_resolver.dart';
+import 'scrape_performance.dart';
 import 'scrape_progress.dart';
 import 'scrape_progress_tracker.dart';
 import 'scrape_source_scanner.dart';
@@ -217,10 +218,27 @@ class ScrapePipeline {
     bool Function()? isCancelled,
     ScrapeProgressListener? onProgress,
     ScrapeWorkPersistedListener? onWorkPersisted,
+  }) => ScrapeMeter().run(
+    () => _scanAndScrapeSource(
+      source,
+      scanRootsOverride: scanRootsOverride,
+      isCancelled: isCancelled,
+      onProgress: onProgress,
+      onWorkPersisted: onWorkPersisted,
+    ),
+  );
+
+  Future<ScrapeProgress> _scanAndScrapeSource(
+    MediaSource source, {
+    List<String>? scanRootsOverride,
+    bool Function()? isCancelled,
+    ScrapeProgressListener? onProgress,
+    ScrapeWorkPersistedListener? onWorkPersisted,
   }) async {
     // 独立包装回调，避免 Dart `?.call(tracker.advance(...))` 在监听器为空时短路跳过状态推进。
     void emit(ScrapeProgress s) => onProgress?.call(s);
 
+    final meter = ScrapeMeter.current!;
     final effectiveRoots = scanRootsOverride ?? const <String>[];
     final tracker = ScrapeProgressTracker(
       sourceId: source.id,
@@ -487,6 +505,7 @@ class ScrapePipeline {
         groupedWorks,
       );
 
+      meter.processing.start();
       emit(
         tracker.advance(
           phase: ScrapePhase.scraping,
@@ -584,13 +603,17 @@ class ScrapePipeline {
 
           final _FolderProcessResult result;
           try {
-            result = await _processSingleFolderSafe(
-              source.id,
-              folder,
-              scanContext: scanContext,
-              isCancelled: isCancelled,
+            result = await meter.work(
+              folder.cleanTitle,
+              () => _processSingleFolderSafe(
+                source.id,
+                folder,
+                scanContext: scanContext,
+                isCancelled: isCancelled,
+              ),
             );
           } catch (error, stackTrace) {
+            meter.failures++;
             fatalError ??= error;
             fatalStackTrace ??= stackTrace;
             return;
@@ -601,6 +624,7 @@ class ScrapePipeline {
             return;
           }
 
+          if (!result.didPersist) meter.skipped++;
           activeWorkIds.add(result.workId);
           activeWorkIds.addAll(result.extraWorkIds);
           workIdByFolderPath[folder.folderRelativePath] = result.workId;
@@ -646,9 +670,20 @@ class ScrapePipeline {
       }
 
       if (effectiveConcurrency > 0) {
-        await Future.wait([
-          for (var i = 0; i < effectiveConcurrency; i++) runWorker(),
-        ]);
+        // 网络长等待期间更新耗时和在途分类，复用原目录快照。
+        final pulse = onProgress == null
+            ? null
+            : Timer.periodic(const Duration(seconds: 1), (_) {
+                emit(tracker.snapshot.copyWith(performance: meter.snapshot()));
+              });
+        try {
+          await Future.wait([
+            for (var i = 0; i < effectiveConcurrency; i++) runWorker(),
+          ]);
+        } finally {
+          pulse?.cancel();
+          meter.processing.stop();
+        }
       }
 
       if (fatalError != null) {
@@ -664,6 +699,7 @@ class ScrapePipeline {
         return cancelled;
       }
 
+      meter.processing.stop();
       emit(tracker.advance(currentItemName: '正在整理系列归组与收尾...'));
 
       // 支持全量与局部 scanRoots 范围修剪：非空 scopedRoots 仅清理对应目录前缀下的失联条目，绝不误删未选目录作品。
@@ -839,6 +875,15 @@ class ScrapePipeline {
           'reviewWorks': completed.reviewWorks,
           'unmatchedWorks': completed.unmatchedWorks,
           'totalWorks': completed.totalWorks,
+          'elapsedMs': completed.performance?.elapsed.inMilliseconds,
+          'requests': completed.performance?.requests.map(
+            (k, v) => MapEntry(k, {'count': v.count, 'ms': v.micros ~/ 1000}),
+          ),
+          'skipped': meter.skipped,
+          'failures': meter.failures,
+          'retries': completed.performance?.retries,
+          'timeouts': completed.performance?.timeouts,
+          'persistMs': (completed.performance?.persistMicros ?? 0) ~/ 1000,
         },
       );
       emit(completed);
@@ -893,6 +938,7 @@ class ScrapePipeline {
           didPersist: false,
         );
       }
+      ScrapeMeter.current?.failures++;
       return scanContext.persistMutex.synchronized(() async {
         _logDecision(
           code: 'scraper.folder.transient_error',
@@ -1695,66 +1741,60 @@ class ScrapePipeline {
     _ScanBatchContext? scanContext,
     bool Function()? isCancelled,
   }) async {
-    // 候选初筛阶段省略了沉重的 images 集合；仅对最终确认绑定的唯一优胜条目按需补全 ClearLogo 与高清背景图集。
-    var effectiveDetail = detail;
-    if (!detail.imagesLoaded) {
-      try {
-        final hydrated = await _tmdbService.getWorkDetail(
-          detail.tmdbId,
-          detail.mediaType,
-          priority: RequestPriority.background,
-          includeImages: true,
-        );
-        if (hydrated != null) {
-          effectiveDetail = hydrated;
-        }
-      } catch (error) {
-        developer.log(
-          '补全优胜条目高清图集失败，沿用基础详情继续入库',
-          name: 'konata.scrape_orchestrator',
-          error: error,
-        );
-      }
-    }
-
+    final bundle = await _candidateFetcher.fetchBindingMetadata(
+      folder: folder,
+      detail: detail,
+      seasons: seasons,
+      matchedSeason: matchedSeason,
+    );
+    final effectiveDetail = bundle.detail;
+    final preRemap = bundle.preRemap;
     if (effectiveDetail.collectionId != null &&
         effectiveDetail.collectionId! > 0) {
       _tmdbCollectionIdByTmdbId[effectiveDetail.tmdbId] =
           effectiveDetail.collectionId!;
     }
-    final preRemap =
-        (effectiveDetail.mediaType == TmdbMediaType.tv &&
-            effectiveDetail.seasons.isNotEmpty)
-        ? EpisodeRemapper.buildPlan(
-            folder: folder,
-            tmdbSeasons: effectiveDetail.seasons,
-            matchedSeason: matchedSeason,
-          )
-        : null;
-    final seasonsToFetch = <int>{
-      ...rules.referencedSeasonsToFetch(
-        folder,
-        matchedSeason: matchedSeason,
-        detail: effectiveDetail,
-      ),
-      if (preRemap != null) ...preRemap.referencedSeasons,
-      ...seasons,
-    };
-    final bundle = await _candidateFetcher.fetchSeasonBundle(
-      effectiveDetail.tmdbId,
-      effectiveDetail.mediaType,
-      seasonsToFetch,
-    );
     final seasonDetail = matchedSeason != null
         ? bundle.seasonDetails[matchedSeason]
         : null;
 
-    final fanartEnrich = await _artworkEnricher.enrichTmdbDetail(
+    final effectiveBgmId = bangumiCandidate?.subject.id ?? existing?.bangumiId;
+    final needBgmEpisodes =
+        effectiveBgmId != null &&
+        EpisodeRemapper.shouldFetchBangumiEpisodes(
+          matchedSeason: matchedSeason,
+          tmdbEpisodes: bundle.episodes,
+          preRemap: preRemap,
+        );
+    final expectedMainCount = folder.mainEpisodeNumbers.toSet().length;
+    Future<List<BangumiEpisodeEntry>> loadEpisodes() async => needBgmEpisodes
+        ? (matchedSeason == 0
+              ? await _candidateFetcher.fetchBangumiEpisodesForSeasonZero(
+                  effectiveBgmId,
+                  expectedMainCount: expectedMainCount > 0
+                      ? expectedMainCount
+                      : 1,
+                  subjectHint: bangumiCandidate?.subject,
+                  relationCache: _bangumiRelationCache,
+                )
+              : await _candidateFetcher.fetchBangumiEpisodes(
+                  effectiveBgmId,
+                  type: null,
+                ))
+        : const <BangumiEpisodeEntry>[];
+
+    final artwork = _artworkEnricher.enrichTmdbDetail(
       detail: effectiveDetail,
       seasonDetail: seasonDetail,
       matchedSeason: matchedSeason,
       bangumiCandidate: bangumiCandidate,
       priority: RequestPriority.background,
+    );
+
+    // 两路没有数据依赖，等待双方收尾并保留原始异常类型供网络降级判断。
+    final (fanartEnrich, bangumiEpisodes) = await _joinMetadata(
+      artwork,
+      loadEpisodes(),
     );
 
     final candidateWork = ScrapeWorkPersister.buildMatchedWork(
@@ -1781,31 +1821,6 @@ class ScrapePipeline {
       candidate: candidateWork,
       preserveScanArtwork: true,
     );
-
-    final effectiveBgmId = bangumiCandidate?.subject.id ?? existing?.bangumiId;
-    final needBgmEpisodes =
-        effectiveBgmId != null &&
-        EpisodeRemapper.shouldFetchBangumiEpisodes(
-          matchedSeason: matchedSeason,
-          tmdbEpisodes: bundle.episodes,
-          preRemap: preRemap,
-        );
-    final expectedMainCount = folder.mainEpisodeNumbers.toSet().length;
-    final bangumiEpisodes = needBgmEpisodes
-        ? (matchedSeason == 0
-              ? await _candidateFetcher.fetchBangumiEpisodesForSeasonZero(
-                  effectiveBgmId,
-                  expectedMainCount: expectedMainCount > 0
-                      ? expectedMainCount
-                      : 1,
-                  subjectHint: bangumiCandidate?.subject,
-                  relationCache: _bangumiRelationCache,
-                )
-              : await _candidateFetcher.fetchBangumiEpisodes(
-                  effectiveBgmId,
-                  type: null,
-                ))
-        : const <BangumiEpisodeEntry>[];
 
     final remapPlan =
         (effectiveDetail.mediaType == TmdbMediaType.tv &&
@@ -3859,10 +3874,24 @@ class _AsyncMutex {
     _tail = done.future;
     return prev.then((_) async {
       try {
-        return await action();
+        return await (ScrapeMeter.current?.persist(action) ?? action());
       } finally {
         done.complete();
       }
     });
   }
+}
+
+Future<(A, B)> _joinMetadata<A, B>(Future<A> left, Future<B> right) async {
+  late A a;
+  late B b;
+  await Future.wait<void>([
+    left.then<void>((v) {
+      a = v;
+    }),
+    right.then<void>((v) {
+      b = v;
+    }),
+  ]);
+  return (a, b);
 }

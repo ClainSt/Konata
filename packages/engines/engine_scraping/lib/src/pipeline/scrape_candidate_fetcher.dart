@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 import 'package:konata_contracts/konata_contracts.dart';
 
 import '../matching/directory_grouper.dart';
+import '../matching/episode_remapper.dart';
 import '../matching/work_matcher.dart';
 import '../models/tmdb_models.dart';
 import '../network/bangumi_service.dart';
@@ -10,6 +11,7 @@ import '../network/tmdb_service.dart';
 import '../scraping/bangumi_models.dart';
 import '../scraping/scrape_rules.dart' as rules;
 import '../scraping/search_query_sanitizer.dart';
+import 'scrape_performance.dart';
 
 /// 刮削过程中的 Bangumi + TMDB 双引擎候选检索、单季元数据与分集拉取辅助器。
 class ScrapeCandidateFetcher {
@@ -233,6 +235,7 @@ class ScrapeCandidateFetcher {
     final firstWave = queries.take(3).toList(growable: false);
     // 首波全部失败多为瞬时网络抖动：短暂等待后整体重试一次，避免整部作品静默降级为仅 TMDB 匹配。
     if (await runWave(firstWave) == firstWave.length) {
+      ScrapeMeter.current?.retry();
       await Future<void>.delayed(_bangumiWaveRetryDelay);
       await runWave(firstWave);
     }
@@ -264,7 +267,7 @@ class ScrapeCandidateFetcher {
       if (prelim.best != null) ...prelim.best!.siblingIds,
     };
 
-    await Future.wait(
+    final details = Future.wait(
       topIds.map((id) async {
         try {
           final full = await bgm.getSubjectDetail(
@@ -283,6 +286,7 @@ class ScrapeCandidateFetcher {
       }),
     );
 
+    final firstSorts = <int, double>{};
     // 仅当目录包含第 1 集且前排存在多个相近竞争候选（如分割放送第 1/2 部分）时，
     // 按需拉取竞争候选的少量正片分集以识别其起始 sort 序号，避免无关搜索噪音触发多余请求。
     if (!folder.isMovieHint &&
@@ -314,8 +318,8 @@ class ScrapeCandidateFetcher {
                   minSort = s;
                 }
               }
-              if (minSort != null && rawById[id] != null) {
-                rawById[id] = rawById[id]!.copyWith(firstEpisodeSort: minSort);
+              if (minSort != null) {
+                firstSorts[id] = minSort;
               }
             } catch (error) {
               // 部分测试桩或网络故障未提供 episodes 接口时静默跳过。
@@ -330,6 +334,14 @@ class ScrapeCandidateFetcher {
       }
     }
 
+    // 分集可能先于详情返回，统一在详情合入后补写集号，保持原始候选顺序。
+    await details;
+    for (final entry in firstSorts.entries) {
+      final subject = rawById[entry.key];
+      if (subject != null) {
+        rawById[entry.key] = subject.copyWith(firstEpisodeSort: entry.value);
+      }
+    }
     return rawById.values.toList(growable: false);
   }
 
@@ -623,16 +635,29 @@ class ScrapeCandidateFetcher {
     bool includeImages = false,
     void Function(Object error)? onNetworkError,
   }) async {
-    final fetched = await _fetchAllInOrder(
-      targets,
-      (t) => _tmdbService.getWorkDetail(
-        t.id,
-        t.type,
-        priority: requestPriority,
-        includeImages: includeImages,
-      ),
-      onNetworkError: onNetworkError,
-    );
+    final fetched = await _fetchAllInOrder(targets, (t) async {
+      try {
+        return await _tmdbService.getWorkDetail(
+          t.id,
+          t.type,
+          priority: requestPriority,
+          includeImages: includeImages,
+        );
+      } catch (error) {
+        // 图集请求异常时仍用轻量详情参与匹配，避免扩大故障范围。
+        if (!includeImages ||
+            !NetworkErrorSanitizer.isTransientNetworkError(error)) {
+          rethrow;
+        }
+        ScrapeMeter.current?.retry();
+        return _tmdbService.getWorkDetail(
+          t.id,
+          t.type,
+          priority: requestPriority,
+          includeImages: false,
+        );
+      }
+    }, onNetworkError: onNetworkError);
     return fetched.results;
   }
 
@@ -960,6 +985,87 @@ class ScrapeCandidateFetcher {
   /// 单季拉取遇到瞬时网络抖动时的短退避重试间隔。
   static const Duration _seasonRetryDelay = Duration(milliseconds: 800);
 
+  /// 补全已绑定作品的高清图集、分集列表与跨季映射。
+  Future<
+    ({
+      TmdbWorkDetail detail,
+      EpisodeRemapPlan? preRemap,
+      Map<int, TmdbSeasonDetail> seasonDetails,
+      List<TmdbEpisodeDetail> episodes,
+    })
+  >
+  fetchBindingMetadata({
+    required GroupedWorkFolder folder,
+    required TmdbWorkDetail detail,
+    required Set<int> seasons,
+    int? matchedSeason,
+  }) async {
+    // 候选初筛阶段省略了沉重的 images 集合；仅对最终确认绑定的唯一优胜条目按需补全 ClearLogo 与高清背景图集。
+    var effectiveDetail = detail;
+    EpisodeRemapPlan? preRemap;
+    Future<Set<int>> resolveSeasons() async {
+      if (!detail.imagesLoaded) {
+        try {
+          final hydrated = await _tmdbService.getWorkDetail(
+            detail.tmdbId,
+            detail.mediaType,
+            priority: requestPriority,
+            includeImages: true,
+          );
+          if (hydrated != null) {
+            effectiveDetail = hydrated;
+          }
+        } catch (error) {
+          developer.log(
+            '补全优胜条目高清图集失败，沿用基础详情继续入库',
+            name: 'konata.scrape_orchestrator',
+            error: error,
+          );
+        }
+      }
+
+      preRemap =
+          (effectiveDetail.mediaType == TmdbMediaType.tv &&
+              effectiveDetail.seasons.isNotEmpty)
+          ? EpisodeRemapper.buildPlan(
+              folder: folder,
+              tmdbSeasons: effectiveDetail.seasons,
+              matchedSeason: matchedSeason,
+            )
+          : null;
+      return <int>{
+        ...rules.referencedSeasonsToFetch(
+          folder,
+          matchedSeason: matchedSeason,
+          detail: effectiveDetail,
+        ),
+        ...?preRemap?.referencedSeasons,
+        ...seasons,
+      };
+    }
+
+    final known = <int>{
+      ...seasons,
+      if (matchedSeason != null && matchedSeason >= 0) matchedSeason,
+    };
+    final bundle =
+        detail.imagesLoaded ||
+            detail.mediaType != TmdbMediaType.tv ||
+            known.isEmpty
+        ? await fetchSeasonBundle(
+            detail.tmdbId,
+            detail.mediaType,
+            await resolveSeasons(),
+          )
+        : await _loadSeasons(detail.tmdbId, known, expand: resolveSeasons);
+    return (
+      detail: effectiveDetail,
+      preRemap: preRemap,
+      seasonDetails: bundle.seasonDetails,
+      episodes: bundle.episodes,
+    );
+  }
+
   /// 一次拉取各引用季完整详情（含单季专属封面、季名、简介与分集列表）。
   ///
   /// 各季彼此隔离并优先保障正片主季（`season > 0`）：单季瞬时超时仅对该季执行 1 次短退避重试，
@@ -982,12 +1088,30 @@ class ScrapeCandidateFetcher {
         seasonDetails: const <int, TmdbSeasonDetail>{},
       );
     }
-    final orderedSeasons = (seasons.isEmpty ? <int>{1} : seasons).toList()
-      ..sort((a, b) {
-        if (a == 0 && b != 0) return 1;
-        if (b == 0 && a != 0) return -1;
-        return a.compareTo(b);
-      });
+    return _loadSeasons(
+      tmdbId,
+      seasons.isEmpty ? <int>{1} : seasons,
+      onNetworkError: onNetworkError,
+    );
+  }
+
+  Future<
+    ({
+      List<TmdbEpisodeDetail> episodes,
+      Map<int, TmdbSeasonDetail> seasonDetails,
+    })
+  >
+  _loadSeasons(
+    int tmdbId,
+    Set<int> seasons, {
+    Future<Set<int>> Function()? expand,
+    void Function(Object error)? onNetworkError,
+  }) async {
+    int compareSeasons(int a, int b) {
+      if (a == 0 && b != 0) return 1;
+      if (b == 0 && a != 0) return -1;
+      return a.compareTo(b);
+    }
 
     Future<({int season, TmdbSeasonDetail? detail, Object? error})> fetchOne(
       int season,
@@ -1003,6 +1127,7 @@ class ScrapeCandidateFetcher {
         } catch (error) {
           if (NetworkErrorSanitizer.isTransientNetworkError(error)) {
             if (attempt == 0) {
+              ScrapeMeter.current?.retry();
               await Future<void>.delayed(_seasonRetryDelay);
               continue;
             }
@@ -1019,9 +1144,23 @@ class ScrapeCandidateFetcher {
       return (season: season, detail: null, error: null);
     }
 
-    final outcomes = await Future.wait([
-      for (final season in orderedSeasons) fetchOne(season),
-    ]);
+    // 目录与匹配结果已经确定的季无需等待图集。完整详情返回后仅补拉重映射新增的季。
+    final outcomes =
+        <({int season, TmdbSeasonDetail? detail, Object? error})>[];
+    Future<void> load(Set<int> targets) async {
+      final ordered = targets.toList()..sort(compareSeasons);
+      outcomes.addAll(await Future.wait(ordered.map(fetchOne)));
+    }
+
+    if (expand == null) {
+      await load(seasons);
+    } else {
+      await Future.wait([
+        expand().then((all) => load(all.difference(seasons))),
+        load(seasons),
+      ]);
+      outcomes.sort((a, b) => compareSeasons(a.season, b.season));
+    }
     final allEpisodes = <TmdbEpisodeDetail>[];
     final details = <int, TmdbSeasonDetail>{};
     Object? firstError;

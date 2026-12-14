@@ -3,13 +3,15 @@ import 'dart:convert';
 import 'package:konata_contracts/konata_contracts.dart';
 
 import '../models/bangumi_music_track.dart';
+import '../pipeline/scrape_performance.dart';
 import '../scraping/bangumi_models.dart';
 import '../scraping/search_query_sanitizer.dart';
 
 /// Bangumi 官方在线 API 服务（官方地址优先 + 社区镜像自动回退；严格只拉取条目/单集/关联元数据，不请求角色与声优接口）。
 class BangumiService {
   /// 创建 Bangumi 在线服务实例。
-  BangumiService({required KonataHttpClientPort httpClient}) : _http = httpClient;
+  BangumiService({required KonataHttpClientPort httpClient})
+    : _http = httpClient;
 
   static const Map<String, String> _bgmHeaders = {
     'User-Agent': 'ClainSt/Konata (+https://github.com/ClainSt/Konata)',
@@ -22,7 +24,9 @@ class BangumiService {
   final Map<String, Future<Object?>> _memo = {};
 
   (Uri, Uri?) _endpoints(String subPath, [Map<String, String>? query]) {
-    final primaryBase = Uri.parse('${TmdbNetworkConfig.defaultBangumiApiBase}$subPath');
+    final primaryBase = Uri.parse(
+      '${TmdbNetworkConfig.defaultBangumiApiBase}$subPath',
+    );
     final primary = query == null
         ? primaryBase
         : primaryBase.replace(queryParameters: query);
@@ -32,7 +36,9 @@ class BangumiService {
     if (backupRaw.isNotEmpty) {
       final parsed = Uri.tryParse('$backupRaw$subPath');
       if (parsed != null) {
-        backup = query == null ? parsed : parsed.replace(queryParameters: query);
+        backup = query == null
+            ? parsed
+            : parsed.replace(queryParameters: query);
       }
     }
     return (primary, backup);
@@ -224,7 +230,9 @@ class BangumiService {
     if (subjectId <= 0) return const [];
     final key = 'related:$subjectId';
     final raw = await _memoized(key, () async {
-      final (primaryUri, backupUri) = _endpoints('/subjects/$subjectId/subjects');
+      final (primaryUri, backupUri) = _endpoints(
+        '/subjects/$subjectId/subjects',
+      );
       final response = await _http.getWithFallback(
         primaryUri,
         backupUri: backupUri,
@@ -392,7 +400,8 @@ class BangumiService {
         r'(?<![a-z0-9])(?:ova|oad)(?![a-z0-9])',
         caseSensitive: false,
       );
-      isSpecialFormat = ovaWord.hasMatch(title) || aliases.any(ovaWord.hasMatch);
+      isSpecialFormat =
+          ovaWord.hasMatch(title) || aliases.any(ovaWord.hasMatch);
     }
 
     final eps =
@@ -466,7 +475,11 @@ class BangumiService {
   }
 
   Future<Object?> _memoized(String key, Future<Object?> Function() load) {
-    if (_memo.containsKey(key)) return _memo[key]!;
+    if (_memo.containsKey(key)) {
+      ScrapeMeter.current?.cache(true);
+      return _memo[key]!;
+    }
+    ScrapeMeter.current?.cache(false);
     if (_memo.length >= _maxMemoEntries) {
       _memo.remove(_memo.keys.first);
     }

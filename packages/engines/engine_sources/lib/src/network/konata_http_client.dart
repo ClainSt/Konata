@@ -8,7 +8,9 @@ import 'package:http/io_client.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 
 import 'domain_cooldown_registry.dart';
+import 'metadata_tunnel.dart';
 import 'priority_http_scheduler.dart';
+import 'request_observer.dart';
 
 /// 兼容旧称呼的客户端类型别名，统一指向 [KonataHttpClient]。
 typedef TmdbHttpClient = KonataHttpClient;
@@ -56,6 +58,20 @@ class KonataHttpClient implements KonataHttpClientPort {
   final Duration transientRetryDelay;
 
   http.Client? _cachedIoClient;
+  final _metadataClients = <String, ({Uri proxy, http.Client client})>{};
+  static final _metadataHosts = {
+    for (final base in [
+      KonataNetworkConfig.defaultApiBase,
+      KonataNetworkConfig.defaultTmdbBackupApiBase,
+      KonataNetworkConfig.defaultBangumiApiBase,
+      KonataNetworkConfig.defaultBangumiBackupApiBase,
+    ])
+      Uri.parse(base).host,
+  };
+  static final _plainProxy = RegExp(
+    r'^PROXY ([a-zA-Z0-9.-]+:[0-9]+)$',
+    caseSensitive: false,
+  );
 
   static const List<String> _dohJsonEndpoints = <String>[
     'https://223.5.5.5/resolve',
@@ -79,8 +95,7 @@ class KonataHttpClient implements KonataHttpClientPort {
     _cooldown.clearAll();
     _androidProxyCache.clear();
     _dohResolvedCache.clear();
-    _cachedIoClient?.close();
-    _cachedIoClient = null;
+    _resetConnections();
   }
 
   @override
@@ -152,19 +167,41 @@ class KonataHttpClient implements KonataHttpClientPort {
     bool retryOnRateLimit = true,
     Duration? timeoutOverride,
   }) {
+    Future<KonataHttpResponse> execute() async {
+      final response = await _executeWithFallback(
+        method: method.toUpperCase(),
+        primaryUri: primaryUri,
+        backupUri: backupUri,
+        headers: headers,
+        body: body,
+        timeoutOverride: timeoutOverride,
+      );
+      return _toKonataResponse(response);
+    }
+
+    final observer = RequestObserver.current;
+    RequestAttempts? attempts;
+    if (observer != null) {
+      final key = dedupeKey ?? '';
+      final stage = switch (bucketKey) {
+        'fanart' => '艺术图',
+        'tmdb' when key.contains('/season/') => '分集',
+        'tmdb' when key.contains('images') => '详情含图集',
+        'tmdb' when key.startsWith('/search/') => '搜索',
+        'bangumi' when key.startsWith('bgm:episodes:') => '分集',
+        'bangumi' when key.startsWith('bgm:search:') => '搜索',
+        'bangumi' when key.startsWith('bgm:related:') => '关联',
+        _ => '详情',
+      };
+      if (bucketKey != null) {
+        attempts = RequestAttempts(observer, bucketKey, stage);
+      }
+    }
     return _scheduler.schedule<KonataHttpResponse>(
       priority,
-      () async {
-        final response = await _executeWithFallback(
-          method: method.toUpperCase(),
-          primaryUri: primaryUri,
-          backupUri: backupUri,
-          headers: headers,
-          body: body,
-          timeoutOverride: timeoutOverride,
-        );
-        return _toKonataResponse(response);
-      },
+      attempts == null
+          ? execute
+          : () => runZoned(execute, zoneValues: {RequestAttempts: attempts}),
       dedupeKey: dedupeKey,
       bucketKey: bucketKey,
       retryOnRateLimit: retryOnRateLimit,
@@ -365,7 +402,7 @@ class KonataHttpClient implements KonataHttpClientPort {
     };
 
     Future<http.Response> dispatch() async {
-      final client = _getClient();
+      final client = _getClient(uri);
       if (upperMethod == 'GET') {
         return client.get(uri, headers: finalHeaders).timeout(timeout);
       }
@@ -396,7 +433,8 @@ class KonataHttpClient implements KonataHttpClientPort {
 
     http.Response response;
     try {
-      response = await dispatch();
+      response =
+          await (RequestAttempts.current?.measure(dispatch) ?? dispatch());
     } catch (error) {
       if (_injectedClient == null &&
           _isDnsLookupError(error) &&
@@ -404,7 +442,9 @@ class KonataHttpClient implements KonataHttpClientPort {
         final resolved = await _resolveHostViaDoh(uri.host);
         if (resolved != null) {
           try {
-            response = await dispatch();
+            response =
+                await (RequestAttempts.current?.measure(dispatch) ??
+                    dispatch());
           } catch (retryError) {
             throw _sanitizeThrownError(retryError);
           }
@@ -929,16 +969,39 @@ class KonataHttpClient implements KonataHttpClientPort {
     return null;
   }
 
-  http.Client _getClient() {
+  http.Client _getClient(Uri uri) {
     if (_injectedClient != null) return _injectedClient;
-    if (_cachedIoClient != null) return _cachedIoClient!;
+    // 仅为单一无认证代理的固定元数据站点独立建池，其他代理规则保持原样。
+    if (uri.scheme == 'https' &&
+        uri.port == 443 &&
+        _metadataHosts.contains(uri.host)) {
+      final match = _plainProxy.firstMatch(_effectiveProxyDirectiveForUri(uri));
+      final proxy = match == null ? null : Uri.tryParse('http://${match[1]}');
+      if (proxy != null && proxy.port > 0 && proxy.port <= 65535) {
+        final cached = _metadataClients[uri.host];
+        if (cached != null && cached.proxy == proxy) return cached.client;
+        cached?.client.close();
+        final client = _createClient(origin: uri.origin, proxy: proxy);
+        _metadataClients[uri.host] = (proxy: proxy, client: client);
+        return client;
+      }
+    }
+    return _cachedIoClient ??= _createClient();
+  }
 
+  http.Client _createClient({String? origin, Uri? proxy}) {
     final ioClient = HttpClient()
       ..connectionTimeout = backupTimeout
       ..maxConnectionsPerHost = 8
       ..idleTimeout = const Duration(seconds: 10);
-    ioClient.findProxy = _effectiveProxyDirectiveForUri;
+    // 目标站点由连接工厂建立代理隧道，跨站重定向重新按系统配置选择线路。
+    ioClient.findProxy = (url) => origin != null && url.origin == origin
+        ? 'DIRECT'
+        : _effectiveProxyDirectiveForUri(url);
     ioClient.connectionFactory = (Uri url, String? proxyHost, int? proxyPort) {
+      if (proxy != null && url.origin == origin) {
+        return startMetadataTunnel(url, proxy, backupTimeout);
+      }
       if (proxyHost != null && proxyPort != null) {
         return Socket.startConnect(proxyHost, proxyPort);
       }
@@ -970,8 +1033,7 @@ class KonataHttpClient implements KonataHttpClientPort {
       }
       return Socket.startConnect(url.host, port);
     };
-    _cachedIoClient = IOClient(ioClient);
-    return _cachedIoClient!;
+    return IOClient(ioClient);
   }
 
   static String? _parseProxyDirective(String raw) {
@@ -1017,7 +1079,13 @@ class KonataHttpClient implements KonataHttpClientPort {
   }
 
   @override
-  void close() {
+  void close() => _resetConnections();
+
+  void _resetConnections() {
+    for (final entry in _metadataClients.values) {
+      entry.client.close();
+    }
+    _metadataClients.clear();
     _cachedIoClient?.close();
     _cachedIoClient = null;
   }

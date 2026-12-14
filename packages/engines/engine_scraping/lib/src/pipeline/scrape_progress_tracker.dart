@@ -5,6 +5,7 @@ import '../models/episode.dart';
 import '../models/media_variant.dart';
 import '../parsing/bdrip_parser.dart';
 import '../scraping/match_difficulty_classifier.dart';
+import 'scrape_performance.dart';
 import 'scrape_progress.dart';
 
 /// 刮削调度过程中的进度累加与不可变快照生成器。
@@ -35,6 +36,7 @@ class ScrapeProgressTracker {
     }
     return seasons;
   }
+
   /// 创建进度追踪器。
   ScrapeProgressTracker({
     required String sourceId,
@@ -51,15 +53,23 @@ class ScrapeProgressTracker {
   final Map<String, int> _folderVideos = {};
   final Set<String> _completedFolders = {};
   ScrapeProgress _snapshot;
+  // 目录遍历完成后每部作品只更新计数，不再重复复制整棵目录树。
+  Map<String, int>? _counts;
+  Set<String>? _finished;
+  Map<String, int> get _folderSnapshot =>
+      _counts ??= Map.unmodifiable(_folderVideos);
+  Set<String> get _finishedSnapshot =>
+      _finished ??= Set.unmodifiable(_completedFolders);
 
   /// 获取最新只读快照。
   ScrapeProgress get snapshot => _snapshot;
 
   /// 记录单个目录的遍历状态与视频数。
   void recordFolderVisited(String folder, int videoCount, bool completed) {
+    _counts = null;
     _folderVideos[folder] = videoCount;
     if (completed) {
-      _completedFolders.add(folder);
+      if (_completedFolders.add(folder)) _finished = null;
     }
   }
 
@@ -75,8 +85,8 @@ class ScrapeProgressTracker {
       currentItemName: currentDir.isEmpty ? _snapshot.sourceLabel : currentDir,
       scannedDirectories: scannedDirectories,
       foundFiles: foundFiles,
-      folderVideoCounts: Map.unmodifiable(_folderVideos),
-      completedFolders: Set.unmodifiable(_completedFolders),
+      folderVideoCounts: _folderSnapshot,
+      completedFolders: _finishedSnapshot,
       cancelRequested: cancelRequested,
     );
     return _snapshot;
@@ -103,7 +113,14 @@ class ScrapeProgressTracker {
     bool? cancelRequested,
     String? errorMessage,
   }) {
+    if (folderVideoCounts != null) {
+      _folderVideos
+        ..clear()
+        ..addAll(folderVideoCounts);
+      _counts = null;
+    }
     _snapshot = _snapshot.copyWith(
+      performance: ScrapeMeter.current?.snapshot(),
       phase: phase,
       currentItemName: currentItemName,
       scannedDirectories: scannedDirectories,
@@ -119,9 +136,8 @@ class ScrapeProgressTracker {
       currentDifficulty: currentDifficulty,
       hardRescuedWorks: hardRescuedWorks,
       lastMatchedTitle: lastMatchedTitle,
-      folderVideoCounts:
-          folderVideoCounts ?? Map.unmodifiable(_folderVideos),
-      completedFolders: Set.unmodifiable(_completedFolders),
+      folderVideoCounts: _folderSnapshot,
+      completedFolders: _finishedSnapshot,
       cancelRequested: cancelRequested,
       errorMessage: errorMessage,
     );

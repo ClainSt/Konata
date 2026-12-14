@@ -1700,6 +1700,24 @@ void main() {
       expect(server.countRequests('PUT', pathContains: 'device_a_'), 0);
     });
 
+    test('同设备连续发布复用目录检查且保留两组条件写探测', () async {
+      prefsA.write(appearanceSlice, {'themeMode': 'dark'});
+      await coordinatorA.syncNow(webDavConfig);
+      server.requestLog.clear();
+      prefsA.write(appearanceSlice, {
+        'themeMode': 'light',
+      }, sourceDeviceId: 'device_a');
+      final result = await coordinatorA.syncNow(webDavConfig);
+      expect(result.uploadedShards, 1);
+      expect(server.requestLog.length, 14);
+      expect(server.countRequests('PUT', pathContains: 'manifest.json'), 1);
+      expect(
+        server.requestLog.where((r) => r.contains('konata-probe-')).length,
+        11,
+      );
+      expect(server.countRequests('MKCOL'), 0);
+    });
+
     test('实际同步每次发布只探测一次，无变更时零探测', () async {
       final first = await coordinatorA.syncNow(webDavConfig);
       expect(first.uploadedShards, 3);

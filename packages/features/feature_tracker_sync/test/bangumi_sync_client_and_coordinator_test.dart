@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -328,6 +329,567 @@ void main() {
   tearDown(() async {
     await eventBus.dispose();
     await db.close();
+  });
+
+  Future<TrackerSyncCoordinator> createSync(MockClient mock) async {
+    await secureStorage.write(
+      BangumiSyncConfigStore.patStorageKey,
+      'test_only',
+    );
+    final client = BangumiSyncClient(httpClient: mock, diagnosticLog: log);
+    addTearDown(client.close);
+    final coordinator = TrackerSyncCoordinator(
+      databases: db,
+      domainEventBus: eventBus,
+      diagnosticLog: log,
+      configStore: BangumiSyncConfigStore(
+        scopedPrefs: scopedPrefs,
+        secureStorage: secureStorage,
+        syncMetaDao: db.userState.syncMeta,
+      ),
+      client: client,
+    );
+    addTearDown(coordinator.dispose);
+    await coordinator.reload();
+    return coordinator;
+  }
+
+  test('整部看过补齐未标集，断点和特典不动，再次同步不反推', () async {
+    final records = db.userState.playbackRecords;
+    records.upsert(
+      const PlaybackRecordEntity(
+        id: 'partial',
+        workId: WorkId.trusted('work_1'),
+        episodeId: EpisodeId.trusted('ep_2'),
+        variantId: VariantId.trusted('v'),
+        playedAtMs: 100,
+        positionSeconds: 13,
+        durationSeconds: 90,
+        sourceKind: MediaSourceKind.local,
+      ),
+    );
+    final methods = <String>[];
+    final queries = <Map<String, String>>[];
+    final coordinator = await createSync(
+      MockClient((r) async {
+        methods.add(r.method);
+        if (r.url.path.endsWith('/episodes')) {
+          queries.add(r.url.queryParameters);
+          return _jsonResponse({
+            'total': 2,
+            'data': [
+              for (final i in [1, 2])
+                {
+                  'type': 0,
+                  'episode': {'id': i, 'type': 0, 'ep': i, 'sort': i},
+                },
+            ],
+          });
+        }
+        return _jsonResponse({'type': 2});
+      }),
+    );
+    final report = await coordinator.syncAllLibraryWorks();
+    expect(report.pulledEpisodes, 1);
+    expect(
+      records.findLatestByEpisode(const EpisodeId.trusted('ep_1'))?.isCompleted,
+      true,
+    );
+    expect(
+      records.findLatestByEpisode(const EpisodeId.trusted('ep_2'))?.isCompleted,
+      false,
+    );
+    expect(
+      records.findLatestByEpisode(const EpisodeId.trusted('ep_sp')),
+      isNull,
+    );
+    expect((await coordinator.syncAllLibraryWorks()).pulledEpisodes, 0);
+    expect(methods, everyElement('GET'));
+    expect(queries.first['episode_type'], '0');
+    expect(queries.first.containsKey('type'), isFalse);
+  });
+
+  void addWorks(int count) {
+    for (var i = 1; i <= count; i++) {
+      final id = WorkId('w$i');
+      db.library.works.upsert(
+        WorkRecord(id: id, title: '作品$i', bangumiId: 400602 + i),
+      );
+      db.library.episodes.upsert(
+        EpisodeRecord(
+          id: EpisodeId('e$i'),
+          workId: id,
+          seasonNumber: 1,
+          episodeNumber: 1,
+          category: EpisodeCategory.main,
+        ),
+      );
+    }
+  }
+
+  test('一百九十五部作品分页读取收藏，逐集仍独立核实，处理进度不回退', () async {
+    addWorks(194);
+    final pages = <int>[];
+    var episodes = 0;
+    var singles = 0;
+    final coordinator = await createSync(
+      MockClient((r) async {
+        if (r.url.path == '/v0/users/sync_test/collections') {
+          expect(r.url.queryParameters['subject_type'], '2');
+          final start = int.parse(r.url.queryParameters['offset']!);
+          pages.add(start);
+          return _jsonResponse({
+            'total': 195,
+            'data': [
+              for (var i = start; i < start + 50 && i < 195; i++)
+                {'subject_id': 400602 + i, 'type': i == 0 ? 2 : 3},
+            ],
+          });
+        }
+        if (r.url.path.endsWith('/episodes')) {
+          episodes++;
+          return _jsonResponse({
+            'total': 1,
+            'data': [
+              {
+                'type': 0,
+                'episode': {'id': 1, 'ep': 1, 'type': 0, 'sort': 1},
+              },
+            ],
+          });
+        }
+        singles++;
+        return _jsonResponse({'type': 3});
+      }),
+    );
+    await coordinator.updateConfig(
+      coordinator.config.copyWith(
+        verifiedProfile: const BangumiUserProfile(
+          id: 123,
+          username: 'sync_test',
+          nickname: '测试',
+        ),
+      ),
+    );
+    final steps = <int>[];
+    coordinator.addListener(() {
+      final snapshot = coordinator.progress;
+      if (snapshot?.total != null) steps.add(snapshot!.processed);
+    });
+    final report = await coordinator.syncAllLibraryWorks();
+    expect(pages, [0, 50, 100, 150]);
+    expect(episodes, 195);
+    expect(singles, 0);
+    expect(report.syncedWorks, 195);
+    expect(report.pulledEpisodes, 1);
+    expect(steps.first, 0);
+    expect(steps.last, 195);
+    expect(steps, orderedEquals(steps.toList()..sort()));
+    expect(coordinator.progress, isNull);
+  });
+
+  test('完整清单仅省略无双向进度的作品，已收藏、本地完播、指定与逐集复核仍取分集', () async {
+    addWorks(19);
+    final records = db.userState.playbackRecords;
+    records.upsert(
+      const PlaybackRecordEntity(
+        id: 'local',
+        workId: WorkId.trusted('w1'),
+        episodeId: EpisodeId.trusted('e1'),
+        variantId: VariantId.trusted('v'),
+        playedAtMs: 100,
+        positionSeconds: 90,
+        durationSeconds: 90,
+        isCompleted: true,
+        sourceKind: MediaSourceKind.local,
+      ),
+    );
+    final checked = <int>[];
+    var pushes = 0;
+    final coordinator = await createSync(
+      MockClient((r) async {
+        if (r.url.path.endsWith('/collections')) {
+          return _jsonResponse({
+            'total': 1,
+            'offset': 0,
+            'data': [
+              {'subject_id': 400602, 'type': 2},
+            ],
+          });
+        }
+        if (r.method == 'PATCH') {
+          pushes++;
+          return http.Response('', 204);
+        }
+        if (r.method == 'POST') return http.Response('', 204);
+        if (r.url.path.endsWith('/episodes')) {
+          checked.add(
+            int.parse(r.url.pathSegments[r.url.pathSegments.length - 2]),
+          );
+          return _jsonResponse({
+            'total': 1,
+            'data': [
+              {
+                'type': 0,
+                'episode': {'id': 1, 'type': 0, 'ep': 1, 'sort': 1},
+              },
+            ],
+          });
+        }
+        return _jsonResponse({'type': 3});
+      }),
+    );
+    await coordinator.updateConfig(
+      coordinator.config.copyWith(
+        verifiedProfile: const BangumiUserProfile(
+          id: 123,
+          username: 'sync_test',
+          nickname: '测试',
+        ),
+      ),
+    );
+    final fast = await coordinator.syncAllLibraryWorks();
+    expect(fast.noProgressCount, 18);
+    expect(fast.collectionPages, 1);
+    expect(fast.unresolvedSubjects, 0);
+    expect(fast.collectionDuration, isNotNull);
+    expect(fast.syncedWorks, 20);
+    expect(fast.pulledEpisodes, 1);
+    expect(fast.pushedEpisodes, 1);
+    expect(pushes, 1);
+    expect(checked, unorderedEquals([400602, 400603]));
+    checked.clear();
+    await coordinator.syncSelectedWorks({WorkId('w2'): 400604});
+    expect(checked, [400604]);
+    checked.clear();
+    final full = await coordinator.syncAllLibraryWorks(checkEveryEpisode: true);
+    expect(full.noProgressCount, 0);
+    expect(checked.toSet(), hasLength(20));
+  });
+
+  test('收藏超过四百条时继续分页，页内乱序响应不影响覆盖与并发上限', () async {
+    var active = 0;
+    var peak = 0;
+    final offsets = <int>[];
+    final client = BangumiSyncClient(
+      httpClient: MockClient((r) async {
+        final offset = int.parse(r.url.queryParameters['offset']!);
+        offsets.add(offset);
+        active++;
+        if (active > peak) peak = active;
+        await Future<void>.delayed(
+          Duration(milliseconds: offset % 100 == 0 ? 1 : 5),
+        );
+        active--;
+        return _jsonResponse({
+          'total': 621,
+          'offset': offset,
+          'data': [
+            for (var i = offset; i < offset + 50 && i < 621; i++)
+              {'subject_id': i + 1, 'type': 2},
+          ],
+        });
+      }),
+    );
+    addTearDown(client.close);
+    final index = await client.fetchCollectionIndex(
+      token: 'test_only',
+      username: 'sync_test',
+      subjects: {for (var i = 621; i <= 650; i++) i},
+    );
+    expect(index[621], BangumiCollectionType.collect);
+    expect(index.containsKey(650), true);
+    expect(index[650], isNull);
+    expect(offsets, hasLength(13));
+    expect(peak, 3);
+  });
+
+  test('收藏分页重复、总数漂移或缺行时不得把未知作品判为未收藏', () async {
+    for (final mode in [0, 1, 2, 3]) {
+      final client = BangumiSyncClient(
+        httpClient: MockClient((r) async {
+          final offset = int.parse(r.url.queryParameters['offset']!);
+          return _jsonResponse({
+            'total': mode == 1 && offset > 0 ? 53 : 52,
+            'offset': mode == 3 ? 0 : offset,
+            'data': [
+              for (
+                var i = offset;
+                i < offset + 50 && i < (mode == 2 ? 51 : 52);
+                i++
+              )
+                {'subject_id': mode == 0 && i == 50 ? 1 : i + 1, 'type': 3},
+            ],
+          });
+        }),
+      );
+      addTearDown(client.close);
+      final index = await client.fetchCollectionIndex(
+        token: 'test_only',
+        username: 'sync_test',
+        subjects: {1, 79},
+      );
+      expect(index.containsKey(79), false);
+      expect(index[1], BangumiCollectionType.doing);
+    }
+  });
+
+  test('分页中断时保留已查收藏，未覆盖条目回退到用户名查询', () async {
+    final paths = <String>[];
+    final client = BangumiSyncClient(
+      httpClient: MockClient((request) async {
+        paths.add(request.url.path);
+        if (request.url.queryParameters['offset'] == '0') {
+          return _jsonResponse({
+            'total': 70,
+            'data': [
+              for (var i = 1; i <= 50; i++) {'subject_id': i, 'type': 2},
+            ],
+          });
+        }
+        if (request.url.queryParameters['offset'] == '50') {
+          return _jsonResponse({}, statusCode: 500);
+        }
+        return _jsonResponse({'type': 3});
+      }),
+    );
+    addTearDown(client.close);
+    final index = await client.fetchCollectionIndex(
+      token: 'sample',
+      username: 'sync_test',
+      subjects: {1, 70},
+    );
+    expect(index, {1: BangumiCollectionType.collect});
+    expect(
+      await client.fetchUserSubjectCollection(
+        token: 'sample',
+        username: 'sync_test',
+        subjectId: 70,
+      ),
+      BangumiCollectionType.doing,
+    );
+    expect(paths.last, '/v0/users/sync_test/collections/70');
+  });
+
+  test('收藏更新失败时仍统计已落库的分集，报告保留脱敏错误', () async {
+    final coordinator = await createSync(
+      MockClient((r) async {
+        if (r.method == 'POST') {
+          return _jsonResponse({'message': 'test_only'}, statusCode: 500);
+        }
+        if (r.url.path.endsWith('/episodes')) {
+          return _jsonResponse({
+            'total': 2,
+            'data': [
+              for (final i in [1, 2])
+                {
+                  'type': 2,
+                  'episode': {'id': i, 'ep': i, 'sort': i, 'type': 0},
+                },
+            ],
+          });
+        }
+        return _jsonResponse({'type': 3});
+      }),
+    );
+    final report = await coordinator.syncAllLibraryWorks();
+    expect(report.failedWorks, 1);
+    expect(report.pulledEpisodes, 2);
+    expect(report.errorMessages.single, isNot(contains('test_only')));
+    expect(report.updatedCollections, 0);
+  });
+
+  test('超时读取仅自动重试一次，手动补齐只触及失败作品且不刷新全库时间', () async {
+    addWorks(2);
+    final paths = <String>[];
+    var attempts = 0;
+    final coordinator = await createSync(
+      MockClient((r) async {
+        paths.add(r.url.path);
+        if (r.url.path.endsWith('/episodes')) {
+          if (r.url.path.contains('/400603/') && ++attempts <= 2) {
+            throw TimeoutException('test_only');
+          }
+          return _jsonResponse({
+            'total': 1,
+            'data': [
+              {
+                'type': 0,
+                'episode': {'id': 1, 'type': 0, 'ep': 1, 'sort': 1},
+              },
+            ],
+          });
+        }
+        return _jsonResponse({'type': 3});
+      }),
+    );
+    final all = await coordinator.syncAllLibraryWorks();
+    expect(all.failedWorks, 1);
+    expect(all.syncedWorks, 2);
+    expect(all.failedSubjects, {WorkId('w1'): 400603});
+    expect(all.errorMessages.single, contains('读取分集超时'));
+    expect(attempts, 2);
+    final timestamp = coordinator.config.lastFullSyncAtMs;
+    paths.clear();
+    final retry = await coordinator.syncSelectedWorks(all.failedSubjects);
+    expect(retry.selectedOnly, true);
+    expect(retry.syncedWorks, 1);
+    expect(retry.failedSubjects, isEmpty);
+    expect(paths, hasLength(2));
+    expect(paths, everyElement(contains('/400603')));
+    expect(coordinator.config.lastFullSyncAtMs, timestamp);
+    paths.clear();
+    final stale = await coordinator.syncSelectedWorks({WorkId('w1'): 999});
+    expect(stale.skipCounts, {'作品绑定已变更': 1});
+    expect(paths, isEmpty);
+  });
+
+  test('首次读取超时后可恢复，更新收藏超时不重复提交', () async {
+    var reads = 0;
+    var writes = 0;
+    final client = BangumiSyncClient(
+      httpClient: MockClient((r) async {
+        if (r.method == 'GET') {
+          if (++reads == 1) throw TimeoutException('模拟超时');
+          return _jsonResponse({'type': 2});
+        }
+        writes++;
+        throw TimeoutException('模拟超时');
+      }),
+    );
+    addTearDown(client.close);
+    expect(
+      await client.fetchUserSubjectCollection(token: 'sample', subjectId: 1),
+      BangumiCollectionType.collect,
+    );
+    expect(reads, 2);
+    await expectLater(
+      client.upsertUserSubjectCollection(
+        token: 'sample',
+        subjectId: 1,
+        type: BangumiCollectionType.collect,
+      ),
+      throwsA(isA<BangumiApiException>()),
+    );
+    expect(writes, 1);
+  });
+
+  test('跳过原因区分未绑定和只有第零季正片', () async {
+    db.library.works.upsert(
+      const WorkRecord(id: WorkId.trusted('unset'), title: '未绑定'),
+    );
+    db.library.works.upsert(
+      const WorkRecord(
+        id: WorkId.trusted('special'),
+        title: '特别篇',
+        bangumiId: 3,
+      ),
+    );
+    db.library.episodes.upsert(
+      const EpisodeRecord(
+        id: EpisodeId.trusted('sp0'),
+        workId: WorkId.trusted('special'),
+        seasonNumber: 0,
+        episodeNumber: 5,
+        category: EpisodeCategory.main,
+      ),
+    );
+    final coordinator = await createSync(
+      MockClient((r) async => _jsonResponse({}, statusCode: 500)),
+    );
+    final report = await coordinator.syncAllLibraryWorks();
+    expect(report.skipCounts, {'未绑定 Bangumi ID': 1, '仅第 0 季正片': 1});
+  });
+
+  test('全库限制并发，部分失败不影响其余作品', () async {
+    addWorks(8);
+    var active = 0;
+    var peak = 0;
+    final coordinator = await createSync(
+      MockClient((r) async {
+        active++;
+        if (active > peak) peak = active;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        active--;
+        if (r.url.path.contains('/400603/')) {
+          return _jsonResponse({}, statusCode: 500);
+        }
+        if (r.url.path.endsWith('/episodes')) {
+          return _jsonResponse({
+            'total': 1,
+            'data': [
+              {
+                'type': 0,
+                'episode': {'id': 1, 'ep': 1, 'type': 0, 'sort': 1},
+              },
+            ],
+          });
+        }
+        return _jsonResponse({'type': 3});
+      }),
+    );
+    final result = await coordinator.syncAllLibraryWorks();
+    expect(peak, inInclusiveRange(2, 4));
+    expect(result.syncedWorks, 8);
+    expect(result.failedWorks, 1);
+    expect(result.errorMessages.single, contains('作品1'));
+    expect(result.pulledEpisodes, 0);
+  });
+
+  test('鉴权失效后不再派发作品，不写入同步完成时间', () async {
+    addWorks(12);
+    var calls = 0;
+    final coordinator = await createSync(
+      MockClient((r) async {
+        calls++;
+        return _jsonResponse({}, statusCode: 401);
+      }),
+    );
+    final report = await coordinator.syncAllLibraryWorks();
+    expect(report.authInvalid, true);
+    expect(calls, inInclusiveRange(1, 4));
+    expect(coordinator.progress, isNull);
+    expect(coordinator.config.lastFullSyncAtMs, isNull);
+    expect(coordinator.isBusy, false);
+  });
+
+  test('双向按集回写，整部看过仍保留明确抛弃的集数，仅推送不回写', () async {
+    var status = 3;
+    final coordinator = await createSync(
+      MockClient((r) async {
+        if (r.url.path.endsWith('/episodes')) {
+          return _jsonResponse({
+            'total': 2,
+            'data': [
+              for (final i in [1, 2])
+                {
+                  'type': i == 1 ? 2 : 3,
+                  'episode': {'id': i, 'type': 0, 'ep': i, 'sort': i},
+                },
+            ],
+          });
+        }
+        return _jsonResponse({'type': status});
+      }),
+    );
+    await coordinator.updateConfig(
+      coordinator.config.copyWith(syncMode: BangumiSyncMode.pushOnly),
+    );
+    expect((await coordinator.syncAllLibraryWorks()).pulledEpisodes, 0);
+    await coordinator.updateConfig(
+      coordinator.config.copyWith(
+        syncMode: BangumiSyncMode.autoCompleteAndPush,
+      ),
+    );
+    expect((await coordinator.syncAllLibraryWorks()).pulledEpisodes, 1);
+    status = 2;
+    expect((await coordinator.syncAllLibraryWorks()).pulledEpisodes, 0);
+    expect(
+      db.userState.playbackRecords.findLatestByEpisode(
+        const EpisodeId.trusted('ep_2'),
+      ),
+      isNull,
+    );
   });
 
   test('本地 PAT 不可读时保留完播队列及重试次数，恢复后正常补推', () async {
@@ -756,7 +1318,10 @@ void main() {
             ],
           });
         }
-        if (request.method == 'PUT') {
+        if (request.method == 'PATCH') {
+          final body = jsonDecode(request.body) as Map;
+          expect(body['episode_id'], unorderedEquals([2001, 2002]));
+          expect(body['type'], 2);
           return http.Response('', 204);
         }
       }
@@ -825,10 +1390,11 @@ void main() {
     final recovered = await coordinator.flushDueQueue();
     expect(recovered, equals(2));
     expect(coordinator.pendingCount, equals(0));
-    expect(
-      pushCallsWithFresh.where((call) => call.startsWith('PUT')).length,
-      equals(2),
-    );
+    expect(pushCallsWithFresh, [
+      'GET /v0/users/-/collections/400602',
+      'GET /v0/users/-/collections/400602/episodes',
+      'PATCH /v0/users/-/collections/400602/episodes',
+    ]);
   });
 
   test('网页授权迁移保留旧队列，续期后由同账号完成推送', () async {

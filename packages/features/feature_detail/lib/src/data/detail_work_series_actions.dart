@@ -107,28 +107,32 @@ abstract final class DetailWorkSeriesActionsHelper {
     final editByVariantId = <String, SupplementaryScopeEdit>{
       for (final e in edits) e.variantId: e,
     };
-    final allWorks = await repository.getAllWorks();
-    final workById = <String, Work>{for (final w in allWorks) w.id: w};
+    final workById = <String, Work>{};
     final affected = <String>{};
     final worksWithMovedEpisodes = <String>{};
     final episodeIdsByWork = <String, Set<String>>{};
-
+    final episodes = <String, Map<String, Episode>>{};
+    final loadedSeries = <String>{};
     final variantLocations =
         <String, ({MediaVariant variant, Episode? episode})>{};
-    for (final work in allWorks) {
-      final variants = await repository.getVariantsByWork(work.id);
-      if (!variants.any((v) => editByVariantId.containsKey(v.id))) continue;
-      final eps = await repository.getEpisodesByWork(work.id);
-      final epById = <String, Episode>{for (final e in eps) e.id: e};
-      episodeIdsByWork[work.id] = epById.keys.toSet();
-      for (final v in variants) {
-        if (editByVariantId.containsKey(v.id)) {
-          variantLocations[v.id] = (
-            variant: v,
-            episode: v.episodeId != null ? epById[v.episodeId] : null,
-          );
-        }
+    for (final edit in editByVariantId.values) {
+      final v = await repository.findVariantById(edit.variantId);
+      if (v == null) continue;
+      for (final id in {v.workId, edit.targetWorkId}) {
+        if (id.isEmpty || workById.containsKey(id)) continue;
+        final work = await repository.findWorkById(id);
+        if (work != null) workById[id] = work;
       }
+      if (!workById.containsKey(v.workId)) continue;
+      if (v.episodeId != null && !episodes.containsKey(v.workId)) {
+        final eps = await repository.getEpisodesByWork(v.workId);
+        episodes[v.workId] = {for (final e in eps) e.id: e};
+        episodeIdsByWork[v.workId] = episodes[v.workId]!.keys.toSet();
+      }
+      variantLocations[v.id] = (
+        variant: v,
+        episode: episodes[v.workId]?[v.episodeId],
+      );
     }
 
     for (final edit in editByVariantId.values) {
@@ -190,8 +194,10 @@ abstract final class DetailWorkSeriesActionsHelper {
 
       final seriesId =
           workById[oldWorkId]?.seriesId ?? workById[desiredWorkId]?.seriesId;
-      if (seriesId != null && seriesId.isNotEmpty) {
-        for (final m in allWorks) {
+      if (seriesId != null &&
+          seriesId.isNotEmpty &&
+          loadedSeries.add(seriesId)) {
+        for (final m in await repository.getWorksBySeries(seriesId)) {
           if (m.seriesId == seriesId) affected.add(m.id);
         }
       }

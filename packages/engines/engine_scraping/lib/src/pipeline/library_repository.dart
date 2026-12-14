@@ -84,6 +84,12 @@ abstract interface class LibraryRepository {
   /// 查询指定作品关联的全部物理文件版本。
   Future<List<MediaVariant>> getVariantsByWork(String workId);
 
+  /// 仅查找有效的指定媒体文件。
+  Future<MediaVariant?> findVariantById(String id);
+
+  /// 按强身份筛选可能重复的作品，保留跨身份关联的候选。
+  Future<Set<String>> mergeCandidateIds(Set<String>? focus);
+
   /// 按作品批量读取特典、音乐和扫图，保留每个作品的版本顺序。
   Future<Map<String, List<SupplementaryVariant>>> getSupplementaryByWorkIds(
     List<String> workIds,

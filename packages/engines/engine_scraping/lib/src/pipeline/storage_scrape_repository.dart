@@ -1128,6 +1128,55 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
   }
 
   @override
+  Future<MediaVariant?> findVariantById(String id) async {
+    final row = _lib.mediaVariants.findById(VariantId.trusted(id));
+    return row == null ? null : _mapVariant(row);
+  }
+
+  @override
+  Future<Set<String>> mergeCandidateIds(Set<String>? focus) async {
+    if (focus != null && focus.isEmpty) return {};
+    // 只读身份列。季号、媒体类型、锁定与跨源冲突仍由归并器最终判定。
+    final rows = _lib.engine.selectRepeated(
+      'SELECT ${WorksSchema.colId}, ${WorksSchema.colTmdbId}, ${WorksSchema.colBangumiId} '
+      'FROM ${WorksSchema.table} WHERE ${WorksSchema.colDeletedAtMs} IS NULL '
+      'AND (${WorksSchema.colTmdbId} > 0 OR ${WorksSchema.colBangumiId} > 0);',
+      [],
+    );
+    final groups = <(String, int), List<String>>{};
+    for (final row in rows) {
+      for (final column in [WorksSchema.colTmdbId, WorksSchema.colBangumiId]) {
+        final value = row[column] as int?;
+        if (value != null && value > 0) {
+          (groups[(column, value)] ??= []).add(
+            row[WorksSchema.colId] as String,
+          );
+        }
+      }
+    }
+    final links = <String, List<List<String>>>{};
+    for (final group in groups.values) {
+      if (group.length < 2) continue;
+      for (final id in group) {
+        (links[id] ??= []).add(group);
+      }
+    }
+    if (focus == null) return links.keys.toSet();
+    // 同一作品可能串联两种身份，需保留整个连通分量以维持原有选主顺序。
+    final pending = focus.where(links.containsKey).toList();
+    final result = <String>{};
+    final visited = <List<String>>{};
+    while (pending.isNotEmpty) {
+      final id = pending.removeLast();
+      if (!result.add(id)) continue;
+      for (final group in links[id]!) {
+        if (visited.add(group)) pending.addAll(group);
+      }
+    }
+    return result;
+  }
+
+  @override
   Future<List<MediaVariant>> getVariantsByWork(String workId) async {
     return <MediaVariant>[
       for (final rec in _lib.mediaVariants.listByWork(WorkId.trusted(workId)))

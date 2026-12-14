@@ -1725,6 +1725,22 @@ void main() {
                   foundFiles: 30,
                   totalWorks: 5,
                   processedWorks: 2,
+                  performance: const ScrapePerformance(
+                    elapsed: Duration(seconds: 8),
+                    processing: Duration(seconds: 6),
+                    requests: {'tmdb · 分集': (count: 2, micros: 1500000)},
+                    slowest: [
+                      (title: '葬送的芙莉莲', micros: 1700000, stage: 'tmdb · 分集'),
+                    ],
+                    persistMicros: 30000,
+                    timeouts: 0,
+                    retries: 1,
+                    hits: 1,
+                    lookups: 3,
+                    skipped: 0,
+                    failures: 0,
+                    workMicros: 1900000,
+                  ),
                   matchedWorks: 1,
                   reviewWorks: 1,
                   selectedRoots: const <String>['2024'],
@@ -1829,6 +1845,11 @@ void main() {
           find.byType(StreamBuilder<List<SourcePendingReviewWork>>),
         )
         .stream;
+    await tester.tap(find.text('性能统计'));
+    await _pumpFrames(tester);
+    expect(find.textContaining('预计剩余 9秒'), findsWidgets);
+    expect(find.textContaining('单部平均'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     final beforeTabSwitch = reviewStream();
     expect(beforeTabSwitch, isNotNull);
     await tester.tap(find.text('待复核条目 (1)'));

@@ -7,6 +7,7 @@ import '../data/bangumi_oauth_client.dart';
 import '../data/bangumi_sync_models.dart';
 import '../providers.dart';
 import '../state/tracker_sync_coordinator.dart';
+import 'bangumi_work_picker.dart';
 
 /// Bangumi 番组计划追番同步设置卡片（纯设计系统组件实现）。
 ///
@@ -38,6 +39,8 @@ class _SettingsBangumiSyncCardState
   bool _obscureToken = true;
   bool _editingLocalApp = false;
   bool _isWorking = false;
+  bool _startingSync = false;
+  List<({WorkId id, String title, int subject})>? _choices;
   String? _inlineFeedback;
   bool _inlineIsError = false;
 
@@ -246,29 +249,38 @@ class _SettingsBangumiSyncCardState
     }
   }
 
-  Future<void> _onSyncAll() async {
+  Future<void> _onSyncAll([
+    Map<WorkId, int>? selected,
+    bool checkEveryEpisode = false,
+  ]) async {
     setState(() {
       _isWorking = true;
+      _startingSync = true;
+      _choices = null;
       _inlineFeedback = null;
       _inlineIsError = false;
     });
     try {
-      final report = await _coordinator.syncAllLibraryWorks(
-        ignoreManualGuard: true,
-      );
-      if (!mounted) {
-        return;
+      if (selected == null) {
+        await _coordinator.syncAllLibraryWorks(
+          ignoreManualGuard: true,
+          checkEveryEpisode: checkEveryEpisode,
+        );
+      } else {
+        await _coordinator.syncSelectedWorks(selected);
       }
-      setState(() {
-        _inlineFeedback = report.authInvalid
-            ? (report.errorMessages.firstOrNull ?? 'Bangumi PAT 已失效，请重新绑定')
-            : '全库同步完成：同步 ${report.syncedWorks} 部，推送 ${report.pushedEpisodes} 集，回写 ${report.pulledEpisodes} 集';
-        _inlineIsError = report.authInvalid || report.failedWorks > 0;
-      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _inlineFeedback = '同步中断，请检查网络和本地存储后重试。';
+          _inlineIsError = true;
+        });
+      }
     } finally {
       if (mounted) {
         setState(() {
           _isWorking = false;
+          _startingSync = false;
         });
       }
     }
@@ -295,6 +307,10 @@ class _SettingsBangumiSyncCardState
       builder: (context, _) {
         final cfg = coordinator.config;
         final isBusy = _isWorking || coordinator.isBusy;
+        final progress =
+            coordinator.progress ??
+            (_startingSync ? const BangumiSyncProgress() : null);
+        final failed = coordinator.lastReport?.failedSubjects;
         final pendingTotal = coordinator.pendingCount;
         final pausedCount = coordinator.pausedPendingCount;
 
@@ -328,6 +344,7 @@ class _SettingsBangumiSyncCardState
                 _ProfileBanner(
                   profile: cfg.verifiedProfile!,
                   lastSyncMs: cfg.lastFullSyncAtMs,
+                  progress: progress,
                   tokens: tokens,
                 ),
                 const SizedBox(height: 14),
@@ -471,7 +488,7 @@ class _SettingsBangumiSyncCardState
                   runSpacing: 8,
                   children: [
                     KonataPillButton.primary(
-                      label: isBusy ? '处理中...' : '验证并绑定 PAT',
+                      label: '验证并绑定 PAT',
                       icon: Icons.verified_user_outlined,
                       compact: true,
                       onPressed: isBusy ? null : _onVerifyAndSave,
@@ -502,64 +519,83 @@ class _SettingsBangumiSyncCardState
               const SizedBox(height: 16),
               Divider(height: 1, color: tokens.hairline),
               const SizedBox(height: 14),
-              _SwitchRow(
-                title: '启用 Bangumi 追番进度同步',
-                subtitle: '直连官方 https://api.bgm.tv 同步观影状态',
-                value: cfg.enabled,
-                tokens: tokens,
-                onChanged: (value) {
-                  coordinator.updateConfig(cfg.copyWith(enabled: value));
-                },
-              ),
-              const SizedBox(height: 12),
-              _SwitchRow(
-                title: '单集完播后自动同步',
-                subtitle: '完播事件自动进入离线防丢队列并按指数退避推送',
-                value: cfg.autoSyncOnEpisodeComplete,
-                tokens: tokens,
-                onChanged: (value) {
-                  coordinator.updateConfig(
-                    cfg.copyWith(autoSyncOnEpisodeComplete: value),
-                  );
-                },
-              ),
-              const SizedBox(height: 12),
-              _SwitchRow(
-                title: '全部正片看完后自动标记「看过」',
-                subtitle: '全集同步完成时将条目收藏状态提升为看过',
-                value: cfg.autoMarkCollectionCompleted,
-                tokens: tokens,
-                onChanged: (value) {
-                  coordinator.updateConfig(
-                    cfg.copyWith(autoMarkCollectionCompleted: value),
-                  );
-                },
-              ),
-              const SizedBox(height: 16),
-              Text(
-                '同步策略模式',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.textPrimary,
+              IgnorePointer(
+                ignoring: progress != null,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _SwitchRow(
+                      title: '启用 Bangumi 追番进度同步',
+                      subtitle: '直连官方 https://api.bgm.tv 同步观影状态',
+                      value: cfg.enabled,
+                      tokens: tokens,
+                      onChanged: (value) {
+                        coordinator.updateConfig(cfg.copyWith(enabled: value));
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    _SwitchRow(
+                      title: '单集完播后自动同步',
+                      subtitle: '完播事件自动进入离线防丢队列并按指数退避推送',
+                      value: cfg.autoSyncOnEpisodeComplete,
+                      tokens: tokens,
+                      onChanged: (value) {
+                        coordinator.updateConfig(
+                          cfg.copyWith(autoSyncOnEpisodeComplete: value),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    _SwitchRow(
+                      title: '全部正片看完后自动标记「看过」',
+                      subtitle: '全集同步完成时将条目收藏状态提升为看过',
+                      value: cfg.autoMarkCollectionCompleted,
+                      tokens: tokens,
+                      onChanged: (value) {
+                        coordinator.updateConfig(
+                          cfg.copyWith(autoMarkCollectionCompleted: value),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      '同步策略模式',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    KonataSegmentedCapsule<BangumiSyncMode>(
+                      selected: cfg.syncMode,
+                      onChanged: (mode) {
+                        coordinator.updateConfig(cfg.copyWith(syncMode: mode));
+                      },
+                      options: const [
+                        KonataSegmentOption(
+                          value: BangumiSyncMode.autoCompleteAndPush,
+                          label: '双向对齐',
+                        ),
+                        KonataSegmentOption(
+                          value: BangumiSyncMode.pushOnly,
+                          label: '仅推送本地',
+                        ),
+                      ],
+                    ),
+                    if (cfg.syncMode ==
+                        BangumiSyncMode.autoCompleteAndPush) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '整部标为「看过」时补齐未标记的正片，保留本地断点。其他作品按单集进度同步。',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-              ),
-              const SizedBox(height: 8),
-              KonataSegmentedCapsule<BangumiSyncMode>(
-                selected: cfg.syncMode,
-                onChanged: (mode) {
-                  coordinator.updateConfig(cfg.copyWith(syncMode: mode));
-                },
-                options: const [
-                  KonataSegmentOption(
-                    value: BangumiSyncMode.autoCompleteAndPush,
-                    label: '双向对齐',
-                  ),
-                  KonataSegmentOption(
-                    value: BangumiSyncMode.pushOnly,
-                    label: '仅推送本地',
-                  ),
-                ],
               ),
               const SizedBox(height: 16),
               Divider(height: 1, color: tokens.hairline),
@@ -603,14 +639,71 @@ class _SettingsBangumiSyncCardState
                 ],
               ),
               const SizedBox(height: 12),
-              KonataPillButton.primary(
-                label: '立即同步全库 Bangumi 进度',
-                icon: Icons.sync_rounded,
-                compact: true,
-                onPressed: (isBusy || !coordinator.hasToken)
-                    ? null
-                    : _onSyncAll,
+              if (progress != null ||
+                  (coordinator.lastReport != null && coordinator.hasToken)) ...[
+                _SyncSummary(
+                  progress: progress,
+                  report: progress == null ? coordinator.lastReport : null,
+                  tokens: tokens,
+                ),
+                const SizedBox(height: 12),
+              ],
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (progress == null &&
+                      failed != null &&
+                      failed.isNotEmpty &&
+                      coordinator.hasToken &&
+                      !coordinator.authInvalid)
+                    KonataPillButton.primary(
+                      label: '仅重试失败的 ${failed.length} 部',
+                      compact: true,
+                      icon: Icons.refresh_rounded,
+                      onPressed: isBusy ? null : () => _onSyncAll(failed),
+                    ),
+                  KonataPillButton.primary(
+                    label: progress == null
+                        ? '立即同步全库 Bangumi 进度'
+                        : progress.selectedOnly
+                        ? '正在同步所选作品…'
+                        : '正在同步全库…',
+                    icon: Icons.sync_rounded,
+                    compact: true,
+                    onPressed: isBusy || !coordinator.hasToken
+                        ? null
+                        : () => _onSyncAll(),
+                  ),
+                  if (coordinator.hasToken)
+                    KonataPillButton.ghost(
+                      label: '全库逐集复核',
+                      compact: true,
+                      onPressed: isBusy ? null : () => _onSyncAll(null, true),
+                    ),
+                  if (coordinator.hasToken)
+                    KonataPillButton.secondary(
+                      label: _choices == null ? '选择作品同步' : '收起选择',
+                      compact: true,
+                      onPressed: isBusy
+                          ? null
+                          : () => setState(
+                              () => _choices = _choices == null
+                                  ? coordinator.selectableWorks()
+                                  : null,
+                            ),
+                    ),
+                ],
               ),
+              if (coordinator.hasToken && progress == null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  '全库同步会略过未收藏且本地无完播的作品。若有未收藏的单集记录，可用逐集复核或选择作品同步。',
+                  style: TextStyle(color: tokens.textSecondary, fontSize: 12),
+                ),
+              ],
+              if (_choices != null && !isBusy && coordinator.hasToken)
+                BangumiWorkPicker(works: _choices!, onSync: _onSyncAll),
               if (_inlineFeedback != null && _inlineFeedback!.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(
@@ -768,16 +861,23 @@ class _ProfileBanner extends StatelessWidget {
   const _ProfileBanner({
     required this.profile,
     required this.lastSyncMs,
+    required this.progress,
     required this.tokens,
   });
 
   final BangumiUserProfile profile;
   final int? lastSyncMs;
+  final BangumiSyncProgress? progress;
   final KonataPalette tokens;
 
   @override
   Widget build(BuildContext context) {
-    final lastText = lastSyncMs == null
+    final current = progress;
+    final lastText = current != null
+        ? (current.total == null
+              ? '正在准备同步…'
+              : '${current.selectedOnly ? "所选作品" : "全库"}同步中  ${current.processed} / ${current.total} 部')
+        : lastSyncMs == null
         ? '尚未执行全库同步'
         : '上次全库同步：${_formatTimestamp(lastSyncMs!)}';
     return Container(
@@ -871,6 +971,138 @@ class _SwitchRow extends StatelessWidget {
         const SizedBox(width: 12),
         KonataSwitch(value: value, onChanged: onChanged),
       ],
+    );
+  }
+}
+
+/// 与协调器共享进度，离开设置页再返回也能看到正在执行的任务。
+class _SyncSummary extends StatefulWidget {
+  const _SyncSummary({
+    required this.progress,
+    required this.report,
+    required this.tokens,
+  });
+  final BangumiSyncProgress? progress;
+  final BangumiLibrarySyncReport? report;
+  final KonataPalette tokens;
+  @override
+  State<_SyncSummary> createState() => _SyncSummaryState();
+}
+
+class _SyncSummaryState extends State<_SyncSummary> {
+  bool expanded = false;
+  @override
+  Widget build(BuildContext context) {
+    final progress = widget.progress;
+    final report = widget.report;
+    final tokens = widget.tokens;
+    final total = progress?.total;
+    final done = progress?.processed ?? 0;
+    final synced = progress?.synced ?? report?.syncedWorks ?? 0;
+    final skipped = progress?.skipped ?? report?.skippedWorks ?? 0;
+    final noProgress =
+        progress?.noProgressCount ?? report?.noProgressCount ?? 0;
+    final failed = progress?.failed ?? report?.failedWorks ?? 0;
+    final errors = report?.errorMessages ?? const <String>[];
+    final ratio = total == null
+        ? null
+        : total == 0
+        ? 1.0
+        : done / total;
+    final heading = progress != null
+        ? total == null
+              ? '正在准备同步…'
+              : '已处理 $done / $total 部  ·  ${(ratio! * 100).floor()}%'
+        : report!.authInvalid
+        ? '同步已暂停'
+        : errors.isNotEmpty
+        ? (synced == 0 ? '同步失败' : '部分同步失败')
+        : report.selectedOnly
+        ? '所选作品同步完成'
+        : '全库同步完成';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: tokens.softFill,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: DefaultTextStyle(
+        style: TextStyle(
+          fontSize: 12.5,
+          height: 1.5,
+          color: tokens.textSecondary,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              heading,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: failed > 0 || errors.isNotEmpty
+                    ? tokens.danger
+                    : tokens.textPrimary,
+              ),
+            ),
+            if (progress != null) ...[
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: ratio,
+                  minHeight: 5,
+                  color: tokens.accent,
+                  backgroundColor: tokens.hairline,
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (progress.active.isNotEmpty)
+                Text(
+                  '正在同步  ${progress.active.join("、")}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+            ],
+            if (total != null || report != null) ...[
+              Text('成功 $synced 部  ·  跳过 $skipped 部  ·  失败 $failed 部'),
+              if (noProgress > 0) Text('其中 $noProgress 部未收藏且无本地完播，已省去分集查询'),
+              Text(
+                '推送 ${progress?.pushed ?? report!.pushedEpisodes} 集  ·  回写 ${progress?.pulled ?? report!.pulledEpisodes} 集',
+              ),
+            ],
+            if (report != null)
+              Text(
+                '更新收藏 ${report.updatedCollections} 部  ·  用时 ${(report.duration.inMilliseconds / 1000).toStringAsFixed(1)} 秒',
+              ),
+            if (report != null && report.collectionDuration != null) ...[
+              Text(
+                '收藏清单 ${report.collectionPages} 页  ·  用时 ${(report.collectionDuration!.inMilliseconds / 1000).toStringAsFixed(1)} 秒',
+              ),
+              if (report.unresolvedSubjects > 0)
+                Text('清单未覆盖 ${report.unresolvedSubjects} 个条目，按作品核对进度。'),
+            ],
+            if (report != null && report.skipCounts.isNotEmpty)
+              Text(
+                report.skipCounts.entries
+                    .map((e) => '${e.key} ${e.value} 部')
+                    .join('  ·  '),
+              ),
+            if (errors.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              for (final error in errors.take(expanded ? errors.length : 1))
+                Text(error, style: TextStyle(color: tokens.danger)),
+              if (errors.length > 1)
+                KonataPillButton.ghost(
+                  label: expanded ? '收起失败明细' : '查看全部 ${errors.length} 条失败明细',
+                  compact: true,
+                  onPressed: () => setState(() => expanded = !expanded),
+                ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

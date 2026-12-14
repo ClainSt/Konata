@@ -391,6 +391,7 @@ class SourceScrapeController extends ChangeNotifier {
           foundFiles: terminal.foundFiles,
           totalWorks: terminal.totalWorks,
           processedWorks: terminal.processedWorks,
+          performance: terminal.performance,
           matchedWorks: terminal.matchedWorks,
           reviewWorks: terminal.reviewWorks,
           unmatchedWorks: terminal.unmatchedWorks,
@@ -436,6 +437,9 @@ class SourceScrapeController extends ChangeNotifier {
         error: error,
         source: 'SourceScrapeController._runSingleSource',
       );
+      if (_phase is ScrapeFailedPhase && _phase.sourceId == source.id) {
+        return _phase;
+      }
       final failed = ScrapeFailedPhase(
         sourceId: source.id,
         sourceLabel: source.label,
@@ -472,7 +476,10 @@ class SourceScrapeController extends ChangeNotifier {
   }) {
     final tmdbService = TmdbService(httpClient: httpClient);
     final bangumiService = BangumiService(httpClient: httpClient);
-    final fanartService = FanartService(httpClient: httpClient);
+    final fanartService = FanartService(
+      httpClient: httpClient,
+      artworkCache: FanartArtworkCache(),
+    );
     final clearLogoResolver = ClearLogoResolver(
       tmdbService: tmdbService,
       fanartService: fanartService,

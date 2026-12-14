@@ -38,6 +38,7 @@ sealed class ScrapeTaskPhase {
     this.foundFiles = 0,
     this.totalWorks = 0,
     this.processedWorks = 0,
+    this.performance,
     this.matchedWorks = 0,
     this.reviewWorks = 0,
     this.unmatchedWorks = 0,
@@ -79,6 +80,7 @@ sealed class ScrapeTaskPhase {
         foundFiles: progress.foundFiles,
         totalWorks: progress.totalWorks,
         processedWorks: progress.processedWorks,
+        performance: progress.performance,
         matchedWorks: progress.matchedWorks,
         reviewWorks: progress.reviewWorks,
         unmatchedWorks: progress.unmatchedWorks,
@@ -101,6 +103,7 @@ sealed class ScrapeTaskPhase {
         foundFiles: progress.foundFiles,
         totalWorks: progress.totalWorks,
         processedWorks: progress.processedWorks,
+        performance: progress.performance,
         matchedWorks: progress.matchedWorks,
         reviewWorks: progress.reviewWorks,
         unmatchedWorks: progress.unmatchedWorks,
@@ -121,6 +124,7 @@ sealed class ScrapeTaskPhase {
         foundFiles: progress.foundFiles,
         totalWorks: progress.totalWorks,
         processedWorks: progress.processedWorks,
+        performance: progress.performance,
         matchedWorks: progress.matchedWorks,
         reviewWorks: progress.reviewWorks,
         unmatchedWorks: progress.unmatchedWorks,
@@ -142,6 +146,7 @@ sealed class ScrapeTaskPhase {
         foundFiles: progress.foundFiles,
         totalWorks: progress.totalWorks,
         processedWorks: progress.processedWorks,
+        performance: progress.performance,
         matchedWorks: progress.matchedWorks,
         reviewWorks: progress.reviewWorks,
         unmatchedWorks: progress.unmatchedWorks,
@@ -180,6 +185,7 @@ sealed class ScrapeTaskPhase {
 
   /// 已处理完毕的作品数。
   final int processedWorks;
+  final ScrapePerformance? performance;
 
   /// 自动高置信匹配的作品数。
   final int matchedWorks;
@@ -384,6 +390,7 @@ final class ScrapeRunningPhase extends ScrapeTaskPhase {
     super.foundFiles,
     super.totalWorks,
     super.processedWorks,
+    super.performance,
     super.matchedWorks,
     super.reviewWorks,
     super.unmatchedWorks,
@@ -412,6 +419,7 @@ final class ScrapeRunningPhase extends ScrapeTaskPhase {
       foundFiles: foundFiles,
       totalWorks: totalWorks,
       processedWorks: processedWorks,
+      performance: performance,
       matchedWorks: matchedWorks,
       reviewWorks: reviewWorks,
       unmatchedWorks: unmatchedWorks,
@@ -440,6 +448,7 @@ final class ScrapeCompletedPhase extends ScrapeTaskPhase {
     super.foundFiles,
     super.totalWorks,
     super.processedWorks,
+    super.performance,
     super.matchedWorks,
     super.reviewWorks,
     super.unmatchedWorks,
@@ -468,6 +477,7 @@ final class ScrapeCancelledPhase extends ScrapeTaskPhase {
     super.foundFiles,
     super.totalWorks,
     super.processedWorks,
+    super.performance,
     super.matchedWorks,
     super.reviewWorks,
     super.unmatchedWorks,
@@ -497,6 +507,7 @@ final class ScrapeFailedPhase extends ScrapeTaskPhase {
     super.foundFiles,
     super.totalWorks,
     super.processedWorks,
+    super.performance,
     super.matchedWorks,
     super.reviewWorks,
     super.unmatchedWorks,

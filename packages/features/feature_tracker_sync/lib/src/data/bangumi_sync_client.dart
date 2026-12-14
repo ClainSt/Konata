@@ -38,6 +38,7 @@ final class BangumiSyncClient {
   final bool _ownsRawClient;
   final DiagnosticLogPort? _diagnosticLog;
   final String _userAgent;
+  static int _requestId = 0;
 
   /// 验证 PAT 有效性并获取当前登录 Bangumi 账号信息（`GET /v0/me`）。
   Future<BangumiUserProfile> verifyToken(
@@ -88,14 +89,104 @@ final class BangumiSyncClient {
     );
   }
 
+  /// 首页确定总量，后续最多三页并行。只有分页完整且没有重复、缺行、总数漂移时，
+  /// 才用空值表示已确认未收藏。缺键表示未知，调用方必须逐部核对。
+  Future<Map<int, BangumiCollectionType?>> fetchCollectionIndex({
+    required String token,
+    required String username,
+    required Set<int> subjects,
+    void Function(int loaded, int total)? onProgress,
+  }) async {
+    final index = <int, BangumiCollectionType?>{};
+    if (subjects.isEmpty || _userPath(username) == '-') return index;
+    const limit = 50;
+    final seen = <int>{};
+    int? total;
+    final budget = subjects.length.clamp(8, 80) * limit;
+    Future<Map<String, Object?>?> readPage(int offset) async {
+      try {
+        final response = await _sendJson(
+          method: 'GET',
+          path: '/v0/users/${_userPath(username)}/collections',
+          token: token,
+          queryParameters: {
+            'subject_type': '2',
+            'limit': '$limit',
+            'offset': '$offset',
+          },
+        );
+        return _decodeJsonMap(response.bodyText, tokenToRedact: token);
+      } on BangumiApiException {
+        return null;
+      }
+    }
+
+    var offset = 0;
+    while (offset < budget && index.length < subjects.length) {
+      final offsets = [
+        for (
+          var i = offset;
+          i < offset + limit * 3 && i < budget && i < (total ?? 1);
+          i += limit
+        )
+          i,
+      ];
+      if (offsets.isEmpty) break;
+      final pages = await Future.wait(offsets.map(readPage));
+      for (final page in pages) {
+        if (page == null) return index;
+        final count = _asInt(page['total']);
+        final data = page['data'];
+        if (count == null ||
+            count < 0 ||
+            data is! List ||
+            (total != null && count != total) ||
+            (page.containsKey('offset') && _asInt(page['offset']) != offset) ||
+            data.length != (count - offset).clamp(0, limit)) {
+          return index;
+        }
+        total = count;
+        for (final row in data) {
+          if (row is! Map) return index;
+          final id = _asInt(row['subject_id']);
+          final type = BangumiCollectionType.fromApiValue(_asInt(row['type']));
+          if (id == null ||
+              id <= 0 ||
+              type == null ||
+              !seen.add(id) ||
+              (row.containsKey('subject_type') &&
+                  _asInt(row['subject_type']) != 2)) {
+            return index;
+          }
+          if (subjects.contains(id)) index[id] = type;
+        }
+        offset += data.length;
+        onProgress?.call(offset, count);
+        if (offset == count) {
+          for (final id in subjects) {
+            index.putIfAbsent(id, () => null);
+          }
+          return index;
+        }
+      }
+    }
+    return index;
+  }
+
+  static String _userPath(String? username) =>
+      username != null && RegExp(r'^[A-Za-z0-9_]+$').hasMatch(username)
+      ? username
+      : '-';
+
   /// 查询当前用户对指定条目的收藏状态；未收藏时返回 `null`。
   Future<BangumiCollectionType?> fetchUserSubjectCollection({
     required String token,
     required int subjectId,
+    String? username,
   }) async {
     final response = await _sendJson(
       method: 'GET',
-      path: '/v0/users/-/collections/$subjectId',
+      path: '/v0/users/${_userPath(username)}/collections/$subjectId',
       token: token,
       allowNotFound: true,
     );
@@ -135,7 +226,7 @@ final class BangumiSyncClient {
       final queryParams = <String, String>{
         'limit': '$pageSize',
         'offset': '$offset',
-        if (type != null) 'type': '$type',
+        if (type != null) 'episode_type': '$type',
       };
       final response = await _sendJson(
         method: 'GET',
@@ -262,17 +353,43 @@ final class BangumiSyncClient {
     };
 
     try {
-      final request = _performRequest(
+      Future<_BangumiHttpResult> send() => _performRequest(
         method: method,
         uri: uri,
         headers: headers,
         encodedBody: encodedBody,
         requestTimeout: requestTimeout,
       );
-      // 交互验证的预算覆盖调度队列、连接及完整响应体。
-      final result = requestTimeout == null
-          ? await request
-          : await request.timeout(requestTimeout);
+      // 只重试超时的收藏读取，验证有独立预算，写操作超时不能判断服务端是否已提交。
+      final canRetry =
+          method == 'GET' &&
+          path.contains('/collections') &&
+          requestTimeout == null;
+      late final _BangumiHttpResult result;
+      try {
+        try {
+          result = requestTimeout == null
+              ? await send()
+              : await send().timeout(requestTimeout);
+        } on TimeoutException {
+          if (!canRetry) rethrow;
+          await Future<void>.delayed(const Duration(milliseconds: 450));
+          result = await send();
+        }
+      } on TimeoutException {
+        final operation = method != 'GET'
+            ? '提交进度'
+            : path.endsWith('/episodes')
+            ? '读取分集'
+            : path.contains('/collections')
+            ? '读取收藏'
+            : '验证账号';
+        throw BangumiApiException(
+          message: canRetry
+              ? '$operation超时，自动重试一次后仍未响应。'
+              : '$operation超时，请稍后核对状态。',
+        );
+      }
 
       if (result.statusCode == 401 || result.statusCode == 403) {
         final msg = result.statusCode == 401
@@ -361,7 +478,9 @@ final class BangumiSyncClient {
       final streamed = await rawClient
           .send(req)
           .timeout(requestTimeout ?? const Duration(seconds: 15));
-      final bytes = await streamed.stream.toBytes();
+      final bytes = await streamed.stream.toBytes().timeout(
+        requestTimeout ?? const Duration(seconds: 15),
+      );
       return _BangumiHttpResult(
         statusCode: streamed.statusCode,
         bodyText: utf8.decode(bytes, allowMalformed: true),
@@ -376,7 +495,11 @@ final class BangumiSyncClient {
         uri,
         backupUri: null,
         headers: headers,
-        priority: RequestPriority.interactive,
+        // 收藏读取进入独立后台队列，共享限流退避，不占满前台验证通道。
+        priority: uri.path == '/v0/me'
+            ? RequestPriority.interactive
+            : RequestPriority.background,
+        dedupeKey: 'tracker-read-${_requestId++}',
         bucketKey: 'bangumi_tracker',
         retryOnRateLimit: requestTimeout == null,
         timeoutOverride: requestTimeout ?? const Duration(seconds: 15),

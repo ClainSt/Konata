@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:crypto/crypto.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
@@ -54,6 +56,7 @@ final class WebDavSyncCoordinator {
 
   /// 验证当前 WebDAV 配置连通性与远端同步目录可访问性。
   Future<void> testConnection(WebDavSyncConfig config) async {
+    _directoriesAt = null;
     await _transport.testConnection(config);
   }
 
@@ -70,7 +73,20 @@ final class WebDavSyncCoordinator {
     return future;
   }
 
+  // 仅在本协调器内短时复用成功的目录检查，不持久化凭据或能力。
+  Stopwatch? _directoriesAt;
+  String? _directoriesKey;
+
   Future<KonataSyncOutcome> _runSync(WebDavSyncConfig config) async {
+    try {
+      return await _syncOnce(config);
+    } catch (_) {
+      _directoriesAt = null;
+      rethrow;
+    }
+  }
+
+  Future<KonataSyncOutcome> _syncOnce(WebDavSyncConfig config) async {
     if (!config.hasValidServerUrl) {
       throw const WebDavSyncException('请先配置有效的 WebDAV 服务器地址');
     }
@@ -93,8 +109,34 @@ final class WebDavSyncCoordinator {
         if (activeSliceIds.contains(s.sliceId)) s,
     ];
 
-    await _transport.ensureSyncDirectories(config);
-    final initialSnapshot = await _transport.fetchManifest(config);
+    final key = sha256
+        .convert(
+          utf8.encode(
+            jsonEncode([
+              config.baseUrl,
+              config.remoteDir,
+              config.username,
+              config.password,
+            ]),
+          ),
+        )
+        .toString();
+    bool directoriesReady() =>
+        _directoriesKey == key &&
+        _directoriesAt != null &&
+        _directoriesAt!.elapsed < const Duration(minutes: 2);
+    if (!directoriesReady()) {
+      _directoriesAt = null;
+      await _transport.ensureSyncDirectories(config);
+    }
+    final reused = directoriesReady();
+    var initialSnapshot = await _transport.fetchManifest(config);
+    if (!initialSnapshot.exists && reused) {
+      // 目录可能已在服务端重建，重新确认清单及条件写能力。
+      _directoriesAt = null;
+      await _transport.ensureSyncDirectories(config);
+      initialSnapshot = await _transport.fetchManifest(config);
+    }
     final existingManifest = initialSnapshot.manifest;
     _requireCompatibleVersions(existingManifest, activeSlices);
 
@@ -221,12 +263,16 @@ final class WebDavSyncCoordinator {
         continue;
       }
 
-      // 每轮只在首次实际发布前探测一次；完全未变的同步不产生探测写入。
       if (pendingWatermarks.isEmpty) {
         await _transport.verifyWriteCapabilities(
           config,
           expected: initialSnapshot,
+          parallel: reused && initialSnapshot.exists,
         );
+        if (!directoriesReady()) {
+          _directoriesKey = key;
+          _directoriesAt = Stopwatch()..start();
+        }
       }
       final shardPath = WebDavSyncTransport.buildShardRelativePath(
         sliceId: contributor.sliceId,
@@ -274,6 +320,7 @@ final class WebDavSyncCoordinator {
           );
           break;
         } on WebDavSyncException catch (error) {
+          _directoriesAt = null;
           if (error.statusCode != 412 || attempt >= 3) rethrow;
           // 仅合并本轮变更，保留其他设备已经发布的水位。
           snapshot = await _transport.fetchManifest(config);

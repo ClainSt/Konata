@@ -4,3 +4,5 @@ library;
 export 'domain_cooldown_registry.dart';
 export 'konata_http_client.dart';
 export 'priority_http_scheduler.dart';
+
+export 'request_observer.dart';

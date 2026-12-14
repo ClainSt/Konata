@@ -330,6 +330,7 @@ final class BangumiWorkSyncResult {
     required this.workTitle,
     this.subjectId,
     this.matchedLocalEpisodeCount = 0,
+    this.noProgress = false,
     this.localCompletedEpisodeCount = 0,
     this.pushedEpisodes = 0,
     this.pulledEpisodes = 0,
@@ -350,6 +351,9 @@ final class BangumiWorkSyncResult {
 
   /// 本地参与对齐的剧集总数。
   final int matchedLocalEpisodeCount;
+
+  /// 已核实未收藏且没有本地完播，无需逐集请求。
+  final bool noProgress;
 
   /// 本地当前已完成剧集数。
   final int localCompletedEpisodeCount;
@@ -376,6 +380,32 @@ final class BangumiWorkSyncResult {
   bool get hasError => errorMessage != null && errorMessage!.isNotEmpty;
 }
 
+/// 全库同步期间对界面发布的不可变快照。
+final class BangumiSyncProgress {
+  /// 队列补推阶段尚未枚举作品。
+  const BangumiSyncProgress({
+    this.total,
+    this.selectedOnly = false,
+    this.noProgressCount = 0,
+    this.synced = 0,
+    this.skipped = 0,
+    this.failed = 0,
+    this.pushed = 0,
+    this.pulled = 0,
+    this.active = const [],
+  });
+  final int? total;
+  final bool selectedOnly;
+  final int noProgressCount;
+  final int synced;
+  final int skipped;
+  final int failed;
+  final int pushed;
+  final int pulled;
+  final List<String> active;
+  int get processed => synced + skipped + failed;
+}
+
 /// 全库同步执行汇总报告。
 final class BangumiLibrarySyncReport {
   /// 创建全库同步报告。
@@ -390,7 +420,25 @@ final class BangumiLibrarySyncReport {
     this.failedWorks = 0,
     this.authInvalid = false,
     this.errorMessages = const <String>[],
+    this.collectionDuration,
+    this.collectionPages = 0,
+    this.unresolvedSubjects = 0,
+    this.failedSubjects = const {},
+    this.skipCounts = const {},
+    this.selectedOnly = false,
+    this.noProgressCount = 0,
   });
+
+  /// 批量读取收藏的实际耗时、有效页数及未覆盖的条目数。
+  final Duration? collectionDuration;
+  final int collectionPages;
+  final int unresolvedSubjects;
+
+  /// 失败时的本地与远端绑定，重试前需核实未被改绑。
+  final Map<WorkId, int> failedSubjects;
+  final Map<String, int> skipCounts;
+  final bool selectedOnly;
+  final int noProgressCount;
 
   /// 同步开始时间。
   final DateTime startedAt;
@@ -432,6 +480,7 @@ final class BangumiAlignedEpisodePlan {
   const BangumiAlignedEpisodePlan({
     required this.episodeIdsToPushWatched,
     required this.localEpisodeIdsToPullWatched,
+    this.inferredEpisodeIds = const {},
     required this.matchedLocalEpisodes,
     required this.allLocalCompletedAfterPull,
     required this.allRemoteCompletedAfterPush,
@@ -442,6 +491,9 @@ final class BangumiAlignedEpisodePlan {
 
   /// 需要将本地标记为已完成的本地剧集 ID 列表。
   final List<EpisodeId> localEpisodeIdsToPullWatched;
+
+  /// 仅由整部看过推断的集数，写入前须再次检查本地断点。
+  final Set<EpisodeId> inferredEpisodeIds;
 
   /// 参与对齐的本地正片剧集列表。
   final List<EpisodeRecord> matchedLocalEpisodes;
@@ -512,6 +564,7 @@ abstract final class BangumiEpisodeAligner {
     required Set<EpisodeId> completedLocalEpisodeIds,
     required List<BangumiRemoteEpisodeProgress> remoteEpisodes,
     required BangumiSyncMode syncMode,
+    bool collectionWatched = false,
   }) {
     final localMain =
         localEpisodes
@@ -547,6 +600,7 @@ abstract final class BangumiEpisodeAligner {
 
     final pushIds = <int>[];
     final pullLocalIds = <EpisodeId>[];
+    final inferred = <EpisodeId>{};
     // 同一批正片只建立一次索引。重复编号保留首项，季度编号优先于总序号。
     final byEpisode = <int, BangumiRemoteEpisodeProgress>{};
     final bySort = <int, BangumiRemoteEpisodeProgress>{};
@@ -580,7 +634,16 @@ abstract final class BangumiEpisodeAligner {
       final localDone = completedLocalEpisodeIds.contains(localEp.id);
       final remoteDone = remote.status == BangumiEpisodeWatchStatus.watched;
 
-      if (localDone && !remoteDone) {
+      // 整部看过只补未标正片。保留逐集想看、抛弃，也不把推断记录反推成逐集打勾。
+      if (collectionWatched &&
+          syncMode == BangumiSyncMode.autoCompleteAndPush &&
+          !remoteDone) {
+        if (!localDone &&
+            remote.status == BangumiEpisodeWatchStatus.unwatched) {
+          inferred.add(localEp.id);
+          pullLocalIds.add(localEp.id);
+        }
+      } else if (localDone && !remoteDone) {
         pushIds.add(remote.episodeId);
       } else if (!localDone &&
           remoteDone &&
@@ -605,6 +668,7 @@ abstract final class BangumiEpisodeAligner {
     return BangumiAlignedEpisodePlan(
       episodeIdsToPushWatched: pushIds,
       localEpisodeIdsToPullWatched: pullLocalIds,
+      inferredEpisodeIds: inferred,
       matchedLocalEpisodes: localMain,
       allLocalCompletedAfterPull: allLocalDone,
       allRemoteCompletedAfterPush: allRemoteDone,

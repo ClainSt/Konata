@@ -10,7 +10,7 @@ import '../state/scrape_task_phase.dart';
 import '../state/source_scrape_controller.dart';
 import 'scan_progress_tabs.dart';
 
-enum _ProgressTab { folders, review }
+enum _ProgressTab { folders, review, timing }
 
 /// 实时扫描刮削进度监控与待复核快速处置毛玻璃弹窗。
 Future<void> showScanProgressDialog(
@@ -182,6 +182,10 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
                       value: _ProgressTab.review,
                       label: '待复核条目 (${reviewItems.length})',
                     ),
+                    const KonataSegmentOption(
+                      value: _ProgressTab.timing,
+                      label: "性能统计",
+                    ),
                   ],
                 ),
               ),
@@ -204,7 +208,9 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
             child: KonataSmoothSectionSwitcher(
               switchKey: _activeTab,
               alignment: Alignment.topLeft,
-              child: _activeTab == _ProgressTab.folders
+              child: _activeTab == _ProgressTab.timing
+                  ? _PerformancePane(phase)
+                  : _activeTab == _ProgressTab.folders
                   ? ScanVisitedFoldersPane(
                       phase: phase,
                       visitedFolders: visited,
@@ -403,6 +409,89 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _PerformancePane extends StatelessWidget {
+  const _PerformancePane(this.phase);
+  final ScrapeTaskPhase phase;
+
+  @override
+  Widget build(BuildContext context) {
+    final stats = phase.performance;
+    final palette = context.palette;
+    Widget line(String value, {bool heading = false}) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(
+        value,
+        style: TextStyle(
+          fontSize: heading
+              ? KonataTheme.fontSizeBodyMd
+              : KonataTheme.fontSizeCaption,
+          color: heading ? palette.textPrimary : palette.textSecondary,
+          fontWeight: heading ? FontWeight.w600 : FontWeight.normal,
+        ),
+      ),
+    );
+    if (stats == null) return line('完成目录扫描后开始统计。');
+    String format(int micros) => micros >= 1000000
+        ? '${(micros / 1000000).toStringAsFixed(2)} 秒'
+        : '${(micros / 1000).toStringAsFixed(1)} 毫秒';
+    final done = phase.processedWorks;
+    final sorted = stats.requests.entries.toList()
+      ..sort((a, b) => b.value.micros.compareTo(a.value.micros));
+    final providers = <String, ({int count, int micros})>{};
+    for (final row in sorted) {
+      final name = row.key.split(' · ').first;
+      final prev = providers[name];
+      providers[name] = (
+        count: (prev?.count ?? 0) + row.value.count,
+        micros: (prev?.micros ?? 0) + row.value.micros,
+      );
+    }
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        line(
+          '已处理 $done / ${phase.totalWorks} 部 · 总耗时 ${format(stats.elapsed.inMicroseconds)}',
+          heading: true,
+        ),
+        if (done > 0)
+          line(
+            '${stats.speedLabel(done, phase.isActive ? phase.totalWorks : done)} · 单部平均 ${format(stats.workMicros ~/ done)}',
+          ),
+        line(
+          '匹配 ${phase.matchedWorks} · 待复核 ${phase.reviewWorks} · 未识别 ${phase.unmatchedWorks}',
+        ),
+        line('其中跳过写入 ${stats.skipped} 部 · 处理异常 ${stats.failures} 部'),
+        line(
+          '已结束请求 ${sorted.fold<int>(0, (sum, e) => sum + e.value.count)} 次 · 超时 ${stats.timeouts} 次 · 重试或切换线路 ${stats.retries} 次',
+          heading: true,
+        ),
+        if (stats.pending.isNotEmpty)
+          line(
+            '正在获取　${stats.pending.entries.map((e) => "${e.key} × ${e.value}").join("、")}',
+          ),
+        if (stats.lookups > 0)
+          line(
+            '元数据缓存命中 ${stats.hits}/${stats.lookups}（${(stats.hits * 100 / stats.lookups).toStringAsFixed(1)}%，含并发复用）',
+          ),
+        for (final entry in providers.entries)
+          line(
+            '${entry.key}　${entry.value.count} 次 · 合计 ${format(entry.value.micros)}',
+            heading: true,
+          ),
+        for (final row in sorted)
+          line(
+            '${row.key}　${row.value.count} 次 · 累计 ${format(row.value.micros)} · 平均 ${format(row.value.micros ~/ row.value.count)}',
+          ),
+        line('作品入库累计 ${format(stats.persistMicros)}'),
+        line('并发耗时会重叠。TMDB 随详情返回的图集计入「详情含图集」，独立艺术图请求单列。'),
+        if (stats.slowest.isNotEmpty) line('耗时最长的作品 · 最多 10 部', heading: true),
+        for (final work in stats.slowest)
+          line('${work.title}　${format(work.micros)} · ${work.stage}'),
+      ],
     );
   }
 }

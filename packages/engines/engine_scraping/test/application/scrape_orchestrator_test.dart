@@ -30,6 +30,68 @@ void main() {
       await file.writeAsString(content);
     }
 
+    test('单作归并保留双身份链并排除无关、跨源及锁定文件', () async {
+      for (final source in ['local', 'other']) {
+        await repo.upsertMediaSource(
+          MediaSource(
+            id: source,
+            kind: MediaSourceKind.local,
+            label: source,
+            location: 'D:/$source',
+          ),
+        );
+      }
+      Future<void> add(
+        String id,
+        int? bgm,
+        int? tmdb, {
+        bool locked = false,
+        bool cross = false,
+      }) async {
+        await repo.upsertWork(
+          Work(
+            id: id,
+            title: id,
+            bangumiId: bgm,
+            tmdbId: tmdb,
+            tmdbMediaType: tmdb == null ? null : TmdbMediaType.tv,
+            scrapeStatus: ScrapeStatus.matched,
+          ),
+        );
+        for (final source in ['local', if (cross) 'other']) {
+          await repo.upsertMediaVariant(
+            MediaVariant(
+              id: '$id-$source',
+              workId: id,
+              sourceId: source,
+              relativePath: '$id.mkv',
+              fileName: '$id.mkv',
+              fileSize: 1024,
+              scopeLocked: locked,
+            ),
+          );
+        }
+      }
+
+      await add('a', 1, null);
+      await add('b', 1, 2);
+      await add('c', null, 2, cross: true);
+      await add('d', 3, null);
+      await add('e', 3, null);
+      await add('f', 1, null, locked: true);
+      expect(await repo.mergeCandidateIds({'a'}), {'a', 'b', 'c', 'f'});
+      final merged = await ReleaseGroupWorkMerger.mergeSameSourceIdentityWorks(
+        repository: repo,
+        sourceId: 'local',
+        focusWorkIds: {'a'},
+      );
+      expect(merged.absorbedIds, {'a'});
+      expect((await repo.findVariantById('a-local'))?.workId, 'b');
+      for (final id in ['c', 'd', 'e', 'f']) {
+        expect((await repo.findVariantById('$id-local'))?.workId, id);
+      }
+    });
+
     test('多压制组同集归并 + 外挂字幕 + NCOP特典 + CD/CUE保留 + 歧义Top5 + 人工锁定与目录写回', () async {
       // 1. 构造真实 BDRip 目录树：
       //    作品 A：葬送的芙莉莲 (双压制组 01 话 + 外挂 .ass + NCOP + CD/.cue)
@@ -152,6 +214,12 @@ void main() {
       );
 
       final summary = await orchestrator.scanAndScrapeSource(actualSource);
+      final timings = summary.performance!;
+      expect(timings.slowest.length, 2);
+      expect(timings.requests.keys, contains('tmdb · 详情含图集'));
+      expect(timings.requests.keys, contains('tmdb · 分集'));
+      expect(timings.persistMicros, greaterThan(0));
+      expect(timings.lookups, greaterThan(0));
       expect(summary.totalWorks, 2);
       expect(summary.matchedWorks, 1);
 
@@ -507,6 +575,14 @@ class _CountingSeriesRepo implements LibraryRepository {
   @override
   Future<List<ScrapeCandidateSummary>> getScrapeCandidates(String workId) =>
       _inner.getScrapeCandidates(workId);
+
+  @override
+  Future<MediaVariant?> findVariantById(String id) =>
+      _inner.findVariantById(id);
+
+  @override
+  Future<Set<String>> mergeCandidateIds(Set<String>? focus) =>
+      _inner.mergeCandidateIds(focus);
 
   @override
   Future<List<MediaVariant>> getVariantsBySource(String sourceId) =>

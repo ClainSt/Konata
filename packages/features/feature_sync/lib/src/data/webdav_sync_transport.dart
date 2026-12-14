@@ -149,8 +149,17 @@ final class WebDavSyncTransport {
   Future<void> verifyWriteCapabilities(
     WebDavSyncConfig config, {
     required WebDavManifestSnapshot expected,
+    bool parallel = false,
   }) async {
     expected.requireWritable();
+    if (parallel) {
+      // 两个目录各用独立随机文件。即使一方失败，也等待另一方完成清理。
+      await Future.wait([
+        _verifyWriteAccess(config, isShard: false),
+        _verifyWriteAccess(config, isShard: true),
+      ]);
+      return;
+    }
     await _verifyWriteAccess(config, isShard: false);
     await _verifyWriteAccess(config, isShard: true);
   }

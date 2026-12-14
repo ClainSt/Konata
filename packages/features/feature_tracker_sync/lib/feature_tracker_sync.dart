@@ -25,6 +25,7 @@ export 'src/data/bangumi_sync_models.dart'
         BangumiEpisodeWatchStatus,
         BangumiLibrarySyncReport,
         BangumiRemoteEpisodeProgress,
+        BangumiSyncProgress,
         BangumiSyncConfig,
         BangumiSyncMode,
         BangumiSyncModeX,

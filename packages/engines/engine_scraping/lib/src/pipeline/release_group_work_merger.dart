@@ -27,22 +27,10 @@ abstract final class ReleaseGroupWorkMerger {
     Set<String>? focusWorkIds,
     WorkArtworkStoragePort? photosStorage,
   }) async {
-    final sourceVariants = await repository.getVariantsBySource(sourceId);
-    if (sourceVariants.isEmpty) {
-      return (absorbedIds: <String>{}, survivingTargetIds: <String>{});
-    }
-
-    final variantsByWorkId = <String, List<MediaVariant>>{};
-    for (final v in sourceVariants) {
-      variantsByWorkId.putIfAbsent(v.workId, () => <MediaVariant>[]).add(v);
-    }
-    if (variantsByWorkId.length < 2) {
-      return (absorbedIds: <String>{}, survivingTargetIds: <String>{});
-    }
-
+    final candidateIds = await repository.mergeCandidateIds(focusWorkIds);
     final eligible = <({Work work, List<MediaVariant> variants})>[];
-    for (final entry in variantsByWorkId.entries) {
-      final work = await repository.findWorkById(entry.key);
+    for (final id in candidateIds) {
+      final work = await repository.findWorkById(id);
       if (work == null || !_isEligibleForAutoMerge(work)) continue;
       // 严禁自动跨源归并：若目标作品本身包含其他媒体源变体，跳过以免破坏多源隔离。
       final allWorkVariants = await repository.getVariantsByWork(work.id);

@@ -30,23 +30,54 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
   Future<bool> isConfigured() => _configStore.hasToken();
 
   @override
-  Future<TrackerSyncResult> pushProgress(TrackerProgressPayload payload) async {
-    final subjectId = int.tryParse(payload.externalSubjectId.trim());
+  Future<TrackerSyncResult> pushProgress(
+    TrackerProgressPayload payload,
+  ) async => (await pushBatch([payload])).single;
+
+  /// 同一条目且目标状态一致的事件共享远端快照，结果仍按入参逐集返回。
+  Future<List<TrackerSyncResult>> pushBatch(
+    List<TrackerProgressPayload> batch,
+  ) async {
+    if (batch.isEmpty) return [];
+    final first = batch.first;
+    if (batch.any(
+      (p) =>
+          p.externalSubjectId != first.externalSubjectId ||
+          p.completed != first.completed,
+    )) {
+      throw ArgumentError('补推批次必须属于相同条目和状态');
+    }
+    final subjectId = int.tryParse(first.externalSubjectId.trim());
     if (subjectId == null || subjectId <= 0) {
-      return const TrackerSyncResult.failed(
-        errorMessage: '缺少有效的 Bangumi 条目编号',
-        retryable: false,
+      return List.filled(
+        batch.length,
+        const TrackerSyncResult.failed(
+          errorMessage: '缺少有效的 Bangumi 条目编号',
+          retryable: false,
+        ),
       );
     }
-
-    final episodeNumber = payload.episodeNumber;
-    if (episodeNumber == null || episodeNumber <= 0) {
-      return const TrackerSyncResult.failed(
-        errorMessage: '缺少有效的正片集号映射',
-        retryable: false,
-      );
+    final results = <TrackerProgressPayload, TrackerSyncResult>{};
+    for (final p in batch) {
+      if ((p.episodeNumber ?? 0) <= 0) {
+        results[p] = const TrackerSyncResult.failed(
+          errorMessage: '缺少有效的正片集号映射',
+          retryable: false,
+        );
+      }
     }
+    final valid = batch.where((p) => !results.containsKey(p)).toList();
+    if (valid.isEmpty) return [for (final p in batch) results[p]!];
+    final common = await _pushValid(subjectId, valid, results);
+    return [for (final p in batch) results[p] ?? common];
+  }
 
+  Future<TrackerSyncResult> _pushValid(
+    int subjectId,
+    List<TrackerProgressPayload> valid,
+    Map<TrackerProgressPayload, TrackerSyncResult> results,
+  ) async {
+    final completed = valid.first.completed;
     try {
       final token = await _configStore.readToken();
       if (token == null || token.isEmpty) {
@@ -62,7 +93,7 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
         subjectId: subjectId,
       );
 
-      if (payload.completed &&
+      if (completed &&
           (existingCollection == null ||
               existingCollection == BangumiCollectionType.wish)) {
         await _client.upsertUserSubjectCollection(
@@ -78,62 +109,70 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
         subjectId: subjectId,
         type: 0,
       );
-      final targetEpisode = BangumiEpisodeAligner.matchRemoteMainEpisode(
-        remoteEpisodes,
-        episodeNumber,
-      );
-      if (targetEpisode == null) {
-        return TrackerSyncResult.failed(
-          errorMessage: 'Bangumi 条目 $subjectId 未找到第 $episodeNumber 集',
-          retryable: false,
-        );
-      }
-
-      final targetStatus = payload.completed
+      final targetStatus = completed
           ? BangumiEpisodeWatchStatus.watched
           : BangumiEpisodeWatchStatus.unwatched;
-      if (targetEpisode.status != targetStatus) {
+      final changed = <int>{};
+      var markAll = false;
+      for (final payload in valid) {
+        final number = payload.episodeNumber!;
+        final ep = BangumiEpisodeAligner.matchRemoteMainEpisode(
+          remoteEpisodes,
+          number,
+        );
+        if (ep == null) {
+          results[payload] = TrackerSyncResult.failed(
+            errorMessage: 'Bangumi 条目 $subjectId 未找到第 $number 集',
+            retryable: false,
+          );
+          continue;
+        }
+        if (ep.status != targetStatus) changed.add(ep.episodeId);
+        final meta = payload.extraMetadata;
+        final total = meta['localMainEpisodeCount'];
+        final count = meta['localCompletedCount'];
+        if (completed &&
+            config.syncMode == BangumiSyncMode.autoCompleteAndPush &&
+            (meta['autoMarkCollectionCompleted'] == true ||
+                config.autoMarkCollectionCompleted) &&
+            total is int &&
+            count is int &&
+            total > 0 &&
+            count >= total) {
+          markAll = true;
+        }
+      }
+      if (changed.length == 1) {
         await _client.setEpisodeStatus(
           token: token,
-          episodeId: targetEpisode.episodeId,
+          episodeId: changed.single,
+          status: targetStatus,
+        );
+      } else if (changed.isNotEmpty) {
+        await _client.patchSubjectEpisodes(
+          token: token,
+          subjectId: subjectId,
+          episodeIds: changed.toList(),
           status: targetStatus,
         );
       }
-
-      final autoMarkAll =
-          payload.extraMetadata['autoMarkCollectionCompleted'] == true ||
-          config.autoMarkCollectionCompleted;
-      if (payload.completed &&
-          autoMarkAll &&
-          config.syncMode == BangumiSyncMode.autoCompleteAndPush) {
-        final localTotalMain = payload.extraMetadata['localMainEpisodeCount'];
-        final localCompletedCount =
-            payload.extraMetadata['localCompletedCount'];
-        final allLocalDone =
-            localTotalMain is int &&
-            localCompletedCount is int &&
-            localTotalMain > 0 &&
-            localCompletedCount >= localTotalMain;
-        final allRemoteDone =
-            remoteEpisodes.isNotEmpty &&
-            remoteEpisodes.every(
-              (ep) =>
-                  ep.episodeId == targetEpisode.episodeId ||
-                  ep.status == BangumiEpisodeWatchStatus.watched,
-            );
-        if (allLocalDone && allRemoteDone) {
-          await _client.upsertUserSubjectCollection(
-            token: token,
-            subjectId: subjectId,
-            type: BangumiCollectionType.collect,
-          );
-          collectionChanged = true;
-        }
+      if (markAll &&
+          remoteEpisodes.isNotEmpty &&
+          remoteEpisodes.every(
+            (ep) =>
+                changed.contains(ep.episodeId) ||
+                ep.status == BangumiEpisodeWatchStatus.watched,
+          )) {
+        await _client.upsertUserSubjectCollection(
+          token: token,
+          subjectId: subjectId,
+          type: BangumiCollectionType.collect,
+        );
+        collectionChanged = true;
       }
-
       return TrackerSyncResult.succeeded(
         remoteSummary:
-            'subject=$subjectId ep=$episodeNumber${collectionChanged ? ' (收藏已更新)' : ''}',
+            'subject=$subjectId ep=${valid.map((p) => p.episodeNumber).join(",")}${collectionChanged ? ' (收藏已更新)' : ''}',
       );
     } on BangumiLocalCredentialUnavailable {
       rethrow;

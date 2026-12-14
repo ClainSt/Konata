@@ -106,7 +106,8 @@ class ScrapeMatchResolver {
         orderedMappedTargets.length <= _fastPathMaxTargets) {
       final fastDetails = await _fetcher.fetchDetailsByIds(
         orderedMappedTargets,
-        includeImages: false,
+        // 唯一高置信映射直接携带图集，避免绑定时再下载相同详情。
+        includeImages: orderedMappedTargets.length == 1,
         onNetworkError: recordError,
       );
       if (fastDetails.isNotEmpty) {

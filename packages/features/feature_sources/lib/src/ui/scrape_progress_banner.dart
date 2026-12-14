@@ -61,6 +61,13 @@ class ScrapeProgressBanner extends StatelessWidget {
           label: '作品 ${phase.processedWorks}/${phase.totalWorks}',
         ),
       if (phase is ScrapeRunningPhase || !phase.isActive) ...[
+        if (phase.performance != null && phase.processedWorks > 0)
+          ScanProgressStatChip(
+            label: phase.performance!.speedLabel(
+              phase.processedWorks,
+              phase.isActive ? phase.totalWorks : phase.processedWorks,
+            ),
+          ),
         ScanProgressStatChip(label: '已匹配 ${phase.matchedWorks}'),
         ScanProgressStatChip(
           label: '待复核 ${phase.reviewWorks}',

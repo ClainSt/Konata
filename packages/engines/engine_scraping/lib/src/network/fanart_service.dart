@@ -5,6 +5,7 @@ import 'dart:developer' as developer;
 import 'package:konata_contracts/konata_contracts.dart';
 
 import '../models/fanart_models.dart';
+import '../pipeline/scrape_performance.dart';
 import '../scraping/artwork_ranker.dart';
 import 'tmdb_service.dart';
 
@@ -58,7 +59,11 @@ class FanartArtworkCache {
     Future<FanartArtworkResult> Function() loader,
   ) {
     final existing = _inFlight[key];
-    if (existing != null) return existing;
+    if (existing != null) {
+      ScrapeMeter.current?.cache(true);
+      return existing;
+    }
+    ScrapeMeter.current?.cache(false);
     final future = loader().whenComplete(() {
       _inFlight.remove(key);
     });
@@ -314,6 +319,7 @@ class FanartService {
     if (cache != null && !forceRefresh) {
       final cached = cache.get(cacheKey, _now());
       if (cached != null) {
+        ScrapeMeter.current?.cache(true);
         return cached;
       }
     }

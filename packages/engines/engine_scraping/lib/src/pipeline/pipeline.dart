@@ -10,6 +10,7 @@ export 'scrape_artwork_enricher.dart';
 export 'scrape_candidate_fetcher.dart';
 export 'scrape_compute_worker.dart';
 export 'scrape_match_resolver.dart';
+export 'scrape_performance.dart' show ScrapePerformance, ScrapeTiming, SlowWork;
 export 'scrape_pipeline.dart';
 export 'scrape_progress.dart';
 export 'scrape_progress_tracker.dart';

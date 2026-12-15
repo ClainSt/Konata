@@ -1,13 +1,56 @@
-import 'dart:developer' as developer;
-
 import 'package:konata_contracts/konata_contracts.dart';
 
 import '../models/episode.dart';
+import '../models/media_source.dart';
 import '../models/media_variant.dart';
 import '../models/work.dart';
+import 'ignored_source_paths.dart';
 import 'library_repository.dart';
 import 'scrape_work_persister.dart';
 import 'work_artwork_storage.dart';
+import 'work_transfer_completion.dart';
+
+/// 本次自动归并的实际归属。已提交的作品即使遇到图片或历史故障也会返回。
+final class AutomaticWorkMergeResult {
+  AutomaticWorkMergeResult._([
+    Map<String, String> moved = const {},
+    Map<String, Set<WorkMergeFollowUp>> issues = const {},
+    Set<String> stale = const {},
+  ]) : targets = Map.unmodifiable(moved),
+       followUpFailures = Map.unmodifiable(issues),
+       skippedConflicts = Set.unmodifiable(stale);
+
+  /// 原作品标识与实际保留下来的目标作品标识。
+  final Map<String, String> targets;
+
+  /// 已完成归并但独立步骤未完全成功的原作品。
+  final Map<String, Set<WorkMergeFollowUp>> followUpFailures;
+
+  /// 候选生成后发生变更，本轮未迁移的作品。
+  final Set<String> skippedConflicts;
+
+  /// 已从媒体库移出的原作品。
+  late final Set<String> absorbedIds = Set.unmodifiable(targets.keys);
+
+  /// 本轮实际接收过文件的目标作品。
+  late final Set<String> survivingTargetIds = Set.unmodifiable(targets.values);
+
+  /// 无需暴露路径、标题或底层异常的完成提示。
+  String? get warning {
+    final parts = <String>[];
+    if (skippedConflicts.isNotEmpty) {
+      parts.add('${skippedConflicts.length} 部归属已变，跳过合并');
+    }
+    if (followUpFailures.isNotEmpty) {
+      final labels = {
+        for (final steps in followUpFailures.values)
+          for (final step in steps) step.label,
+      };
+      parts.add('${followUpFailures.length} 部已合并，${labels.join('、')}未完整迁移');
+    }
+    return parts.isEmpty ? null : parts.join('。');
+  }
+}
 
 /// 同媒体源强身份多版本作品自动归并器（方案 A）。
 ///
@@ -21,8 +64,9 @@ import 'work_artwork_storage.dart';
 /// - 严格隔离不同媒体源，绝不合并 `Season 0` 独立特别篇、绝不吞并删除人工锁定源作品与锁文件变体、绝不合并跨源冲突条目。
 abstract final class ReleaseGroupWorkMerger {
   /// 合并归并结果：包含被吸收删除的源作品 ID 与已保留并可能被补全元数据的目标作品 ID。
-  static Future<({Set<String> absorbedIds, Set<String> survivingTargetIds})>
-  mergeSameSourceIdentityWorks({
+  static Future<AutomaticWorkMergeResult> mergeSameSourceIdentityWorks({
+    MediaSource? expectedSource,
+    DiagnosticLogPort? diagnosticLog,
     required LibraryRepository repository,
     required String sourceId,
     Set<String>? focusWorkIds,
@@ -30,23 +74,39 @@ abstract final class ReleaseGroupWorkMerger {
     bool Function()? isCancelled,
   }) async {
     final candidateIds = await repository.mergeCandidateIds(focusWorkIds);
+    if (candidateIds.length < 2) {
+      return AutomaticWorkMergeResult._();
+    }
+    final mediaSource = await repository.findSourceById(sourceId);
+    if (mediaSource == null ||
+        (expectedSource != null &&
+            !expectedSource.hasSameConnection(mediaSource))) {
+      return AutomaticWorkMergeResult._();
+    }
+    final ignored = IgnoredSourcePaths(
+      mediaSource,
+      await repository.getIgnoredFolders(sourceId),
+    );
+
     final eligible = <({Work work, List<MediaVariant> variants})>[];
     for (final id in candidateIds) {
       if (isCancelled?.call() ?? false) {
-        return (absorbedIds: <String>{}, survivingTargetIds: <String>{});
+        return AutomaticWorkMergeResult._();
       }
       final work = await repository.findWorkById(id);
       if (work == null || !_isEligibleForAutoMerge(work)) continue;
       // 严禁自动跨源归并：若目标作品本身包含其他媒体源变体，跳过以免破坏多源隔离。
       final allWorkVariants = await repository.getVariantsByWork(work.id);
       if (allWorkVariants.isEmpty ||
-          allWorkVariants.any((v) => v.sourceId != sourceId)) {
+          allWorkVariants.any(
+            (v) => v.sourceId != sourceId || ignored.contains(v.relativePath),
+          )) {
         continue;
       }
       eligible.add((work: work, variants: allWorkVariants));
     }
     if (eligible.length < 2) {
-      return (absorbedIds: <String>{}, survivingTargetIds: <String>{});
+      return AutomaticWorkMergeResult._();
     }
 
     // 先按元数据完备度、艺术图完整度、变体数量与确定性 ID 降序排列，
@@ -76,8 +136,9 @@ abstract final class ReleaseGroupWorkMerger {
       }
     }
 
-    final absorbedIds = <String>{};
-    final survivingTargetIds = <String>{};
+    final targets = <String, String>{};
+    final issues = <String, Set<WorkMergeFollowUp>>{};
+    final conflicts = <String>{};
     for (final cluster in clusters) {
       if (isCancelled?.call() ?? false) break;
       if (cluster.length < 2) continue;
@@ -87,41 +148,47 @@ abstract final class ReleaseGroupWorkMerger {
       }
 
       var target = cluster.first.work;
-      var targetMerged = false;
       for (final sourceEntry in cluster.skip(1)) {
         // 单次迁移及后续历史处理必须收尾，取消后不再开始下一次迁移。
         if (isCancelled?.call() ?? false) break;
         final source = sourceEntry.work;
-        if (source.id == target.id || absorbedIds.contains(source.id)) continue;
+        if (source.id == target.id || targets.containsKey(source.id)) continue;
         // 严禁自动吞并或删除用户已人工锁定的作品；仅允许锁定主卡作为保留目标吸收未锁定重复副本。
-        if (source.isManualLocked) continue;
+        if (_protected(source)) continue;
         // 连接两个身份的中间作品可能因锁定而跳过，必须以实际保留的主卡为准。
         if (!_sharesStrongIdentity(target, source) ||
             _hasIdentityConflict(target, source)) {
           continue;
         }
         // 源作品包含人工锁定变体时尊重用户显式归属，不自动迁移。
-        if (sourceEntry.variants.any((v) => v.workLocked || v.scopeLocked)) {
-          continue;
-        }
+        if (sourceEntry.variants.any(_locked)) continue;
 
-        target = await _mergeSingleIntoTarget(
-          repository: repository,
-          sourceId: sourceId,
-          sourceWork: source,
-          targetWork: target,
-          photosStorage: photosStorage,
-        );
-        absorbedIds.add(source.id);
-        targetMerged = true;
-      }
-      if (targetMerged) {
-        survivingTargetIds.add(target.id);
+        try {
+          final moved = await _mergeSingleIntoTarget(
+            repository: repository,
+            mediaSource: mediaSource,
+            sourceWork: source,
+            sourceVariants: sourceEntry.variants,
+            targetWork: target,
+            photosStorage: photosStorage,
+            diagnosticLog: diagnosticLog,
+          );
+          target = moved.target;
+          targets[source.id] = target.id;
+          if (moved.failures.isNotEmpty) issues[source.id] = moved.failures;
+        } on ScrapeWorkConflict {
+          conflicts.add(source.id);
+        }
       }
     }
-
-    return (absorbedIds: absorbedIds, survivingTargetIds: survivingTargetIds);
+    return AutomaticWorkMergeResult._(targets, issues, conflicts);
   }
+
+  static bool _protected(Work work) =>
+      work.isManualLocked || work.hasFieldLock || work.seriesLocked;
+
+  static bool _locked(MediaVariant variant) =>
+      variant.workLocked || variant.mappingLocked || variant.scopeLocked;
 
   static bool _isEligibleForAutoMerge(Work work) {
     if (work.scrapeStatus != ScrapeStatus.matched) return false;
@@ -301,64 +368,48 @@ abstract final class ReleaseGroupWorkMerger {
     );
   }
 
-  static Future<Work> _mergeSingleIntoTarget({
+  static Future<({Work target, Set<WorkMergeFollowUp> failures})>
+  _mergeSingleIntoTarget({
     required LibraryRepository repository,
-    required String sourceId,
+    required MediaSource mediaSource,
     required Work sourceWork,
+    required List<MediaVariant> sourceVariants,
     required Work targetWork,
     WorkArtworkStoragePort? photosStorage,
+    DiagnosticLogPort? diagnosticLog,
   }) async {
-    late final Map<String, Episode> episodesById;
+    late final List<Episode> existingEpisodes;
+    final original = {for (final v in sourceVariants) v.id: v};
     final applied = repository.applyWorkMerge(
       sourceWorkId: sourceWork.id,
       targetWorkId: targetWork.id,
+      automaticSource: mediaSource,
       plan: (snapshot) {
         // 前一个归并可能等待了图片整理，重新核对当前身份、来源和人工归属。
-        if (!_isEligibleForAutoMerge(snapshot.source) ||
-            !_isEligibleForAutoMerge(snapshot.target) ||
-            !_sharesStrongIdentity(snapshot.source, snapshot.target) ||
-            _hasIdentityConflict(snapshot.source, snapshot.target) ||
-            snapshot.source.isManualLocked ||
+        if (!snapshot.source.hasSameScrapeState(sourceWork) ||
+            !snapshot.target.hasSameScrapeState(targetWork) ||
+            _protected(snapshot.source) ||
             snapshot.sourceVariants.isEmpty ||
             snapshot.targetVariants.isEmpty ||
+            snapshot.sourceVariants.length != original.length ||
             snapshot.sourceVariants.any(
-              (v) => v.sourceId != sourceId || v.workLocked || v.scopeLocked,
-            ) ||
-            snapshot.targetVariants.any((v) => v.sourceId != sourceId)) {
-          throw StateError('作品身份或文件归属已变更，请重新扫描');
+              (v) => !v.hasSameScanIdentity(original[v.id]) || _locked(v),
+            )) {
+          throw ScrapeWorkConflict(sourceWork.id);
         }
-        final plan = _planMerge(snapshot);
-        episodesById = {
-          for (final ep in snapshot.targetEpisodes) ep.id: ep,
-          for (final ep in plan.episodes) ep.id: ep,
-        };
-        return plan;
+        existingEpisodes = snapshot.targetEpisodes;
+        return _planMerge(snapshot);
       },
     );
-
-    // 先提交资料库，再按每个文件的实际归属迁移用户库。无法映射的记录保留在原作品。
-    final complete = repository.migrateWorkPlaybackHistory(
+    final failures = await WorkTransferCompletion.finish(
+      repository: repository,
       sourceWorkId: sourceWork.id,
-      movedVariantEpisodesByTarget: {
-        targetWork.id: {
-          for (final v in applied.variants) v.id: episodesById[v.episodeId],
-        },
-      },
-      sourceRetired: applied.retireSource,
+      applied: applied,
+      existingEpisodes: existingEpisodes,
+      mergePhotos: photosStorage?.mergeWorkPhotos,
+      diagnosticLog: diagnosticLog,
     );
-    if (!complete) {
-      developer.log(
-        '部分播放历史无对应文件或分集，已保留在原作品',
-        name: 'konata.release_group_work_merger',
-      );
-    }
-    await repository.clearScrapeCandidates(sourceWork.id);
-    await photosStorage?.mergeWorkPhotos(
-      sourceWorkId: sourceWork.id,
-      targetWorkId: applied.target.id,
-      targetTitle: applied.target.title,
-    );
-    return applied.target;
+    return (target: applied.target, failures: failures);
   }
 
   static WorkRelationMergePlan _planMerge(WorkMergeSnapshot snapshot) {
@@ -387,10 +438,8 @@ abstract final class ReleaseGroupWorkMerger {
         targetFeatureMain ??= ep;
       }
     }
-    final targetExtraIds = <String>{
-      for (final ep in targetEpisodes)
-        if (ep.category == EpisodeCategory.extra) ep.id,
-    };
+    final reserved = {for (final e in targetEpisodes) e.id};
+    final targetBySource = <String, String>{};
     final episodesToUpsert = <String, Episode>{};
     final variantsToUpsert = <MediaVariant>[];
 
@@ -410,7 +459,10 @@ abstract final class ReleaseGroupWorkMerger {
       }
 
       String targetEpisodeId;
-      if (srcEp.category == EpisodeCategory.main) {
+      final previous = targetBySource[srcEp.id];
+      if (previous != null) {
+        targetEpisodeId = previous;
+      } else if (srcEp.category == EpisodeCategory.main) {
         if (srcEp.episodeNumber != null) {
           final slotKey =
               'ep:${srcEp.seasonNumber}:${srcEp.episodeNumber}:${srcEp.episodeNumberEnd ?? ''}';
@@ -421,7 +473,8 @@ abstract final class ReleaseGroupWorkMerger {
             final epSuffix = srcEp.episodeNumberEnd != null
                 ? 'E${srcEp.episodeNumber}-${srcEp.episodeNumberEnd}'
                 : 'E${srcEp.episodeNumber}';
-            targetEpisodeId = ScrapeWorkPersister.deterministicId(
+            targetEpisodeId = ScrapeWorkPersister.reserveEpisodeId(
+              reserved,
               '${enrichedTarget.id}::main::S${srcEp.seasonNumber}::$epSuffix',
             );
             final created = Episode(
@@ -446,7 +499,8 @@ abstract final class ReleaseGroupWorkMerger {
           if (existingFeature != null) {
             targetEpisodeId = existingFeature.id;
           } else {
-            targetEpisodeId = ScrapeWorkPersister.deterministicId(
+            targetEpisodeId = ScrapeWorkPersister.reserveEpisodeId(
+              reserved,
               '${enrichedTarget.id}::main:${srcEp.seasonNumber}:unnumbered::feature',
             );
             final created = Episode(
@@ -465,17 +519,11 @@ abstract final class ReleaseGroupWorkMerger {
           }
         }
       } else {
-        // 特典按目标作品 + 原变体相对路径派生唯一确定性 ID，确保不同压制组特典全量保留互不覆写。
-        var candidateId = ScrapeWorkPersister.deterministicId(
+        // 不同原始特典保持独立，同一原始特典的多版本沿用第一次分配的目标标识。
+        targetEpisodeId = ScrapeWorkPersister.reserveEpisodeId(
+          reserved,
           '${enrichedTarget.id}::extra::${srcEp.extraType?.name ?? 'sp'}::${variant.relativePath}',
         );
-        if (targetExtraIds.contains(candidateId)) {
-          candidateId = ScrapeWorkPersister.deterministicId(
-            '${enrichedTarget.id}::extra::${variant.id}',
-          );
-        }
-        targetEpisodeId = candidateId;
-        targetExtraIds.add(targetEpisodeId);
         episodesToUpsert[targetEpisodeId] = Episode(
           id: targetEpisodeId,
           workId: enrichedTarget.id,
@@ -489,6 +537,7 @@ abstract final class ReleaseGroupWorkMerger {
         );
       }
 
+      targetBySource[srcEp.id] = targetEpisodeId;
       variantsToUpsert.add(
         variant.copyWith(workId: enrichedTarget.id, episodeId: targetEpisodeId),
       );

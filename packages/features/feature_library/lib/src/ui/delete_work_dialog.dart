@@ -58,7 +58,7 @@ class _DeleteWorkDialogState extends State<_DeleteWorkDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Text(
-            '确定要将「${widget.work.title}」从媒体库移出吗？该操作仅清理数据库元数据与播放记录，绝不会删除硬盘或远程媒体源中的视频、音频及字幕文件。',
+            '确定要将「${widget.work.title}」从媒体库移出吗？\n将移除作品索引并清理图片缓存。媒体源文件、播放记录和本机手选图片都会保留。',
             style: KonataTheme.bodyLabelStyle(p).copyWith(height: 1.5),
           ),
           const SizedBox(height: 16),
@@ -91,7 +91,7 @@ class _DeleteWorkDialogState extends State<_DeleteWorkDialog> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      '同时忽略所在目录，后续扫描媒体源时不再重新导入',
+                      '后续扫描时忽略所在目录。共享目录或源根目录只忽略本作品的文件。',
                       style: KonataTheme.bodyLabelStyle(
                         p,
                         fontSize: KonataTheme.fontSizeBodySm,

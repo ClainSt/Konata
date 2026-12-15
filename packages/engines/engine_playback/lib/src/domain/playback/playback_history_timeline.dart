@@ -181,7 +181,7 @@ abstract final class PlaybackHistoryTimelineBuilder {
     if (isAudio || record.isAudioRecord) {
       return EpisodeTitleFormatter.formatHistorySubtitleFields(
         episodeTitle: record.episodeTitle,
-        isAudioRecord: record.isAudioRecord,
+        isAudioRecord: true,
         seasonNumber: record.seasonNumber,
         episodeNumber: record.episodeNumber,
         workTitle: work?.title ?? workTitle,

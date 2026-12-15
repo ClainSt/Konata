@@ -1,6 +1,9 @@
 import 'dart:developer' as developer;
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+import 'package:path/path.dart' as p;
+
 /// 跨平台同卷原子替换落盘工具（兼容既有目标文件覆盖与并发占用重试）。
 ///
 /// 针对桌面端目标缓存文件已存在或短时被并发句柄占用的场景：
@@ -9,12 +12,39 @@ import 'dart:io';
 ///    成功即删除备份，失败即回滚还原旧目标，严禁留下半包文件或丢失原有可用缓存；
 /// 3. 遇短时共享冲突时最多退避重试两次。
 abstract final class AtomicFileWriter {
-  /// 将已完成完整性校验的同卷临时文件 [partFile] 原子替换发布至 [targetFile]。
+  /// 每次发布前复核临时文件完整性，异步清理或换图后可通过 [canPublish] 终止重试。
   static Future<void> replaceFile(
     File partFile,
     File targetFile, {
     int? expectedLength,
+    bool Function()? canPublish,
   }) async {
+    if (p.equals(p.absolute(partFile.path), p.absolute(targetFile.path))) {
+      throw const FileSystemException('临时文件与目标文件不能相同');
+    }
+
+    void verify() {
+      if (canPublish?.call() == false) {
+        throw const FileSystemException('已取消文件发布');
+      }
+      if (FileSystemEntity.typeSync(partFile.path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        throw FileSystemException('临时文件不存在或类型不符', partFile.path);
+      }
+      if (expectedLength != null &&
+          File(partFile.path).lengthSync() != expectedLength) {
+        throw FileSystemException('临时文件长度与预期不符', partFile.path);
+      }
+      final targetType = FileSystemEntity.typeSync(
+        targetFile.path,
+        followLinks: false,
+      );
+      if (targetType != FileSystemEntityType.notFound &&
+          targetType != FileSystemEntityType.file) {
+        throw FileSystemException('目标路径不是普通文件', targetFile.path);
+      }
+    }
+
     const retryDelaysMs = <int>[0, 20, 60];
     FileSystemException? lastError;
 
@@ -25,14 +55,19 @@ abstract final class AtomicFileWriter {
         );
       }
 
+      verify();
       try {
         await partFile.rename(targetFile.path);
         return;
       } on FileSystemException catch (err) {
         lastError = err;
-        if (!targetFile.existsSync()) {
-          continue;
-        }
+        // 仅文件系统明确拒绝覆盖时才移动旧文件。共享冲突、磁盘异常和临时文件消失只重试。
+        final code = err.osError?.errorCode;
+        final existsError = Platform.isWindows
+            ? code == 80 || code == 183
+            : code == 17;
+        if (!existsError || !targetFile.existsSync()) continue;
+        verify();
         // 目标文件已存在时使用备份挪位、原子发布与清理备份流程，失败自动回滚。
         final backupFile = File(
           '${targetFile.path}.bak.${DateTime.now().microsecondsSinceEpoch}_$attempt',
@@ -41,13 +76,16 @@ abstract final class AtomicFileWriter {
         try {
           await targetFile.rename(backupFile.path);
           movedOldToBackup = true;
+          verify();
           await partFile.rename(targetFile.path);
+          movedOldToBackup = false;
           if (backupFile.existsSync()) {
             await backupFile.delete().catchError((_) => backupFile);
           }
           return;
         } on FileSystemException catch (swapErr) {
           lastError = swapErr;
+        } finally {
           if (movedOldToBackup &&
               !targetFile.existsSync() &&
               backupFile.existsSync()) {
@@ -65,20 +103,28 @@ abstract final class AtomicFileWriter {
       }
     }
 
-    // 多并发写入竞争期间已有其他写入者成功发布同长度有效文件时，清理临时文件并视为成功。
+    // 仅在发布重试耗尽时逐块核对内容，正常写入不额外读取文件。
     if (expectedLength != null &&
         expectedLength > 0 &&
         targetFile.existsSync()) {
-      final actualLen = await targetFile.length();
-      if (actualLen == expectedLength) {
-        if (partFile.existsSync()) {
-          await partFile.delete().catchError((_) => partFile);
+      verify();
+      final part = File(partFile.path);
+      final before = targetFile.statSync();
+      if (before.size == expectedLength) {
+        final desired = await sha256.bind(part.openRead()).single;
+        final actual = await sha256.bind(targetFile.openRead()).single;
+        verify();
+        final after = targetFile.statSync();
+        if (desired == actual &&
+            before.size == after.size &&
+            before.modified == after.modified &&
+            before.changed == after.changed) {
+          await part.delete().catchError((_) => part);
+          return;
         }
-        return;
       }
     }
 
-    throw lastError ??
-        FileSystemException('同卷原子替换目标文件失败', targetFile.path);
+    throw lastError ?? FileSystemException('同卷原子替换目标文件失败', targetFile.path);
   }
 }

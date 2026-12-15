@@ -1395,6 +1395,7 @@ class _FakeMatchFetcher implements ScrapeCandidateFetcher {
   Future<List<BangumiSubjectCandidate>> fetchBangumiCandidates(
     GroupedWorkFolder folder, {
     List<String> extraQueries = const [],
+    void Function(Object error)? onNetworkError,
   }) async => bgmResults;
 
   @override

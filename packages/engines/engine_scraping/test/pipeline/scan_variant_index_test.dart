@@ -132,7 +132,7 @@ void main() {
     for (final work in works) {
       await repo.upsertWork(work);
     }
-    final existing = [
+    final archived = [
       for (var i = 0; i < 5000; i++)
         MediaVariant(
           id: 'archived-$i',
@@ -142,6 +142,9 @@ void main() {
           fileName: 'Older-$i.mkv',
           fileSize: 100,
         ),
+    ];
+    // 索引来自扫描前的文件快照。首轮先导入真实记录，后续轮次沿用已写入的文件和映射。
+    await repo.upsertMediaVariantsBatch([
       for (final (i, folder) in folders.indexed)
         MediaVariant(
           id: 'imported-$i',
@@ -151,12 +154,13 @@ void main() {
           fileName: folder.variants.first.fileName,
           fileSize: 1024,
         ),
-    ];
+    ]);
     final persister = ScrapeWorkPersister(repo);
     final times = <int>[];
     for (var round = 0; round <= 5; round++) {
+      final existing = await repo.getVariantsBySource(source.id);
       final watch = Stopwatch()..start();
-      final index = ScanVariantIndex(existing);
+      final index = ScanVariantIndex([...archived, ...existing]);
       for (final (i, folder) in folders.indexed) {
         await persister.syncEpisodesAndVariants(
           work: works[i],

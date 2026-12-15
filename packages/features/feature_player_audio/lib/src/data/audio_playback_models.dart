@@ -118,6 +118,8 @@ class AudioQueueItem {
     required this.source,
     required this.variant,
     this.isCueTrack = false,
+    this.cueHeader,
+    this.unindexedCueFile = false,
     this.cueSheetPath,
     this.cueTrackIndex,
     this.cueTrackTitle,
@@ -170,6 +172,15 @@ class AudioQueueItem {
 
   /// 是否属于 `.cue` 虚拟分轨条目。
   final bool isCueTrack;
+
+  /// 保留展开前的行，确保不同物理文件的分轨折叠后回到同一清单。
+  final AudioQueueItem? cueHeader;
+
+  /// 只有清单声明而未入库的音频文件没有独立长度和可移交的文件记录。
+  final bool unindexedCueFile;
+
+  /// 续播和队列分组按原入口定位，播放和读取标签按本轨物理文件定位。
+  VariantId get entryVariantId => cueHeader?.variantId ?? variantId;
 
   /// 若关联分轨清单，存储对应 `.cue` 文件相对路径。
   final String? cueSheetPath;
@@ -235,6 +246,8 @@ class AudioQueueItem {
       source: source,
       variant: variant,
       isCueTrack: isCueTrack,
+      cueHeader: cueHeader,
+      unindexedCueFile: unindexedCueFile,
       cueSheetPath: cueSheetPath,
       cueTrackIndex: cueTrackIndex,
       cueTrackTitle: cueTrackTitle,

@@ -634,6 +634,32 @@ void main() {
     });
   }
 
+  test('控制条隐藏后主动保存使用原生时钟，重复保存不会复活已清除的断点', () async {
+    final harness = await VideoTestHarness.create();
+    addTearDown(harness.dispose);
+    final seeded = await harness.seedSampleAnime();
+    final controller = harness.createController(
+      libMpvClientFactory: FakeLibMpvClient.new,
+      enablePeriodicTimers: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    await _readyWatchFixture(controller, client, 240);
+    controller.setHudVisible(false);
+    controller.handlePositionUpdate(18);
+    client.properties['time-pos'] = 82.0;
+    final records = harness.databases.userState.playbackRecords;
+    await controller.persistProgressNow();
+    expect(records.findLatestByEpisode(seeded.ep1.id)?.positionSeconds, 82);
+    client.properties['time-pos'] = 87.0;
+    await controller.persistBeforeSuspend();
+    expect(records.findLatestByEpisode(seeded.ep1.id)?.positionSeconds, 87);
+    records.clearAll(deletedAtMs: DateTime.now().millisecondsSinceEpoch);
+    await controller.persistBeforeSuspend();
+    expect(records.listRecent(), isEmpty);
+  });
+
   test('隐藏控制条后相对快进以原生时间为准，切集不会倒写旧进度', () async {
     final harness = await VideoTestHarness.create();
     addTearDown(harness.dispose);

@@ -12,12 +12,14 @@ void main() {
     String label = '源',
     String location = 'https://fixture-old.invalid/dav',
     String? username = 'fixture-user',
+    int updatedAtMs = 0,
   }) => MediaSourceView(
     id: SourceId.trusted(id),
     kind: kind,
     label: label,
     location: location,
     username: username,
+    updatedAtMs: updatedAtMs,
   );
 
   MediaVariantRecord variant({
@@ -59,6 +61,7 @@ void main() {
       source(username: 'another-user'),
       source(username: null),
       source(kind: MediaSourceKind.smb),
+      source(updatedAtMs: 11),
     ]) {
       expect(key(changed), isNot(previous[0]));
       expect(album(changed), isNot(previous[1]));

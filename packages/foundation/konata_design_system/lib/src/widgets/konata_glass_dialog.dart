@@ -36,6 +36,20 @@ Future<T?> showKonataGlassDialog<T>({
   );
 }
 
+/// 异步操作只结束发起它的弹窗。被新页面覆盖时定向移除原弹窗并交还结果。
+void completeKonataDialog(BuildContext context, [Object? result]) {
+  if (!context.mounted) return;
+  final route = ModalRoute.of(context);
+  if (route is! PopupRoute<Object?> || !route.isActive) return;
+  final navigator = route.navigator;
+  if (navigator == null) return;
+  if (route.isCurrent) {
+    navigator.pop(result);
+  } else {
+    navigator.removeRoute(route, result);
+  }
+}
+
 /// 保留标准弹窗路由的焦点、安全区和主题捕获，明确双向时长契约。
 final class _KonataGlassDialogRoute<T> extends DialogRoute<T> {
   _KonataGlassDialogRoute({
@@ -382,7 +396,7 @@ class KonataGlassDialog extends StatelessWidget {
   /// 弹窗标题。
   final String title;
 
-  /// 主体内容（若外部未提供高度限制且内容较多，建议内部自行滚动或配合 [maxHeight]）。
+  /// 主体内容。未指定高度时长内容在可用视口内滚动，标题和操作区保持可见。
   final Widget child;
 
   /// 弹窗基准宽度（窄视口自动收敛防溢出）。
@@ -467,16 +481,14 @@ class KonataGlassDialog extends StatelessWidget {
     final effectiveHeight = height != null
         ? math.min(height!, availableH)
         : null;
-    final effectiveMaxHeight = maxHeight != null
-        ? math.min(maxHeight!, availableH)
-        : (KonataAdaptiveTokens.isAndroid ? availableH : null);
+    final effectiveMaxHeight = math.min(maxHeight ?? availableH, availableH);
 
-    Widget body = child;
-    if (effectiveHeight == null &&
-        effectiveMaxHeight != null &&
-        maxHeight == null) {
-      body = SingleChildScrollView(child: child);
-    }
+    final autoScroll =
+        effectiveHeight == null &&
+        maxHeight == null &&
+        child is! SingleChildScrollView &&
+        child is! ScrollView;
+    final body = autoScroll ? SingleChildScrollView(child: child) : child;
 
     return _KonataGlassDialogInputScope(
       viewInsets: viewInsets,
@@ -495,9 +507,7 @@ class KonataGlassDialog extends StatelessWidget {
               backdropFilter: KonataTheme.blurFilterOverlay,
               width: effectiveWidth,
               height: effectiveHeight,
-              constraints: effectiveMaxHeight != null
-                  ? BoxConstraints(maxHeight: effectiveMaxHeight)
-                  : null,
+              constraints: BoxConstraints(maxHeight: effectiveMaxHeight),
               padding: landscapeCompactInput
                   ? const EdgeInsets.symmetric(horizontal: 10, vertical: 4)
                   : (shortViewport
@@ -580,10 +590,7 @@ class KonataGlassDialog extends StatelessWidget {
                           ],
                         ),
                       ),
-                      if (effectiveHeight != null || effectiveMaxHeight != null)
-                        Flexible(child: body)
-                      else
-                        body,
+                      Flexible(child: body),
                       if (actions != null && actions!.isNotEmpty)
                         Offstage(
                           offstage: landscapeCompactInput,

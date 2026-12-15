@@ -61,6 +61,7 @@ final class MediaSourceRecord {
     label: label,
     location: location,
     username: username,
+    updatedAtMs: updatedAtMs,
   );
 }
 

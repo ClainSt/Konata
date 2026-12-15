@@ -89,22 +89,38 @@ class MediaVariant {
   /// 该文件在系列内的可见作用域是否已被人工锁定。
   final bool scopeLocked;
 
-  /// 远端查询返回时复核文件及归属，保护等待期间移动、重绑或锁定的版本。
-  bool hasSameScanIdentity(MediaVariant? other) =>
-      other != null &&
-      id == other.id &&
+  /// 比较同来源同路径的物理文件特征，不受分集改号、作品归属或另附字幕变更影响。
+  bool hasSamePhysicalFile(MediaVariant other) =>
       sourceId == other.sourceId &&
-      workId == other.workId &&
-      episodeId == other.episodeId &&
       relativePath == other.relativePath &&
       fileName == other.fileName &&
       remoteFileId == other.remoteFileId &&
       fileSize == other.fileSize &&
-      assetKind == other.assetKind &&
+      assetKind == other.assetKind;
+
+  /// 远端查询返回时复核文件及归属，保护等待期间移动、重绑或锁定的版本。
+  bool hasSameScanIdentity(MediaVariant? other) =>
+      other != null &&
+      id == other.id &&
+      workId == other.workId &&
+      episodeId == other.episodeId &&
+      hasSamePhysicalFile(other) &&
+      hasSameSubtitles(other) &&
       assetScope == other.assetScope &&
       mappingLocked == other.mappingLocked &&
       workLocked == other.workLocked &&
       scopeLocked == other.scopeLocked;
+
+  /// 文件扫描和手动匹配都不能覆盖等待期间发生的字幕变更。
+  bool hasSameSubtitles(MediaVariant other) {
+    final subtitles = other.externalSubtitles;
+    if (identical(externalSubtitles, subtitles)) return true;
+    if (externalSubtitles.length != subtitles.length) return false;
+    for (var i = 0; i < subtitles.length; i++) {
+      if (externalSubtitles[i] != subtitles[i]) return false;
+    }
+    return true;
+  }
 
   /// 复制并按需替换物理版本字段。
   MediaVariant copyWith({
@@ -116,6 +132,7 @@ class MediaVariant {
     int? fileSize,
     String? remoteFileId,
     AssetKind? assetKind,
+    List<String>? externalSubtitles,
     bool? mappingLocked,
     bool? workLocked,
     SupplementaryAssetScope? assetScope,
@@ -137,7 +154,7 @@ class MediaVariant {
       bitDepth: bitDepth,
       resolution: resolution,
       audioCodec: audioCodec,
-      externalSubtitles: externalSubtitles,
+      externalSubtitles: externalSubtitles ?? this.externalSubtitles,
       mappingLocked: mappingLocked ?? this.mappingLocked,
       workLocked: workLocked ?? this.workLocked,
       assetScope: assetScope ?? this.assetScope,

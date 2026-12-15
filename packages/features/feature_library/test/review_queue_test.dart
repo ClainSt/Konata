@@ -91,12 +91,26 @@ class _Library extends ChangeNotifier implements LibraryController {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+ScrapeCandidateSummary _candidate(int id, [String workId = 'w_0']) =>
+    ScrapeCandidateSummary(
+      workId: workId,
+      tmdbId: id,
+      mediaType: TmdbMediaType.tv,
+      title: '候选$id',
+      rank: 1,
+      score: .93,
+    );
+
 class _Management implements WorkManagementController {
   int loads = 0;
   final retries = <String>[];
   Completer<RematchWorkResult>? pending;
   @override
-  Future<RematchWorkResult> rematchReviewWork(String workId) {
+  Future<RematchWorkResult> rematchReviewWork(
+    String workId, {
+    Work? expectedWork,
+  }) {
+    expect(expectedWork?.id, workId);
     retries.add(workId);
     pending = Completer<RematchWorkResult>();
     return pending!.future;
@@ -108,6 +122,21 @@ class _Management implements WorkManagementController {
 
   int variants = 0;
   int candidates = 0;
+  final lookups = <String>[];
+  final countBatches = <int>[];
+  Completer<List<ScrapeCandidateSummary>>? candidateGate;
+  bool failLoad = false;
+  bool hasResults = false;
+  @override
+  Future<Map<String, int>> loadReviewCandidateCounts(List<String> ids) async {
+    countBatches.add(ids.length);
+    candidates += ids.length;
+    return {
+      if (hasResults)
+        for (final id in ids) id: 1,
+    };
+  }
+
   Completer<void>? gate;
   Completer<void>? variantGate;
 
@@ -131,8 +160,10 @@ class _Management implements WorkManagementController {
   Future<List<ScrapeCandidateSummary>> getScrapeCandidates(
     String workId,
   ) async {
-    candidates++;
-    return const [];
+    lookups.add(workId);
+    if (failLoad) throw StateError('候选已失效');
+    if (candidateGate != null) return candidateGate!.future;
+    return hasResults ? [_candidate(303, workId)] : const [];
   }
 
   @override
@@ -182,6 +213,223 @@ void _init(WidgetTester tester) {
 }
 
 void main() {
+  test('候选数量支持跨批、重复与无候选作品，不混入其他作品', () async {
+    final deps = _dependencies();
+    final repo = StorageScrapeRepository(deps.databases);
+    final ids = List.generate(857, (i) => 'w_$i');
+    final expected = <String, int>{};
+    for (final id in [ids[0], ids[399], ids[400], ids.last, 'other', "名称'/?"]) {
+      final values = [
+        for (var n = 1; n <= 3; n++)
+          ScrapeCandidateSummary(
+            workId: id,
+            tmdbId: n,
+            mediaType: TmdbMediaType.tv,
+            title: '候选$n',
+            rank: n,
+            score: .9,
+          ),
+      ];
+      await repo.saveScrapeCandidates(id, values);
+      if (id != 'other') expected[id] = values.length;
+    }
+    expect(await repo.getReviewCandidateCounts([]), isEmpty);
+    expect(
+      await repo.getReviewCandidateCounts([...ids, ...ids, "名称'/?"]),
+      expected,
+    );
+    await repo.clearScrapeCandidates(ids[400]);
+    expected.remove(ids[400]);
+    expect(await repo.getReviewCandidateCounts(["名称'/?", ...ids]), expected);
+  });
+
+  testWidgets('展开候选后收起再展开，先发后到的旧结果不能覆盖新结果', (tester) async {
+    _init(tester);
+    final library = _Library(_Queue(1, network: false));
+    addTearDown(library.dispose);
+    final gate = Completer<List<ScrapeCandidateSummary>>();
+    final mgmt = _Management()
+      ..hasResults = true
+      ..candidateGate = gate;
+    await _open(tester, library, mgmt);
+    await tester.tap(find.text('展开候选 (1)'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 360));
+    await tester.tap(find.text('收起候选'));
+    await tester.pumpAndSettle();
+    mgmt.candidateGate = null;
+    await tester.tap(find.text('展开候选 (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('TMDB #303'), findsOneWidget);
+    gate.complete([_candidate(102)]);
+    await tester.pumpAndSettle();
+    expect(find.text('TMDB #303'), findsOneWidget);
+    expect(find.text('TMDB #102'), findsNothing);
+    expect(mgmt.lookups, ['w_0', 'w_0']);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('展开中的复核项重新匹配时，旧的迟到请求不能覆盖本次匹配', (tester) async {
+    _init(tester);
+    final library = _Library(_Queue(1));
+    addTearDown(library.dispose);
+    final gate = Completer<List<ScrapeCandidateSummary>>();
+    final mgmt = _Management()
+      ..hasResults = true
+      ..candidateGate = gate;
+    await _open(tester, library, mgmt);
+    await tester.tap(find.text('展开候选 (1)'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 360));
+    await tester.tap(find.text('重新匹配'));
+    await tester.pump();
+    mgmt.candidateGate = null;
+    mgmt.pending!.complete(
+      const RematchWorkResult(
+        outcome: RematchWorkOutcome.needsReview,
+        candidateCount: 1,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('TMDB #303'), findsOneWidget);
+    gate.complete([_candidate(102)]);
+    await tester.pumpAndSettle();
+    expect(find.text('TMDB #303'), findsOneWidget);
+    expect(find.text('TMDB #102'), findsNothing);
+    expect(mgmt.lookups, ['w_0', 'w_0']);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('仅展开时取单部候选，重复加载期间不可采纳旧候选，失败可重试', (tester) async {
+    _init(tester);
+    final library = _Library(_Queue(1, network: false));
+    addTearDown(library.dispose);
+    final mgmt = _Management()..hasResults = true;
+    await _open(tester, library, mgmt);
+    expect(mgmt.lookups, isEmpty);
+    await tester.tap(find.text('展开候选 (1)'));
+    await tester.pumpAndSettle();
+    expect(mgmt.lookups, ['w_0']);
+    expect(find.text('TMDB #303'), findsOneWidget);
+    await tester.tap(find.text('收起候选'));
+    await tester.pumpAndSettle();
+    final gate = Completer<List<ScrapeCandidateSummary>>();
+    mgmt.candidateGate = gate;
+    await tester.tap(find.text('展开候选 (1)'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 320));
+    expect(find.text('采纳'), findsNothing);
+    expect(find.text('正在读取候选条目…'), findsOneWidget);
+    gate.complete([_candidate(404)]);
+    await tester.pumpAndSettle();
+    expect(find.text('TMDB #404'), findsOneWidget);
+    expect(find.text('TMDB #303'), findsNothing);
+    await tester.tap(find.text('收起候选'));
+    await tester.pumpAndSettle();
+    mgmt.candidateGate = null;
+    mgmt.failLoad = true;
+    await tester.tap(find.text('展开候选 (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('采纳'), findsNothing);
+    expect(tester.takeException(), isNull);
+    mgmt.failLoad = false;
+    await tester.tap(find.text('候选读取失败，点击重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('TMDB #303'), findsOneWidget);
+    expect(mgmt.lookups, hasLength(4));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('同一复核队列内候选和文件发生变化，折叠计数和展开内容都跟随实际提交', (tester) async {
+    _init(tester);
+    final deps = _dependencies();
+    final db = deps.databases;
+    final repo = StorageScrapeRepository(db);
+    final management = WorkManagementController(
+      databases: db,
+      storageRoot: deps.storageRoot,
+      scopedPrefs: deps.scopedPrefs,
+      eventBus: deps.domainEventBus,
+      httpClient: deps.httpClient,
+      photosStorage: deps.photosStorage,
+    );
+    final queue = _Queue(1, network: false);
+    final library = _Library(queue);
+    addTearDown(library.dispose);
+    await repo.upsertWork(queue.first);
+    const source = MediaSource(
+      id: 's',
+      kind: MediaSourceKind.local,
+      label: '影片',
+      location: 'D:/video',
+    );
+    await repo.upsertMediaSource(source);
+    await repo.saveScrapeCandidates('w_0', [_candidate(39)]);
+    await _open(tester, library, management, dependencies: deps);
+    expect(find.text('未记录目录'), findsOneWidget);
+    await tester.tap(find.text('展开候选 (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('TMDB #39'), findsOneWidget);
+    await repo.saveScrapeCandidates('w_0', [_candidate(42)]);
+    library.refresh(_Queue(1, network: false));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(find.text('TMDB #42'), findsOneWidget);
+    expect(find.text('TMDB #39'), findsNothing);
+    await repo.clearScrapeCandidates('w_0');
+    await repo.upsertMediaVariant(
+      const MediaVariant(
+        id: 'v1',
+        workId: 'w_0',
+        sourceId: 's',
+        relativePath: '本篇/01.mkv',
+        fileName: '01.mkv',
+        fileSize: 1,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(find.text('TMDB #42'), findsNothing);
+    expect(find.text('[影片] 本篇'), findsOneWidget);
+    expect(find.text('1 个文件'), findsOneWidget);
+    await repo.upsertMediaSource(source.copyWith(label: '资料库'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(find.text('[资料库] 本篇'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('连续变更候选只合并重读计数，不重扫目录或加载折叠项，关闭弹窗后停止', (tester) async {
+    _init(tester);
+    final deps = _dependencies();
+    final repo = StorageScrapeRepository(deps.databases);
+    final library = _Library(_Queue(130));
+    addTearDown(library.dispose);
+    final management = _Management();
+    await _open(tester, library, management, dependencies: deps);
+    expect(management.countBatches, [128, 2]);
+    for (var i = 1; i <= 20; i++) {
+      await repo.saveScrapeCandidates('w_0', [_candidate(i)]);
+    }
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(management.countBatches, [128, 2, 128, 2]);
+    expect(management.variants, 130);
+    expect(management.loads, 1);
+    expect(management.lookups, isEmpty);
+    await repo.clearScrapeCandidates('w_0');
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+    expect(management.countBatches, [128, 2, 128, 2]);
+  });
+
   testWidgets('真实目录批量读取保留来源顺序、所有资产类型、空目录和删除过滤', (tester) async {
     _init(tester);
     final deps = _dependencies();
@@ -286,7 +534,8 @@ void main() {
     management.respond(RematchWorkOutcome.needsReview);
     await tester.pump(const Duration(milliseconds: 16));
     expect(find.textContaining('（3 / 4）'), findsOneWidget);
-    expect(management.candidates, 9);
+    expect(management.candidates, 8);
+    expect(management.lookups, isEmpty);
     expect(library.reloads, 0);
     management.respond(RematchWorkOutcome.autoMerged);
     await tester.pumpAndSettle();
@@ -307,6 +556,8 @@ void main() {
     expect(management.variants, 1000);
     expect(management.candidates, 1000);
     queue.reads = 0;
+    expect(management.lookups, isEmpty);
+    expect(management.countBatches, [128, 128, 128, 128, 128, 128, 128, 104]);
     for (var i = 0; i < 4; i++) {
       library.refresh();
       await tester.pump();

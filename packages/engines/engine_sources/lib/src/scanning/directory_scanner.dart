@@ -188,10 +188,13 @@ class DirectoryScanner {
   static const Duration _checkpointMinimumInterval = Duration(seconds: 5);
 
   /// 异步递归扫描媒体源根目录或用户勾选的 [scanRoots]，返回包含外挂字幕归属的文件清单。
+  /// 单部作品散放在来源根目录时，[directFilesOnly] 只读取直属文件和同层字幕子目录，隔离整树缓存。
   Future<DirectoryScanResult> scan(
     MediaSourceGateway gateway, {
     List<String> scanRoots = const <String>[],
+    bool Function(String relativePath)? shouldIgnore,
     bool detectLocalCovers = false,
+    bool directFilesOnly = false,
     DirectoryScanProgressCallback? onProgress,
     DirectoryFolderVisitedCallback? onFolderVisited,
     bool Function()? isCancelled,
@@ -211,7 +214,7 @@ class DirectoryScanner {
     // 云盘逐层深入遍历，减少短期目录缓存过期和广度遍历导致的驱逐。
     final depthFirst = gateway is CloudDriveGateway;
     final normalizedRoots = normalizeScanRoots(scanRoots);
-    final trackSnapshot = sourceId.isNotEmpty;
+    final trackSnapshot = sourceId.isNotEmpty && !directFilesOnly;
     final queue = ListQueue<String>();
     final visitedDirs = <String>{};
     final inFlightDirs = <String>{};
@@ -243,6 +246,7 @@ class DirectoryScanner {
       required bool countAsReused,
     }) {
       final dirPath = node.relativePath;
+      if (shouldIgnore?.call(dirPath) ?? false) return;
       snapshotNodes[dirPath] = node;
       if (node.cacheValidator != null && node.cacheValidator!.isNotEmpty) {
         validatorsByDir[dirPath] = node.cacheValidator!;
@@ -253,6 +257,7 @@ class DirectoryScanner {
       }
       var dirVideoCount = 0;
       for (final entry in node.fileEntries) {
+        if (shouldIgnore?.call(entry.relativePath) ?? false) continue;
         final lowerName = entry.name.toLowerCase();
         final ext = p.posix.extension(lowerName);
         if (_subtitleExts.contains(ext)) {
@@ -451,8 +456,18 @@ class DirectoryScanner {
         final nodeFileEntries = <RemoteEntry>[];
         var hasNonSupplementarySubdir = false;
 
+        final subtitlesOnly =
+            directFilesOnly && !normalizedRoots.contains(normalizedCurrent);
         for (final entry in entries) {
+          if (shouldIgnore?.call(entry.relativePath) ?? false) continue;
           if (entry.isDirectory) {
+            if (directFilesOnly &&
+                (subtitlesOnly ||
+                    !SourcePathRules.isSubtitleSubdirName(entry.name) ||
+                    SourcePathRules.parentDirOf(entry.relativePath) !=
+                        normalizedCurrent)) {
+              continue;
+            }
             if (_shouldSkipDirectory(entry.name)) continue;
             if (trackSnapshot) {
               children.add(entry);
@@ -471,6 +486,12 @@ class DirectoryScanner {
 
           final lowerName = entry.name.toLowerCase();
           final ext = p.posix.extension(lowerName);
+          if (directFilesOnly &&
+              (SourcePathRules.parentDirOf(entry.relativePath) !=
+                      normalizedCurrent ||
+                  (subtitlesOnly && !_subtitleExts.contains(ext)))) {
+            continue;
+          }
           if (ext == '.nfo') {
             if (!skipNfoDownload &&
                 !nfoByFolder.containsKey(normalizedCurrent)) {
@@ -619,6 +640,7 @@ class DirectoryScanner {
           inFlight < controller.currentConcurrency) {
         final rawDir = queue.removeFirst();
         final normalizedCurrent = _normalizeDirectory(rawDir);
+        if (shouldIgnore?.call(normalizedCurrent) ?? false) continue;
         if (!visitedDirs.add(normalizedCurrent)) {
           continue;
         }

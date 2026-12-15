@@ -97,11 +97,7 @@ abstract final class SeasonZeroMainMatcher {
       final sb = b.ep ?? b.sort ?? 9999;
       return sa.compareTo(sb);
     });
-    final bgmByEp = <int, BangumiEpisodeEntry>{};
-    for (final e in bgmMain) {
-      final n = (e.ep ?? e.sort)?.round();
-      if (n != null && n > 0) bgmByEp.putIfAbsent(n, () => e);
-    }
+    final bgmByEp = BangumiEpisodeEntry.indexByNumber(bgmMain);
 
     final s0ByEp = <int, TmdbEpisodeDetail>{
       for (final s0 in seasonZeroEpisodes) s0.episodeNumber: s0,
@@ -191,7 +187,8 @@ abstract final class SeasonZeroMainMatcher {
     final mixedSeasonZero = seasonZeroEpisodes.length > orderedBuckets.length;
     final claimed = <int>{};
     final result = <String, TmdbEpisodeDetail>{};
-    final matchedByBucketIndex = <int, ({TmdbEpisodeDetail ep, double score})>{};
+    final matchedByBucketIndex =
+        <int, ({TmdbEpisodeDetail ep, double score})>{};
 
     // 阶段 1：逐集语义打分（严格要求混排 Season 0 具备正向语义证据，并维持多集单调递增序）。
     int? highestNumberedS0Claimed;
@@ -325,7 +322,10 @@ abstract final class SeasonZeroMainMatcher {
                 (ln.contains(s0Norm) || s0Norm.contains(ln))) {
               if (bestPhonetic < 0.85) bestPhonetic = 0.85;
             }
-            final sim = TitleNormalizer.matchingRomajiKanaSimilarity(lt, s0Title);
+            final sim = TitleNormalizer.matchingRomajiKanaSimilarity(
+              lt,
+              s0Title,
+            );
             if (sim > bestPhonetic) bestPhonetic = sim;
           }
         }
@@ -604,7 +604,10 @@ abstract final class SeasonZeroMainMatcher {
 
   /// 提取分集标题去除尾部集号后的规范前缀，用于识别高频迷你短片族（如 `小加速世界 1..8` -> `小加速世界`）。
   static String _extractRepeatedPrefixKey(String title) {
-    final stripped = title.trim().replaceFirst(_trailingIndexPattern, '').trim();
+    final stripped = title
+        .trim()
+        .replaceFirst(_trailingIndexPattern, '')
+        .trim();
     return DirectoryAnalyzer.normalize(stripped);
   }
 

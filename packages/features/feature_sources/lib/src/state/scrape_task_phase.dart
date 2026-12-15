@@ -96,6 +96,7 @@ sealed class ScrapeTaskPhase {
         cancelRequested: progress.cancelRequested,
       ),
       ScrapePhase.completed => ScrapeCompletedPhase(
+        errorMessage: progress.errorMessage,
         sourceId: progress.sourceId,
         sourceLabel: progress.sourceLabel,
         currentItemName: progress.currentItemName,
@@ -441,6 +442,7 @@ final class ScrapeRunningPhase extends ScrapeTaskPhase {
 final class ScrapeCompletedPhase extends ScrapeTaskPhase {
   /// 构造扫描完成阶段。
   const ScrapeCompletedPhase({
+    super.errorMessage,
     super.sourceId,
     super.sourceLabel,
     super.currentItemName,

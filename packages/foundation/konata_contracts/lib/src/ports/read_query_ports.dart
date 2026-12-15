@@ -109,6 +109,7 @@ final class MediaSourceView {
     required this.label,
     required this.location,
     this.username,
+    this.updatedAtMs = 0,
   });
 
   /// 媒体源主键。
@@ -125,6 +126,9 @@ final class MediaSourceView {
 
   /// 可选用户名（不含密码）。
   final String? username;
+
+  /// 媒体源配置的最后更新时间，未知时为零。供核对旧缓存使用。
+  final int updatedAtMs;
 }
 
 /// 续播进度只读摘要视图。

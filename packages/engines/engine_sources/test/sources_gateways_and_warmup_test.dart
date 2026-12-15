@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:engine_sources/engine_sources.dart';
@@ -171,6 +172,32 @@ void main() {
   });
 
   group('SourceAccessErrorClassifier 与 SourceCredentialStore', () {
+    test('连接超时只显示本次实际时限，未知原因也不泄露密钥', () {
+      String show(Object error) => SourceAccessErrorClassifier.toChineseMessage(
+        error,
+        MediaSourceKind.webdav,
+      );
+      expect(
+        show(TimeoutException('等数据', const Duration(seconds: 30))),
+        contains('30 秒'),
+      );
+      expect(
+        show(TimeoutException('等数据', const Duration(milliseconds: 950))),
+        contains('950 毫秒'),
+      );
+      final unknown = show(TimeoutException('等待失败'));
+      expect(unknown, contains('超时'));
+      expect(unknown, isNot(contains('15 秒')));
+      final details = show(
+        StateError(
+          '响应无效 https://user:sample-pass@fixture.invalid/?api_key=sample-value',
+        ),
+      );
+      expect(details, contains('响应无效'));
+      expect(details, isNot(contains('sample-pass')));
+      expect(details, isNot(contains('sample-value')));
+    });
+
     test('精确归类常见连接故障并解析 Retry-After 头', () {
       expect(
         SourceAccessErrorClassifier.classify(

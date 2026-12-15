@@ -148,12 +148,15 @@ Future<void> sampleSupplementaryAssets({
 
   MediaVariantRecord? coverVariant;
   Uint8List? reference;
-  Future<Uint8List?> cover(MediaVariantRecord variant) =>
-      AudioAssetExtractor.resolveAlbumCoverBytes(
-        source: source,
-        variant: variant,
-        gatewayFactory: gatewayFactory,
-      ).timeout(const Duration(seconds: 45));
+  Future<Uint8List?> cover(MediaVariantRecord variant) async {
+    final result = await AudioAssetExtractor.resolveAlbumCover(
+      source: source,
+      variant: variant,
+      gatewayFactory: gatewayFactory,
+    ).timeout(const Duration(seconds: 45));
+    return result?.bytes;
+  }
+
   // 仅从实际专辑寻找专属封面，不用占位图代替。
   for (final file in audio.take(5)) {
     final candidate = MediaVariantRecord(

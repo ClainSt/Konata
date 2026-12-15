@@ -2990,6 +2990,15 @@ abstract final class WorkMatcher {
     var best = 0.0;
     void check(Iterable<String> hints, double weight) {
       for (final hint in hints) {
+        // 纯数字主标题须与候选原名或别名完整相等，不能借去除前导零或子串相似度得分。
+        if (hint == inventory.title && _reHot6.hasMatch(hint)) {
+          bool exact(String raw) =>
+              TitleNormalizer.foldForMatching(raw).trim() == hint;
+          if (exact(candidate.title) || candidate.aliases.any(exact)) {
+            if (weight > best) best = weight;
+          }
+          continue;
+        }
         final localNorm = DirectoryAnalyzer.normalize(hint);
         if (localNorm.isEmpty) continue;
         // 剥离季度后的基础名称提示主要用于召回辅助：在多季或单季连续 TMDB 剧集保持全权重，

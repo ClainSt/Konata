@@ -41,6 +41,7 @@ MediaSourceView projectMediaSourceView(MediaSource source) {
     label: source.label,
     location: source.location,
     username: source.username,
+    updatedAtMs: source.updatedAtMs,
   );
 }
 

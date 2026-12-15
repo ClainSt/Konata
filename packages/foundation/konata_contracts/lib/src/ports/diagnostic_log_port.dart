@@ -75,24 +75,34 @@ enum DiagnosticSubsystem {
 
 /// 诊断文本凭据与本机用户名目录脱敏工具（纯 Dart 无外部依赖）。
 abstract final class DiagnosticTextSanitizer {
-  static final RegExp _querySecretPattern = RegExp(
-    r'((?:api_key|client_key|api-key|client-key|access_token|token|pat|password|passwd|secret)\s*[=:]\s*)([^&\s)\x27",;}\]]+)',
+  // 明文查询、编码查询和序列化字段共用一组名称，避免导出与提示分支遗漏别名。
+  static const _secretName =
+      r'(?:api[_-]?key|client[_-]?key|auth[_-]?key|token|password|passwd|'
+      r'secret|credential|authorization|cookie|signed[_-]?url|session[_-]?key|'
+      r'signature|bangumi[_-]?pat|(?:\b|_)(?:pat|sig|sign))';
+
+  // 同时覆盖 JSON 字段、表单与普通查询。带引号的值允许转义和空格，
+  // 日志被上游截到半个字符串时也要隐藏余下内容。
+  static final RegExp _fieldPattern = RegExp(
+    '('
+    '$_secretName'
+    r'["\x27]?[ \t]*[=:][ \t]*(?:(?:Bearer|Basic|Token)[ \t]+)?)'
+    r'(?:(")(?:\\[^\r\n]|[^"\\\r\n])*(")?|'
+    r'(\x27)(?:\\[^\r\n]|[^\x27\\\r\n])*(\x27)?|'
+    r'[^&\s)\x27",;}\]]+)',
     caseSensitive: false,
   );
   static final RegExp _encodedSecretPattern = RegExp(
-    r'((?:api_key|client_key|access_token|token|password)%3d)([^&\s)\x27",;%]+)',
+    '($_secretName%3d)'
+    r'(?:(?!%26[a-z0-9_.-]+%3d)[^&\s)\x27",;}\]])+',
     caseSensitive: false,
   );
-  static final RegExp _jsonSecretPattern = RegExp(
-    r'("(?:api_key|client_key|access_token|token|pat|password|passwd|secret|credential|authorization)"\s*:\s*")([^"]*)(")',
+  static final RegExp _authPattern = RegExp(
+    r'(\b(?:Bearer|Basic)[ \t]+)[A-Za-z0-9\-._~+/]+=*',
     caseSensitive: false,
   );
-  static final RegExp _bearerPattern = RegExp(
-    r'(Bearer\s+)([A-Za-z0-9\-._~+/]+=*)',
-    caseSensitive: false,
-  );
-  static final RegExp _basicPattern = RegExp(
-    r'(Basic\s+)([A-Za-z0-9+/]+=*)',
+  static final RegExp _cookiePattern = RegExp(
+    r'(\b(?:set-)?cookie[ \t]*:[ \t]*)[^\r\n]*',
     caseSensitive: false,
   );
   static final RegExp _digestPattern = RegExp(
@@ -100,26 +110,31 @@ abstract final class DiagnosticTextSanitizer {
     caseSensitive: false,
   );
   static final RegExp _urlUserInfoPattern = RegExp(
-    r'(https?://[^/\s:@]+:)([^/\s@]+)(@)',
+    r'((?:https?|smb|socks(?:4a?|5h?)?)://[^/\s:@]*:)([^/\s@]+)(@)',
     caseSensitive: false,
   );
   static final RegExp _windowsUserHomePattern = RegExp(
-    r'[A-Za-z]:\\Users\\[^\\/\s"\x27]+',
+    r'[A-Za-z]:[/\\]+Users[/\\]+[^\\/\r\n"\x27:<>|,;]+',
+    caseSensitive: false,
   );
   static final RegExp _unixUserHomePattern = RegExp(
-    r'/(?:Users|home)/[^/\s"\x27]+',
+    r'/(?:Users|home)/[^/\r\n"\x27:<>|,;]+',
   );
+  static final RegExp _keySeparators = RegExp(r'[_\-. ]');
 
   /// 清洗文本中的各类密钥、认证头、JSON 凭据与 URL 内嵌密码。
   static String redactSecrets(String input) {
     if (input.isEmpty) return input;
     return input
         .replaceAllMapped(_urlUserInfoPattern, (m) => '${m[1]}***${m[3]}')
-        .replaceAllMapped(_jsonSecretPattern, (m) => '${m[1]}***${m[3]}')
-        .replaceAllMapped(_querySecretPattern, (m) => '${m[1]}***')
+        .replaceAllMapped(_cookiePattern, (m) => '${m[1]}***')
+        .replaceAllMapped(_fieldPattern, (m) {
+          final open = m[2] ?? m[4] ?? '';
+          final close = m[3] ?? m[5] ?? '';
+          return '${m[1]}$open***$close';
+        })
         .replaceAllMapped(_encodedSecretPattern, (m) => '${m[1]}***')
-        .replaceAllMapped(_bearerPattern, (m) => '${m[1]}***')
-        .replaceAllMapped(_basicPattern, (m) => '${m[1]}***')
+        .replaceAllMapped(_authPattern, (m) => '${m[1]}***')
         .replaceAllMapped(_digestPattern, (m) => '${m[1]}***${m[3]}');
   }
 
@@ -128,22 +143,32 @@ abstract final class DiagnosticTextSanitizer {
     final secretSafe = redactSecrets(input);
     if (secretSafe.isEmpty) return secretSafe;
     return secretSafe
-        .replaceAll(_windowsUserHomePattern, r'<USER_HOME>')
+        .replaceAll(_windowsUserHomePattern, '<USER_HOME>')
         .replaceAll(_unixUserHomePattern, '<USER_HOME>');
   }
 
   /// 判断结构化上下文字段名是否属于敏感凭据键。
   static bool isSensitiveKey(String rawKey) {
     final lower = rawKey.trim().toLowerCase();
-    return lower.contains('password') ||
-        lower.contains('passwd') ||
-        lower.contains('secret') ||
-        lower.contains('token') ||
-        lower == 'pat' ||
-        lower.contains('apikey') ||
-        lower.contains('api_key') ||
-        lower.contains('credential') ||
-        lower.contains('authorization');
+    final key = lower.replaceAll(_keySeparators, '');
+    return key.contains('password') ||
+        key.contains('passwd') ||
+        key.contains('secret') ||
+        key.contains('token') ||
+        key == 'pat' ||
+        key == 'bangumipat' ||
+        lower.endsWith('_pat') ||
+        key.contains('apikey') ||
+        key.contains('clientkey') ||
+        key.contains('authkey') ||
+        key.contains('sessionkey') ||
+        key.contains('signature') ||
+        key.contains('signedurl') ||
+        key == 'sig' ||
+        key == 'sign' ||
+        key.contains('cookie') ||
+        key.contains('credential') ||
+        key.contains('authorization');
   }
 }
 

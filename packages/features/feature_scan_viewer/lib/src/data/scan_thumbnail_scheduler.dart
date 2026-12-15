@@ -1,10 +1,8 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:developer' as developer;
-import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:engine_scraping/engine_scraping.dart';
@@ -12,12 +10,10 @@ import 'package:engine_sources/engine_sources.dart';
 import 'package:flutter/foundation.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
-import 'package:path/path.dart' as p;
 
-/// 抽象原图流读取回调签名（供生产媒体源网关与离线单元测试模拟流统一注入）。
-typedef ScanSourceStreamOpener =
-    Future<({Stream<List<int>> stream, Future<void> Function() close})>
-    Function(MediaSourceView source, MediaVariant variant, int maxBytes);
+import 'scan_header_probe.dart';
+import 'scan_image_identity.dart';
+import 'scan_stream_resources.dart';
 
 /// 单个扫图微缩图加载任务的取消凭证。
 final class ScanThumbnailTicket {
@@ -58,48 +54,7 @@ final class _QueuedScanJob {
   bool cancelled = false;
   bool preempted = false;
   int runEpoch = 0;
-  StreamSubscription<List<int>>? activeSubscription;
-  Future<void> Function()? activeClose;
-  void Function()? abortCollector;
-}
-
-/// 后台隔离线程批量读取本地磁盘图片文件头宽高比（仅读前 64 KB，不做完整位图解码）。
-Map<String, double> _probeLocalImageHeaderRatios(
-  List<({String variantId, String absPath})> targets,
-) {
-  const headerReadLimit = 64 * 1024;
-  final result = <String, double>{};
-  for (final item in targets) {
-    RandomAccessFile? raf;
-    try {
-      final file = File(item.absPath);
-      if (!file.existsSync()) continue;
-      raf = file.openSync();
-      final bytes = raf.readSync(headerReadLimit);
-      final ratio = ImageHeaderParser.parseAspectRatio(bytes);
-      if (ratio != null) {
-        result[item.variantId] = ratio;
-      }
-    } catch (error) {
-      // 单文件损坏或不可读时跳过，由画廊默认比例兜底。
-      developer.log(
-        '读取本地扫图文件头失败',
-        name: 'konata.scan_thumbnail_scheduler',
-        error: error,
-      );
-    } finally {
-      try {
-        raf?.closeSync();
-      } catch (error) {
-        developer.log(
-          '关闭本地扫图文件头句柄失败',
-          name: 'konata.scan_thumbnail_scheduler',
-          error: error,
-        );
-      }
-    }
-  }
-  return result;
+  ScanImageStream? activeRead;
 }
 
 /// 扫图微缩图三级按源并发调度器与自然宽高比索引中心（严格零原图落盘）。
@@ -143,6 +98,10 @@ final class ScanThumbnailScheduler {
   /// 缩略图长边最大像素尺寸（默认 360px）。
   final int defaultMaxSide;
 
+  // 读取磁盘缩略图时尚未进入协议队列，也要响应切换分卷和离开页面。
+  final _checkingCache = <_QueuedScanJob>{};
+  bool _cancellingAll = false;
+
   int _nextJobId = 0;
 
   // 本地并发 LIFO 栈。
@@ -162,7 +121,9 @@ final class ScanThumbnailScheduler {
   int _remotePauseCount = 0;
 
   // 已解析的自然宽高比内存索引。
-  final Map<String, double> _aspectRatioByVariantId = <String, double>{};
+  final _ratios = ScanAspectRatios();
+  final _probing = <ScanImageIdentity, Completer<void>>{};
+  int _probeGeneration = 0;
 
   /// 自然宽高比修订版本号（供等高瀑布流平滑更新已发现比例）。
   final ValueNotifier<int> aspectRatioRevision = ValueNotifier<int>(0);
@@ -192,20 +153,16 @@ final class ScanThumbnailScheduler {
       _webdavPendingLifo.length + _smbPendingLifo.length;
 
   /// 查询指定扫图变体已缓存的自然宽高比（未知时返回 `null`）。
-  double? cachedAspectRatio(String variantId) =>
-      _aspectRatioByVariantId[variantId];
+  double? cachedAspectRatio(String variantId, {ScanImageIdentity? image}) =>
+      _ratios.lookup(variantId, image);
 
   /// 写入单张扫图测得的自然宽高比，数值发生实质变化时推进修订号。
-  void recordAspectRatio(String variantId, double ratio) {
-    if (!ratio.isFinite || ratio <= 0) return;
-    final clamped = ratio.clamp(
-      ImageHeaderParser.minAspectRatio,
-      ImageHeaderParser.maxAspectRatio,
-    );
-    final prev = _aspectRatioByVariantId[variantId];
-    if (prev != null && (prev - clamped).abs() < 0.002) return;
-    _aspectRatioByVariantId[variantId] = clamped;
-    if (!_disposed) {
+  void recordAspectRatio(
+    String variantId,
+    double ratio, {
+    ScanImageIdentity? image,
+  }) {
+    if (!_disposed && _ratios.store(variantId, image, ratio)) {
       aspectRatioRevision.value++;
     }
   }
@@ -236,18 +193,8 @@ final class ScanThumbnailScheduler {
     if (job.cancelled || _disposed) return;
     job.preempted = true;
     job.runEpoch++;
-    job.abortCollector?.call();
-    job.abortCollector = null;
-    final sub = job.activeSubscription;
-    if (sub != null) {
-      job.activeSubscription = null;
-      unawaited(sub.cancel());
-    }
-    final closeFn = job.activeClose;
-    if (closeFn != null) {
-      job.activeClose = null;
-      unawaited(_safeClose(closeFn));
-    }
+    unawaited(job.activeRead?.cancel());
+    job.activeRead = null;
     if (!pendingQueue.contains(job)) {
       pendingQueue.addLast(job);
     }
@@ -269,16 +216,40 @@ final class ScanThumbnailScheduler {
     required String workId,
     String? workTitle,
     required MediaVariant variant,
+    MediaSourceView? source,
   }) async {
     if (_disposed) return null;
     final cached = await _readUsableCachedThumbnail(
       workId: workId,
       workTitle: workTitle,
       variant: variant,
+      source: source,
     );
     if (_disposed || cached == null) return null;
-    recordAspectRatio(variant.id, cached.ratio);
+    recordAspectRatio(
+      variant.id,
+      cached.ratio,
+      image: scanImageIdentity(variant, source),
+    );
     return cached.bytes;
+  }
+
+  // 仅在解码器实际报告损坏后计算摘要。后续读到新内容仍可直接复用。
+  final _damagedThumbnails = <ScanImageIdentity, int>{};
+
+  /// 标记通过文件头校验但无法解码的缩略图，不删除同路径后来写入的有效缓存。
+  void rejectThumbnail({
+    required MediaVariant variant,
+    required MediaSourceView? source,
+    required Uint8List bytes,
+  }) {
+    if (_disposed || bytes.isEmpty) return;
+    final image = scanImageIdentity(variant, source);
+    _damagedThumbnails.remove(image);
+    _damagedThumbnails[image] = Object.hashAll(bytes);
+    if (_damagedThumbnails.length > 128) {
+      _damagedThumbnails.remove(_damagedThumbnails.keys.first);
+    }
   }
 
   // 缓存是可再生派生数据，不能让损坏缓存阻断原图的正常读取。
@@ -286,16 +257,28 @@ final class ScanThumbnailScheduler {
     required String workId,
     String? workTitle,
     required MediaVariant variant,
+    MediaSourceView? source,
   }) async {
     try {
+      if (source != null && variant.sourceId != source.id.value) return null;
       final cached = await _photosStorage.readScanThumbnail(
         workId: workId,
         title: workTitle,
         variantId: variant.id,
         relativePath: variant.relativePath,
         fileSize: variant.fileSize,
+        source: source,
+        remoteFileId: variant.remoteFileId,
       );
       if (cached == null || cached.isEmpty) return null;
+      if (_damagedThumbnails.isNotEmpty) {
+        final image = scanImageIdentity(variant, source);
+        final damaged = _damagedThumbnails[image];
+        if (damaged != null) {
+          if (Object.hashAll(cached) == damaged) return null;
+          _damagedThumbnails.remove(image);
+        }
+      }
       final ratio = ImageHeaderParser.parseAspectRatio(cached);
       final validContainer =
           cached.length >= 16 &&
@@ -334,84 +317,73 @@ final class ScanThumbnailScheduler {
     required Map<String, MediaSourceView> sourcesById,
   }) async {
     if (_disposed || variants.isEmpty) return;
-
-    var updated = false;
-    final localTargets = <({String variantId, String absPath})>[];
-
-    for (final v in variants) {
-      if (_disposed) return;
-      if (_aspectRatioByVariantId.containsKey(v.id)) continue;
-
+    final group = Completer<void>();
+    final waiting = <Future<void>>{};
+    final targets = <ScanHeaderTarget>[];
+    for (final page in variants) {
+      final source = sourcesById[page.sourceId];
+      if (source != null && source.id.value != page.sourceId) continue;
+      final image = scanImageIdentity(page, source);
+      if (_ratios.lookup(page.id, image) != null) continue;
+      final pending = _probing[image];
+      if (pending != null) {
+        if (pending != group) waiting.add(pending.future);
+        continue;
+      }
+      _probing[image] = group;
+      targets.add((image: image, source: source));
+    }
+    if (targets.isNotEmpty) {
+      final generation = _probeGeneration;
+      bool current() => !_disposed && generation == _probeGeneration;
       try {
-        final header = await _photosStorage.readScanThumbnailHeader(
-          workId: workId,
+        final directory = await _photosStorage.resolveSubfolderDirectory(
+          workId,
+          PhotoSubfolder.scans,
           title: workTitle,
-          variantId: v.id,
-          relativePath: v.relativePath,
-          fileSize: v.fileSize,
         );
-        if (header != null && header.isNotEmpty) {
-          final ratio = ImageHeaderParser.parseAspectRatio(header);
-          if (ratio != null) {
-            _aspectRatioByVariantId[v.id] = ratio;
-            updated = true;
-            continue;
+        // 分批限制长画册的后台读取量。切页时不再安排下一批。
+        const batchSize = 512;
+        for (
+          var start = 0;
+          start < targets.length && current();
+          start += batchSize
+        ) {
+          final batch = targets.length <= batchSize
+              ? targets
+              : targets.sublist(
+                  start,
+                  math.min(start + batchSize, targets.length),
+                );
+          final ratios = await probeScanHeaders(directory.path, batch);
+          if (!current()) break;
+          var updated = false;
+          for (final entry in ratios.entries) {
+            final key = entry.key;
+            // 原图已先到达时保留原始尺寸。
+            if (_ratios.lookup(key.id, key) == null) {
+              updated = _ratios.store(key.id, key, entry.value) || updated;
+            }
+          }
+          if (updated) aspectRatioRevision.value++;
+        }
+      } catch (error, trace) {
+        _logWarn(
+          code: 'SCAN_LOCAL_HEADER_PROBE_FAIL',
+          message: '批量预热扫图宽高比失败',
+          error: error,
+          stackTrace: trace,
+        );
+      } finally {
+        for (final target in targets) {
+          if (_probing[target.image] == group) {
+            _probing.remove(target.image);
           }
         }
-      } catch (error, stackTrace) {
-        _logWarn(
-          code: 'SCAN_THUMB_HEADER_FAIL',
-          message: '读取缓存微缩图帧头失败',
-          error: error,
-          stackTrace: stackTrace,
-        );
-      }
-
-      final source = sourcesById[v.sourceId];
-      if (source != null &&
-          MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
-        final relSegments = v.relativePath
-            .split(RegExp(r'[/\\]+'))
-            .where((s) => s.isNotEmpty && s != '.' && s != '..')
-            .toList(growable: false);
-        if (relSegments.isNotEmpty) {
-          final absPath = p.normalize(
-            p.joinAll([source.location, ...relSegments]),
-          );
-          localTargets.add((variantId: v.id, absPath: absPath));
-        }
+        group.complete();
       }
     }
-
-    if (updated && !_disposed) {
-      aspectRatioRevision.value++;
-    }
-
-    if (localTargets.isEmpty || _disposed) return;
-
-    try {
-      final probed = await Isolate.run(
-        () => _probeLocalImageHeaderRatios(localTargets),
-      );
-      if (_disposed || probed.isEmpty) return;
-      var localUpdated = false;
-      for (final entry in probed.entries) {
-        if (!_aspectRatioByVariantId.containsKey(entry.key)) {
-          _aspectRatioByVariantId[entry.key] = entry.value;
-          localUpdated = true;
-        }
-      }
-      if (localUpdated && !_disposed) {
-        aspectRatioRevision.value++;
-      }
-    } catch (error, stackTrace) {
-      _logWarn(
-        code: 'SCAN_LOCAL_HEADER_PROBE_FAIL',
-        message: '本地扫图文件头宽高比预热失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
+    if (waiting.isNotEmpty) await Future.wait(waiting);
   }
 
   /// 提交一次扫图微缩图加载任务，返回结果期约与可即时切断连接的取消凭证。
@@ -423,7 +395,7 @@ final class ScanThumbnailScheduler {
     int? maxSide,
   }) {
     final completer = Completer<Uint8List>();
-    if (_disposed || source == null) {
+    if (_disposed || source == null || source.id.value != variant.sourceId) {
       completer.complete(Uint8List(0));
       return (future: completer.future, ticket: ScanThumbnailTicket._(() {}));
     }
@@ -439,6 +411,7 @@ final class ScanThumbnailScheduler {
     );
 
     final ticket = ScanThumbnailTicket._(() => _cancelJob(job));
+    _checkingCache.add(job);
     unawaited(_startOrEnqueue(job));
     return (future: completer.future, ticket: ticket);
   }
@@ -456,7 +429,9 @@ final class ScanThumbnailScheduler {
       workId: job.workId,
       workTitle: job.workTitle,
       variant: job.variant,
+      source: job.source,
     );
+    _checkingCache.remove(job);
     if (job.cancelled || _disposed) {
       if (!job.completer.isCompleted) {
         job.completer.complete(Uint8List(0));
@@ -464,7 +439,11 @@ final class ScanThumbnailScheduler {
       return;
     }
     if (cached != null) {
-      recordAspectRatio(job.variant.id, cached.ratio);
+      recordAspectRatio(
+        job.variant.id,
+        cached.ratio,
+        image: scanImageIdentity(job.variant, job.source),
+      );
       if (!job.completer.isCompleted) job.completer.complete(cached.bytes);
       return;
     }
@@ -595,13 +574,13 @@ final class ScanThumbnailScheduler {
     }
     if (_isJobStale(job, epoch)) return;
 
-    Future<void> Function()? closeFn;
     try {
       // 二次查重：若同文件刚由前一请求写入磁盘则直接复用。
       final secondCheck = await _readUsableCachedThumbnail(
         workId: job.workId,
         workTitle: job.workTitle,
         variant: job.variant,
+        source: job.source,
       );
       if (_isJobStale(job, epoch)) return;
       if (job.cancelled || _disposed) {
@@ -609,40 +588,34 @@ final class ScanThumbnailScheduler {
         return;
       }
       if (secondCheck != null) {
-        recordAspectRatio(job.variant.id, secondCheck.ratio);
+        recordAspectRatio(
+          job.variant.id,
+          secondCheck.ratio,
+          image: scanImageIdentity(job.variant, job.source),
+        );
         if (!job.completer.isCompleted) {
           job.completer.complete(secondCheck.bytes);
         }
         return;
       }
 
-      final opener = _customStreamOpener ?? _openWithGatewayFactory;
-      final opened = await opener(job.source, job.variant, maxSourceBytes);
-      closeFn = opened.close;
-      if (job.cancelled || _isJobStale(job, epoch) || _disposed) {
-        unawaited(opened.stream.listen(null).cancel());
-        await _safeClose(closeFn);
-        closeFn = null;
-        if (!_isJobStale(job, epoch) && !job.completer.isCompleted) {
-          job.completer.complete(Uint8List(0));
-        }
-        return;
-      }
-      job.activeClose = closeFn;
-
-      final rawBytes = await _collectStreamBytesCancellable(
-        job: job,
-        epoch: epoch,
-        stream: opened.stream,
+      final reader = ScanImageStream(
+        gatewayFactory: _gatewayFactory,
+        source: job.source,
+        variant: job.variant,
         maxBytes: maxSourceBytes,
+        opener: _customStreamOpener,
+        onCleanupError: (error, trace) => _logWarn(
+          code: 'SCAN_THUMB_CLOSE_FAIL',
+          message: '关闭扫图微缩图流失败',
+          error: error,
+          stackTrace: trace,
+        ),
       );
-      await _safeClose(closeFn);
-      closeFn = null;
-      if (!_isJobStale(job, epoch)) {
-        job.activeClose = null;
-      }
-
+      job.activeRead = reader;
+      final rawBytes = await reader.future;
       if (_isJobStale(job, epoch)) return;
+      job.activeRead = null;
       if (job.cancelled || _disposed || rawBytes == null || rawBytes.isEmpty) {
         if (!job.completer.isCompleted) job.completer.complete(Uint8List(0));
         return;
@@ -657,7 +630,11 @@ final class ScanThumbnailScheduler {
       }
 
       if (decoded.srcWidth > 0 && decoded.srcHeight > 0) {
-        recordAspectRatio(job.variant.id, decoded.srcWidth / decoded.srcHeight);
+        recordAspectRatio(
+          job.variant.id,
+          decoded.srcWidth / decoded.srcHeight,
+          image: scanImageIdentity(job.variant, job.source),
+        );
       }
 
       // 后台隔离线程压缩为紧凑微缩图（静态方法隔离，防止捕获不可序列化闭包）。
@@ -681,6 +658,8 @@ final class ScanThumbnailScheduler {
           variantId: job.variant.id,
           relativePath: job.variant.relativePath,
           fileSize: job.variant.fileSize,
+          source: job.source,
+          remoteFileId: job.variant.remoteFileId,
           webpBytes: webpBytes,
         );
       } catch (error, stackTrace) {
@@ -705,66 +684,8 @@ final class ScanThumbnailScheduler {
         job.completer.complete(Uint8List(0));
       }
     } finally {
-      await _safeClose(closeFn);
-      if (!_isJobStale(job, epoch)) {
-        job.abortCollector = null;
-        job.activeSubscription = null;
-        job.activeClose = null;
-      }
+      if (!_isJobStale(job, epoch)) job.activeRead = null;
     }
-  }
-
-  Future<Uint8List?> _collectStreamBytesCancellable({
-    required _QueuedScanJob job,
-    required int epoch,
-    required Stream<List<int>> stream,
-    required int maxBytes,
-  }) async {
-    final builder = BytesBuilder(copy: false);
-    final done = Completer<Uint8List?>();
-    late final StreamSubscription<List<int>> sub;
-    bool aborted() =>
-        job.cancelled || job.preempted || epoch != job.runEpoch || _disposed;
-
-    job.abortCollector = () {
-      builder.clear();
-      if (!done.isCompleted) {
-        done.complete(null);
-      }
-    };
-
-    sub = stream.listen(
-      (chunk) {
-        if (aborted()) {
-          builder.clear();
-          unawaited(sub.cancel());
-          if (!done.isCompleted) done.complete(null);
-          return;
-        }
-        builder.add(chunk);
-        if (builder.length >= maxBytes) {
-          unawaited(sub.cancel());
-          if (!done.isCompleted) done.complete(builder.takeBytes());
-        }
-      },
-      onError: (_) {
-        builder.clear();
-        if (!done.isCompleted) done.complete(null);
-      },
-      onDone: () {
-        if (!done.isCompleted) {
-          done.complete(aborted() ? null : builder.takeBytes());
-        }
-      },
-      cancelOnError: true,
-    );
-    job.activeSubscription = sub;
-    if (aborted()) {
-      builder.clear();
-      await sub.cancel();
-      if (!done.isCompleted) done.complete(null);
-    }
-    return done.future;
   }
 
   static Future<
@@ -835,22 +756,13 @@ final class ScanThumbnailScheduler {
     if (identical(_webdavActive, job)) {
       _webdavActive = null;
     }
-    job.abortCollector?.call();
-    job.abortCollector = null;
-    final sub = job.activeSubscription;
-    if (sub != null) {
-      unawaited(sub.cancel());
-      job.activeSubscription = null;
-    }
-    final closeFn = job.activeClose;
-    if (closeFn != null) {
-      unawaited(_safeClose(closeFn));
-      job.activeClose = null;
-    }
+    _checkingCache.remove(job);
+    unawaited(job.activeRead?.cancel());
+    job.activeRead = null;
     if (!job.completer.isCompleted) {
       job.completer.complete(Uint8List(0));
     }
-    if (!_disposed) {
+    if (!_disposed && !_cancellingAll) {
       _pumpLocal();
       _pumpSmb();
       _pumpWebDav();
@@ -859,24 +771,27 @@ final class ScanThumbnailScheduler {
 
   /// 立即清空所有排队中的任务并强制终止所有活跃流（供切页、切换分卷或退出页面调用）。
   void cancelAll() {
-    for (final job in _localPending.toList(growable: false)) {
-      _cancelJob(job);
-    }
-    for (final job in _smbPendingLifo.toList(growable: false)) {
-      _cancelJob(job);
-    }
-    for (final job in _webdavPendingLifo.toList(growable: false)) {
-      _cancelJob(job);
-    }
-    for (final job in _localActive.toList(growable: false)) {
-      _cancelJob(job);
-    }
-    for (final job in _smbActive.toList(growable: false)) {
-      _cancelJob(job);
-    }
-    final activeWebdav = _webdavActive;
-    if (activeWebdav != null) {
-      _cancelJob(activeWebdav);
+    _probeGeneration++;
+    _probing.clear();
+    _cancellingAll = true;
+    try {
+      final jobs = <_QueuedScanJob>[
+        ..._checkingCache,
+        ..._localPending,
+        ..._smbPendingLifo,
+        ..._webdavPendingLifo,
+        ..._localActive,
+        ..._smbActive,
+        ?_webdavActive,
+      ];
+      _localPending.clear();
+      _smbPendingLifo.clear();
+      _webdavPendingLifo.clear();
+      for (final job in jobs) {
+        _cancelJob(job);
+      }
+    } finally {
+      _cancellingAll = false;
     }
   }
 
@@ -884,6 +799,8 @@ final class ScanThumbnailScheduler {
   void dispose() {
     _disposed = true;
     cancelAll();
+    _damagedThumbnails.clear();
+    _ratios.clear();
     aspectRatioRevision.dispose();
   }
 
@@ -912,47 +829,5 @@ final class ScanThumbnailScheduler {
       error: error,
       stackTrace: stackTrace,
     );
-  }
-
-  Future<void> _safeClose(Future<void> Function()? closeFn) async {
-    if (closeFn == null) return;
-    try {
-      await closeFn();
-    } catch (error, stackTrace) {
-      // 忽略已断开网关的重复关闭异常。
-      _logWarn(
-        code: 'SCAN_GATEWAY_CLOSE_IGNORED',
-        message: '关闭扫图网关时捕获可恢复异常',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
-  }
-
-  Future<({Stream<List<int>> stream, Future<void> Function() close})>
-  _openWithGatewayFactory(
-    MediaSourceView source,
-    MediaVariant variant,
-    int maxBytes,
-  ) async {
-    final gw = await _gatewayFactory.create(source);
-    if (gw is! ByteRangeReadableGateway) {
-      await gw.close();
-      return (stream: const Stream<List<int>>.empty(), close: () async {});
-    }
-    final byteGw = gw as ByteRangeReadableGateway;
-    // 取消冗余探测往返，直接发起单次流式读取：
-    // 远程网络源与本地传入空终点以兼容整包与范围响应并复用连接池；
-    // 局域网共享在已知文件长度时显式截断右边界以省去网关二次状态查询。
-    final int? endInclusive =
-        (source.kind == MediaSourceKind.smb && variant.fileSize > 0)
-        ? math.min(variant.fileSize, maxBytes) - 1
-        : null;
-    final stream = await byteGw.openByteRange(
-      variant.relativePath,
-      start: 0,
-      endInclusive: endInclusive,
-    );
-    return (stream: stream, close: gw.close);
   }
 }

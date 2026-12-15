@@ -14,6 +14,7 @@ class LyricRaceSettlement {
     required this.anySourceResponded,
     required this.allSourcesFinished,
     required this.cancelled,
+    this.anySourceFailed = false,
     this.plainFallback,
     this.allCandidates = const [],
   });
@@ -30,18 +31,22 @@ class LyricRaceSettlement {
   /// 是否至少一个来源完整正常响应。
   final bool anySourceResponded;
 
+  /// 任一来源报错时，不能据此断定整首歌没有可用歌词。
+  final bool anySourceFailed;
+
   /// 是否全部来源均已结束（未因预算截止或取消而中断）。
   final bool allSourcesFinished;
 
   /// 是否被外部取消。
   final bool cancelled;
 
-  /// 能否写入未找到负缓存：全部来源结束、至少一个正常响应且无合格同步候选。
+  /// 仅所有启用的来源均正常结束且无合格同步候选时，允许缓存未找到结果。
   bool get isConfirmedNotFound =>
       best == null &&
       allCandidates.isEmpty &&
       allSourcesFinished &&
       anySourceResponded &&
+      !anySourceFailed &&
       !cancelled;
 }
 
@@ -106,6 +111,7 @@ class LyricRaceSession {
   ScoredLyricCandidate? _bestPlain;
   var _finishedSources = 0;
   var _anyResponded = false;
+  var _anyFailed = false;
   var _softPaintDue = false;
   var _recomputeDirty = false;
 
@@ -127,22 +133,29 @@ class LyricRaceSession {
     });
     for (final source in _sources) {
       var sourceFailed = false;
-      _subs.add(
-        source
-            .candidates(_query)
-            .listen(
-              _onCandidate,
-              onError: (Object error) {
-                sourceFailed = true;
-                _engine.onSourceError?.call(source.label, error);
-              },
-              onDone: () {
-                if (!sourceFailed) _anyResponded = true;
-                _finishedSources++;
-                if (_finishedSources >= _sources.length) _settle();
-              },
-            ),
-      );
+      void failed(Object error) {
+        sourceFailed = true;
+        _anyFailed = true;
+        _engine.onSourceError?.call(source.label, error);
+      }
+
+      void finished() {
+        if (!sourceFailed) _anyResponded = true;
+        _finishedSources++;
+        if (_finishedSources >= _sources.length) _settle();
+      }
+
+      try {
+        _subs.add(
+          source
+              .candidates(_query)
+              .listen(_onCandidate, onError: failed, onDone: finished),
+        );
+      } on Object catch (error) {
+        // 来源创建或订阅失败时，让其他来源继续参与匹配。
+        failed(error);
+        finished();
+      }
     }
   }
 
@@ -373,6 +386,7 @@ class LyricRaceSession {
         plainFallback: _bestPlain,
         allCandidates: allScored,
         anySourceResponded: _anyResponded,
+        anySourceFailed: _anyFailed,
         allSourcesFinished: _finishedSources >= _sources.length,
         cancelled: cancelled,
       ),

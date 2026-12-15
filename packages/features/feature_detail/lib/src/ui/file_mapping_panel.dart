@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 import '../data/detail_edit_models.dart';
+import '../data/file_mapping_batch.dart';
 import 'episode_slot_picker_popover.dart';
 
 enum _MappingCategoryFilter { all, main, extra }
@@ -52,10 +53,10 @@ class FileMappingPanel extends StatefulWidget {
   final VoidCallback onResetAutoMappings;
 
   /// 将勾选文件拆分为独立作品回调。
-  final VoidCallback? onSplitSelectedToNewWork;
+  final ValueChanged<List<String>>? onSplitSelectedToNewWork;
 
   /// 将勾选文件迁移并入库内其他作品回调。
-  final VoidCallback? onMoveSelectedToExistingWork;
+  final ValueChanged<List<String>>? onMoveSelectedToExistingWork;
 
   @override
   State<FileMappingPanel> createState() => _FileMappingPanelState();
@@ -68,17 +69,16 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
     text: '1',
   );
   final ScrollController _listScrollCtrl = ScrollController();
+  final _toolsKey = GlobalKey();
 
   String _query = '';
   _MappingCategoryFilter _filter = _MappingCategoryFilter.all;
-  int? _lastClickedVisibleIndex;
+  String? _anchorId;
 
   @override
   void initState() {
     super.initState();
-    _seqSeasonCtrl.text =
-        (widget.defaultMainSeason <= 0 ? 1 : widget.defaultMainSeason)
-            .toString();
+    _seqSeasonCtrl.text = _mainSeason.toString();
   }
 
   @override
@@ -127,12 +127,12 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
   void _handleCheckboxTap(List<EditableFileMappingRow> visibleRows, int index) {
     final row = visibleRows[index];
     final nextSelected = !widget.selectedVariantIds.contains(row.variant.id);
-    if (_isShiftPressed &&
-        _lastClickedVisibleIndex != null &&
-        _lastClickedVisibleIndex! >= 0 &&
-        _lastClickedVisibleIndex! < visibleRows.length) {
-      final start = math.min(_lastClickedVisibleIndex!, index);
-      final end = math.max(_lastClickedVisibleIndex!, index);
+    final anchor = _isShiftPressed && _anchorId != null
+        ? visibleRows.indexWhere((r) => r.variant.id == _anchorId)
+        : -1;
+    if (anchor >= 0) {
+      final start = math.min(anchor, index);
+      final end = math.max(anchor, index);
       for (var i = start; i <= end; i++) {
         final id = visibleRows[i].variant.id;
         if (nextSelected) {
@@ -148,13 +148,13 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
         widget.selectedVariantIds.remove(row.variant.id);
       }
     }
-    _lastClickedVisibleIndex = index;
+    _anchorId = row.variant.id;
     setState(() {});
     widget.onChanged();
   }
 
   void _selectSubfolder(String folderPath) {
-    for (final r in widget.rows) {
+    for (final r in _filteredRows()) {
       if (_parentFolder(r.variant.relativePath) == folderPath) {
         widget.selectedVariantIds.add(r.variant.id);
       }
@@ -163,59 +163,66 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
     widget.onChanged();
   }
 
-  void _offsetSelectedEpisodes(int delta) {
-    for (final r in widget.rows) {
-      if (!widget.selectedVariantIds.contains(r.variant.id)) continue;
-      final next = r.episodeNumber + delta;
-      if (next >= 1) {
-        r.episodeNumber = next;
-      }
+  int get _mainSeason => widget.defaultMainSeason == 0 && _hasSeasonZero
+      ? 0
+      : math.max(1, widget.defaultMainSeason);
+
+  bool get _hasSeasonZero => widget.referenceEpisodes.any(
+    (ep) => ep.category == EpisodeCategory.main && ep.seasonNumber == 0,
+  );
+
+  void _editSelection(void Function(List<EditableFileMappingRow>) change) {
+    if (widget.saving) return;
+    final selected = [
+      for (final row in _filteredRows())
+        if (widget.selectedVariantIds.contains(row.variant.id)) row,
+    ];
+    if (selected.isEmpty) return;
+    try {
+      change(selected);
+    } on FormatException catch (error) {
+      showKonataToast(context, error.message, isError: true);
+      return;
     }
     setState(() {});
     widget.onChanged();
   }
 
-  void _applyCategoryToSelected(EpisodeCategory cat) {
-    final fallbackSeason = widget.defaultMainSeason <= 0
-        ? 1
-        : widget.defaultMainSeason;
-    for (final r in widget.rows) {
-      if (!widget.selectedVariantIds.contains(r.variant.id)) continue;
-      r.category = cat;
-      if (cat == EpisodeCategory.main && r.seasonNumber <= 0) {
-        r.seasonNumber = fallbackSeason;
-      } else if (cat == EpisodeCategory.extra) {
-        r.seasonNumber = 0;
-      }
-    }
-    setState(() {});
-    widget.onChanged();
+  void _applyCategoryToSelected(EpisodeCategory category) {
+    _editSelection(
+      (rows) => FileMappingBatch.categorize(
+        rows,
+        category,
+        episodes: widget.referenceEpisodes,
+        rows: widget.rows,
+        mainSeason: _mainSeason,
+      ),
+    );
   }
 
-  void _applySequentialNumbering(List<EditableFileMappingRow> visibleRows) {
-    final season =
-        int.tryParse(_seqSeasonCtrl.text.trim()) ?? widget.defaultMainSeason;
-    final startEp = int.tryParse(_seqStartEpCtrl.text.trim()) ?? 1;
-    final safeStart = startEp < 1 ? 1 : startEp;
-    var cursor = safeStart;
-    for (final r in visibleRows) {
-      if (!widget.selectedVariantIds.contains(r.variant.id)) continue;
-      r.category = EpisodeCategory.main;
-      r.seasonNumber = season <= 0 ? 1 : season;
-      r.episodeNumber = cursor++;
-      r.isTmdbSpecial = false;
-    }
-    setState(() {});
-    widget.onChanged();
+  void _applySequentialNumbering() {
+    _editSelection((rows) {
+      final season = int.tryParse(_seqSeasonCtrl.text.trim(), radix: 10);
+      final start = int.tryParse(_seqStartEpCtrl.text.trim(), radix: 10);
+      if (season == null || start == null || (season == 0 && !_hasSeasonZero)) {
+        throw const FormatException('请输入有效的季号和正整数起始集');
+      }
+      FileMappingBatch.renumber(rows, season: season, start: start);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final visibleRows = _filteredRows();
-    final selectedCount = widget.selectedVariantIds.length;
+    final selectedIds = [
+      for (final r in visibleRows)
+        if (widget.selectedVariantIds.contains(r.variant.id)) r.variant.id,
+    ];
+    final selectedCount = selectedIds.length;
+    final hidden = widget.selectedVariantIds.length - selectedCount;
     final folderSet = <String>{
-      for (final r in widget.rows) _parentFolder(r.variant.relativePath),
+      for (final r in visibleRows) _parentFolder(r.variant.relativePath),
     };
     final allVisibleSelected =
         visibleRows.isNotEmpty &&
@@ -223,7 +230,9 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
           (r) => widget.selectedVariantIds.contains(r.variant.id),
         );
 
-    return Column(
+    final tools = Column(
+      key: _toolsKey,
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         LayoutBuilder(
@@ -233,12 +242,18 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
               dense: true,
               prefixIcon: Icons.search_rounded,
               hintText: '筛选文件名或子目录路径...',
-              onChanged: (v) => setState(() => _query = v),
+              onChanged: (v) => setState(() {
+                _query = v;
+                _anchorId = null;
+              }),
             );
             final filter = KonataSegmentedCapsule<_MappingCategoryFilter>(
               compact: true,
               selected: _filter,
-              onChanged: (next) => setState(() => _filter = next),
+              onChanged: (next) => setState(() {
+                _filter = next;
+                _anchorId = null;
+              }),
               options: const [
                 KonataSegmentOption(
                   value: _MappingCategoryFilter.all,
@@ -282,6 +297,7 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
                   ? null
                   : () {
                       setState(() {
+                        _anchorId = null;
                         if (allVisibleSelected) {
                           for (final r in visibleRows) {
                             widget.selectedVariantIds.remove(r.variant.id);
@@ -295,6 +311,11 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
                       widget.onChanged();
                     },
             ),
+            if (hidden > 0)
+              Text(
+                '已隐藏 $hidden 项勾选，本次批量操作不含这些文件',
+                style: KonataTheme.captionStyle(p),
+              ),
             if (widget.hasLockedMappings)
               KonataPillButton.ghost(
                 label: '恢复自动映射',
@@ -302,7 +323,9 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
                 compact: true,
                 onPressed: widget.saving ? null : widget.onResetAutoMappings,
               ),
-            if (folderSet.length > 1)
+            if (folderSet.isNotEmpty &&
+                (folderSet.length > 1 ||
+                    visibleRows.length != widget.rows.length))
               SizedBox(
                 width: 220,
                 child: KonataDropdown<String>(
@@ -360,14 +383,18 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
                   compact: true,
                   onPressed: widget.saving
                       ? null
-                      : () => _offsetSelectedEpisodes(-1),
+                      : () => _editSelection(
+                          (rows) => FileMappingBatch.offset(rows, -1),
+                        ),
                 ),
                 KonataPillButton.ghost(
                   label: '集数 +1',
                   compact: true,
                   onPressed: widget.saving
                       ? null
-                      : () => _offsetSelectedEpisodes(1),
+                      : () => _editSelection(
+                          (rows) => FileMappingBatch.offset(rows, 1),
+                        ),
                 ),
                 SizedBox(
                   width: 58,
@@ -388,9 +415,7 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
                 KonataPillButton.secondary(
                   label: '顺延编号',
                   compact: true,
-                  onPressed: widget.saving
-                      ? null
-                      : () => _applySequentialNumbering(visibleRows),
+                  onPressed: widget.saving ? null : _applySequentialNumbering,
                 ),
                 if (widget.onSplitSelectedToNewWork != null)
                   KonataPillButton.secondary(
@@ -398,7 +423,7 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
                     compact: true,
                     onPressed: widget.saving
                         ? null
-                        : widget.onSplitSelectedToNewWork,
+                        : () => widget.onSplitSelectedToNewWork!(selectedIds),
                   ),
                 if (widget.onMoveSelectedToExistingWork != null)
                   KonataPillButton.secondary(
@@ -406,74 +431,93 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
                     compact: true,
                     onPressed: widget.saving
                         ? null
-                        : widget.onMoveSelectedToExistingWork,
+                        : () =>
+                              widget.onMoveSelectedToExistingWork!(selectedIds),
                   ),
               ],
             ),
           ),
         ],
         const SizedBox(height: 10),
-        Expanded(
-          child: visibleRows.isEmpty
-              ? Center(
-                  child: Text(
-                    '未找到匹配的物理文件记录',
-                    style: KonataTheme.bodyLabelStyle(
-                      p,
-                      color: p.textSecondary,
-                    ),
-                  ),
-                )
-              : KonataDraggableScrollbar(
-                  controller: _listScrollCtrl,
-                  builder: (_, ctrl) => ListView.separated(
-                    controller: ctrl,
-                    itemCount: visibleRows.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 6),
-                    itemBuilder: (_, index) {
-                      final row = visibleRows[index];
-                      final checked = widget.selectedVariantIds.contains(
-                        row.variant.id,
-                      );
-                      return _FileMappingRowTile(
-                        row: row,
-                        checked: checked,
-                        enabled: !widget.saving,
-                        referenceEpisodes: widget.referenceEpisodes,
-                        defaultMainSeason: widget.defaultMainSeason,
-                        onToggleCheck: () =>
-                            _handleCheckboxTap(visibleRows, index),
-                        onPickedSlot:
-                            (
-                              category,
-                              seasonNumber,
-                              episodeNumber,
-                              extraType,
-                              isTmdbSpecial,
-                            ) {
-                              setState(() {
-                                row.category = category;
-                                row.seasonNumber = seasonNumber;
-                                row.episodeNumber = episodeNumber;
-                                if (extraType != null) {
-                                  row.extraType = extraType;
-                                }
-                                row.isTmdbSpecial = isTmdbSpecial;
-                              });
-                              widget.onChanged();
-                            },
-                      );
-                    },
-                  ),
-                ),
-        ),
       ],
+    );
+    final entries = visibleRows.isEmpty
+        ? SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Text(
+                '未找到匹配的物理文件记录',
+                style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary),
+              ),
+            ),
+          )
+        : SliverList.separated(
+            itemCount: visibleRows.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 6),
+            itemBuilder: (_, index) {
+              final row = visibleRows[index];
+              final checked = widget.selectedVariantIds.contains(
+                row.variant.id,
+              );
+              return _FileMappingRowTile(
+                key: ValueKey(row.variant.id),
+                rows: widget.rows,
+                row: row,
+                checked: checked,
+                enabled: !widget.saving,
+                referenceEpisodes: widget.referenceEpisodes,
+                defaultMainSeason: _mainSeason,
+                onToggleCheck: () => _handleCheckboxTap(visibleRows, index),
+                onPickedSlot: (edit, special) {
+                  if (edit.variantId != row.variant.id || widget.saving) return;
+                  setState(() {
+                    row.category = edit.category;
+                    row.seasonNumber = edit.seasonNumber;
+                    row.episodeNumber = edit.episodeNumber;
+                    row.targetEpisodeId = edit.target?.id;
+                    row.episodeNumberEnd = edit.target?.end;
+                    row.extraType = edit.extraType ?? row.initialExtraType;
+                    row.isTmdbSpecial = special;
+                  });
+                  widget.onChanged();
+                },
+              );
+            },
+          );
+    // 面板空间充足时保留固定工具区。键盘或大字号挤压列表时让工具与文件共用滚动区域。
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final fixed =
+            bounds.maxHeight >= 400 &&
+            bounds.maxWidth >= 640 &&
+            MediaQuery.textScalerOf(context).scale(16) < 21;
+        final list = KonataDraggableScrollbar(
+          controller: _listScrollCtrl,
+          builder: (_, ctrl) => CustomScrollView(
+            controller: ctrl,
+            slivers: [
+              if (!fixed) SliverToBoxAdapter(child: tools),
+              entries,
+            ],
+          ),
+        );
+        if (!fixed) return list;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            tools,
+            Expanded(child: list),
+          ],
+        );
+      },
     );
   }
 }
 
 class _FileMappingRowTile extends StatelessWidget {
   const _FileMappingRowTile({
+    super.key,
+    required this.rows,
     required this.row,
     required this.checked,
     required this.enabled,
@@ -484,19 +528,13 @@ class _FileMappingRowTile extends StatelessWidget {
   });
 
   final EditableFileMappingRow row;
+  final List<EditableFileMappingRow> rows;
   final bool checked;
   final bool enabled;
   final List<Episode> referenceEpisodes;
   final int defaultMainSeason;
   final VoidCallback onToggleCheck;
-  final void Function(
-    EpisodeCategory category,
-    int seasonNumber,
-    int episodeNumber,
-    ExtraKind? extraType,
-    bool isTmdbSpecial,
-  )
-  onPickedSlot;
+  final void Function(EpisodeFileMappingEdit edit, bool special) onPickedSlot;
 
   @override
   Widget build(BuildContext context) {
@@ -607,7 +645,8 @@ class _FileMappingRowTile extends StatelessWidget {
             referenceEpisodes: referenceEpisodes,
             defaultMainSeason: defaultMainSeason,
             enabled: enabled,
-            onPicked: onPickedSlot,
+            rows: rows,
+            onMappingPicked: onPickedSlot,
           );
           return Row(
             children: [

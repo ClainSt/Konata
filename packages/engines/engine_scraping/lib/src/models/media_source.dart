@@ -22,6 +22,7 @@ class MediaSource {
     required this.location,
     this.username,
     this.createdAt,
+    this.updatedAtMs = 0,
   });
 
   /// 媒体源唯一标识（UUID）。
@@ -41,6 +42,9 @@ class MediaSource {
 
   /// 创建时间。
   final DateTime? createdAt;
+
+  /// 媒体源的最近配置更改时间，供校验跨页面目录缓存使用。
+  final int updatedAtMs;
 
   /// 扫描途中改变连接身份后，旧网关返回的目录不再代表当前媒体源。
   bool hasSameConnection(MediaSource? other) =>
@@ -66,6 +70,7 @@ class MediaSource {
       location: location ?? this.location,
       username: username ?? this.username,
       createdAt: createdAt ?? this.createdAt,
+      updatedAtMs: updatedAtMs,
     );
   }
 }

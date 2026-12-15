@@ -159,8 +159,7 @@ abstract final class TtmlLyricConverter {
       } else if (node is XmlElement && node.name.local == 'span') {
         final role = (_attr(node, 'role') ?? '').toLowerCase();
         if (role == 'x-translation' || role == 'x-roman') continue;
-        any =
-            _writeWordSpan(node, target, fallbackEnd: containerEnd) || any;
+        any = _writeWordSpan(node, target, fallbackEnd: containerEnd) || any;
       }
     }
     return any;
@@ -209,15 +208,18 @@ abstract final class TtmlLyricConverter {
     return double.tryParse(trimmed);
   }
 
-  /// 将秒数格式化为 `mm:ss.xx` LRC 行时间标签正文。
+  /// 整百分秒保留两位，其余行保留毫秒，避免清洗后与行内逐字时间错位。
   static String formatLrcTag(double seconds) {
-    final totalCs = (seconds < 0 ? 0.0 : seconds * 100.0).round();
-    final cs = totalCs % 100;
-    final totalSec = totalCs ~/ 100;
+    final totalMs = (seconds < 0 ? 0.0 : seconds * 1000.0).round();
+    final ms = totalMs % 1000;
+    final fraction = ms % 10 == 0
+        ? (ms ~/ 10).toString().padLeft(2, '0')
+        : ms.toString().padLeft(3, '0');
+    final totalSec = totalMs ~/ 1000;
     final sec = totalSec % 60;
     final min = totalSec ~/ 60;
     return '${min.toString().padLeft(2, '0')}:'
         '${sec.toString().padLeft(2, '0')}.'
-        '${cs.toString().padLeft(2, '0')}';
+        '$fraction';
   }
 }

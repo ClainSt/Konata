@@ -14,6 +14,42 @@ typedef PlaybackProgressCallback =
       required bool isFinal,
     });
 
+/// 外部播放器可能在启动结果之前就送回进度。仅成功后采纳最后一条，最终回调后不再接受旧值。
+final class VideoRelayProgress {
+  VideoRelayProgress(this._persist);
+  final PlaybackProgressCallback _persist;
+  bool _started = false;
+  bool _closed = false;
+  (int, int, bool)? _pending;
+
+  /// 在收到肯定的启动结果之前不触及断点。
+  Future<void> receive(
+    int position,
+    int duration, {
+    required bool isFinal,
+  }) async {
+    if (_closed || position < 0 || duration <= 0) return;
+    if (!_started) {
+      if (_pending?.$3 != true) _pending = (position, duration, isFinal);
+      return;
+    }
+    if (isFinal) _closed = true;
+    await _persist(position, duration, isFinal: isFinal);
+  }
+
+  /// 启动失败或被新会话取代后，丢弃本次进度。
+  Future<void> confirm(bool launched) async {
+    if (_closed || _started) return;
+    _started = launched;
+    _closed = !launched;
+    final pending = _pending;
+    _pending = null;
+    if (launched && pending != null) {
+      await receive(pending.$1, pending.$2, isFinal: pending.$3);
+    }
+  }
+}
+
 /// 外部程序拉起请求执行结果。
 class LaunchPlaybackResult {
   /// 创建拉起结果。

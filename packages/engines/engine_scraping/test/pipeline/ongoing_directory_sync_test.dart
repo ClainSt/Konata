@@ -47,7 +47,207 @@ ScrapePipeline _pipeline(StorageScrapeRepository repo, _Gateway gateway) =>
       computeWorker: const ScrapeComputeWorker(useIsolate: false),
     );
 
+Future<Map<String, Episode>> _refreshFolders(
+  List<String> folders,
+  List<String> names,
+) async {
+  final repo = openTestScrapeDatabase().repository;
+  await repo.upsertMediaSource(
+    const MediaSource(
+      id: 's',
+      kind: MediaSourceKind.local,
+      label: '模拟',
+      location: 'D:/模拟',
+    ),
+  );
+  await repo.upsertWork(
+    const Work(id: 'w', title: 'Show', isManualLocked: true),
+  );
+  final gateway = _Gateway();
+  for (final dir in folders) {
+    final entries = gateway.files[dir] = [];
+    for (final file in names) {
+      final path = '$dir/$file';
+      final size = file.contains('SP') || file.contains('NC')
+          ? 23456789
+          : 600000000;
+      await repo.upsertMediaVariant(
+        MediaVariant(
+          id: path,
+          workId: 'w',
+          sourceId: 's',
+          relativePath: path,
+          fileName: file,
+          fileSize: 1,
+        ),
+      );
+      entries.add(
+        RemoteEntry(
+          name: file,
+          relativePath: path,
+          isDirectory: false,
+          size: size,
+        ),
+      );
+    }
+  }
+  final result = await _pipeline(repo, gateway).syncSingleWorkDirectory('w');
+  expect(result.skippedDueToError, isFalse);
+  expect(result.changed, isTrue);
+  final eps = {for (final ep in await repo.getEpisodesByWork('w')) ep.id: ep};
+  return {
+    for (final f in await repo.getVariantsByWork('w'))
+      f.relativePath: eps[f.episodeId]!,
+  };
+}
+
 void main() {
+  for (final dirs in [
+    ['Show S1', 'Show S2'],
+    ['Show 第二季', 'Show 第一季'],
+    ['Show Season 1', 'Show Season 3'],
+    ['[X] Show', '[Y] Show'],
+  ]) {
+    test('多目录保留各自正片编号和特典分类 $dirs', () async {
+      const files = ['Show - 1.mkv', 'Show - 2.mkv', '特典 1.mkv'];
+      final combined = await _refreshFolders(dirs, files);
+      expect(combined, hasLength(6));
+      for (final dir in dirs) {
+        final alone = await _refreshFolders([dir], files);
+        for (final path in alone.keys) {
+          expect(
+            combined[path]?.hasSameScrapeState(alone[path]),
+            isTrue,
+            reason: path,
+          );
+        }
+        expect(combined['$dir/Show - 1.mkv']!.episodeNumber, 1);
+        expect(combined['$dir/Show - 2.mkv']!.episodeNumber, 2);
+        expect(combined['$dir/特典 1.mkv']!.category, EpisodeCategory.extra);
+      }
+      final sameSeason = dirs.first.startsWith('[');
+      expect(
+        combined['${dirs.first}/Show - 1.mkv']!.id ==
+            combined['${dirs.last}/Show - 1.mkv']!.id,
+        sameSeason,
+      );
+    });
+  }
+  test('多个目录合并后保留末集、半集和无字幕片头分类', () async {
+    final dirs = ['Show S1', 'Show S2'];
+    const files = [
+      'Show - 01.mkv',
+      'Show - 02.mkv',
+      'Show - 03-04.mkv',
+      'Show SP01.mkv',
+      'Show - 10.5.mkv',
+      'Show NCOP1.mkv',
+    ];
+    final combined = await _refreshFolders(dirs, files);
+    for (final dir in dirs) {
+      final range = combined['$dir/Show - 03-04.mkv']!;
+      expect(range.episodeNumber, 3);
+      expect(range.episodeNumberEnd, 4);
+      expect(combined['$dir/Show - 10.5.mkv']!.category, EpisodeCategory.extra);
+      expect(combined['$dir/Show - 10.5.mkv']!.title, contains('10.5'));
+      expect(combined['$dir/Show NCOP1.mkv']!.extraType, ExtraKind.ncop);
+      expect(combined['$dir/Show SP01.mkv']!.extraType, ExtraKind.sp);
+    }
+  });
+  for (final mode in ['散放', '旁支无权限', '附带字幕', '嵌套同名', '根和子目录', '加入第二集']) {
+    test('单作品巡检只读取根目录散放文件及直属字幕 $mode', () async {
+      final repo = openTestScrapeDatabase().repository;
+      await repo.upsertMediaSource(
+        const MediaSource(
+          id: 's',
+          kind: MediaSourceKind.webdav,
+          label: '测试',
+          location: 'https://fixture.invalid/root',
+        ),
+      );
+      await repo.upsertWork(
+        const Work(id: 'own', title: 'Show', isManualLocked: true),
+      );
+      final gateway = _Gateway();
+      RemoteEntry file(String path) => RemoteEntry(
+        name: path.split('/').last,
+        relativePath: path,
+        isDirectory: false,
+        size: 4096,
+      );
+      RemoteEntry dir(String path) =>
+          RemoteEntry(name: path, relativePath: path, isDirectory: true);
+      const name = 'Show - 01.mkv';
+      const subtitle = 'Subs/Show - 01.chs.ass';
+      final sub = mode == '附带字幕';
+      final inner = mode == '根和子目录';
+      final more = mode == '加入第二集';
+      await repo.upsertMediaVariant(
+        const MediaVariant(
+          id: 'v',
+          workId: 'own',
+          sourceId: 's',
+          fileName: name,
+          relativePath: name,
+          fileSize: 4096,
+        ),
+      );
+      if (inner) {
+        await repo.upsertMediaVariant(
+          const MediaVariant(
+            id: 'v2',
+            workId: 'own',
+            sourceId: 's',
+            fileName: 'Show - 03.mkv',
+            relativePath: '更多/Show - 03.mkv',
+            fileSize: 4096,
+          ),
+        );
+      }
+      gateway.files[''] = [
+        file(name),
+        if (more) file('Show - 02.mkv'),
+        if (sub) dir('Subs'),
+        if (inner) dir('更多'),
+        for (var i = 0; i < 15; i++) dir('其他$i'),
+      ];
+      if (sub) {
+        gateway.files['Subs'] = [
+          file(subtitle),
+          dir('Subs/无关'),
+          file('Subs/Show - 04.mkv'),
+        ];
+      }
+      if (inner) gateway.files['更多'] = [file('更多/Show - 03.mkv')];
+      for (var i = 0; i < 15; i++) {
+        if (mode == '旁支无权限') continue;
+        gateway.files['其他$i'] = [if (mode == '嵌套同名') file('其他$i/$name')];
+      }
+      final result = await _pipeline(
+        repo,
+        gateway,
+      ).syncSingleWorkDirectory('own');
+      expect(result.skippedDueToError, isFalse);
+      expect(result.changed, more || sub);
+      final files = await repo.getVariantsByWork('own');
+      expect(
+        files.map((f) => f.relativePath),
+        unorderedEquals([
+          name,
+          if (more) 'Show - 02.mkv',
+          if (inner) '更多/Show - 03.mkv',
+        ]),
+      );
+      expect(
+        files.singleWhere((v) => v.id == 'v').externalSubtitles,
+        sub ? [subtitle] : isEmpty,
+      );
+      expect(
+        gateway.roots,
+        unorderedEquals(['', if (sub) 'Subs', if (inner) '更多']),
+      );
+    });
+  }
   for (final mode in ['兄弟季', '范围外', '并发占用', '多根', '源根']) {
     test('$mode目录只保留本作归属，不接管兄弟作品的文件和锁', () async {
       final (:bundle, :repository) = openTestScrapeDatabase();

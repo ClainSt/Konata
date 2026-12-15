@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -78,7 +79,8 @@ final class _MemorySource
   }) async => _MemorySource();
 
   @override
-  Future<List<RemoteEntry>> listDirectory(String relativePath) async => const [];
+  Future<List<RemoteEntry>> listDirectory(String relativePath) async =>
+      const [];
 
   @override
   Future<String?> readTextFile(
@@ -169,8 +171,22 @@ final class _PlaybackPort implements LibMpvClient, LibMpvUnobservable {
   @override
   bool isDisposed = false;
 
+  final _events = StreamController<MpvClientEvent>.broadcast(sync: true);
+
   @override
-  Stream<MpvClientEvent> get events => const Stream.empty();
+  Stream<MpvClientEvent> get events => _events.stream;
+
+  void position(double seconds) {
+    _fields['time-pos'] = seconds;
+    _events.add(
+      MpvPropertyChangeEvent(
+        name: 'time-pos',
+        replyUserdata: 10,
+        format: MpvFormat.double_,
+        doubleValue: seconds,
+      ),
+    );
+  }
 
   @override
   String errorString(int code) => '软件夹具错误 $code';
@@ -254,6 +270,7 @@ final class _PlaybackPort implements LibMpvClient, LibMpvUnobservable {
   @override
   Future<void> dispose() async {
     isDisposed = true;
+    await _events.close();
   }
 }
 
@@ -288,7 +305,9 @@ Future<_Pixels> _raster(WidgetTester tester) async {
   return (await tester.runAsync(() async {
     final image = await node.toImage(pixelRatio: _viewScale);
     try {
-      final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      final data = (await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      ))!;
       return _Pixels(data, image.width, image.height, origin);
     } finally {
       image.dispose();
@@ -306,7 +325,10 @@ void _expectInk(
 }) {
   // 同一行、紧邻原字形外部的空底作参照，避免把渐变或抗锯齿的微差当墨迹。
   final referenceX = box.right + 1.5;
-  expect(surface.deflate(5).contains(Offset(referenceX, box.center.dy)), isTrue);
+  expect(
+    surface.deflate(5).contains(Offset(referenceX, box.center.dy)),
+    isTrue,
+  );
   var readable = 0;
   var strongest = 1.0;
   for (var y = box.top + .75; y < box.bottom - .5; y += .5) {
@@ -338,6 +360,132 @@ Future<void> _loadBundledFont(String family, String path) async {
 }
 
 void main() {
+  for (final platform in KonataPlatform.values) {
+    testWidgets('$platform 在定时保存前离开应用也要保留音轨断点，不能复活手动清空的记录', (tester) async {
+      final database = KonataDatabaseBundle.openInMemory();
+      final records = database.userState.playbackRecords;
+      final bridge = _MemoryBridge();
+      final client = _PlaybackPort();
+      final controller = await tester.runAsync(() async {
+        final engine = UnifiedPlaybackEngine();
+        final instance = AudioPlaybackController(
+          preferences: AudioPlaybackPreferences(
+            store: ScopedPrefsStore(database.userState),
+          ),
+          database: database,
+          assets: AudioPlaybackAssets(),
+          engine: engine,
+          safetyCoordinator: AudiophileSafetyCoordinator(
+            engine: engine,
+            isWindowsOverride: true,
+          ),
+          gatewayFactory: _MemorySource(),
+          streamBridge: bridge,
+          isWindowsOverride: true,
+          mpvClientFactoryOverride: () => client,
+        );
+        const work = WorkId.trusted('work');
+        const source = SourceId.trusted('source');
+        const album = WorkRecord(id: work, title: '退出测试');
+        const origin = MediaSourceRecord(
+          id: source,
+          kind: MediaSourceKind.webdav,
+          label: '内存曲目',
+          location: 'https://audio-fixture.invalid/',
+        );
+        final file = MediaVariantRecord(
+          id: VariantId('track'),
+          workId: work,
+          sourceId: source,
+          relativePath: _trackPath,
+          fileName: '01. Probe A.flac',
+          fileSize: 4096,
+          assetKind: AssetKind.cdAlbum,
+        );
+        database.library.works.upsert(album);
+        database.library.mediaSources.upsert(origin);
+        database.library.mediaVariants.upsert(file);
+        await instance.playCdCollection(
+          work: album,
+          variants: [file],
+          sources: [origin.toReadView()],
+        );
+        return instance;
+      });
+      if (controller == null) fail('音频夹具未能启动');
+      try {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              audioPlaybackControllerProvider.overrideWithValue(controller),
+            ],
+            child: MaterialApp(
+              theme: KonataTheme.lightTheme(),
+              home: Scaffold(
+                body: Stack(
+                  children: [
+                    buildHostFloatingPlaybackOverlay(
+                      registry: FeatureRegistry([featurePlayerAudioManifest]),
+                      platform: platform,
+                      videoStageOpen: false,
+                      audioStageOpen: true,
+                      onActiveMiniKindChanged: (_) {},
+                      onExpandVideoStage: (_, _, _) {},
+                      onExpandAudioStage: () {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        Future<void> leave() async {
+          if (platform == KonataPlatform.windows) {
+            expect(
+              await tester.binding.handleRequestAppExit(),
+              ui.AppExitResponse.exit,
+            );
+          } else {
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.hidden,
+            );
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.paused,
+            );
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.resumed,
+            );
+          }
+          await tester.pump();
+        }
+
+        client.position(12);
+        expect(records.listRecent().single.positionSeconds, 12);
+        client.position(18);
+        expect(controller.currentTrackPositionSeconds, 18);
+        expect(records.listRecent().single.positionSeconds, 12);
+        await leave();
+        expect(records.listRecent().single.positionSeconds, 18);
+        expect(controller.playingListenable.value, isTrue);
+        records.clearAll(deletedAtMs: DateTime.now().millisecondsSinceEpoch);
+        await leave();
+        expect(records.listRecent(), isEmpty);
+        client.position(22);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await leave();
+        expect(records.listRecent(), isEmpty);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(() async {
+          await controller.stopAndClose();
+          controller.dispose();
+          await bridge.close();
+          await database.close();
+        });
+      }
+    });
+  }
+
   testWidgets('Windows 真宿主音频小窗明暗墨迹清晰且不重启同一播放会话', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     tester.view.devicePixelRatio = _viewScale;
@@ -345,7 +493,10 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.runAsync(() async {
-      await _loadBundledFont('KonataNotoCJK', 'assets/fonts/KonataNotoCJK-VF.ttf');
+      await _loadBundledFont(
+        'KonataNotoCJK',
+        'assets/fonts/KonataNotoCJK-VF.ttf',
+      );
       await _loadBundledFont(
         'MaterialIcons',
         'build/unit_test_assets/fonts/MaterialIcons-Regular.otf',
@@ -373,14 +524,13 @@ void main() {
     Finder control(String label) => find.descendant(
       of: mini,
       matching: find.byWidgetPredicate(
-        (widget) => widget is KonataCapsuleIconButton && widget.tooltip == label,
+        (widget) =>
+            widget is KonataCapsuleIconButton && widget.tooltip == label,
         description: '真实小窗播控按钮「$label」',
       ),
     );
-    Finder glyph(String label) => find.descendant(
-      of: control(label),
-      matching: find.byType(Icon),
-    );
+    Finder glyph(String label) =>
+        find.descendant(of: control(label), matching: find.byType(Icon));
     Finder buttonSemantics(String label) => find.descendant(
       of: control(label),
       matching: find.byWidgetPredicate(
@@ -505,8 +655,7 @@ void main() {
                           videoStageOpen: false,
                           audioStageOpen: false,
                           onActiveMiniKindChanged: (_) {},
-                          onExpandVideoStage: (_, _, _) =>
-                              fail('单音频会话不应启动视频'),
+                          onExpandVideoStage: (_, _, _) => fail('单音频会话不应启动视频'),
                           onExpandAudioStage: () => audioOpen.value = true,
                         ),
                       ),

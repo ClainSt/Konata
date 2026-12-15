@@ -335,6 +335,7 @@ void main() {
     MockClient mock, {
     DateTime Function()? clock,
     Duration? autoFlushInterval,
+    bool autoFlushOnEvent = true,
   }) async {
     await secureStorage.write(
       BangumiSyncConfigStore.patStorageKey,
@@ -354,6 +355,7 @@ void main() {
       client: client,
       clock: clock,
       autoFlushInterval: autoFlushInterval,
+      autoFlushOnEvent: autoFlushOnEvent,
     );
     addTearDown(coordinator.dispose);
     await coordinator.reload();
@@ -631,6 +633,1373 @@ void main() {
     expect(attempts, TrackerSyncCoordinator.maxRetryAttempts);
     expect(c.authInvalid, isFalse);
   });
+
+  TrackerSyncQueueItem queuedEpisode({
+    String key = 'bangumi:400602:s1:e1',
+    String subject = '400602',
+    int number = 1,
+    int time = 10,
+    bool completed = true,
+    bool legacy = false,
+  }) => TrackerSyncQueueItem(
+    queueKey: key,
+    trackerId: 'bangumi',
+    externalSubjectId: subject,
+    seasonNumber: 1,
+    episodeNumber: number,
+    targetStatus: completed ? 2 : 0,
+    enqueuedAtMs: time,
+    payloadJson: jsonEncode({
+      'completed': completed,
+      if (!legacy) ...{'workId': 'work_1', 'episodeId': 'ep_$number'},
+    }),
+  );
+
+  for (final during in [false, true]) {
+    test('补推前或等待网络时作品改绑，旧记录暂停且不写任何远端进度，等待期间 $during', () async {
+      final writes = <String>[];
+      void rebind() {
+        db.library.works.upsert(
+          const WorkRecord(
+            id: WorkId.trusted('work_1'),
+            title: '改绑后的作品',
+            bangumiId: 9001,
+          ),
+        );
+      }
+
+      final c = await createSync(
+        MockClient((request) async {
+          if (request.method != 'GET') {
+            writes.add(request.method);
+            return http.Response('', 204);
+          }
+          if (request.url.path.endsWith('/episodes')) {
+            if (during) rebind();
+            return _jsonResponse({
+              'total': 1,
+              'data': [
+                {
+                  'type': 0,
+                  'episode': {'id': 1001, 'type': 0, 'ep': 1, 'sort': 1},
+                },
+              ],
+            });
+          }
+          return _jsonResponse({'type': 3});
+        }),
+      );
+      await c.updateConfig(c.config.copyWith(autoSyncOnEpisodeComplete: false));
+      db.userState.trackerSyncQueue.enqueue(queuedEpisode());
+      if (!during) rebind();
+      expect(await c.flushDueQueue(includeBackoffScheduled: true), 0);
+      expect(writes, isEmpty);
+      expect(c.pausedPendingCount, 1);
+      expect(c.pendingBangumiItems.single.lastError, contains('变更'));
+      expect(c.authInvalid, isFalse);
+    });
+  }
+
+  for (final fail in [false, true]) {
+    test('旧请求结束时已有同主键的新进度，既不移除也不继承旧重试，旧请求失败 $fail', () async {
+      final dao = db.userState.trackerSyncQueue;
+      final c = await createSync(
+        MockClient((request) async {
+          if (request.method == 'PUT') {
+            dao.enqueue(queuedEpisode(time: 11, completed: false));
+            if (fail) return _jsonResponse({}, statusCode: 500);
+            return http.Response('', 204);
+          }
+          if (request.url.path.endsWith('/episodes')) {
+            return _jsonResponse({
+              'total': 1,
+              'data': [
+                {
+                  'type': 0,
+                  'episode': {'id': 1001, 'type': 0, 'ep': 1, 'sort': 1},
+                },
+              ],
+            });
+          }
+          return _jsonResponse({'type': 3});
+        }),
+      );
+      await c.updateConfig(c.config.copyWith(autoSyncOnEpisodeComplete: false));
+      dao.enqueue(queuedEpisode());
+      await c.flushDueQueue(includeBackoffScheduled: true);
+      expect(c.pendingCount, 1);
+      final current = c.pendingBangumiItems.single;
+      expect(current.enqueuedAtMs, 11);
+      expect(current.targetStatus, 0);
+      expect(current.retryCount, 0);
+      expect(current.nextRetryAtMs, 0);
+      expect(current.lastError, isNull);
+    });
+  }
+
+  for (final mode in ['改绑', '改集', '改终点', '只改名', '同集撤销', '先改后发']) {
+    test('完播事件等待前一批结束时复核原始绑定 · $mode', () async {
+      final writes = <String>[];
+      final arrived = Completer<void>();
+      final release = Completer<void>();
+      var held = false;
+      final c = await createSync(
+        MockClient((req) async {
+          if (req.method != 'GET') {
+            writes.add('${req.method} ${req.url.path}');
+            return http.Response('', 204);
+          }
+          if (!held) {
+            held = true;
+            arrived.complete();
+            await release.future;
+          }
+          if (!req.url.path.endsWith('/episodes')) {
+            return _jsonResponse({'type': 3});
+          }
+          return _jsonResponse({
+            'total': 3,
+            'data': [
+              for (var n = 1; n <= 3; n++)
+                {
+                  'type': 0,
+                  'episode': {'id': 1000 + n, 'ep': n, 'sort': n, 'type': 0},
+                },
+            ],
+          });
+        }),
+      );
+      const work = WorkId.trusted('work_1');
+      final first = mode == '同集撤销' ? null : c.syncWork(work);
+      if (first == null) eventBus.publish(completion);
+      await arrived.future;
+      if (mode != '先改后发') {
+        eventBus.publish(
+          mode == '同集撤销'
+              ? const EpisodeCompletionChangedEvent(
+                  workId: work,
+                  episodeId: EpisodeId.trusted('ep_1'),
+                  completed: false,
+                  occurredAtMs: 9,
+                )
+              : completion,
+        );
+      }
+      await Future<void>.delayed(Duration.zero);
+      if (mode == '改绑' || mode == '只改名') {
+        db.library.works.upsert(
+          WorkRecord(
+            id: work,
+            title: '新标题',
+            bangumiId: mode == '改绑' ? 123 : 400602,
+            tmdbMediaType: TmdbMediaType.tv,
+          ),
+        );
+      }
+      if (mode == '改集' || mode == '改终点' || mode == '先改后发') {
+        db.library.episodes.upsert(
+          EpisodeRecord(
+            id: const EpisodeId.trusted('ep_1'),
+            workId: work,
+            seasonNumber: 1,
+            episodeNumber: mode == '改终点' ? 1 : 3,
+            episodeNumberEnd: mode == '改终点' ? 3 : null,
+          ),
+        );
+      }
+      if (mode == '先改后发') eventBus.publish(completion);
+      await Future<void>.delayed(Duration.zero);
+      release.complete();
+      await first;
+      await c.waitForIdle();
+      if (mode == '只改名' || mode == '先改后发') {
+        expect(
+          writes.single,
+          endsWith(mode == '只改名' ? '/episodes/1001' : '/episodes/1003'),
+        );
+      } else {
+        expect(writes, isEmpty);
+      }
+    });
+  }
+
+  test('批量完播离线时一次入队，恢复后只补推一次，全部记录与重试次数可追踪', () async {
+    const count = 24;
+    const id = WorkId.trusted('work_1');
+    var online = false;
+    final calls = <String>[];
+    final c = await createSync(
+      MockClient((req) async {
+        calls.add(req.method);
+        if (!online) throw const SocketException('模拟离线');
+        if (req.method == 'PATCH') {
+          expect(
+            (jsonDecode(req.body) as Map)['episode_id'],
+            unorderedEquals([for (var i = 1; i <= count; i++) 1000 + i]),
+          );
+          return http.Response('', 204);
+        }
+        if (req.method == 'POST') return http.Response('', 204);
+        if (!req.url.path.endsWith('/episodes')) {
+          return _jsonResponse({'type': 3});
+        }
+        return _jsonResponse({
+          'total': count,
+          'data': [
+            for (var n = 1; n <= count; n++)
+              {
+                'type': 0,
+                'episode': {'id': 1000 + n, 'type': 0, 'ep': n, 'sort': n},
+              },
+          ],
+        });
+      }),
+    );
+    final sizes = <int>[];
+    final sub = db.userState.trackerSyncQueue
+        .watchForTracker('bangumi')
+        .skip(1)
+        .listen((v) => sizes.add(v.length));
+    addTearDown(sub.cancel);
+    for (var i = 1; i <= count; i++) {
+      final ep = EpisodeId('ep_$i');
+      if (i > 2) {
+        db.library.episodes.upsert(
+          EpisodeRecord(id: ep, workId: id, seasonNumber: 1, episodeNumber: i),
+        );
+      }
+      db.userState.playbackRecords.upsert(
+        PlaybackRecordEntity(
+          id: 'record$i',
+          workId: id,
+          episodeId: ep,
+          variantId: VariantId('v$i'),
+          playedAtMs: i,
+          isCompleted: true,
+        ),
+      );
+      await Future<void>.value();
+      eventBus.publish(
+        EpisodeCompletionChangedEvent(
+          workId: id,
+          episodeId: ep,
+          completed: true,
+          occurredAtMs: i,
+        ),
+      );
+    }
+    await c.waitForIdle();
+    expect(calls, ['GET']);
+    expect(sizes, [24, 24]);
+    expect(c.pendingCount, 24);
+    expect(c.pendingBangumiItems.map((e) => e.retryCount), everyElement(1));
+    expect(
+      c.pendingBangumiItems.map((e) => e.nextRetryAtMs).toSet(),
+      hasLength(1),
+    );
+    online = true;
+    calls.clear();
+    expect(await c.flushDueQueue(includeBackoffScheduled: true), 24);
+    await c.waitForIdle();
+    expect(calls, ['GET', 'GET', 'PATCH', 'POST']);
+    expect(sizes, [24, 24, 0]);
+    expect(c.pendingCount, 0);
+  });
+
+  for (final mode in [
+    '正常',
+    '已看过',
+    '新增分集',
+    '本地撤销',
+    '等待撤销',
+    '推送后撤销',
+    '远端缺号',
+    '其他作品变更',
+    '改名',
+  ]) {
+    test('离线补推完成后升为看过必须复核当前整部状态 · $mode', () async {
+      const work = WorkId.trusted('work_1');
+      final records = db.userState.playbackRecords;
+      void record(int i, bool done) {
+        records.upsert(
+          PlaybackRecordEntity(
+            id: 'record$i',
+            workId: work,
+            episodeId: EpisodeId('ep_$i'),
+            variantId: VariantId('v$i'),
+            playedAtMs: done ? 1 : 3,
+            updatedAtMs: done ? 1 : 3,
+            isCompleted: done,
+          ),
+        );
+      }
+
+      record(1, true);
+      record(2, true);
+      final calls = <String>[];
+      final c = await createSync(
+        MockClient((req) async {
+          if (req.method != 'GET') {
+            calls.add(req.method);
+            if (req.method == 'PUT' && mode == '推送后撤销') record(2, false);
+            if (req.method == 'POST') {
+              expect((jsonDecode(req.body) as Map)['type'], 2);
+            }
+            return http.Response('', 204);
+          }
+          if (!req.url.path.endsWith('/episodes')) {
+            return _jsonResponse({'type': mode == '已看过' ? 2 : 3});
+          }
+          if (mode == '等待撤销') record(2, false);
+          if (mode == '其他作品变更') {
+            db.library.works.upsert(
+              const WorkRecord(
+                id: WorkId.trusted('other'),
+                title: '另一部',
+                bangumiId: 92,
+              ),
+            );
+          }
+          if (mode == '改名') {
+            db.library.works.upsert(
+              const WorkRecord(
+                id: work,
+                title: '作品改名',
+                bangumiId: 400602,
+                tmdbMediaType: TmdbMediaType.tv,
+              ),
+            );
+          }
+          return _jsonResponse({
+            'total': 2,
+            'data': [
+              for (final n in [1, mode == '远端缺号' ? 3 : 2])
+                {
+                  'type': n == 1 ? 0 : 2,
+                  'episode': {'id': 1000 + n, 'type': 0, 'ep': n, 'sort': n},
+                },
+            ],
+          });
+        }),
+        autoFlushOnEvent: false,
+      );
+      eventBus.publish(completion);
+      await c.waitForIdle();
+      expect(c.pendingCount, 1);
+      if (mode == '新增分集') {
+        db.library.episodes.upsert(
+          const EpisodeRecord(
+            id: EpisodeId.trusted('ep_3'),
+            workId: work,
+            seasonNumber: 1,
+            episodeNumber: 3,
+          ),
+        );
+      }
+      if (mode == '本地撤销') record(2, false);
+      expect(await c.flushDueQueue(), 1);
+      expect(c.pendingCount, 0);
+      expect(
+        calls,
+        ['正常', '其他作品变更', '改名'].contains(mode) ? ['PUT', 'POST'] : ['PUT'],
+      );
+    });
+  }
+
+  test('详情页连续标记 24 集复用一次远端对齐与写入', () async {
+    const count = 24;
+    const id = WorkId.trusted('work_1');
+    for (var n = 3; n <= count; n++) {
+      db.library.episodes.upsert(
+        EpisodeRecord(
+          id: EpisodeId('ep_$n'),
+          workId: id,
+          seasonNumber: 1,
+          episodeNumber: n,
+        ),
+      );
+    }
+    final watched = <int>{};
+    final methods = <String>[];
+    final c = await createSync(
+      MockClient((req) async {
+        methods.add(req.method);
+        if (req.method == 'GET') {
+          if (!req.url.path.endsWith('/episodes')) {
+            return _jsonResponse({'type': 3});
+          }
+          return _jsonResponse({
+            'total': count,
+            'data': [
+              for (var i = 1; i <= count; i++)
+                {
+                  'type': watched.contains(i + 1000) ? 2 : 0,
+                  'episode': {'id': 1000 + i, 'type': 0, 'sort': i, 'ep': i},
+                },
+            ],
+          });
+        }
+        if (req.method == 'PUT') {
+          watched.add(int.parse(req.url.pathSegments.last));
+        }
+        if (req.method == 'PATCH') {
+          watched.addAll(
+            ((jsonDecode(req.body) as Map)['episode_id'] as List).cast<int>(),
+          );
+        }
+        if (req.method == 'POST') {
+          expect((jsonDecode(req.body) as Map)['type'], 2);
+        }
+        return http.Response('', 204);
+      }),
+    );
+    for (var i = 1; i <= count; i++) {
+      final ep = EpisodeId('ep_$i');
+      db.userState.playbackRecords.upsert(
+        PlaybackRecordEntity(
+          id: 'record$i',
+          workId: id,
+          episodeId: ep,
+          variantId: VariantId('v$i'),
+          playedAtMs: i,
+          isCompleted: true,
+        ),
+      );
+      await Future<void>.value();
+      eventBus.publish(
+        EpisodeCompletionChangedEvent(
+          workId: id,
+          episodeId: ep,
+          completed: true,
+          occurredAtMs: i,
+        ),
+      );
+    }
+    await c.waitForIdle();
+    expect(watched, {for (var i = 1; i <= count; i++) 1000 + i});
+    expect(c.pendingCount, 0);
+    expect(methods, ['GET', 'GET', 'PATCH', 'POST']);
+  });
+
+  test('同作品超过两百条离线进度一键补推完整快照，每批成功只提交一次', () async {
+    final dao = db.userState.trackerSyncQueue;
+    const count = 212;
+    var calls = 0;
+    final c = await createSync(
+      MockClient((request) async {
+        calls++;
+        if (request.url.path.endsWith('/episodes')) {
+          final offset = int.parse(request.url.queryParameters['offset']!);
+          final limit = int.parse(request.url.queryParameters['limit']!);
+          return _jsonResponse({
+            'total': count,
+            'data': [
+              for (var i = offset + 1; i <= count && i <= offset + limit; i++)
+                {
+                  'type': 2,
+                  'episode': {'id': 1000 + i, 'type': 0, 'ep': i, 'sort': i},
+                },
+            ],
+          });
+        }
+        return _jsonResponse({'type': 3});
+      }),
+    );
+    await c.updateConfig(c.config.copyWith(autoSyncOnEpisodeComplete: false));
+    db.userState.engine.runTransaction((tx) {
+      for (var i = 1; i <= count; i++) {
+        dao.enqueueInTx(
+          tx,
+          queuedEpisode(key: 'b$i', number: i, time: i, legacy: true),
+        );
+      }
+    });
+    await Future<void>.delayed(Duration.zero);
+    var writes = 0;
+    final sub = dao.watchForTracker('bangumi').skip(1).listen((_) => writes++);
+    addTearDown(sub.cancel);
+    final timer = Stopwatch()..start();
+    final done = await c.flushDueQueue(includeBackoffScheduled: true);
+    await Future<void>.delayed(Duration.zero);
+    stdout.writeln(
+      '同作品补推 $count 条，已处理 $done 条，请求 $calls 次，队列变更 $writes 次，共 ${timer.elapsedMicroseconds} 微秒',
+    );
+    expect(done, count);
+    expect(c.pendingCount, 0);
+    expect(writes, 1);
+    expect(calls, 4);
+  });
+
+  test('分集响应只返回一条但总数还有下一页，不提前认定全看完', () async {
+    const work = WorkId.trusted('work_1');
+    const second = EpisodeId.trusted('ep_2');
+    db.library.episodes.softDelete(second, deletedAtMs: 100);
+    final offsets = <int>[];
+    final changes = <String>[];
+    final c = await createSync(
+      MockClient((request) async {
+        if (request.method != 'GET') {
+          changes.add(request.method);
+          return http.Response('', 204);
+        }
+        if (request.url.path.endsWith('/episodes')) {
+          final offset = int.parse(request.url.queryParameters['offset']!);
+          offsets.add(offset);
+          return _jsonResponse({
+            'total': 2,
+            'data': [
+              {
+                'type': offset == 0 ? 2 : 0,
+                'episode': {
+                  'id': 1001 + offset,
+                  'type': 0,
+                  'ep': offset + 1,
+                  'sort': offset + 1,
+                },
+              },
+            ],
+          });
+        }
+        return _jsonResponse({'type': 3});
+      }),
+    );
+    final result = await c.syncWork(work);
+    expect(result.errorMessage, isNull);
+    expect(offsets, [0, 1]);
+    expect(result.pulledEpisodes, 1);
+    expect(changes, isEmpty);
+    expect(result.collectionUpdated, isFalse);
+  });
+
+  for (final mode in [
+    '列表断页',
+    '重复剧集',
+    '编号失效',
+    '条目不符',
+    '未知分集状态',
+    '未知收藏状态',
+    '总数漂移',
+    '分集列表无效',
+  ]) {
+    test('远端返回$mode时禁止据此改写任一端', () async {
+      var calls = 0;
+      final writes = <String>[];
+      final c = await createSync(
+        MockClient((request) async {
+          if (request.method != 'GET') {
+            writes.add(request.method);
+            return http.Response('', 204);
+          }
+          if (!request.url.path.endsWith('/episodes')) {
+            return _jsonResponse({'type': mode == '未知收藏状态' ? 99 : 3});
+          }
+          calls++;
+          if (mode == '分集列表无效') return _jsonResponse({'data': null});
+          final offset = int.parse(request.url.queryParameters['offset']!);
+          return _jsonResponse({
+            'total': mode == '总数漂移' && offset > 0 ? 3 : 2,
+            'data': [
+              if (offset == 0 || mode != '列表断页')
+                {
+                  'type': mode == '未知分集状态' ? 123 : 2,
+                  'episode': {
+                    'id': mode == '重复剧集'
+                        ? 1001
+                        : mode == '编号失效'
+                        ? 0
+                        : 1001 + offset,
+                    'subject_id': mode == '条目不符' ? 999 : 400602,
+                    'type': 0,
+                    'ep': offset + 1,
+                    'sort': offset + 1,
+                  },
+                },
+            ],
+          });
+        }),
+      );
+      final result = await c.syncWork(const WorkId.trusted('work_1'));
+      expect(result.errorMessage, isNotNull);
+      expect(result.authInvalid, isFalse);
+      expect(result.pulledEpisodes, 0);
+      expect(db.userState.playbackRecords.listRecent(), isEmpty);
+      expect(writes, isEmpty);
+      expect(calls, lessThanOrEqualTo(2));
+    });
+  }
+
+  for (final mode in [
+    '损坏',
+    '数组',
+    '反向状态',
+    '未知状态',
+    '缺少起点',
+    '缺少终点',
+    '越界',
+    '缺绑定',
+    '错误类型',
+  ]) {
+    test('损坏的补推记录必须暂停，不得用单集覆盖远端 · $mode', () async {
+      var calls = 0;
+      final c = await createSync(
+        MockClient((req) async {
+          calls++;
+          if (req.method != 'GET') return http.Response('', 204);
+          if (!req.url.path.endsWith('/episodes')) {
+            return _jsonResponse({'type': 3});
+          }
+          return _jsonResponse({
+            'total': 2,
+            'data': [
+              for (var n = 1; n <= 2; n++)
+                {
+                  'type': mode == '反向状态' || mode == '未知状态' ? 2 : 0,
+                  'episode': {'id': 1000 + n, 'type': 0, 'ep': n, 'sort': n},
+                },
+            ],
+          });
+        }),
+        autoFlushOnEvent: false,
+      );
+      final raw = switch (mode) {
+        '损坏' => '{"workId":"w',
+        '数组' => '[]',
+        '反向状态' => '{"completed":false}',
+        '未知状态' => '{}',
+        '缺少起点' => '{"pendingLast":1,"episodeNumberEnd":2}',
+        '缺少终点' => '{"pendingFirst":1,"episodeNumberEnd":2}',
+        '越界' => '{"pendingFirst":1,"pendingLast":3,"episodeNumberEnd":2}',
+        '缺绑定' => '{"episodeNumberEnd":2}',
+        _ => '{"completed":"true"}',
+      };
+      db.userState.trackerSyncQueue.enqueue(
+        TrackerSyncQueueItem(
+          queueKey: 'bangumi:400602:s1:e1',
+          trackerId: 'bangumi',
+          externalSubjectId: '400602',
+          seasonNumber: 1,
+          episodeNumber: 1,
+          targetStatus: mode == '未知状态' ? 5 : 2,
+          enqueuedAtMs: 2,
+          payloadJson: raw,
+        ),
+      );
+      expect(await c.flushDueQueue(includeBackoffScheduled: true), 0);
+      expect(calls, 0);
+      expect(c.pausedPendingCount, 1);
+      expect(c.authInvalid, isFalse);
+    });
+  }
+
+  for (final mode in [
+    '同起点',
+    '取消首集',
+    '中间取消',
+    '末集重叠',
+    '大包覆盖',
+    '首包退避',
+    '短包覆盖',
+    '旧版键',
+  ]) {
+    test('合并集离线补推以各集最后一次操作为准 · $mode', () async {
+      const workId = WorkId.trusted('work_1');
+      void add(String key, int first, int last) {
+        db.library.episodes.upsert(
+          EpisodeRecord(
+            id: EpisodeId.trusted(key),
+            workId: workId,
+            seasonNumber: 1,
+            episodeNumber: first,
+            episodeNumberEnd: last,
+          ),
+        );
+      }
+
+      add('pack', 1, 3);
+      add('end', 3, 4);
+      add('short', 1, 2);
+      var offline = mode == '首包退避';
+      final watched = <int>{};
+      final writes = <int>[];
+      final c = await createSync(
+        MockClient((req) async {
+          if (offline) throw const SocketException('离线');
+          if (req.method != 'GET') {
+            final body = jsonDecode(req.body) as Map;
+            final ids = req.method == 'PATCH'
+                ? (body['episode_id'] as List).cast<int>()
+                : [int.parse(req.url.pathSegments.last)];
+            for (final id in ids) {
+              writes.add(id - 1000);
+              if (body['type'] == 2) {
+                watched.add(id - 1000);
+              } else {
+                watched.remove(id - 1000);
+              }
+            }
+            return http.Response('', 204);
+          }
+          if (!req.url.path.endsWith('/episodes')) {
+            return _jsonResponse({'type': 3});
+          }
+          return _jsonResponse({
+            'total': 4,
+            'data': [
+              for (var number = 1; number <= 4; number++)
+                {
+                  'type': watched.contains(number) ? 2 : 0,
+                  'episode': {
+                    'type': 0,
+                    'id': 1000 + number,
+                    'ep': number,
+                    'sort': number,
+                  },
+                },
+            ],
+          });
+        }),
+        clock: () => DateTime.fromMillisecondsSinceEpoch(15000),
+        autoFlushOnEvent: false,
+      );
+      Future<void> set(String id, bool done) async {
+        eventBus.publish(
+          EpisodeCompletionChangedEvent(
+            workId: workId,
+            episodeId: EpisodeId.trusted(id),
+            completed: done,
+            occurredAtMs: 4,
+          ),
+        );
+        await c.waitForIdle();
+      }
+
+      if (mode == '旧版键') {
+        db.userState.trackerSyncQueue.enqueue(
+          TrackerSyncQueueItem(
+            queueKey: 'bangumi:400602:s1:e1',
+            trackerId: 'bangumi',
+            externalSubjectId: '400602',
+            seasonNumber: 1,
+            episodeNumber: 1,
+            targetStatus: 2,
+            enqueuedAtMs: 5,
+            payloadJson: jsonEncode({
+              'workId': 'work_1',
+              'episodeId': 'pack',
+              'episodeNumberEnd': 3,
+              'completed': true,
+            }),
+          ),
+        );
+      } else {
+        await set('pack', true);
+      }
+      if (offline) {
+        await c.flushDueQueue();
+        expect(c.pendingBangumiItems.single.retryCount, 1);
+        offline = false;
+      }
+      final expected = switch (mode) {
+        '同起点' || '大包覆盖' => {1, 2, 3},
+        '取消首集' || '旧版键' => {2, 3},
+        '末集重叠' => {1, 2},
+        '短包覆盖' => {3},
+        _ => {1, 3},
+      };
+      await set(switch (mode) {
+        '同起点' || '取消首集' || '旧版键' => 'ep_1',
+        '末集重叠' => 'end',
+        '短包覆盖' => 'short',
+        _ => 'ep_2',
+      }, mode == '同起点');
+      if (mode == '大包覆盖') await set('pack', true);
+      await c.flushDueQueue();
+      await c.flushDueQueue(includeBackoffScheduled: true);
+      expect(c.pendingCount, 0);
+      expect(watched, expected);
+      // 后续操作撤销的集不能先标成看过再改回，断网或限流会使旧进度留在远端。
+      expect(writes, unorderedEquals(expected));
+    });
+  }
+
+  for (final mode in ['正常', '取消', '缺集', '改终点', '离线重试']) {
+    test('合并集自动补推 · $mode', () async {
+      void setRange(int end) => db.library.episodes.upsert(
+        EpisodeRecord(
+          id: const EpisodeId.trusted('ep_1'),
+          workId: const WorkId.trusted('work_1'),
+          seasonNumber: 1,
+          episodeNumber: 1,
+          episodeNumberEnd: end,
+        ),
+      );
+      setRange(3);
+      final writes = <http.Request>[];
+      var first = true;
+      final c = await createSync(
+        MockClient((req) async {
+          if (req.method != 'GET') {
+            writes.add(req);
+            return http.Response('', 204);
+          }
+          if (first) {
+            first = false;
+            if (mode == '离线重试') throw const SocketException('离线');
+          }
+          if (!req.url.path.endsWith('/episodes')) {
+            return _jsonResponse({'type': 3});
+          }
+          if (mode == '改终点') setRange(2);
+          final numbers = mode == '缺集' ? [1, 3] : [1, 2, 3];
+          return _jsonResponse({
+            'total': numbers.length,
+            'data': [
+              for (final n in numbers)
+                {
+                  'type': mode == '取消' ? 2 : 0,
+                  'episode': {'type': 0, 'id': 1000 + n, 'ep': n, 'sort': n},
+                },
+            ],
+          });
+        }),
+      );
+      eventBus.publish(
+        mode == '取消'
+            ? const EpisodeCompletionChangedEvent(
+                workId: WorkId.trusted('work_1'),
+                episodeId: EpisodeId.trusted('ep_1'),
+                completed: false,
+                occurredAtMs: 3,
+              )
+            : completion,
+      );
+      await c.waitForIdle();
+      if (mode == '离线重试') {
+        expect(c.pendingCount, 1);
+        await c.flushDueQueue(includeBackoffScheduled: true);
+      }
+      if (mode == '缺集' || mode == '改终点') {
+        expect(writes, isEmpty);
+        expect(
+          c.pendingBangumiItems.single.lastError,
+          contains(mode == '缺集' ? '第 2 集' : '已变更'),
+        );
+      } else {
+        expect(writes.single.method, 'PATCH');
+        expect(jsonDecode(writes.single.body), {
+          'episode_id': [1001, 1002, 1003],
+          'type': mode == '取消' ? 0 : 2,
+        });
+        expect(c.pendingCount, 0);
+      }
+    });
+  }
+  for (final mode in ['多季未选', '季内优先', '只有总号', '总号交界', '远端半集']) {
+    test('离线队列对齐季内编号与总号 · $mode', () async {
+      final absolute = mode == '只有总号' || mode == '总号交界';
+      if (absolute) {
+        db.library.engine.execute(
+          "DELETE FROM episodes WHERE work_id='work_1'",
+        );
+      }
+      void add(int n, int season) => db.library.episodes.upsert(
+        EpisodeRecord(
+          id: EpisodeId('file-$n'),
+          workId: const WorkId.trusted('work_1'),
+          seasonNumber: season,
+          episodeNumber: n,
+        ),
+      );
+      if (mode == '多季未选') add(1, 2);
+      if (mode == '季内优先' || absolute) add(13, 1);
+      if (mode == '总号交界') {
+        for (var n = 14; n <= 25; n++) {
+          add(n, 1);
+        }
+      }
+      final writes = <String>[];
+      final c = await createSync(
+        MockClient((req) async {
+          if (req.method != 'GET') {
+            writes.add(req.url.path);
+            return http.Response('', 204);
+          }
+          if (!req.url.path.endsWith('/episodes')) {
+            return _jsonResponse({'type': 3});
+          }
+          final numbers = mode == '总号交界'
+              ? [for (var n = 1; n <= 13; n++) n]
+              : [1];
+          return _jsonResponse({
+            'data': [
+              for (final n in numbers)
+                {
+                  'type': 0,
+                  'episode': {
+                    'type': 0,
+                    'id': 1000 + n,
+                    'ep': n,
+                    'sort': mode == '远端半集' ? n : n + 12,
+                  },
+                },
+              if (mode == '远端半集')
+                {
+                  'type': 0,
+                  'episode': {'type': 0, 'id': 1002, 'ep': 1.5, 'sort': 1.5},
+                },
+            ],
+          });
+        }),
+      );
+      eventBus.publish(
+        EpisodeCompletionChangedEvent(
+          workId: const WorkId.trusted('work_1'),
+          episodeId: EpisodeId(
+            mode == '远端半集'
+                ? 'ep_2'
+                : mode == '多季未选'
+                ? 'file-1'
+                : 'file-13',
+          ),
+          completed: true,
+          occurredAtMs: 1,
+        ),
+      );
+      await c.waitForIdle();
+      if (absolute) {
+        expect(
+          writes.where((path) => path.contains('/episodes/')).single,
+          endsWith('/1001'),
+        );
+      } else {
+        expect(writes, isEmpty);
+      }
+    });
+  }
+  test('远端只有第一、三集，补推第二集不改动任何分集或收藏', () async {
+    final writes = <String>[];
+    final c = await createSync(
+      MockClient((request) async {
+        if (request.method != 'GET') {
+          writes.add('${request.method} ${request.url.path}');
+          return http.Response('', 204);
+        }
+        if (request.url.path.endsWith('/episodes')) {
+          return _jsonResponse({
+            'total': 2,
+            'data': [
+              for (final n in [1, 3])
+                {
+                  'type': 0,
+                  'episode': {'id': 1000 + n, 'type': 0, 'sort': n, 'ep': n},
+                },
+            ],
+          });
+        }
+        return _jsonResponse({'type': 1});
+      }),
+    );
+    eventBus.publish(
+      const EpisodeCompletionChangedEvent(
+        workId: WorkId.trusted('work_1'),
+        episodeId: EpisodeId.trusted('ep_2'),
+        completed: true,
+        occurredAtMs: 2,
+      ),
+    );
+    await c.waitForIdle();
+    expect(writes, isEmpty);
+    expect(c.pendingBangumiItems.single.lastError, contains('第 2 集'));
+    expect(c.authInvalid, isFalse);
+  });
+
+  test('完播事件到达前剧集已迁出原作品，不向旧作品推送', () async {
+    final calls = <String>[];
+    final c = await createSync(
+      MockClient((request) async {
+        calls.add(request.method);
+        if (request.url.path.endsWith('/episodes')) return watchedEpisode();
+        return _jsonResponse({'type': 3});
+      }),
+    );
+    const another = WorkId.trusted('work_moved');
+    db.library.works.upsert(
+      const WorkRecord(id: another, title: '其他作品', bangumiId: 999),
+    );
+    db.library.episodes.upsert(
+      const EpisodeRecord(
+        id: EpisodeId.trusted('ep_1'),
+        workId: another,
+        seasonNumber: 1,
+        episodeNumber: 1,
+      ),
+    );
+    eventBus.publish(completion);
+    await c.waitForIdle();
+    expect(calls, isEmpty);
+    expect(c.pendingCount, 0);
+  });
+
+  for (final changed in ['移除', '改号', '改为特典']) {
+    test('获取在线进度时本地正片发生$changed，不回写失效的分集', () async {
+      const work = WorkId.trusted('work_1');
+      const id = EpisodeId.trusted('ep_1');
+      final writes = <String>[];
+      final c = await createSync(
+        MockClient((request) async {
+          if (request.method != 'GET') {
+            writes.add(request.method);
+            return http.Response('', 204);
+          }
+          if (request.url.path.endsWith('/episodes')) {
+            db.library.episodes.upsert(
+              EpisodeRecord(
+                id: id,
+                workId: work,
+                seasonNumber: changed == '改为特典' ? 0 : 1,
+                episodeNumber: changed == '改号' ? 5 : 1,
+                category: changed == '改为特典'
+                    ? EpisodeCategory.extra
+                    : EpisodeCategory.main,
+                deletedAtMs: changed == '移除' ? 123 : null,
+              ),
+            );
+            return watchedEpisode();
+          }
+          return _jsonResponse({'type': 3});
+        }),
+      );
+      final result = await c.syncWork(work);
+      expect(result.pulledEpisodes, 0);
+      expect(db.userState.playbackRecords.findLatestByEpisode(id), isNull);
+      expect(writes, isEmpty);
+    });
+  }
+
+  test('回写正片找不到对应视频时，不挪用同作品的音轨或其他正片的入口', () async {
+    const work = WorkId.trusted('work_1');
+    const src = SourceId.trusted('store');
+    db.library.mediaSources.upsert(
+      const MediaSourceRecord(
+        id: src,
+        kind: MediaSourceKind.local,
+        label: '本机',
+        location: 'D:/test',
+      ),
+    );
+    db.library.mediaVariants.upsert(
+      const MediaVariantRecord(
+        id: VariantId.trusted('ost'),
+        sourceId: src,
+        workId: work,
+        relativePath: 'song.flac',
+        fileName: 'song.flac',
+        fileSize: 1,
+        assetKind: AssetKind.cdAlbum,
+      ),
+    );
+    final c = await createSync(
+      MockClient((request) async {
+        if (request.url.path.endsWith('/episodes')) return watchedEpisode();
+        return _jsonResponse({'type': 3});
+      }),
+    );
+    expect((await c.syncWork(work)).pulledEpisodes, 1);
+    final history = db.userState.playbackRecords.findLatestByEpisode(
+      const EpisodeId.trusted('ep_1'),
+    );
+    expect(history?.variantId.value, isNot('ost'));
+  });
+
+  test('旧版回写主键碰撞时不覆盖无关的有效记录', () async {
+    const work = WorkId.trusted('work_1');
+    const id = EpisodeId.trusted('ep_1');
+    const other = EpisodeId.trusted('ep_2');
+    final records = db.userState.playbackRecords;
+    records.upsert(
+      const PlaybackRecordEntity(
+        id: 'tracker_pull_work_1_ep_1',
+        workId: work,
+        episodeId: other,
+        variantId: VariantId.trusted('v2'),
+        playedAtMs: 12,
+        positionSeconds: 40,
+      ),
+    );
+    final c = await createSync(
+      MockClient((request) async {
+        if (request.url.path.endsWith('/episodes')) return watchedEpisode();
+        return _jsonResponse({'type': 3});
+      }),
+    );
+    expect((await c.syncWork(work)).pulledEpisodes, 1);
+    expect(records.findLatestByEpisode(other)?.positionSeconds, 40);
+    expect(records.findLatestByEpisode(id)?.isCompleted, isTrue);
+    expect((await c.syncWork(work)).pulledEpisodes, 0);
+    expect(records.listAllWithTombstones(), hasLength(2));
+  });
+
+  for (final watched in ['ep_sp', 'ep_2']) {
+    test('仅看过特典或未覆盖正片不能把想看改成在看 · $watched', () async {
+      const work = WorkId.trusted('work_1');
+      db.userState.playbackRecords.upsert(
+        PlaybackRecordEntity(
+          id: 'watched',
+          workId: work,
+          episodeId: EpisodeId(watched),
+          variantId: const VariantId.trusted('video'),
+          playedAtMs: 1,
+          isCompleted: true,
+        ),
+      );
+      final writes = <String>[];
+      final c = await createSync(
+        MockClient((req) async {
+          if (req.method != 'GET') {
+            writes.add(req.method);
+            return http.Response('', 204);
+          }
+          if (req.url.path.endsWith('/episodes')) {
+            return _jsonResponse({
+              'data': [
+                {
+                  'type': 0,
+                  'episode': {'id': 1001, 'type': 0, 'ep': 1, 'sort': 1},
+                },
+              ],
+            });
+          }
+          return _jsonResponse({'type': 1});
+        }),
+      );
+      final result = await c.syncWork(work);
+      expect(writes, isEmpty);
+      expect(result.matchedLocalEpisodeCount, 1);
+      expect(result.localCompletedEpisodeCount, 0);
+      expect(result.collectionUpdated, isFalse);
+    });
+  }
+
+  test('远端读取期间调整合并集终点，不能误写进度或收藏', () async {
+    const work = WorkId.trusted('work_1');
+    final writes = <String>[];
+    final c = await createSync(
+      MockClient((req) async {
+        if (req.method != 'GET') {
+          writes.add(req.method);
+          return http.Response('', 204);
+        }
+        if (!req.url.path.endsWith('/episodes')) {
+          return _jsonResponse({'type': 1});
+        }
+        db.library.episodes.upsert(
+          const EpisodeRecord(
+            id: EpisodeId.trusted('ep_1'),
+            workId: work,
+            seasonNumber: 1,
+            episodeNumber: 1,
+            episodeNumberEnd: 2,
+          ),
+        );
+        return watchedEpisode();
+      }),
+    );
+    final result = await c.syncWork(work);
+    expect(writes, isEmpty);
+    expect(result.pulledEpisodes, 0);
+    expect(result.skippedReason, isNotNull);
+  });
+  for (final mode in ['旧完播', '旧断点', '同名键冲突', '旧记录更晚']) {
+    test('跨作品旧记录隔离 · $mode', () async {
+      const work = WorkId.trusted('work_1');
+      const other = WorkId.trusted('other');
+      const ep = EpisodeId.trusted('ep_1');
+      final records = db.userState.playbackRecords;
+      final oldId = mode == '同名键冲突' ? 'tracker_pull_work_1_ep_1' : 'foreign';
+      records.upsert(
+        PlaybackRecordEntity(
+          id: oldId,
+          workId: other,
+          episodeId: ep,
+          variantId: const VariantId.trusted('unrelated'),
+          playedAtMs: 1000,
+          positionSeconds: 86,
+          durationSeconds: 300,
+          isCompleted: mode == '旧完播',
+        ),
+      );
+      if (mode == '旧记录更晚') {
+        records.upsert(
+          const PlaybackRecordEntity(
+            id: 'current',
+            workId: work,
+            episodeId: ep,
+            variantId: VariantId.trusted('valid'),
+            playedAtMs: 200,
+            positionSeconds: 40,
+            isCompleted: true,
+          ),
+        );
+      }
+      final writes = <String>[];
+      final c = await createSync(
+        MockClient((req) async {
+          if (req.method != 'GET') {
+            writes.add(req.method);
+            return http.Response('', 204);
+          }
+          if (req.url.path.endsWith('/episodes')) {
+            return _jsonResponse({
+              'data': [
+                {
+                  'type': mode == '旧完播' || mode == '旧记录更晚' ? 0 : 2,
+                  'episode': {'id': 1001, 'type': 0, 'ep': 1, 'sort': 1},
+                },
+              ],
+            });
+          }
+          return _jsonResponse({'type': 3});
+        }),
+      );
+      final result = await c.syncWork(work);
+      expect(result.errorMessage, isNull);
+      expect(writes, mode == '旧记录更晚' ? ['PATCH'] : isEmpty);
+      final old = records.findLatestByEpisode(ep, workId: other);
+      expect(old?.id, oldId);
+      expect(old?.positionSeconds, 86);
+      expect(old?.isCompleted, mode == '旧完播');
+      final current = records.findLatestByEpisode(ep, workId: work);
+      if (mode == '旧完播') {
+        expect(current, isNull);
+      } else {
+        expect(current?.isCompleted, isTrue);
+        expect(current?.id, isNot(oldId));
+        expect(current?.variantId.value, isNot('unrelated'));
+      }
+    });
+  }
+  for (final mode in [
+    '已排队',
+    '排队时已退避',
+    '选定作品',
+    '全库已补推',
+    '读取期间',
+    '重复取消',
+    '推送期间',
+    '无事件本地撤销',
+    '零秒撤销',
+    '另一作品',
+  ]) {
+    test('双向同步保留较新的用户撤销操作 · $mode', () async {
+      const work = WorkId.trusted('work_1');
+      const first = EpisodeId.trusted('ep_1');
+      const second = EpisodeId.trusted('ep_2');
+      final records = db.userState.playbackRecords;
+      final patch = mode == '推送期间' || mode == '无事件本地撤销';
+      final calls = <String>[];
+      var changed = false;
+      void record(bool done) {
+        records.upsert(
+          PlaybackRecordEntity(
+            id: 'action',
+            workId: work,
+            episodeId: first,
+            variantId: const VariantId.trusted('local-v1'),
+            playedAtMs: done ? 1 : 2,
+            updatedAtMs: done ? 1 : 2,
+            positionSeconds: mode == '零秒撤销' ? 0 : 42,
+            isCompleted: done,
+          ),
+        );
+      }
+
+      void cancel() {
+        if (changed) return;
+        changed = true;
+        if (mode != '另一作品') record(false);
+        if (mode == '无事件本地撤销') return;
+        eventBus.publish(
+          EpisodeCompletionChangedEvent(
+            workId: mode == '另一作品' ? const WorkId.trusted('other') : work,
+            episodeId: first,
+            completed: false,
+            occurredAtMs: 2,
+          ),
+        );
+      }
+
+      if (patch || mode == '读取期间') record(true);
+      if (mode == '重复取消' || mode == '零秒撤销') record(false);
+      final c = await createSync(
+        MockClient((req) async {
+          if (req.method != 'GET') {
+            calls.add(req.method);
+            if (req.method == 'PATCH') cancel();
+            return http.Response('', 204);
+          }
+          if (req.url.path.endsWith('/episodes')) {
+            if (mode == '读取期间' || mode == '重复取消' || mode == '另一作品') cancel();
+            return _jsonResponse({
+              'total': 2,
+              'data': [
+                for (final n in [1, 2])
+                  {
+                    'type': n == 1 && (patch || mode == '零秒撤销') ? 0 : 2,
+                    'episode': {'id': 1000 + n, 'type': 0, 'ep': n, 'sort': n},
+                  },
+              ],
+            });
+          }
+          return _jsonResponse({'type': mode == '零秒撤销' ? 2 : 3});
+        }),
+        autoFlushOnEvent: false,
+      );
+      final queued = ['已排队', '排队时已退避', '选定作品', '全库已补推'].contains(mode);
+      if (queued) {
+        cancel();
+        await c.waitForIdle();
+        expect(c.pendingCount, 1);
+        if (mode == '排队时已退避') {
+          db.userState.trackerSyncQueue.markRetryFailed(
+            c.pendingBangumiItems.single.queueKey,
+            retryCount: 1,
+            nextRetryAtMs: DateTime.now()
+                .add(const Duration(days: 1))
+                .millisecondsSinceEpoch,
+            lastError: '稍后重试',
+          );
+        }
+      }
+      if (mode == '选定作品') {
+        await c.syncSelectedWorks({work: 400602});
+      } else if (mode == '全库已补推') {
+        await c.syncAllLibraryWorks();
+      } else {
+        await c.syncWork(work);
+      }
+      await c.waitForIdle();
+      if (mode == '另一作品') {
+        expect(records.findLatestByEpisode(first)?.isCompleted, isTrue);
+        expect(records.findLatestByEpisode(second)?.isCompleted, isTrue);
+        return;
+      }
+      final latest = records.findLatestByEpisode(first);
+      expect(latest?.isCompleted, isFalse);
+      expect(latest?.positionSeconds, mode == '零秒撤销' ? 0 : 42);
+      expect(latest?.variantId.value, 'local-v1');
+      expect(
+        calls,
+        patch
+            ? ['PATCH']
+            : mode == '全库已补推'
+            ? ['PUT']
+            : isEmpty,
+      );
+      if (queued || mode == '零秒撤销') {
+        expect(records.findLatestByEpisode(second)?.isCompleted, isTrue);
+      }
+    });
+  }
 
   test('分集推送请求期间改绑作品，保留成功推送数并停止回写和收藏', () async {
     const work = WorkId.trusted('work_1');

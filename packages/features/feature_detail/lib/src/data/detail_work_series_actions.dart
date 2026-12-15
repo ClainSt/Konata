@@ -1,6 +1,7 @@
 import 'package:engine_scraping/engine_scraping.dart';
 
 import 'detail_edit_models.dart';
+import 'detail_manual_edits.dart';
 
 /// 系列编组配置与附属资源（特典 / CD / Scan）作用域持久化执行助手（零 Riverpod）。
 abstract final class DetailWorkSeriesActionsHelper {
@@ -11,27 +12,40 @@ abstract final class DetailWorkSeriesActionsHelper {
     required String title,
     required List<SeriesMemberEdit> members,
     int? tmdbCollectionId,
+    SeriesEditSnapshot? expected,
   }) async {
     final allWorks = await repository.getAllWorks();
     final workById = <String, Work>{for (final w in allWorks) w.id: w};
     final affected = <String>{};
     final normalizedTitle = title.trim().isEmpty ? '未命名系列' : title.trim();
 
-    final validMembers = [
-      for (final m in members)
-        if (workById.containsKey(m.workId)) m,
-    ];
-    final targetIds = validMembers.map((m) => m.workId).toSet();
-
-    final resolvedSeriesId = (seriesId != null && seriesId.trim().isNotEmpty)
-        ? seriesId.trim()
-        : ScrapeWorkPersister.deterministicId(
-            'manual_series::${validMembers.isNotEmpty ? validMembers.first.workId : DateTime.now().microsecondsSinceEpoch}',
-          );
-
+    final targetIds = <String>{};
+    for (final member in members) {
+      if (!targetIds.add(member.workId)) throw StateError('系列成员不能重复');
+      if (!workById.containsKey(member.workId)) {
+        throw StateError('系列成员已移除，请重新打开后再编辑');
+      }
+    }
+    var resolvedSeriesId = seriesId?.trim() ?? '';
+    if (resolvedSeriesId.isEmpty) {
+      if (members.isEmpty) return affected;
+      final seed = 'manual_series::${members.first.workId}';
+      final usedIds = allWorks.map((w) => w.seriesId).toSet();
+      var suffix = 0;
+      do {
+        resolvedSeriesId = ScrapeWorkPersister.deterministicId(
+          suffix == 0 ? seed : '$seed::$suffix',
+        );
+        suffix++;
+      } while (usedIds.contains(resolvedSeriesId) ||
+          await repository.findSeriesGroupById(resolvedSeriesId) != null);
+    }
     final existingGroup = await repository.findSeriesGroupById(
       resolvedSeriesId,
     );
+    if (expected != null) {
+      _validateSeriesSnapshot(expected, existingGroup, workById);
+    }
     for (final w in allWorks) {
       if (w.seriesId == resolvedSeriesId && !targetIds.contains(w.id)) {
         await repository.upsertWork(
@@ -41,7 +55,7 @@ abstract final class DetailWorkSeriesActionsHelper {
       }
     }
 
-    if (validMembers.isEmpty) {
+    if (members.isEmpty) {
       if (existingGroup != null) {
         await repository.deleteSeriesGroup(resolvedSeriesId);
       }
@@ -54,13 +68,15 @@ abstract final class DetailWorkSeriesActionsHelper {
         id: resolvedSeriesId,
         title: normalizedTitle,
         tmdbCollectionId: tmdbCollectionId ?? existingGroup?.tmdbCollectionId,
+        rootFolderHint: existingGroup?.rootFolderHint,
         createdAt: existingGroup?.createdAt ?? now,
         updatedAt: now,
       ),
     );
 
-    for (var i = 0; i < validMembers.length; i++) {
-      final edit = validMembers[i];
+    final previousIds = <String>{};
+    for (var i = 0; i < members.length; i++) {
+      final edit = members[i];
       final current = workById[edit.workId]!;
       final previousSeriesId = current.seriesId;
       final cleanLabel = edit.label.trim().isEmpty
@@ -78,134 +94,175 @@ abstract final class DetailWorkSeriesActionsHelper {
       if (previousSeriesId != null &&
           previousSeriesId != resolvedSeriesId &&
           previousSeriesId.isNotEmpty) {
-        final stillInOld = allWorks
-            .where((w) => w.seriesId == previousSeriesId && w.id != current.id)
-            .toList();
-        if (stillInOld.isEmpty) {
-          await repository.deleteSeriesGroup(previousSeriesId);
-        } else {
-          for (final sibling in stillInOld) {
-            affected.add(sibling.id);
-          }
-        }
+        previousIds.add(previousSeriesId);
       }
     }
 
+    // 所有成员移动完毕后统一判断原系列是否已空，避免互相把已移走的成员计作留存。
+    final emptyIds = previousIds.toSet();
     for (final w in allWorks) {
-      if (w.seriesId == resolvedSeriesId) {
+      if (!targetIds.contains(w.id) && previousIds.contains(w.seriesId)) {
         affected.add(w.id);
+        emptyIds.remove(w.seriesId);
       }
+    }
+    for (final id in emptyIds) {
+      await repository.deleteSeriesGroup(id);
     }
     return affected;
   }
 
+  static void _validateSeriesSnapshot(
+    SeriesEditSnapshot expected,
+    SeriesGroup? group,
+    Map<String, Work> byId,
+  ) {
+    final original = expected.group;
+    const message = '系列或成员已发生变化，请重新打开后再编辑';
+    if (original?.id != group?.id ||
+        original?.title != group?.title ||
+        original?.tmdbCollectionId != group?.tmdbCollectionId ||
+        original?.rootFolderHint != group?.rootFolderHint ||
+        original?.updatedAt != group?.updatedAt) {
+      throw StateError(message);
+    }
+    final originalIds = <String>{};
+    for (final before in expected.members) {
+      final now = byId[before.id];
+      if (now == null ||
+          now.seriesId != before.seriesId ||
+          now.seriesLocked != before.seriesLocked ||
+          now.seriesOrder != before.seriesOrder ||
+          now.seriesLabel != before.seriesLabel) {
+        throw StateError(message);
+      }
+      originalIds.add(before.id);
+    }
+    if (group != null &&
+        byId.values.any(
+          (w) => w.seriesId == group.id && !originalIds.contains(w.id),
+        )) {
+      throw StateError(message);
+    }
+  }
+
   /// 保存附属资源（特典 / CD / Scan）的共享或单作独享作用域，并永久写入 `scopeLocked`。
-  static Future<Set<String>> updateSupplementaryScopes({
+  static Future<Set<String>> planSupplementaryScopes({
+    required ManualLibraryEdit plan,
     required LibraryRepository repository,
     required List<SupplementaryScopeEdit> edits,
+    required Work anchor,
+    WorkEditSnapshot? expected,
   }) async {
-    final editByVariantId = <String, SupplementaryScopeEdit>{
-      for (final e in edits) e.variantId: e,
+    if (edits.isEmpty) return {};
+    final ids = {for (final edit in edits) edit.variantId};
+    if (ids.length != edits.length) throw StateError('同一文件不能同时设置多个作用域');
+    final variants = {
+      for (final v in await repository.getVariantsByIds(ids.toList()))
+        v.id: plan.files[v.id]?.next ?? v,
     };
-    final workById = <String, Work>{};
-    final affected = <String>{};
-    final worksWithMovedEpisodes = <String>{};
-    final episodeIdsByWork = <String, Set<String>>{};
-    final episodes = <String, Map<String, Episode>>{};
-    final loadedSeries = <String>{};
-    final variantLocations =
-        <String, ({MediaVariant variant, Episode? episode})>{};
-    for (final edit in editByVariantId.values) {
-      final v = await repository.findVariantById(edit.variantId);
-      if (v == null) continue;
-      for (final id in {v.workId, edit.targetWorkId}) {
-        if (id.isEmpty || workById.containsKey(id)) continue;
-        final work = await repository.findWorkById(id);
-        if (work != null) workById[id] = work;
-      }
-      if (!workById.containsKey(v.workId)) continue;
-      if (v.episodeId != null && !episodes.containsKey(v.workId)) {
-        final eps = await repository.getEpisodesByWork(v.workId);
-        episodes[v.workId] = {for (final e in eps) e.id: e};
-        episodeIdsByWork[v.workId] = episodes[v.workId]!.keys.toSet();
-      }
-      variantLocations[v.id] = (
-        variant: v,
-        episode: episodes[v.workId]?[v.episodeId],
-      );
+    if (variants.length != ids.length) throw StateError('附属文件已删除，请重新打开编辑窗口');
+
+    final seriesId = anchor.seriesId;
+    if (seriesId == null || seriesId.isEmpty) {
+      throw StateError('附属文件所属系列已更改，请重新核对');
     }
+    final members = {
+      for (final m in await repository.getWorksBySeries(seriesId)) m.id: m,
+    };
+    final originalEpisodes = {
+      for (final ep in await repository.getEpisodesByIds([
+        for (final v in variants.values) ?v.episodeId,
+      ]))
+        ep.id: ep,
+    };
 
-    for (final edit in editByVariantId.values) {
-      final loc = variantLocations[edit.variantId];
-      if (loc == null) continue;
-      final variant = loc.variant;
-      final oldWorkId = variant.workId;
-      final desiredWorkId =
-          (edit.scope == SupplementaryAssetScope.workExclusive &&
-              workById.containsKey(edit.targetWorkId))
+    final newEpisodes = <String, Episode>{};
+    final sourceByTarget = <String, String>{};
+    for (final edit in edits) {
+      final v = variants[edit.variantId]!;
+      final dest = edit.scope == SupplementaryAssetScope.workExclusive
           ? edit.targetWorkId
-          : oldWorkId;
-
-      String? resolvedEpisodeId = variant.episodeId;
-      if (desiredWorkId != oldWorkId &&
-          variant.assetKind == AssetKind.video &&
-          loc.episode != null) {
-        final oldEp = loc.episode!;
-        // 按原逻辑分集生成目标主键，使同一特典的版本分批迁入时也能合并。
-        final newEpId = ScrapeWorkPersister.deterministicId(
-          '$desiredWorkId::scope_extra_episode:${oldEp.id}',
-        );
-        final targetEpisodeIds = episodeIdsByWork[desiredWorkId] ??= {
-          for (final episode in await repository.getEpisodesByWork(
-            desiredWorkId,
-          ))
-            episode.id,
-        };
-        if (targetEpisodeIds.add(newEpId)) {
-          await repository.upsertEpisode(
-            Episode(
-              id: newEpId,
-              workId: desiredWorkId,
-              seasonNumber: oldEp.seasonNumber,
-              episodeNumber: oldEp.episodeNumber,
-              episodeNumberEnd: oldEp.episodeNumberEnd,
-              category: oldEp.category,
-              extraType: oldEp.extraType,
-              title: oldEp.title,
-              overview: oldEp.overview,
-              stillPath: oldEp.stillPath,
-            ),
+          : v.workId;
+      for (final id in {v.workId, dest}) {
+        final member = members[id];
+        if (member == null) throw StateError('文件归属已改变，请选择同一系列中的有效作品');
+        if (expected != null) {
+          DetailManualEdits.checkWork(
+            expected.members[id],
+            member,
+            series: true,
           );
         }
-        resolvedEpisodeId = newEpId;
-        worksWithMovedEpisodes.add(oldWorkId);
       }
-
-      await repository.upsertMediaVariant(
-        variant.copyWith(
-          workId: desiredWorkId,
-          episodeId: resolvedEpisodeId,
+      final old = plan.episodes[v.episodeId] ?? originalEpisodes[v.episodeId];
+      if (expected != null &&
+          !plan.files.containsKey(v.id) &&
+          (!v.hasSameScanIdentity(expected.variants[v.id]) ||
+              (v.assetKind == AssetKind.video &&
+                  !DetailManualEdits.sameMapping(
+                    expected.episodes[v.episodeId],
+                    old,
+                  )))) {
+        throw StateError('附属资源已更改，请重新打开编辑窗口');
+      }
+      var episodeId = v.episodeId;
+      if (v.assetKind == AssetKind.video) {
+        if (old == null ||
+            old.workId != v.workId ||
+            old.category != EpisodeCategory.extra) {
+          throw StateError('仅特典可以调整共享范围，请核对分集映射');
+        }
+        if (dest != v.workId) {
+          // 同一特典的不同版本无论分几次移入，都使用原分集派生的稳定编号。
+          final targetId = ScrapeWorkPersister.deterministicId(
+            '$dest::scope_extra_episode:${old.id}',
+          );
+          if (sourceByTarget.putIfAbsent(targetId, () => old.id) != old.id) {
+            throw StateError('目标特典编号冲突，请核对文件');
+          }
+          newEpisodes[targetId] = Episode(
+            id: targetId,
+            workId: dest,
+            seasonNumber: old.seasonNumber,
+            episodeNumber: old.episodeNumber,
+            episodeNumberEnd: old.episodeNumberEnd,
+            category: old.category,
+            extraType: old.extraType,
+            title: old.title,
+            overview: old.overview,
+            stillPath: old.stillPath,
+          );
+          episodeId = targetId;
+        }
+      } else if (v.assetKind != AssetKind.cdAlbum &&
+          v.assetKind != AssetKind.scanGallery) {
+        throw StateError('当前文件不能调整共享范围');
+      }
+      plan.assign(
+        v,
+        v.copyWith(
+          workId: dest,
+          episodeId: episodeId,
           assetScope: edit.scope,
           scopeLocked: true,
         ),
       );
-      affected.add(oldWorkId);
-      affected.add(desiredWorkId);
-
-      final seriesId =
-          workById[oldWorkId]?.seriesId ?? workById[desiredWorkId]?.seriesId;
-      if (seriesId != null &&
-          seriesId.isNotEmpty &&
-          loadedSeries.add(seriesId)) {
-        for (final m in await repository.getWorksBySeries(seriesId)) {
-          if (m.seriesId == seriesId) affected.add(m.id);
+    }
+    if (newEpisodes.isNotEmpty) {
+      for (final ep in await repository.getEpisodesByIds(
+        newEpisodes.keys.toList(),
+      )) {
+        // 分批转移时保留目标侧已经补充的简介或剧照，拒绝覆盖其他分集。
+        if (!DetailManualEdits.sameMapping(newEpisodes.remove(ep.id), ep)) {
+          throw StateError('目标特典已更改，请重新核对分集');
         }
       }
+      if (newEpisodes.keys.any(plan.episodes.containsKey)) {
+        throw StateError('目标特典与手工分集编号冲突');
+      }
+      plan.episodes.addAll(newEpisodes);
     }
-
-    for (final wId in worksWithMovedEpisodes) {
-      await repository.deleteOrphanEpisodes(wId);
-    }
-    return affected;
+    return members.keys.toSet();
   }
 }

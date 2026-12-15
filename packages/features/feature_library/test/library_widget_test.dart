@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui';
@@ -1644,6 +1645,47 @@ void main() {
       findsWidgets,
     );
     expect(tester.takeException(), isNull, reason: 'desktop wall');
+    final original = (await repo.findWorkById('w_m1'))!;
+    await tester.longPress(find.byKey(const ValueKey<String>('w_m1')));
+    await tester.pumpAndSettle();
+    expect(find.text('重新自动匹配'), findsOneWidget);
+    await repo.upsertWork(original.copyWith(tmdbId: 999));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重新自动匹配'));
+    await tester.pumpAndSettle();
+    expect(management.menuExpected?.hasSameScrapeState(original), isTrue);
+    expect(find.textContaining('作品已变化'), findsOneWidget);
+    expect((await repo.findWorkById('w_m1'))!.tmdbId, 999);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.byKey(const ValueKey<String>('w_m1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('移出媒体库'));
+    await tester.pumpAndSettle();
+    expect(find.text('移出媒体库（不删除源文件）'), findsOneWidget);
+    await repo.upsertMediaVariant(
+      const MediaVariant(
+        id: 'new',
+        workId: 'w_m1',
+        sourceId: 'src_modal',
+        relativePath: '新目录/01.mkv',
+        fileName: '01.mkv',
+        fileSize: 123,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('移出媒体库'));
+    await tester.pumpAndSettle();
+    expect(await repo.findWorkById('w_m1'), isNotNull);
+    expect(
+      (await repo.getVariantsByWork('w_m1')).any((item) => item.id == 'new'),
+      isTrue,
+    );
+    expect(find.textContaining('重新核对后再移除'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+
     // 打开待复核队列，校验网络重试条、候选展开、源文件展示与多选限制及合并横屏适配。
     await tester.tap(find.text('待复核 · 1'));
     await tester.pumpAndSettle();
@@ -1675,6 +1717,25 @@ void main() {
       ('源文件', const WorkId.trusted('w_review')),
       ('手动搜索', const WorkId.trusted('w_review')),
     ]);
+
+    // 单条处理期间，即使两次点击在同一帧内也不能再发起一次批量重试。
+    await tester.tap(find.text('忽略复核'));
+    await tester.tap(find.text('重试网络项 (1)'));
+    await tester.pump();
+    expect(management.dismisses, 1);
+    expect(management.retries, 0);
+    await tester.tap(find.text('重试网络项 (1)'));
+    await tester.pump();
+    expect(management.retries, 0);
+    management.gate.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 360));
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('模拟私有数据库路径'), findsNothing);
+    expect(find.textContaining('操作失败，请稍后重试'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(find.text('TMDB #101'), findsOneWidget);
     await tester.tap(find.text('关闭').last);
     await tester.pumpAndSettle();
 
@@ -1693,6 +1754,20 @@ void main() {
     await tester.tap(find.byIcon(Icons.arrow_back_rounded));
     await tester.pumpAndSettle();
     expect(find.text('3 部'), findsOneWidget);
+    await tester.tap(find.text('复核 1'));
+    await tester.pumpAndSettle();
+    final dismiss = find.text('忽略复核');
+    await tester.ensureVisible(dismiss);
+    await tester.tap(dismiss);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(management.dismisses, 2);
+    expect((await repo.findWorkById('w_review'))!.metadataLocked, isTrue);
+    expect(await repo.getScrapeCandidates('w_review'), isEmpty);
+    expect(dismiss, findsNothing);
+    await tester.tap(find.text('关闭').last);
+    await tester.pumpAndSettle();
+    expect(find.text('复核 1'), findsNothing);
   });
 }
 
@@ -1741,6 +1816,34 @@ class _FailOnceReviewManagement extends WorkManagementController {
   });
 
   int summaryAttempts = 0;
+  final gate = Completer<void>();
+  var dismisses = 0;
+  var retries = 0;
+  Work? menuExpected;
+
+  @override
+  Future<Work> dismissWorkReview(String workId, {Work? expectedWork}) async {
+    if (++dismisses == 1) {
+      await gate.future;
+      throw StateError('模拟私有数据库路径');
+    }
+    return super.dismissWorkReview(workId, expectedWork: expectedWork);
+  }
+
+  @override
+  Future<RematchWorkResult> rematchReviewWork(
+    String workId, {
+    Work? expectedWork,
+  }) async {
+    if (workId == 'w_m1') {
+      menuExpected = expectedWork;
+      if (expectedWork != null) {
+        return super.rematchReviewWork(workId, expectedWork: expectedWork);
+      }
+    }
+    retries++;
+    return const RematchWorkResult(outcome: RematchWorkOutcome.networkError);
+  }
 
   @override
   Future<Map<String, MediaSource>> loadSourcesById() async {

@@ -29,6 +29,151 @@ FILE "album.flac" WAVE
 ''';
 
   group('AudioPlaybackQueueBuilder 纯队列与 CUE 构建测试', () {
+    group('精确定位', () {
+      final source = makeTestSource();
+      final work = makeTestWork();
+      final sheet = CueParser.parseText(sampleCue);
+      final upper = makeTestCdVariant(id: 'A', relativePath: 'CD/Album.flac');
+      final lower = makeTestCdVariant(id: 'a', relativePath: 'CD/album.flac');
+      final upperCue = makeTestCdVariant(id: 'C', relativePath: 'CD/Album.cue');
+      final lowerCue = makeTestCdVariant(id: 'c', relativePath: 'CD/album.cue');
+
+      List<AudioQueueItem> build(List<MediaVariantRecord> files) =>
+          AudioPlaybackQueueBuilder.buildInitialQueue(
+            work: work,
+            variants: files,
+            sourceById: {source.id.value: source},
+          );
+
+      test('文件编号优先于同路径和仅大小写不同的其他版本', () {
+        final duplicate = makeTestCdVariant(
+          id: 'dup',
+          relativePath: upper.relativePath,
+        );
+        final queue = build([upper, lower, duplicate]);
+        for (final selected in [upper, lower, duplicate]) {
+          final index = AudioPlaybackQueueBuilder.resolveTargetQueueIndex(
+            queue: queue,
+            initialVariant: selected,
+          );
+          expect(queue[index].variantId, selected.id);
+        }
+      });
+
+      test('文件编号失效后优先同源且大小写一致的路径', () {
+        final queue = build([upper, lower]);
+        for (final selected in [upper, lower]) {
+          final index = AudioPlaybackQueueBuilder.resolveTargetQueueIndex(
+            queue: queue,
+            initialVariant: makeTestCdVariant(
+              id: 'old',
+              relativePath: '/${selected.relativePath}',
+            ),
+          );
+          expect(queue[index].variantId, selected.id);
+        }
+      });
+
+      test('同源同名的两份清单分开配对，恢复单轨只展开对应版本', () {
+        final queue = build([upper, upperCue, lower, lowerCue]);
+        expect(queue, hasLength(2));
+        for (final (audio, cue) in [(upper, upperCue), (lower, lowerCue)]) {
+          expect(
+            queue
+                .singleWhere((item) => item.variantId == audio.id)
+                .cueSheetPath,
+            cue.relativePath,
+          );
+          for (final selected in [cue, audio]) {
+            final expanded = AudioPlaybackQueueBuilder.expandInitialCue(
+              queue: queue,
+              work: work,
+              initialVariant: selected,
+              sheet: sheet,
+            );
+            expect(expanded, hasLength(4));
+            final hit = AudioPlaybackQueueBuilder.resolveTargetQueueIndex(
+              queue: expanded,
+              initialVariant: selected,
+              initialCueTrackIndex: 2,
+            );
+            expect(expanded[hit].variantId, audio.id);
+            expect(expanded[hit].cueTrackIndex, 2);
+            expect(expanded[hit].cueSheetPath, cue.relativePath);
+          }
+        }
+      });
+
+      test('大小写不同目录中的异名清单各自找唯一的同目录音频', () {
+        final queue = build([
+          for (final path in [
+            'CD/main.flac',
+            'CD/Disc.cue',
+            'cd/alt.flac',
+            'cd/Track.cue',
+          ])
+            makeTestCdVariant(id: path, relativePath: path),
+        ]);
+        expect(queue, hasLength(2));
+        expect(
+          {for (final item in queue) item.relativePath: item.cueSheetPath},
+          {'CD/main.flac': 'CD/Disc.cue', 'cd/alt.flac': 'cd/Track.cue'},
+        );
+      });
+
+      test('同名但不同编码的文件按原大小写配对', () {
+        final queue = build([
+          upper,
+          upperCue,
+          lowerCue,
+          makeTestCdVariant(id: 'wav', relativePath: 'CD/album.wav'),
+        ]);
+        expect(queue, hasLength(2));
+        expect(
+          {for (final item in queue) item.relativePath: item.cueSheetPath},
+          {
+            'CD/Album.flac': upperCue.relativePath,
+            'CD/album.wav': lowerCue.relativePath,
+          },
+        );
+      });
+
+      test('多个模糊候选不展开未选中的清单', () {
+        final queue = build([upper, lower, upperCue, lowerCue]);
+        expect(
+          AudioPlaybackQueueBuilder.expandInitialCue(
+            queue: queue,
+            work: work,
+            sheet: sheet,
+            initialVariant: makeTestCdVariant(
+              id: 'old',
+              relativePath: 'CD/ALBUM.CUE',
+            ),
+          ),
+          same(queue),
+        );
+      });
+
+      test('旧版本共用清单时仍须按文件编号选择分轨', () {
+        final queue = AudioPlaybackQueueBuilder.expandInitialCue(
+          queue: build([upper, lower, upperCue]),
+          work: work,
+          initialVariant: upperCue,
+          sheet: sheet,
+        );
+        expect(queue, hasLength(6));
+        for (final selected in [upper, lower]) {
+          final index = AudioPlaybackQueueBuilder.resolveTargetQueueIndex(
+            queue: queue,
+            initialVariant: selected,
+            initialCueTrackIndex: 2,
+          );
+          expect(queue[index].variantId, selected.id);
+          expect(queue[index].cueTrackIndex, 2);
+        }
+      });
+    });
+
     test('历史展开保留同源同路径的全部版本、其他来源与孤立清单，不修改原队列', () {
       final work = makeTestWork();
       final a = makeTestSource(id: 'a'), b = makeTestSource(id: 'b');
@@ -1029,6 +1174,185 @@ FILE "album.flac" WAVE
       expect(controller.snapshot.expandedCuePaths, isEmpty);
     });
 
+    group('清单慢加载', () {
+      late _HeldCueGate gateway;
+      late AudioPlaybackController controller;
+      final variants = [
+        for (final name in [
+          '01.flac',
+          '02.flac',
+          '02.cue',
+          '03.flac',
+          '03.cue',
+          '04.flac',
+        ])
+          makeTestCdVariant(id: name, relativePath: 'CD/$name'),
+      ];
+      setUp(() async {
+        gateway = _HeldCueGate({
+          for (final variant in variants)
+            variant.relativePath: variant.fileName.endsWith('.cue')
+                ? Uint8List.fromList(
+                    utf8.encode(
+                      sampleCue.replaceAll(
+                        'album.flac',
+                        variant.fileName.replaceAll('.cue', '.flac'),
+                      ),
+                    ),
+                  )
+                : Uint8List(1024),
+        });
+        controller = buildController(files: {}, gatewayFactory: gateway);
+        addTearDown(() {
+          if (!gateway.release.isCompleted) gateway.release.complete();
+          controller.dispose();
+        });
+        await controller.playCdCollection(
+          work: makeTestWork(),
+          variants: variants,
+          sources: [makeTestSource()],
+          initialVariant: variants.first,
+        );
+        controller.setLoopMode(AudioLoopMode.loopOne);
+        await pumpEventQueue();
+      });
+
+      test('较早点击的音轨不能抢回后选曲目的播放', () async {
+        final pending = controller.playQueueIndex(2);
+        await gateway.entered.future;
+        await controller.playQueueIndex(3);
+        final client = spawnedClients.single;
+        final loads = client.commands.where((cmd) => cmd.first == 'loadfile');
+        final before = loads.length;
+        gateway.release.complete();
+        await pending;
+        expect(controller.snapshot.currentItem?.itemId, '04.flac');
+        expect(loads, hasLength(before));
+      });
+
+      test('其他清单先展开导致下标改变，仍然播放选中的分轨', () async {
+        final pending = controller.playQueueIndex(2);
+        await gateway.entered.future;
+        await controller.toggleCueExpansion('CD/02.cue', queueIndex: 1);
+        gateway.release.complete();
+        await pending;
+        expect(controller.snapshot.currentIndex, 4);
+        expect(controller.snapshot.currentItem?.itemId, '03.flac#cue:1');
+        expect(
+          controller.snapshot.playOrder[controller.snapshot.playOrderPos],
+          4,
+        );
+      });
+
+      for (final select in [true, false]) {
+        test('切换共享专辑后不把旧作品的分轨插入新队列，点击播放 $select', () async {
+          final pending = select
+              ? controller.playQueueIndex(2)
+              : controller.toggleCueExpansion('CD/03.cue', queueIndex: 2);
+          await gateway.entered.future;
+          final nextWork = makeTestWork(id: 'next');
+          await controller.playCdCollection(
+            work: nextWork,
+            variants: variants,
+            sources: [makeTestSource()],
+            initialVariant: variants.last,
+          );
+          gateway.release.complete();
+          await pending;
+          expect(controller.snapshot.currentItem?.itemId, '04.flac');
+          expect(controller.snapshot.queue, hasLength(4));
+          expect(
+            controller.snapshot.queue.every(
+              (item) => item.workId == nextWork.id,
+            ),
+            isTrue,
+          );
+        });
+      }
+
+      test('关闭后清单迟到也不再启动原生播放', () async {
+        final pending = controller.playQueueIndex(2);
+        await gateway.entered.future;
+        await controller.stopAndClose();
+        gateway.release.complete();
+        await pending;
+        expect(controller.snapshot.isActive, isFalse);
+        expect(controller.snapshot.queue, isEmpty);
+        expect(spawnedClients, hasLength(1));
+      });
+    });
+
+    test('清单长度只取精确同路径的索引文件，恢复第二轨断点', () async {
+      final controller = buildController(
+        files: {
+          'CD/album.cue': Uint8List.fromList(utf8.encode(sampleCue)),
+          'CD/Album.cue': Uint8List(5),
+          'CD/album.flac': Uint8List(32),
+        },
+      );
+      addTearDown(controller.dispose);
+      final selected = makeTestCdVariant(
+        id: 'lower',
+        relativePath: 'CD/album.flac',
+        fileSize: 32,
+      );
+      await controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [
+          selected,
+          makeTestCdVariant(id: 'upper', relativePath: 'CD/Album.flac'),
+          makeTestCdVariant(
+            id: 'tiny',
+            relativePath: 'CD/Album.cue',
+            fileSize: 5,
+          ),
+          makeTestCdVariant(id: 'full', relativePath: 'CD/album.cue'),
+        ],
+        sources: [makeTestSource()],
+        initialVariant: selected,
+        initialCueTrackIndex: 2,
+        startPositionSeconds: 12,
+      );
+      expect(controller.snapshot.currentItem!.variantId, selected.id);
+      expect(controller.snapshot.currentItem!.cueTrackIndex, 2);
+      expect(spawnedClients.single.properties['start'], '+215');
+    });
+
+    test('清单长度不能沿用整轨文件大小或读取已删除的变体', () async {
+      final controller = buildController(
+        files: {
+          'CD/album.cue': Uint8List.fromList(utf8.encode(sampleCue)),
+          'CD/album.flac': Uint8List(32),
+        },
+      );
+      addTearDown(controller.dispose);
+      final selected = makeTestCdVariant(
+        id: 'audio',
+        relativePath: 'CD/album.flac',
+        fileSize: 32,
+      );
+      await controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [
+          selected,
+          makeTestCdVariant(id: 'cue', relativePath: 'CD/album.cue'),
+          MediaVariantRecord(
+            id: VariantId('removed'),
+            workId: selected.workId,
+            sourceId: selected.sourceId,
+            relativePath: 'CD/removed.wav',
+            fileName: 'removed.wav',
+            fileSize: 100,
+            assetKind: AssetKind.cdAlbum,
+            deletedAtMs: 1,
+          ),
+        ],
+        sources: [makeTestSource()],
+        initialVariant: selected,
+      );
+      expect(controller.snapshot.queue.map((e) => e.cueTrackIndex), [1, 2, 3]);
+    });
+
     test('CUE 物理版本历史续播定位第二轨及相对断点', () async {
       final controller = buildController(
         files: {
@@ -1065,6 +1389,228 @@ FILE "album.flac" WAVE
       expect(controller.currentTrackPositionSeconds, closeTo(12, 0.01));
       expect(controller.snapshot.currentItem!.cueTrackIndex, 2);
     });
+    test('预取归属 自然跨过分轨后立即手动切歌仍保存上一轨相对断点', () async {
+      final controller = buildController(
+        files: {
+          'CD/album.cue': Uint8List.fromList(utf8.encode(sampleCue)),
+          'CD/album.flac': Uint8List(500),
+        },
+      );
+      addTearDown(controller.dispose);
+      final cue = makeTestCdVariant(id: 'cue', relativePath: 'CD/album.cue');
+      final audio = makeTestCdVariant(
+        id: 'audio',
+        relativePath: 'CD/album.flac',
+      );
+      await controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [audio, cue],
+        sources: [makeTestSource()],
+        initialVariant: cue,
+      );
+      final mpv = spawnedClients.single;
+      mpv.emitDuration(600);
+      mpv.emitTimePos(203);
+      await pumpEventQueue();
+      mpv.emitTimePos(222);
+      await pumpEventQueue();
+      await controller.playQueueIndex(2);
+      expect(controller.snapshot.currentItem?.cueTrackIndex, 3);
+      expect(
+        db.userState.playbackRecords
+            .findLatestByEpisode(EpisodeId('cd::audio#cue:2'))
+            ?.positionSeconds,
+        19,
+      );
+    });
+
+    group('多文件清单', () {
+      const contents = '''
+TITLE "Two files"
+FILE "Album.flac" WAVE
+  TRACK 01 AUDIO
+    TITLE "First"
+    INDEX 01 00:00:00
+FILE "album.flac" WAVE
+  TRACK 02 AUDIO
+    TITLE "Second"
+    INDEX 01 00:30:00
+  TRACK 03 AUDIO
+    TITLE "Third"
+    INDEX 01 01:00:00
+''';
+      final source = makeTestSource();
+      final work = makeTestWork();
+      final first = makeTestCdVariant(
+        id: 'upper',
+        relativePath: 'CD/Album.flac',
+      );
+      final second = makeTestCdVariant(
+        id: 'lower',
+        relativePath: 'CD/album.flac',
+      );
+      final index = makeTestCdVariant(id: 'cue', relativePath: 'CD/Disc.cue');
+      final files = {
+        index.relativePath: Uint8List.fromList(utf8.encode(contents)),
+        first.relativePath: Uint8List(1234),
+        second.relativePath: Uint8List(2030),
+      };
+
+      test('按 FILE 保留大小写、单独的文件时钟与长度，展开后能折回原清单', () async {
+        final controller = buildController(files: files);
+        addTearDown(controller.dispose);
+        await controller.playCdCollection(
+          work: work,
+          variants: [index, first, second],
+          sources: [source],
+          initialVariant: first,
+        );
+        await controller.toggleCueExpansion(index.relativePath);
+        final tracks = controller.snapshot.queue
+            .where((e) => e.isCueTrack)
+            .toList();
+        expect(tracks.map((item) => item.relativePath), [
+          first.relativePath,
+          second.relativePath,
+          second.relativePath,
+        ]);
+        expect(tracks.map((item) => item.variant.id), [
+          first.id,
+          second.id,
+          second.id,
+        ]);
+        expect(tracks.map((item) => item.endSeconds), [null, 60, null]);
+        expect(tracks.map((item) => item.knownFileSize), [
+          first.fileSize,
+          second.fileSize,
+          second.fileSize,
+        ]);
+        final groups = AudioPlaybackQueueBuilder.buildDisplayRows(
+          queue: controller.snapshot.queue,
+          currentIndex: controller.snapshot.currentIndex,
+        );
+        expect(
+          groups.where((row) => row.kind == AudioQueueDisplayRowKind.cueHeader),
+          hasLength(1),
+        );
+        await controller.toggleCueExpansion(index.relativePath);
+        final header = controller.snapshot.queue.singleWhere(
+          (item) => item.variantId == index.id,
+        );
+        expect(header.relativePath, index.relativePath);
+        expect(header.isUnexpandedCueManifest, isTrue);
+      });
+
+      test('从清单直接恢复第二文件的第二轨，历史仍从同一清单进入', () async {
+        final bridge = FakeStreamBridge();
+        final controller = buildController(files: files, streamBridge: bridge);
+        addTearDown(controller.dispose);
+        await controller.playCdCollection(
+          work: work,
+          variants: [index, first, second],
+          sources: [source],
+          initialVariant: index,
+          initialCueTrackIndex: 2,
+          startPositionSeconds: 7,
+        );
+        final item = controller.snapshot.currentItem!;
+        expect(item.cueTrackIndex, 2);
+        expect(item.relativePath, second.relativePath);
+        expect(bridge.registeredTokens.values, contains(second.relativePath));
+        final client = spawnedClients.single;
+        expect(client.properties['start'], '+37');
+        client.emitDuration(180);
+        client.emitTimePos(41);
+        await pumpEventQueue();
+        await controller.stopAndClose();
+        final record = db.userState.playbackRecords.listRecent().single;
+        expect(record.variantId, index.id);
+        expect(record.episodeId, EpisodeId('cd::cue#cue:2'));
+        expect(record.positionSeconds, 11);
+      });
+
+      test('不同 FILE 明确只差大小写时，未入库的第二个文件不能回落到第一个', () async {
+        final controller = buildController(files: files);
+        addTearDown(controller.dispose);
+        await controller.playCdCollection(
+          work: work,
+          variants: [index, first],
+          sources: [source],
+          initialVariant: index,
+          initialCueTrackIndex: 2,
+        );
+        final track = controller.snapshot.currentItem!;
+        expect(track.relativePath, second.relativePath);
+        expect(track.knownFileSize, isNull);
+        expect(track.unindexedCueFile, isTrue);
+      });
+
+      test('首文件不能沿用第二文件的 INDEX 作为结束时间', () {
+        final cue = makeTestCdVariant(id: 'cue', relativePath: 'CD/Album.cue');
+        final queue = AudioPlaybackQueueBuilder.buildInitialQueue(
+          work: work,
+          variants: [first, second, cue],
+          sourceById: {source.id.value: source},
+          initialVariant: cue,
+          initialCueSheet: CueParser.parseText(contents),
+        );
+        final tracks = queue.where((entry) => entry.isCueTrack);
+        expect(tracks.first.endSeconds, isNull);
+        expect(tracks.map((e) => e.relativePath), [
+          first.relativePath,
+          second.relativePath,
+          second.relativePath,
+        ]);
+      });
+
+      test('孤立清单保留子目录相对路径，不借用清单的字节数作为音频大小', () async {
+        final text = contents
+            .replaceAll('Album.flac', 'Disc1/File.flac')
+            .replaceAll('album.flac', 'Disc2/File.flac');
+        final controller = buildController(
+          files: {index.relativePath: Uint8List.fromList(utf8.encode(text))},
+        );
+        addTearDown(controller.dispose);
+        await controller.playCdCollection(
+          work: work,
+          variants: [index],
+          sources: [source],
+          initialVariant: index,
+        );
+        final tracks = controller.snapshot.queue;
+        expect(tracks.map((item) => item.relativePath), [
+          'CD/Disc1/File.flac',
+          'CD/Disc2/File.flac',
+          'CD/Disc2/File.flac',
+        ]);
+        expect(tracks.every((item) => item.knownFileSize == null), isTrue);
+      });
+
+      test('打开清单后物理文件切换必须重新装载并按本文件偏移起播', () async {
+        final controller = buildController(files: files);
+        addTearDown(controller.dispose);
+        await controller.playCdCollection(
+          work: work,
+          variants: [index, first, second],
+          sources: [source],
+          initialVariant: index,
+        );
+        final client = spawnedClients.single;
+        final queue = controller.snapshot.queue;
+        expect(controller.snapshot.currentItem?.cueTrackIndex, 1);
+        await controller.playQueueIndex(
+          queue.indexWhere((item) => item.cueTrackIndex == 2),
+        );
+        expect(
+          client.commands.where(
+            (cmd) => cmd.first == 'loadfile' && cmd.last == 'replace',
+          ),
+          hasLength(2),
+        );
+        expect(client.properties['start'], '+30');
+      });
+    });
+
     test('同物理流 .cue 自然跨轨前进不重新调用 loadfile 且实时更新曲目索引与时长', () async {
       final files = <String, Uint8List>{
         'CD/album.cue': Uint8List.fromList(utf8.encode(sampleCue)),
@@ -1618,6 +2164,42 @@ FILE "album.flac" WAVE
       expect(tintLuma, lessThan(0.22));
     });
   });
+}
+
+// 暂停单份 CUE 读取，其他曲目照常返回，模拟 WebDAV 请求乱序完成。
+final class _HeldCueGate extends FakeGatewayFactory {
+  _HeldCueGate(super.files);
+  final entered = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<MediaSourceGateway> create(
+    MediaSourceView source, {
+    String? passwordOverride,
+    bool clearPassword = false,
+  }) async => _HeldCueGateway(this);
+}
+
+final class _HeldCueGateway extends FakeByteRangeGateway {
+  _HeldCueGateway(this.gate) : super(gate.files);
+  final _HeldCueGate gate;
+
+  @override
+  Future<Stream<List<int>>> openByteRange(
+    String relativePath, {
+    required int start,
+    int? endInclusive,
+  }) async {
+    if (relativePath == 'CD/03.cue') {
+      if (!gate.entered.isCompleted) gate.entered.complete();
+      await gate.release.future;
+    }
+    return super.openByteRange(
+      relativePath,
+      start: start,
+      endInclusive: endInclusive,
+    );
+  }
 }
 
 final class _FailingGatewayFactory implements MediaSourceGatewayFactoryPort {

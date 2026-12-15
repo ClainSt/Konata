@@ -80,21 +80,24 @@ class _ImmersiveLyricControlSheetState
   }
 
   Future<void> _pickCandidate(ScoredLyricCandidate candidate) async {
+    final track = widget.controller.state.activeQuery;
     final ok = await widget.controller.selectCandidate(candidate);
-    if (!mounted) return;
-    showKonataToast(context, ok ? '已切换并锁定歌词' : '该候选歌词正文无效，无法切换');
+    if (!mounted || track != widget.controller.state.activeQuery) return;
+    showKonataToast(context, ok ? '已切换并锁定歌词' : '未能切换歌词，已保留原选择');
   }
 
   Future<void> _unlockAutoMatch() async {
-    await widget.controller.resetToAutoMatch();
-    if (!mounted) return;
-    showKonataToast(context, '已恢复自动歌词匹配');
+    final track = widget.controller.state.activeQuery;
+    final ok = await widget.controller.resetToAutoMatch();
+    if (!mounted || track != widget.controller.state.activeQuery) return;
+    showKonataToast(context, ok ? '已恢复自动歌词匹配' : '未能解除歌词锁定，已保留原选择');
   }
 
   Future<void> _promoteOffsetToAlbum() async {
-    await widget.controller.promoteCurrentOffsetToAlbum();
-    if (!mounted) return;
-    showKonataToast(context, '已将当前偏移应用至整张专辑');
+    final track = widget.controller.state.activeQuery;
+    final saved = await widget.controller.promoteCurrentOffsetToAlbum();
+    if (!mounted || widget.controller.state.activeQuery != track) return;
+    showKonataToast(context, saved ? '已将当前偏移应用至整张专辑' : '保存失败，已保留原偏移');
   }
 
   static String _sourceLabel(LyricSource? source) {
@@ -621,6 +624,7 @@ class _ImmersiveLyricControlSheetState
     required int btOffsetMs,
     bool includeQuickOffsetBar = false,
   }) {
+    final hasAlbum = widget.controller.canAdjustAlbumOffset;
     final totalLabel = LyricOffsetResolver.formatOffsetSeconds(
       offset.totalOffsetMillis,
     );
@@ -758,7 +762,9 @@ class _ImmersiveLyricControlSheetState
                   label: '一键应用到整张专辑',
                   icon: Icons.album_outlined,
                   compact: true,
-                  onPressed: () => unawaited(_promoteOffsetToAlbum()),
+                  onPressed: hasAlbum
+                      ? () => unawaited(_promoteOffsetToAlbum())
+                      : null,
                 ),
               ),
       ),
@@ -766,7 +772,10 @@ class _ImmersiveLyricControlSheetState
       _buildOffsetCard(
         p: p,
         title: '专辑级偏移',
-        subtitle: albumTitle.trim().isNotEmpty
+        enabled: hasAlbum,
+        subtitle: !hasAlbum
+            ? '当前曲目没有可用的专辑信息'
+            : albumTitle.trim().isNotEmpty
             ? '作用于「${albumTitle.trim()}」全部曲目'
             : '作用于当前专辑目录内全部曲目',
         valueKey: const ValueKey('lyric_album_offset_value'),
@@ -864,6 +873,7 @@ class _ImmersiveLyricControlSheetState
     required String subtitle,
     required Key valueKey,
     required String valueLabel,
+    bool enabled = true,
     required List<_OffsetStepSpec> stepButtons,
     Widget? footerAction,
   }) {
@@ -907,7 +917,7 @@ class _ImmersiveLyricControlSheetState
                   key: step.key,
                   label: step.label,
                   compact: true,
-                  onPressed: step.onTap,
+                  onPressed: enabled ? step.onTap : null,
                 ),
             ],
           ),

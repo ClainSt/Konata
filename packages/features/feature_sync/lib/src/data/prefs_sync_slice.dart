@@ -157,6 +157,16 @@ final class PrefsSyncSlice
     return false;
   }
 
+  // 新旧配置共用相同地址规则，避免历史偏好和旧备份绕过输入时的校验。
+  static const _mirrorKeys = {
+    'tmdbBackupApiBase',
+    'tmdbBackupImageBase',
+    'bangumiBackupApiBase',
+    'bangumiBackupImageBase',
+    'fanartBackupApiBase',
+    'fanartBackupImageBase',
+  };
+
   /// 递归过滤偏好字典中的敏感凭据与本机绝对路径值，返回安全不可变副本。
   static Map<String, Object?> sanitizePayloadMap(Map<String, Object?> raw) {
     final result = <String, Object?>{};
@@ -165,12 +175,28 @@ final class PrefsSyncSlice
       if (key.isEmpty || isBlockedPayloadKey(key)) {
         continue;
       }
+      if (key == 'proxyUrl' || _mirrorKeys.contains(key)) {
+        final rawAddress = entry.value;
+        if (rawAddress is! String ||
+            KonataNetworkConfig.normalizeEndpoint(
+                  rawAddress,
+                  proxy: key == 'proxyUrl',
+                ) ==
+                null) {
+          continue;
+        }
+      }
       final sanitizedValue = _sanitizeValue(entry.value);
       if (sanitizedValue != null) {
         result[key] = sanitizedValue;
       } else if (entry.value == null) {
         result[key] = null;
       }
+    }
+    // 被剔除的代理地址不得在另一台设备上单独开启自定义代理。
+    if (result['proxyMode'] == ProxyMode.custom.name &&
+        (result['proxyUrl']?.toString().trim() ?? '').isEmpty) {
+      result.remove('proxyMode');
     }
     return Map<String, Object?>.unmodifiable(result);
   }

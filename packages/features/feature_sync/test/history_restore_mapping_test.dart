@@ -100,44 +100,54 @@ void _seed(
 void main() {
   const overwrite = KonataRestoreMode.overwrite;
   for (final audio in [false, true]) {
-    test('覆盖后再次导出到第三台设备仍保留同集断点，音频 $audio', () async {
-      final source = KonataDatabaseBundle.openInMemory();
-      final target = KonataDatabaseBundle.openInMemory();
-      final third = KonataDatabaseBundle.openInMemory();
-      addTearDown(source.close);
-      addTearDown(target.close);
-      addTearDown(third.close);
-      _seed(source, backup: true, total: 1, audio: audio);
-      _seed(target, backup: false, total: 1, audio: audio);
-      target.userState.playbackRecords.upsert(
-        PlaybackRecordEntity(
-          id: 'local::local-e1',
-          workId: WorkId('local'),
-          variantId: VariantId('local-v1'),
-          episodeId: EpisodeId(audio ? 'cd::local-v1' : 'local-e1'),
-          episodeNumber: 1,
-          seasonNumber: audio ? 0 : 1,
-          episodeTitle: 'Track 0001',
-          positionSeconds: 50,
-          durationSeconds: 3000,
-          playedAtMs: 2000,
-          updatedAtMs: 2000,
-        ),
-      );
-      final bytes = await _service(source).exportArchiveBytes();
-      await _service(target).restoreFromArchiveBytes(bytes, mode: overwrite);
-      final second = await _service(target).exportArchiveBytes();
-      await _service(third).restoreFromArchiveBytes(second, mode: overwrite);
-      for (final db in [target, third]) {
-        final records = db.userState.playbackRecords
-            .listAllWithTombstones()
-            .where((r) => r.deletedAtMs == null);
-        expect(records, hasLength(1));
-        expect(records.single.workId, db.library.works.listVisible().single.id);
-        expect(records.single.positionSeconds, 1);
-      }
-    });
-
+    for (final nextMode in KonataRestoreMode.values) {
+      test('覆盖后再次导出到第三台设备仍保留同集断点，音频 $audio，还原 $nextMode', () async {
+        final source = KonataDatabaseBundle.openInMemory();
+        final target = KonataDatabaseBundle.openInMemory();
+        final third = KonataDatabaseBundle.openInMemory();
+        addTearDown(source.close);
+        addTearDown(target.close);
+        addTearDown(third.close);
+        _seed(source, backup: true, total: 1, audio: audio);
+        _seed(target, backup: false, total: 1, audio: audio);
+        target.userState.playbackRecords.upsert(
+          PlaybackRecordEntity(
+            id: 'local::local-e1',
+            workId: WorkId('local'),
+            variantId: VariantId('local-v1'),
+            episodeId: EpisodeId(audio ? 'cd::local-v1' : 'local-e1'),
+            episodeNumber: 1,
+            seasonNumber: audio ? 0 : 1,
+            episodeTitle: 'Track 0001',
+            positionSeconds: 50,
+            durationSeconds: 3000,
+            playedAtMs: 2000,
+            updatedAtMs: 2000,
+          ),
+        );
+        final bytes = await _service(source).exportArchiveBytes();
+        await _service(target).restoreFromArchiveBytes(bytes, mode: overwrite);
+        final second = await _service(target).exportArchiveBytes();
+        await _service(third).restoreFromArchiveBytes(second, mode: nextMode);
+        for (final db in [target, third]) {
+          final records = db.userState.playbackRecords
+              .listAllWithTombstones()
+              .where((r) => r.deletedAtMs == null);
+          expect(records, hasLength(1));
+          expect(db.library.works.listVisible(), hasLength(1));
+          expect(
+            records.single.workId,
+            db.library.works.listVisible().single.id,
+          );
+          final file = db.library.mediaVariants
+              .listByWork(records.single.workId)
+              .single;
+          expect(records.single.variantId, file.id);
+          expect(file.relativePath, endsWith(audio ? '.flac' : '.mkv'));
+          expect(records.single.positionSeconds, 1);
+        }
+      });
+    }
     test('同时覆盖目录与进度时，断点引用还原后的有效版本，音频 $audio', () async {
       final source = KonataDatabaseBundle.openInMemory();
       final target = KonataDatabaseBundle.openInMemory();

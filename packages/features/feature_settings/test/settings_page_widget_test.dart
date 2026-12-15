@@ -326,6 +326,211 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  group('网络面板切换', () {
+    const key = SettingsNetworkRepository.tmdbCredentialKey;
+    SettingsController controller(
+      _WidgetCredentialVault vault, {
+      NetworkConnectivityProbe? probe,
+    }) {
+      final root = TestStorageRoot('.dart_tool/konata-settings-page-switch');
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      final state = SettingsController(
+        databases: db,
+        scopedPrefs: ScopedPrefsStore(db.userState),
+        secureStorage: vault,
+        httpClient: _StubHttpClient(),
+        photosStorage: PhotosStorage(storageRoot: root),
+        backupFilePort: _FakeBackupFilePort(),
+        urlOpener: _FakeUrlOpener(),
+        diagnosticLog: _StubLog(),
+        storageRoot: root,
+        connectivityProbeOverride: probe,
+      );
+      addTearDown(state.dispose);
+      return state;
+    }
+
+    Future<void> show(WidgetTester tester, SettingsController? state) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: KonataTheme.darkTheme(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: state == null
+                    ? const SizedBox.shrink()
+                    : SettingsNetworkPanel(controller: state),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    final credential = find.byType(EditableText).first;
+    final address = find.byType(EditableText).at(1);
+
+    for (final (size, target) in const [
+      (Size(1440, 900), TargetPlatform.windows),
+      (Size(1024, 700), TargetPlatform.windows),
+      (Size(390, 780), TargetPlatform.android),
+      (Size(780, 390), TargetPlatform.android),
+    ]) {
+      testWidgets('写入未结束就返回，再修改地址不覆盖新凭据 $size', (tester) async {
+        debugDefaultTargetPlatformOverride = target;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final vault = _WidgetCredentialVault()
+          ..values[key] = 'first'
+          ..writeGate = Completer<void>();
+        final state = controller(vault);
+        await show(tester, state);
+        await tester.enterText(credential, 'next');
+        await show(tester, null);
+        expect(vault.mutations, [key]);
+        await show(tester, state);
+        final shown = tester.widget<EditableText>(credential).controller.text;
+        await tester.enterText(address, 'https://edited.invalid/v1');
+        await tester.pump(KonataTheme.settingsAutoSaveDebounce);
+        vault.writeGate!.complete();
+        await tester.pumpAndSettle();
+        expect(vault.values[key], 'next');
+        expect(vault.mutations, [key]);
+        expect(shown, 'next');
+        expect(state.networkConfig.credential, 'next');
+        expect(
+          state.networkConfig.tmdbBackupApiBase,
+          'https://edited.invalid/v1',
+        );
+      });
+
+      testWidgets('无效草稿重进后仍可编辑，重新读取才恢复上次有效值 $size', (tester) async {
+        debugDefaultTargetPlatformOverride = target;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final vault = _WidgetCredentialVault()..values[key] = 'original';
+        final state = controller(vault);
+        await show(tester, state);
+        final previous = state.networkConfig.tmdbBackupApiBase;
+        await tester.enterText(credential, 'draft');
+        await tester.enterText(address, 'invalid-draft');
+        await tester.pump(KonataTheme.settingsAutoSaveDebounce);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('地址未保存'), findsOneWidget);
+        await show(tester, null);
+        await show(tester, state);
+        expect(
+          tester.widget<EditableText>(address).controller.text,
+          'invalid-draft',
+        );
+        expect(
+          tester.widget<EditableText>(credential).controller.text,
+          'draft',
+        );
+        expect(await state.waitForNetworkSaves(), isFalse);
+        expect(vault.mutations, isEmpty);
+        await tester.ensureVisible(find.text('重新读取'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('重新读取'));
+        await tester.pumpAndSettle();
+        expect(tester.widget<EditableText>(address).controller.text, previous);
+        expect(
+          tester.widget<EditableText>(credential).controller.text,
+          'original',
+        );
+        expect(await state.waitForNetworkSaves(), isTrue);
+      });
+
+      testWidgets('控制器更换时旧输入只交还原控制器，不能写入新配置 $size', (tester) async {
+        debugDefaultTargetPlatformOverride = target;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final first = _WidgetCredentialVault()..values[key] = 'one';
+        final second = _WidgetCredentialVault()..values[key] = 'two';
+        final a = controller(first);
+        final b = controller(second);
+        await show(tester, a);
+        await tester.enterText(credential, 'edited');
+        await show(tester, b);
+        await tester.pump(KonataTheme.settingsAutoSaveDebounce);
+        await tester.pumpAndSettle();
+        expect(second.values[key], 'two');
+        expect(second.mutations, isEmpty);
+        expect(first.values[key], 'edited');
+        expect(tester.widget<EditableText>(credential).controller.text, 'two');
+      });
+
+      testWidgets('旧输入等待保存时切换控制器，测速不得落到新配置 $size', (tester) async {
+        debugDefaultTargetPlatformOverride = target;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final vault = _WidgetCredentialVault()..writeGate = Completer<void>();
+        var calls = 0;
+        final a = controller(vault);
+        final b = controller(
+          _WidgetCredentialVault(),
+          probe: (target) async {
+            calls++;
+            return const ConnectivityReport(reachable: true, latencyMs: 1);
+          },
+        );
+        await show(tester, a);
+        await tester.enterText(credential, 'changed');
+        final button = find.byKey(const ValueKey('probe_tmdb_api'));
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pump();
+        await show(tester, b);
+        vault.writeGate!.complete();
+        await tester.pumpAndSettle();
+        expect(calls, 0);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
+  testWidgets('不合规的备用地址保留为可纠正的草稿，测速不得沿用之前的地址', (tester) async {
+    final vault = _WidgetCredentialVault();
+    final client = _StubHttpClient();
+    var probes = 0;
+    await showNetworkPanel(tester, vault, client, (target) async {
+      probes++;
+      return const ConnectivityReport(reachable: true, latencyMs: 5);
+    });
+    final address = find.byType(EditableText).at(1);
+    final button = find.byKey(const ValueKey('probe_tmdb_api'));
+    await tester.enterText(address, 'https://name:HIDDEN@host.invalid/v1');
+    await tester.pump(KonataTheme.settingsAutoSaveDebounce);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('地址未保存'), findsOneWidget);
+    expect(client.config.tmdbBackupApiBase, isNot(contains('HIDDEN')));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(probes, 0);
+    await tester.enterText(address, 'https://host.invalid/v1');
+    await tester.pump(KonataTheme.settingsAutoSaveDebounce);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('地址未保存'), findsNothing);
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(probes, 1);
+    expect(client.config.tmdbBackupApiBase, 'https://host.invalid/v1');
+    expect(tester.takeException(), isNull);
+  });
+
   for (final success in [true, false]) {
     testWidgets('自动保存仍在写入时测速，${success ? '等新配置生效再发起一次' : '写入失败不使用旧配置'}', (
       tester,
@@ -884,6 +1089,22 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // 后台文件遍历由独立线程完成，界面动画结束时真实文件读取可能还在继续。
+    Future<void> waitForPhotos() async {
+      final deadline = Stopwatch()..start();
+      while (find.text('统计中...').evaluate().isNotEmpty &&
+          deadline.elapsed < const Duration(seconds: 5)) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('统计中...'), findsNothing);
+    }
+
+    await waitForPhotos();
+
     // 旧深链 `storage` 自动落地到「显示与存储」面板。
     expect(find.text('本地图片存储'), findsOneWidget);
     expect(find.text('本地图片存储'), findsOneWidget);
@@ -898,6 +1119,7 @@ void main() {
     expect(find.text('残留目录'), findsOneWidget);
     await tester.tap(find.text('清理所选'));
     await tester.pumpAndSettle();
+    await waitForPhotos();
     expect(orphanThumb.existsSync(), isFalse);
 
     // 切换至「刮削与网络」并运行连通测速。

@@ -44,14 +44,14 @@ class SubtitleDirectoryIndex {
   /// 最大缓存条目数。
   final int maxEntries;
   final DateTime Function() _clock;
-  final Map<String, SubtitleDirectorySnapshot> _entries =
-      <String, SubtitleDirectorySnapshot>{};
+  final _entries = <(String, String), SubtitleDirectorySnapshot>{};
+  final _pending = <(String, String), Object>{};
 
-  static String _buildKey(String sourceId, String normalizedDir) {
+  static (String, String) _buildKey(String sourceId, String normalizedDir) {
     final norm = normalizedDir
         .replaceAll('\\', '/')
         .replaceAll(RegExp(r'^/+|/+$'), '');
-    return '$sourceId::$norm';
+    return (sourceId, norm);
   }
 
   /// 查询有效期内缓存的同级目录快照；过期或未命中返回空。
@@ -59,7 +59,8 @@ class SubtitleDirectoryIndex {
     final key = _buildKey(sourceId, dirRelativePath);
     final entry = _entries[key];
     if (entry == null) return null;
-    if (_clock().difference(entry.cachedAt) > ttl) {
+    final age = _clock().difference(entry.cachedAt);
+    if (age.isNegative || age >= ttl) {
       _entries.remove(key);
       return null;
     }
@@ -71,6 +72,10 @@ class SubtitleDirectoryIndex {
 
   /// 写入指定目录的索引快照，自动评估简体中文完备性标记并控制容量上限。
   SubtitleDirectorySnapshot put({
+    MediaSourceView? source,
+    String? fontsDirectoryPath,
+    String? fontsArchivePath,
+    bool failedSubdirs = false,
     required String sourceId,
     required String dirRelativePath,
     required List<String> siblingPaths,
@@ -82,8 +87,12 @@ class SubtitleDirectoryIndex {
     final hasSimplifiedSub = siblingPaths.any(_isLikelySimplifiedSubtitlePath);
     final effectiveHasUnscanned =
         hasUnscannedSubdirs || unscannedSubdirs.isNotEmpty;
-    final incompleteForSimplified = effectiveHasUnscanned && !hasSimplifiedSub;
+    final incompleteForSimplified =
+        effectiveHasUnscanned && (failedSubdirs || !hasSimplifiedSub);
     final snapshot = SubtitleDirectorySnapshot(
+      source: source,
+      fontsDirectoryPath: fontsDirectoryPath,
+      fontsArchivePath: fontsArchivePath,
       siblingPaths: List<String>.unmodifiable(siblingPaths),
       cachedAt: _clock(),
       hasUnscannedSubdirs: effectiveHasUnscanned,
@@ -94,6 +103,8 @@ class SubtitleDirectoryIndex {
     );
     final key = _buildKey(sourceId, dirRelativePath);
     _entries.remove(key);
+    _pending.remove(key);
+    if (maxEntries <= 0) return snapshot;
     _entries[key] = snapshot;
     while (_entries.length > maxEntries) {
       _entries.remove(_entries.keys.first);
@@ -101,14 +112,113 @@ class SubtitleDirectoryIndex {
     return snapshot;
   }
 
+  /// 静默预热和起播共用同一套目录读取。已完成的目录不再列举，失败的目录留待续扫。
+  Future<SubtitleDirectorySnapshot?> readDirectory({
+    required MediaSourceView source,
+    required String dirRelativePath,
+    required MediaSourceGateway gateway,
+    required bool Function() isCancelled,
+    SubtitleDirectorySnapshot? previous,
+    void Function(Object)? onSubdirError,
+  }) async {
+    if (isCancelled()) return null;
+    final prior = previous != null && previous.matchesSource(source)
+        ? previous
+        : null;
+    final siblings = <String>[...?prior?.siblingPaths];
+    final validators = <String, String>{...?prior?.validatorsByPath};
+    final subdirs = <String>[...?prior?.unscannedSubdirs];
+    var fontsDirectory = prior?.fontsDirectoryPath;
+    var fontsArchive = prior?.fontsArchivePath;
+
+    void remember(RemoteEntry entry) {
+      siblings.add(entry.relativePath);
+      final validator = entry.cacheValidator;
+      if (validator != null) validators[entry.relativePath] = validator;
+    }
+
+    if (prior == null) {
+      final entries = await gateway.listDirectory(dirRelativePath);
+      if (isCancelled()) return null;
+      for (final entry in entries) {
+        final name = entry.name.trim().toLowerCase();
+        if (!entry.isDirectory) {
+          remember(entry);
+          if (name.endsWith('.zip') && name.contains('font')) {
+            fontsArchive ??= entry.relativePath;
+          }
+        } else if (name == 'fonts' || name == 'font') {
+          fontsDirectory ??= entry.relativePath;
+        } else if (SourcePathRules.isSidecarSubdirName(entry.name)) {
+          subdirs.add(entry.relativePath);
+        }
+      }
+    }
+
+    final unscanned = <String>[];
+    var scanned = 0;
+    var failed = false;
+    for (var i = 0; i < subdirs.length; i++) {
+      if (isCancelled()) return null;
+      if (prior == null && i >= maxAutoSubdirScanCount) {
+        unscanned.addAll(subdirs.skip(i));
+        break;
+      }
+      final dir = subdirs[i];
+      try {
+        final entries = await gateway.listDirectory(dir);
+        if (isCancelled()) return null;
+        for (final sub in entries) {
+          if (!sub.isDirectory) remember(sub);
+        }
+        scanned++;
+      } on Object catch (error) {
+        if (isCancelled()) return null;
+        failed = true;
+        unscanned.add(dir);
+        onSubdirError?.call(error);
+      }
+    }
+    if (isCancelled()) return null;
+    return put(
+      source: source,
+      sourceId: source.id.value,
+      dirRelativePath: dirRelativePath,
+      siblingPaths: siblings,
+      hasUnscannedSubdirs: unscanned.isNotEmpty,
+      scannedSubdirCount: (prior?.scannedSubdirCount ?? 0) + scanned,
+      unscannedSubdirs: unscanned,
+      failedSubdirs: failed,
+      validatorsByPath: validators,
+      fontsDirectoryPath: fontsDirectory,
+      fontsArchivePath: fontsArchive,
+    );
+  }
+
+  /// 起播优先使用更新的目录。续扫结果不能被较早的预热快照遮住。
+  SubtitleDirectorySnapshot? forPlayback(
+    MediaSourceView source,
+    String dirRelativePath,
+    SubtitleDirectorySnapshot? warm,
+  ) {
+    final local = lookup(source.id.value, dirRelativePath);
+    final current = local != null && local.matchesSource(source) ? local : null;
+    if (warm == null || !warm.matchesSource(source)) return current;
+    if (current == null || warm.cachedAt.isAfter(current.cachedAt)) return warm;
+    return current;
+  }
+
   /// 清空指定媒体源的全部缓存条目（如用户重新扫描或修改媒体源后）。
   void invalidateSource(String sourceId) {
-    final prefix = '$sourceId::';
-    _entries.removeWhere((k, _) => k.startsWith(prefix));
+    _entries.removeWhere((k, _) => k.$1 == sourceId);
+    _pending.removeWhere((k, _) => k.$1 == sourceId);
   }
 
   /// 清空全部目录内存索引。
-  void clear() => _entries.clear();
+  void clear() {
+    _entries.clear();
+    _pending.clear();
+  }
 
   /// 当前有效条目数（用于诊断与测试）。
   int get length => _entries.length;
@@ -145,8 +255,16 @@ class WorkDetailWarmupService implements SubtitleDirectoryWarmupPort {
   /// 同级字幕目录内存索引表。
   final SubtitleDirectoryIndex directoryIndex;
 
-  final Map<String, Future<SubtitleDirectorySnapshot?>> _inflight =
-      <String, Future<SubtitleDirectorySnapshot?>>{};
+  final _inflight =
+      <
+        (String, String),
+        ({
+          Object token,
+          int generation,
+          MediaSourceView source,
+          Future<SubtitleDirectorySnapshot?> task,
+        })
+      >{};
   int _generation = 0;
 
   @override
@@ -165,9 +283,11 @@ class WorkDetailWarmupService implements SubtitleDirectoryWarmupPort {
   Future<void> warmupForTargets({
     required List<WarmupVariantTarget> targets,
     required Map<String, MediaSourceView> sourcesById,
+    bool Function()? isCancelled,
   }) async {
     final gen = _generation;
-    final dirTargets = <String, ({MediaSourceView source, String parentDir})>{};
+    final dirTargets =
+        <(String, String), ({MediaSourceView source, String parentDir})>{};
     for (final target in targets) {
       if (target.assetKind != AssetKind.video) continue;
       final source = sourcesById[target.sourceId];
@@ -176,14 +296,14 @@ class WorkDetailWarmupService implements SubtitleDirectoryWarmupPort {
         continue;
       }
       final parentDir = SourcePathRules.parentDirOf(target.relativePath);
-      final key = '${source.id.value}::$parentDir';
+      final key = SubtitleDirectoryIndex._buildKey(source.id.value, parentDir);
       dirTargets.putIfAbsent(key, () => (source: source, parentDir: parentDir));
       // 详情页静默预热最多预热 2 个主目录，避免多版本跨源风暴。
       if (dirTargets.length >= 2) break;
     }
 
     for (final item in dirTargets.values) {
-      if (gen != _generation) return;
+      if (gen != _generation || (isCancelled?.call() ?? false)) return;
       try {
         await warmupDirectory(
           source: item.source,
@@ -213,89 +333,54 @@ class WorkDetailWarmupService implements SubtitleDirectoryWarmupPort {
       return Future<SubtitleDirectorySnapshot?>.value(null);
     }
     final sourceId = source.id.value;
+    final key = SubtitleDirectoryIndex._buildKey(sourceId, dirRelativePath);
     final cached = directoryIndex.lookup(sourceId, dirRelativePath);
-    if (cached != null) {
+    if (cached != null && cached.matchesSource(source)) {
       return Future<SubtitleDirectorySnapshot?>.value(cached);
     }
-    final dedupKey = '$sourceId::$dirRelativePath::$gen';
-    final inflight = _inflight[dedupKey];
-    if (inflight != null) return inflight;
+    final active = _inflight[key];
+    if (active != null &&
+        active.generation == gen &&
+        identical(directoryIndex._pending[key], active.token) &&
+        SubtitleDirectorySnapshot.sameSource(active.source, source)) {
+      return active.task;
+    }
 
-    final task = _runWarmup(source, dirRelativePath, generation: gen)
-        .whenComplete(() {
-          _inflight.remove(dedupKey);
-        });
-    _inflight[dedupKey] = task;
+    // 后到的配置或显式清空会撤销旧任务的写入资格。结束时只移除自己的记录。
+    final token = Object();
+    directoryIndex._pending[key] = token;
+    bool cancelled() =>
+        gen != _generation || !identical(directoryIndex._pending[key], token);
+    final task = _runWarmup(source, key.$2, cancelled).whenComplete(() {
+      if (identical(_inflight[key]?.token, token)) _inflight.remove(key);
+      if (identical(directoryIndex._pending[key], token)) {
+        directoryIndex._pending.remove(key);
+      }
+    });
+    _inflight[key] = (
+      token: token,
+      generation: gen,
+      source: source,
+      task: task,
+    );
     return task;
   }
 
   Future<SubtitleDirectorySnapshot?> _runWarmup(
     MediaSourceView source,
-    String dirRelativePath, {
-    required int generation,
-  }) async {
-    if (generation != _generation) return null;
-    final gw = await gatewayFactory.create(source);
+    String dirRelativePath,
+    bool Function() cancelled,
+  ) async {
+    final gateway = await gatewayFactory.create(source);
     try {
-      if (generation != _generation) return null;
-      final entries = await gw.listDirectory(dirRelativePath);
-      if (generation != _generation) return null;
-
-      final siblingPaths = <String>[];
-      final candidateSubdirs = <String>[];
-      final validatorsByPath = <String, String>{};
-
-      for (final entry in entries) {
-        if (!entry.isDirectory) {
-          siblingPaths.add(entry.relativePath);
-          final validator = entry.cacheValidator;
-          if (validator != null) {
-            validatorsByPath[entry.relativePath] = validator;
-          }
-          continue;
-        }
-        if (SourcePathRules.isSidecarSubdirName(entry.name)) {
-          candidateSubdirs.add(entry.relativePath);
-        }
-      }
-
-      var scanned = 0;
-      for (final subDir in candidateSubdirs) {
-        if (generation != _generation) return null;
-        if (scanned >= SubtitleDirectoryIndex.maxAutoSubdirScanCount) break;
-        scanned += 1;
-        try {
-          final subEntries = await gw.listDirectory(subDir);
-          if (generation != _generation) return null;
-          for (final sub in subEntries) {
-            if (!sub.isDirectory) {
-              siblingPaths.add(sub.relativePath);
-              final validator = sub.cacheValidator;
-              if (validator != null) {
-                validatorsByPath[sub.relativePath] = validator;
-              }
-            }
-          }
-        } on Object {
-          if (generation != _generation) return null;
-        }
-      }
-
-      if (generation != _generation) return null;
-      final unscanned = scanned < candidateSubdirs.length
-          ? candidateSubdirs.sublist(scanned)
-          : const <String>[];
-      return directoryIndex.put(
-        sourceId: source.id.value,
+      return await directoryIndex.readDirectory(
+        source: source,
         dirRelativePath: dirRelativePath,
-        siblingPaths: siblingPaths,
-        hasUnscannedSubdirs: unscanned.isNotEmpty,
-        scannedSubdirCount: scanned,
-        unscannedSubdirs: unscanned,
-        validatorsByPath: validatorsByPath,
+        gateway: gateway,
+        isCancelled: cancelled,
       );
     } finally {
-      await gw.close();
+      await gateway.close();
     }
   }
 }

@@ -8,6 +8,8 @@ import 'package:konata_contracts/konata_contracts.dart'
 import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
 
+import 'detail_artwork_edits.dart';
+import 'detail_frame_commit.dart';
 import 'main_episode_frame_extractor.dart';
 
 /// 正片视频抽帧补图编排服务（零 Riverpod，严格仅对 `EpisodeCategory.main` 正片抽帧，绝不碰特典）。
@@ -87,7 +89,10 @@ final class MainEpisodeFrameBackfillService {
   /// 判断作品是否已拥有有效的非自动横版背景图。
   static bool hasOfficialLandscapeBackdrop(Work work) {
     final bg = work.backdropPath?.trim() ?? '';
-    return bg.isNotEmpty && !isLegacyAutoBackdropPath(bg);
+    return bg.isNotEmpty &&
+        !isLegacyAutoBackdropPath(bg) &&
+        (work.backdropLocked ||
+            !p.basename(bg).startsWith('video_frame_auto_v2_src_'));
   }
 
   /// 判断单集正片是否需要自动补抽剧照（绝不对 `EpisodeCategory.extra` 特典返回真）。
@@ -101,6 +106,8 @@ final class MainEpisodeFrameBackfillService {
   static bool shouldBackfillMainEpisodeFrames({
     required Work work,
     required List<Episode> episodes,
+    List<MediaVariant> variants = const [],
+    Map<String, MediaSource> sourcesById = const {},
   }) {
     final hasPoster = hasOfficialPoster(work);
     final needLegacyBgCleanup =
@@ -120,6 +127,20 @@ final class MainEpisodeFrameBackfillService {
         (work.backdropPath == null || work.backdropPath!.trim().isEmpty);
     if (needZeroPosterBackdrop) return true;
 
+    // 旧记录仍可能引用已在设置页清理的可再生图片，进入详情后先进行本地检查。
+    if (variants.isNotEmpty &&
+        sourcesById.isNotEmpty &&
+        ((!hasPoster &&
+                !work.backdropLocked &&
+                p
+                    .basename(work.backdropPath ?? '')
+                    .startsWith('video_frame_auto_v2_src_')) ||
+            mainEpisodes.any(
+              (ep) =>
+                  VideoFrameSamplePlan.isAutoExtractedStillPath(ep.stillPath),
+            ))) {
+      return true;
+    }
     if (mainEpisodes.length == 1 && hasOfficialLandscapeBackdrop(work)) {
       return false;
     }
@@ -135,8 +156,10 @@ final class MainEpisodeFrameBackfillService {
     bool Function()? isCancelled,
   }) async {
     if (!_inFlightWorkIds.add(work.id)) return false;
+    bool cancelled() => isCancelled?.call() ?? false;
 
     try {
+      if (cancelled()) return false;
       final hasPoster = hasOfficialPoster(work);
       var anyChanged = false;
 
@@ -145,12 +168,19 @@ final class MainEpisodeFrameBackfillService {
           isLegacyAutoBackdropPath(work.backdropPath)) {
         final latestWork = await _repository.findWorkById(work.id);
         if (latestWork != null &&
+            !cancelled() &&
+            hasOfficialPoster(latestWork) &&
             !latestWork.backdropLocked &&
             isLegacyAutoBackdropPath(latestWork.backdropPath)) {
+          WorkResetField.verifyArtwork(work, latestWork, {
+            WorkResetField.backdrop,
+          });
           await _repository.upsertWork(
             latestWork.copyWith(clearBackdropPath: true),
+            expected: latestWork,
           );
           anyChanged = true;
+          onWorkUpdated?.call(work.id);
           try {
             await _photosStorage.deleteManagedArtworkFile(
               workId: work.id,
@@ -167,243 +197,169 @@ final class MainEpisodeFrameBackfillService {
         }
       }
 
-      // 严格只筛选正片逻辑集（EpisodeCategory.main），严禁特典进入任何抽帧管线。
-      final mainEpisodes = episodes
-          .where((e) => e.category == EpisodeCategory.main)
-          .toList(growable: false);
-      if (mainEpisodes.isEmpty) {
-        if (anyChanged) onWorkUpdated?.call(work.id);
-        return anyChanged;
-      }
-
-      final needBackdrop =
-          !hasPoster &&
-          !work.backdropLocked &&
-          (work.backdropPath == null || work.backdropPath!.trim().isEmpty);
-      final skipSingleEpWithOfficialBackdrop =
-          mainEpisodes.length == 1 &&
-          hasOfficialLandscapeBackdrop(work) &&
-          !needBackdrop;
-      final missingMainEpisodes = skipSingleEpWithOfficialBackdrop
-          ? const <Episode>[]
-          : mainEpisodes
-                .where(needsAutoMainEpisodeStill)
-                .toList(growable: false);
-      if (!needBackdrop && missingMainEpisodes.isEmpty) {
-        if (anyChanged) onWorkUpdated?.call(work.id);
-        return anyChanged;
-      }
-
-      final variantsByEpId = <String, List<MediaVariant>>{};
-      for (final v in variants) {
-        if (v.assetKind != AssetKind.video || v.episodeId == null) continue;
-        variantsByEpId.putIfAbsent(v.episodeId!, () => <MediaVariant>[]).add(v);
-      }
-
-      MediaVariant? pickBestMainVariant(Episode ep) {
-        final list = variantsByEpId[ep.id];
-        if (list == null || list.isEmpty) return null;
-        final sorted = List<MediaVariant>.of(list)
-          ..sort((a, b) => b.fileSize.compareTo(a.fileSize));
-        return sorted.first;
-      }
-
-      String? sharedBackdropPath;
-      final firstVariant = pickBestMainVariant(mainEpisodes.first);
-      final firstSource = firstVariant != null
-          ? sourcesById[firstVariant.sourceId]
+      final mainCount = episodes
+          .where(
+            (ep) => ep.workId == work.id && ep.category == EpisodeCategory.main,
+          )
+          .length;
+      final inputs = DetailFrameSource.select(
+        work,
+        episodes,
+        variants,
+        sourcesById,
+      );
+      if (inputs.isEmpty || cancelled()) return anyChanged;
+      final canSetBackdrop = !hasPoster && !work.backdropLocked;
+      final bgName = p.basename(work.backdropPath ?? '');
+      final autoBackdrop = bgName.startsWith('video_frame_auto_v2_src_');
+      final backdropDir = canSetBackdrop && (bgName.isEmpty || autoBackdrop)
+          ? await _photosStorage.resolveSubfolderDirectory(
+              work.id,
+              PhotoSubfolder.backdrops,
+              title: work.title,
+            )
           : null;
-      final isRemote =
-          firstSource != null &&
-          !MediaSourceLocation.usesDirectPath(
-            firstSource.kind,
-            firstSource.location,
-          );
-      final maxEpisodes = isRemote
-          ? _maxRemoteAutoEpisodes
-          : _maxLocalAutoEpisodes;
-
-      if (needBackdrop) {
-        final backdropDir = await _photosStorage.resolveSubfolderDirectory(
-          work.id,
-          PhotoSubfolder.backdrops,
-          title: work.title,
-        );
-        final autoBgDigest = PhotosStorage.shortDigest('video_frame_auto_v2');
-        final cachedByKey = File(p.join(backdropDir.path, '$autoBgDigest.png'));
-        final cachedByLiteral = File(
-          p.join(backdropDir.path, 'video_frame_auto_v2.png'),
-        );
-        if (cachedByKey.existsSync() && cachedByKey.lengthSync() > 0) {
-          sharedBackdropPath = cachedByKey.path;
-        } else if (cachedByLiteral.existsSync() &&
-            cachedByLiteral.lengthSync() > 0) {
-          sharedBackdropPath = cachedByLiteral.path;
-        }
-      }
-
-      final episodesToProcess = <Episode>[
-        ...missingMainEpisodes.take(maxEpisodes),
-        if (needBackdrop &&
-            sharedBackdropPath == null &&
-            missingMainEpisodes.isEmpty)
-          mainEpisodes.first,
-      ];
-
+      final needBackdrop =
+          backdropDir != null &&
+          (bgName.isEmpty ||
+              DetailFrameSource.staleBackdrop(work, inputs) ||
+              !isReadableVideoFrame(File(p.join(backdropDir.path, bgName))));
+      final skipStill =
+          mainCount == 1 && hasOfficialLandscapeBackdrop(work) && !needBackdrop;
+      if (skipStill && !needBackdrop) return anyChanged;
       final thumbDir = await _photosStorage.resolveSubfolderDirectory(
         work.id,
         PhotoSubfolder.thumbnails,
         title: work.title,
       );
+      final names = <String>{
+        for (final item in inputs)
+          if (!item.needsStill &&
+              VideoFrameSamplePlan.isAutoExtractedStillPath(
+                item.episode.stillPath,
+              ))
+            p.basename(item.episode.stillPath!),
+      };
+      final missing = names.isEmpty
+          ? const <String>{}
+          : await missingVideoStills(thumbDir.path, names);
+      bool needsStill(DetailFrameSource item) =>
+          item.needsStill ||
+          (missing.isNotEmpty &&
+              missing.contains(p.basename(item.episode.stillPath ?? '')));
+      if (cancelled()) return anyChanged;
 
-      Future<void> persistBackdropIfNeeded(Uint8List bytes) async {
-        if (!needBackdrop || sharedBackdropPath != null || bytes.isEmpty) {
-          return;
-        }
-        final writtenBg = await _photosStorage.writeArtwork(
-          workId: work.id,
-          subfolder: PhotoSubfolder.backdrops,
-          cacheKey: 'video_frame_auto_v2',
-          bytes: bytes,
-          extension: '.png',
-          title: work.title,
+      final pending = <String, DetailFrameSource>{};
+      final cached = <DetailPreparedFrame>[];
+      var backdropSaved = false;
+      var remoteCount = 0;
+
+      Future<void> publish(List<DetailPreparedFrame> frames) async {
+        final result = await commitDetailFrames(
+          repository: _repository,
+          work: work,
+          frames: frames,
+          cancelled: cancelled,
         );
-        final path = writtenBg.path;
-        if (path.trim().isEmpty) return;
-        sharedBackdropPath = path;
-        final latestWork = await _repository.findWorkById(work.id);
-        if (latestWork != null &&
-            !hasOfficialPoster(latestWork) &&
-            !latestWork.backdropLocked &&
-            (latestWork.backdropPath == null ||
-                latestWork.backdropPath!.trim().isEmpty)) {
-          await _repository.upsertWork(latestWork.copyWith(backdropPath: path));
-          anyChanged = true;
-          onWorkUpdated?.call(work.id);
-        }
-      }
-
-      final cachedUpdatedEpisodes = <Episode>[];
-      final cachedCleanup = <(String?, String)>[];
-      final pendingTasks = <MainEpisodeFrameTask>[];
-      final epById = <String, Episode>{};
-      for (final ep in episodesToProcess) {
-        if (isCancelled?.call() ?? false) break;
-        if (ep.category != EpisodeCategory.main) continue;
-        final variant = pickBestMainVariant(ep);
-        if (variant == null) continue;
-        final stillFileName =
-            'video_still_v2_${PhotosStorage.shortDigest(ep.id)}.png';
-        final cachedStillFile = File(p.join(thumbDir.path, stillFileName));
-        if (cachedStillFile.existsSync() && cachedStillFile.lengthSync() > 0) {
-          if (needBackdrop && sharedBackdropPath == null) {
-            final bytes = await cachedStillFile.readAsBytes();
-            await persistBackdropIfNeeded(bytes);
-          }
-          if (needsAutoMainEpisodeStill(ep)) {
-            final oldStill = ep.stillPath;
-            cachedUpdatedEpisodes.add(
-              ep.copyWith(stillPath: cachedStillFile.path),
-            );
-            cachedCleanup.add((oldStill, cachedStillFile.path));
-          }
-        } else {
-          epById[ep.id] = ep;
-          pendingTasks.add(
-            MainEpisodeFrameTask(
-              key: ep.id,
-              variant: variant,
-              source: sourcesById[variant.sourceId],
-            ),
-          );
-        }
-      }
-
-      if (cachedUpdatedEpisodes.isNotEmpty) {
-        await _repository.upsertEpisodesBatch(cachedUpdatedEpisodes);
-        for (final (oldPath, newPath) in cachedCleanup) {
+        if (!result.backdrop && result.stills.isEmpty) return;
+        anyChanged = true;
+        backdropSaved = backdropSaved || result.backdrop;
+        onWorkUpdated?.call(work.id);
+        for (final (oldPath, newPath) in result.stills) {
           await _deleteLegacyStillIfNeeded(work.id, oldPath, newPath);
         }
-        anyChanged = true;
-        onWorkUpdated?.call(work.id);
       }
 
-      if (needBackdrop &&
-          sharedBackdropPath != null &&
-          sharedBackdropPath!.trim().isNotEmpty) {
-        final latestWork = await _repository.findWorkById(work.id);
-        if (latestWork != null &&
-            !hasOfficialPoster(latestWork) &&
-            !latestWork.backdropLocked &&
-            (latestWork.backdropPath == null ||
-                latestWork.backdropPath!.trim().isEmpty)) {
-          await _repository.upsertWork(
-            latestWork.copyWith(backdropPath: sharedBackdropPath),
-          );
-          anyChanged = true;
-          onWorkUpdated?.call(work.id);
+      final targets = <DetailFrameSource>[];
+      for (final item in inputs) {
+        if (!needsStill(item)) continue;
+        final source = item.source;
+        if (!MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
+          if (remoteCount >= _maxRemoteAutoEpisodes) continue;
+          remoteCount++;
         }
+        targets.add(item);
+        if (targets.length == _maxLocalAutoEpisodes) break;
+      }
+      if (needBackdrop && targets.isEmpty) targets.add(inputs.first);
+      if (targets.isEmpty) return anyChanged;
+      String? cachedPath(
+        Directory? dir,
+        DetailFrameSource item, {
+        required bool backdrop,
+      }) {
+        if (dir == null) return null;
+        final file = File(
+          p.join(
+            dir.path,
+            PhotosStorage.videoFrameName(item.cacheKey, backdrop: backdrop),
+          ),
+        );
+        return isReadableVideoFrame(file) ? file.path : null;
       }
 
-      if (pendingTasks.isNotEmpty && !(isCancelled?.call() ?? false)) {
-        final targetW = needBackdrop
-            ? MainEpisodeFrameExtractor.defaultBackdropWidth
-            : MainEpisodeFrameExtractor.defaultStillWidth;
-        final targetH = needBackdrop
-            ? MainEpisodeFrameExtractor.defaultBackdropHeight
-            : MainEpisodeFrameExtractor.defaultStillHeight;
+      var cachedBackdrop = false;
+      for (final item in targets) {
+        if (cancelled()) return anyChanged;
+        final still = needsStill(item)
+            ? cachedPath(thumbDir, item, backdrop: false)
+            : null;
+        final bg = !needBackdrop || cachedBackdrop
+            ? null
+            : cachedPath(backdropDir, item, backdrop: true);
+        if (still != null || bg != null) {
+          cached.add((input: item, still: still, backdrop: bg));
+        }
+        cachedBackdrop = cachedBackdrop || bg != null;
+        if (needsStill(item) && still == null) pending[item.episode.id] = item;
+      }
+      if (cached.isNotEmpty) await publish(cached);
+      if (needBackdrop && !backdropSaved && pending.isEmpty) {
+        pending[targets.first.episode.id] = targets.first;
+      }
 
+      if (pending.isNotEmpty && !cancelled()) {
+        final highResolution = needBackdrop && !backdropSaved;
         await _extractor.extractBestMainFramesBatch(
-          tasks: pendingTasks,
+          tasks: [
+            for (final item in pending.values)
+              MainEpisodeFrameTask(
+                key: item.episode.id,
+                variant: item.variant,
+                source: item.source,
+              ),
+          ],
           sampleCount: 5,
-          targetWidth: targetW,
-          targetHeight: targetH,
+          targetWidth: highResolution
+              ? MainEpisodeFrameExtractor.defaultBackdropWidth
+              : MainEpisodeFrameExtractor.defaultStillWidth,
+          targetHeight: highResolution
+              ? MainEpisodeFrameExtractor.defaultBackdropHeight
+              : MainEpisodeFrameExtractor.defaultStillHeight,
           isCancelled: isCancelled,
-          onExtracted: (epId, pngBytes) async {
-            final ep = epById[epId];
-            if (ep == null ||
-                ep.category != EpisodeCategory.main ||
-                pngBytes.isEmpty) {
-              return;
-            }
-
-            await persistBackdropIfNeeded(pngBytes);
-
-            if (!needsAutoMainEpisodeStill(ep)) return;
-            final latestEps = await _repository.getEpisodesByWork(work.id);
-            Episode? latestEp;
-            for (final item in latestEps) {
-              if (item.id == ep.id) {
-                latestEp = item;
-                break;
-              }
-            }
-            if (latestEp == null || !needsAutoMainEpisodeStill(latestEp)) {
-              return;
-            }
-
-            final writtenStill = await _writeEpisodeStillFile(
-              dir: thumbDir,
-              episodeId: ep.id,
-              bytes: pngBytes,
-            );
-            final oldStill = latestEp.stillPath;
-            await _repository.upsertEpisode(
-              latestEp.copyWith(stillPath: writtenStill.path),
-            );
-            await _deleteLegacyStillIfNeeded(
-              work.id,
-              oldStill,
-              writtenStill.path,
-            );
-            anyChanged = true;
-            onWorkUpdated?.call(work.id);
+          onExtracted: (id, bytes) async {
+            final item = pending[id];
+            if (item == null || bytes.isEmpty || cancelled()) return;
+            Future<String> writeFrame(bool backdrop) async =>
+                (await _photosStorage.saveVideoFrame(
+                  workId: work.id,
+                  cacheKey: item.cacheKey,
+                  bytes: bytes,
+                  backdrop: backdrop,
+                  title: work.title,
+                )).path;
+            final bg = needBackdrop && !backdropSaved
+                ? await writeFrame(true)
+                : null;
+            if (cancelled()) return;
+            final still =
+                needsStill(item) &&
+                    !cached.any((f) => f.input == item && f.still != null)
+                ? await writeFrame(false)
+                : null;
+            await publish([(input: item, still: still, backdrop: bg)]);
           },
         );
-      }
-
-      if (anyChanged) {
-        onWorkUpdated?.call(work.id);
       }
       return anyChanged;
     } catch (error) {
@@ -416,29 +372,6 @@ final class MainEpisodeFrameBackfillService {
     } finally {
       _inFlightWorkIds.remove(work.id);
     }
-  }
-
-  Future<File> _writeEpisodeStillFile({
-    required Directory dir,
-    required String episodeId,
-    required Uint8List bytes,
-  }) async {
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
-    }
-    final fileName =
-        'video_still_v2_${PhotosStorage.shortDigest(episodeId)}.png';
-    final target = File(p.join(dir.path, fileName));
-    final tmp = File(
-      '${target.path}.tmp.${DateTime.now().microsecondsSinceEpoch}',
-    );
-    await tmp.writeAsBytes(bytes, flush: true);
-    if (target.existsSync()) {
-      await target.delete();
-    }
-    await tmp.rename(target.path);
-    await _photosStorage.onEvictImageFile?.call(target);
-    return target;
   }
 
   Future<void> _deleteLegacyStillIfNeeded(
@@ -521,28 +454,21 @@ final class MainEpisodeFrameBackfillService {
     if (pngBytes.isEmpty) {
       throw StateError('选中的抽帧画面为空');
     }
-    final savedFile = await _photosStorage.saveCustomArtwork(
-      workId: work.id,
-      subfolder: PhotoSubfolder.backdrops,
-      bytes: pngBytes,
-      extension: '.png',
-      title: work.title,
+    final savedPath = await DetailArtworkEdits.saveLocal(
+      repository: _repository,
+      photos: _photosStorage,
+      expected: work,
+      field: WorkResetField.backdrop,
+      shareWithSingleEpisode: needsAutoMainEpisodeStill,
+      save: () => _photosStorage.saveCustomArtwork(
+        workId: work.id,
+        subfolder: PhotoSubfolder.backdrops,
+        bytes: pngBytes,
+        extension: '.png',
+        title: work.title,
+      ),
     );
-    final latest = await _repository.findWorkById(work.id) ?? work;
-    await _repository.upsertWork(
-      latest.copyWith(backdropPath: savedFile.path, backdropLocked: true),
-    );
-
-    final mainEpisodes = (await _repository.getEpisodesByWork(
-      work.id,
-    )).where((e) => e.category == EpisodeCategory.main).toList(growable: false);
-    if (mainEpisodes.length == 1 &&
-        needsAutoMainEpisodeStill(mainEpisodes.single)) {
-      await _repository.upsertEpisode(
-        mainEpisodes.single.copyWith(stillPath: savedFile.path),
-      );
-    }
     onWorkUpdated?.call(work.id);
-    return savedFile.path;
+    return savedPath;
   }
 }

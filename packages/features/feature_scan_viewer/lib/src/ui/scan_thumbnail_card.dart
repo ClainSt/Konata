@@ -7,6 +7,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 import '../data/scan_display_formatter.dart';
+import '../data/scan_image_identity.dart';
 import '../data/scan_thumbnail_scheduler.dart';
 
 /// 扫图画廊单张微缩图卡片：
@@ -87,6 +88,7 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
   bool _hovered = false;
   bool _loading = false;
   Uint8List? _thumbBytes;
+  bool _rebuildingThumbnail = false;
   ScanThumbnailTicket? _ticket;
   int _loadEpoch = 0;
 
@@ -99,11 +101,13 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
   @override
   void didUpdateWidget(covariant ScanThumbnailCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.variant.id != widget.variant.id ||
-        oldWidget.source?.id != widget.source?.id ||
-        oldWidget.workId != widget.workId ||
+    if (scanImageIdentity(oldWidget.variant, oldWidget.source) !=
+            scanImageIdentity(widget.variant, widget.source) ||
+        (oldWidget.workId ?? oldWidget.variant.workId) !=
+            (widget.workId ?? widget.variant.workId) ||
         !identical(oldWidget.scheduler, widget.scheduler)) {
       _cancelActiveTicket();
+      _rebuildingThumbnail = false;
       _thumbBytes = null;
       _scheduleThumbnail();
     }
@@ -120,6 +124,25 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
     _loadEpoch++;
     _ticket?.cancel();
     _ticket = null;
+  }
+
+  // 已经损坏的缓存仅自动重建一次，避免持续损坏的源或解码器反复发起网络请求。
+  void _onThumbnailDecodeFailure(Uint8List bytes) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(_thumbBytes, bytes)) return;
+      widget.scheduler.rejectThumbnail(
+        variant: widget.variant,
+        source: widget.source,
+        bytes: bytes,
+      );
+      setState(() {
+        _thumbBytes = null;
+        if (!_rebuildingThumbnail) {
+          _rebuildingThumbnail = true;
+          _scheduleThumbnail();
+        }
+      });
+    });
   }
 
   void _scheduleThumbnail() {
@@ -211,10 +234,14 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
                   child: (thumbBytes != null && thumbBytes.isNotEmpty)
                       ? Image.memory(
                           thumbBytes,
+                          key: ObjectKey(thumbBytes),
                           fit: BoxFit.contain,
                           filterQuality: FilterQuality.medium,
                           gaplessPlayback: true,
-                          errorBuilder: (_, _, _) => const _ScanPlaceholder(),
+                          errorBuilder: (_, _, _) {
+                            _onThumbnailDecodeFailure(thumbBytes);
+                            return const _ScanPlaceholder();
+                          },
                         )
                       : _loading
                       ? const Center(child: Text('加载缩略图…'))

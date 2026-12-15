@@ -1,5 +1,6 @@
 import 'package:konata_contracts/konata_contracts.dart';
 
+import 'bangumi_queue_progress.dart';
 import 'bangumi_sync_client.dart';
 import 'bangumi_sync_config_store.dart';
 import 'bangumi_sync_models.dart';
@@ -48,6 +49,8 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
   Future<List<TrackerSyncResult>> pushBatch(
     List<TrackerProgressPayload> batch, {
     bool Function()? canContinue,
+    bool Function(BangumiLocalEpisodes local)? isStillComplete,
+    Map<String, BangumiLocalEpisodes> localByWork = const {},
   }) async {
     if (batch.isEmpty) return [];
     final first = batch.first;
@@ -79,7 +82,14 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
     }
     final valid = batch.where((p) => !results.containsKey(p)).toList();
     if (valid.isEmpty) return [for (final p in batch) results[p]!];
-    final common = await _pushValid(subjectId, valid, results, canContinue);
+    final common = await _pushValid(
+      subjectId,
+      valid,
+      results,
+      canContinue,
+      localByWork,
+      isStillComplete,
+    );
     return [for (final p in batch) results[p] ?? common];
   }
 
@@ -88,6 +98,8 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
     List<TrackerProgressPayload> valid,
     Map<TrackerProgressPayload, TrackerSyncResult> results,
     bool Function()? canContinue,
+    Map<String, BangumiLocalEpisodes> localByWork,
+    bool Function(BangumiLocalEpisodes local)? isStillComplete,
   ) async {
     void checkActive() {
       if (canContinue?.call() == false) throw const BangumiPushInterrupted();
@@ -110,6 +122,71 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
       );
       checkActive();
 
+      final remoteEpisodes = await _client.fetchSubjectEpisodes(
+        token: token,
+        subjectId: subjectId,
+        type: 0,
+      );
+      checkActive();
+      final targetStatus = completed
+          ? BangumiEpisodeWatchStatus.watched
+          : BangumiEpisodeWatchStatus.unwatched;
+      final indexes =
+          <BangumiLocalEpisodes?, Map<int, BangumiRemoteEpisodeProgress>>{};
+      final changed = <int>{};
+      final completionCandidates = <String, int>{};
+      for (final payload in valid) {
+        final number = payload.episodeNumber!;
+        final meta = payload.extraMetadata;
+        final local = localByWork[meta['workId']];
+        final byNumber = indexes.putIfAbsent(
+          local,
+          () => BangumiEpisodeAligner.indexRemoteMainEpisodes(
+            remoteEpisodes,
+            local: local,
+          ),
+        );
+        final range = pendingBangumiRange(number, meta);
+        if (range == null) {
+          results[payload] = const TrackerSyncResult.failed(
+            errorMessage: '正片集号范围无效',
+            retryable: false,
+          );
+          continue;
+        }
+        final (first, last) = range;
+        final missing = BangumiEpisodeAligner.firstMissingNumber(
+          byNumber,
+          first,
+          last,
+        );
+        if (missing != null) {
+          results[payload] = TrackerSyncResult.failed(
+            errorMessage: 'Bangumi 条目 $subjectId 未找到第 $missing 集',
+            retryable: false,
+          );
+          continue;
+        }
+        for (var delta = 0; delta <= last - first; delta++) {
+          final ep = byNumber[first + delta]!;
+          if (ep.status != targetStatus) changed.add(ep.episodeId);
+        }
+        final total = meta['localMainEpisodeCount'];
+        final count = meta['localCompletedCount'];
+        if (completed &&
+            !meta.containsKey('pendingFirst') &&
+            total is int &&
+            count is int &&
+            total > 0 &&
+            count == total &&
+            local != null) {
+          completionCandidates[local.work.id.value] = total;
+        }
+      }
+      // 没有一条可对齐时也不应擅自把想看改为在看。
+      if (valid.every(results.containsKey)) {
+        return results[valid.first]!;
+      }
       if (completed &&
           (existingCollection == null ||
               existingCollection == BangumiCollectionType.wish)) {
@@ -122,42 +199,6 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
         checkActive();
       }
 
-      final remoteEpisodes = await _client.fetchSubjectEpisodes(
-        token: token,
-        subjectId: subjectId,
-        type: 0,
-      );
-      checkActive();
-      final targetStatus = completed
-          ? BangumiEpisodeWatchStatus.watched
-          : BangumiEpisodeWatchStatus.unwatched;
-      final changed = <int>{};
-      var markAll = false;
-      for (final payload in valid) {
-        final number = payload.episodeNumber!;
-        final ep = BangumiEpisodeAligner.matchRemoteMainEpisode(
-          remoteEpisodes,
-          number,
-        );
-        if (ep == null) {
-          results[payload] = TrackerSyncResult.failed(
-            errorMessage: 'Bangumi 条目 $subjectId 未找到第 $number 集',
-            retryable: false,
-          );
-          continue;
-        }
-        if (ep.status != targetStatus) changed.add(ep.episodeId);
-        final meta = payload.extraMetadata;
-        final total = meta['localMainEpisodeCount'];
-        final count = meta['localCompletedCount'];
-        if (completed &&
-            total is int &&
-            count is int &&
-            total > 0 &&
-            count >= total) {
-          markAll = true;
-        }
-      }
       if (changed.length == 1) {
         await _client.setEpisodeStatus(
           token: token,
@@ -174,7 +215,38 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
       }
       checkActive();
       final config = _configStore.readConfig();
-      if (markAll &&
+      // 离线期间可能有新增分集或撤销操作。升为看过前，按当前绑定、完播记录和远端完整性复核一次。
+      bool canMarkAll(MapEntry<String, int> entry) {
+        final local = localByWork[entry.key];
+        if (local == null ||
+            local.main.length != entry.value ||
+            isStillComplete?.call(local) == false) {
+          return false;
+        }
+        final byNumber = indexes.putIfAbsent(
+          local,
+          () => BangumiEpisodeAligner.indexRemoteMainEpisodes(
+            remoteEpisodes,
+            local: local,
+          ),
+        );
+        return local.main.every((ep) {
+          final start = BangumiEpisodeAligner.resolveMainEpisodeNumberForPush(
+            work: local.work,
+            episode: ep,
+          );
+          return start != null &&
+              BangumiEpisodeAligner.firstMissingNumber(
+                    byNumber,
+                    start,
+                    ep.episodeNumberEnd,
+                  ) ==
+                  null;
+        });
+      }
+
+      if (existingCollection != BangumiCollectionType.collect &&
+          completionCandidates.isNotEmpty &&
           config.syncMode == BangumiSyncMode.autoCompleteAndPush &&
           config.autoMarkCollectionCompleted &&
           remoteEpisodes.isNotEmpty &&
@@ -182,7 +254,8 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
             (ep) =>
                 changed.contains(ep.episodeId) ||
                 ep.status == BangumiEpisodeWatchStatus.watched,
-          )) {
+          ) &&
+          completionCandidates.entries.any(canMarkAll)) {
         await _client.upsertUserSubjectCollection(
           token: token,
           subjectId: subjectId,

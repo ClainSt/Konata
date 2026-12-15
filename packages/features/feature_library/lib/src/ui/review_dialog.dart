@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
@@ -55,25 +57,36 @@ class _ReviewQueue {
   }
 }
 
+typedef _SummaryVersion = ({Object queue, int paths, int candidates});
+
 class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
   final ScrollController _scrollController = ScrollController();
   final Map<String, String> _folderLabels = <String, String>{};
   final Map<String, int> _variantCounts = <String, int>{};
-  final Map<String, List<ScrapeCandidateSummary>> _candidatesByWork =
-      <String, List<ScrapeCandidateSummary>>{};
-  final Set<String> _loadingCandidateIds = <String>{};
+  final _candidateCounts = <String, int>{};
+  final _candidateRevisions = <String, Object>{};
   final Set<String> _busyWorkIds = <String>{};
 
   _ReviewQueue? _queue;
   bool _loadingMeta = false;
-  Object? _loadedSummaryKey;
-  Object? _failedSummaryKey;
+  _SummaryVersion? _loadedSummaryKey;
+  _SummaryVersion? _failedSummaryKey;
+  StreamSubscription<Set<String>>? _pathChanges;
+  StreamSubscription<Set<String>>? _candidateChanges;
+  Timer? _refreshTimer;
+  bool _pathsDirty = false;
+  bool _candidatesDirty = false;
+  int _pathsVersion = 0;
+  int _candidatesVersion = 0;
   bool _batchRetrying = false;
   final _batchDone = ValueNotifier<int>(0);
   int _batchTotal = 0;
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
+    _pathChanges?.cancel();
+    _candidateChanges?.cancel();
     _batchDone.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -85,16 +98,43 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
     if (pending.isEmpty) {
       _folderLabels.clear();
       _variantCounts.clear();
-      _candidatesByWork.clear();
+      _candidateCounts.clear();
+      _candidateRevisions.clear();
     }
     return _queue = _ReviewQueue(pending, cached);
+  }
+
+  _SummaryVersion _version(_ReviewQueue queue) => (
+    queue: queue.summaryKey,
+    paths: _pathsVersion,
+    candidates: _candidatesVersion,
+  );
+
+  // 同一轮扫描可能逐部写入。合并相邻提交，候选变更无需重读文件，改目录也不重查候选。
+  void _requestRefresh({required bool candidates}) {
+    if (!mounted || _queue?.works.isNotEmpty != true) return;
+    if (candidates) {
+      _candidatesDirty = true;
+    } else {
+      _pathsDirty = true;
+    }
+    _refreshTimer ??= Timer(const Duration(milliseconds: 200), () {
+      _refreshTimer = null;
+      if (!mounted || ModalRoute.of(context)?.isActive == false) return;
+      setState(() {
+        if (_pathsDirty) _pathsVersion++;
+        if (_candidatesDirty) _candidatesVersion++;
+        _pathsDirty = false;
+        _candidatesDirty = false;
+      });
+    });
   }
 
   Future<void> _syncWorkSummaries(
     _ReviewQueue queue, {
     bool retry = false,
   }) async {
-    final key = queue.summaryKey;
+    final key = _version(queue);
     if (_loadingMeta ||
         key == _loadedSummaryKey ||
         (!retry && key == _failedSummaryKey)) {
@@ -106,7 +146,7 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
     bool isCurrent() =>
         mounted &&
         route?.isActive != false &&
-        _queueFor(controller.reviewWorks).summaryKey == key;
+        _version(_queueFor(controller.reviewWorks)) == key;
 
     if (!isCurrent()) return;
     setState(() {
@@ -114,27 +154,45 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
       _failedSummaryKey = null;
     });
     try {
+      final deps = ref.read(featureLibraryDependenciesProvider);
+      _pathChanges ??= deps.reviewPathChanges.listen(
+        (_) => _requestRefresh(candidates: false),
+      );
+      _candidateChanges ??= deps.reviewCandidateChanges.listen(
+        (_) => _requestRefresh(candidates: true),
+      );
       final mgmt = ref.read(workManagementControllerProvider);
-      final sourcesById = await mgmt.loadSourcesById();
+      final previous = _loadedSummaryKey;
+      final changed = previous?.queue != key.queue;
+      final pathsChanged = changed || previous?.paths != key.paths;
+      final candidatesChanged =
+          changed || previous?.candidates != key.candidates;
+      final sourcesById = pathsChanged ? await mgmt.loadSourcesById() : null;
       final nextFolders = <String, String>{};
       final nextCounts = <String, int>{};
-      final nextCands = <String, List<ScrapeCandidateSummary>>{};
+      final nextCands = <String, int>{};
+      final revisions = Map.of(_candidateRevisions);
       final works = queue.works;
       const batchSize = 128;
       for (var start = 0; start < works.length; start += batchSize) {
         if (!isCurrent()) return;
         final end = (start + batchSize).clamp(0, works.length);
         final ids = [for (var i = start; i < end; i++) works[i].id];
-        final paths = await mgmt.loadReviewPaths(ids);
-        for (final id in ids) {
-          if (!isCurrent()) return;
-          final variants = paths[id] ?? const <ReviewVariantPath>[];
-          nextFolders[id] = MediaDisplayFormatter.summarizeReviewFolderLabel(
-            variants,
-            sourcesById: sourcesById,
-          );
-          nextCounts[id] = variants.length;
-          nextCands[id] = await mgmt.getScrapeCandidates(id);
+        if (sourcesById != null) {
+          final paths = await mgmt.loadReviewPaths(ids);
+          for (final id in ids) {
+            if (!isCurrent()) return;
+            final variants = paths[id] ?? const <ReviewVariantPath>[];
+            nextFolders[id] = MediaDisplayFormatter.summarizeReviewFolderLabel(
+              variants,
+              sourcesById: sourcesById,
+            );
+            nextCounts[id] = variants.length;
+          }
+        }
+        if (!isCurrent()) return;
+        if (candidatesChanged) {
+          nextCands.addAll(await mgmt.loadReviewCandidateCounts(ids));
         }
       }
       if (!isCurrent() ||
@@ -143,13 +201,25 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
       }
       setState(() {
         _loadedSummaryKey = key;
-        _folderLabels
-          ..clear()
-          ..addAll(nextFolders);
-        _variantCounts
-          ..clear()
-          ..addAll(nextCounts);
-        _candidatesByWork
+        if (pathsChanged) {
+          _folderLabels
+            ..clear()
+            ..addAll(nextFolders);
+          _variantCounts
+            ..clear()
+            ..addAll(nextCounts);
+        }
+        if (!candidatesChanged) return;
+        // 读取摘要期间已完成重新匹配的条目，以新提交的结果为准。
+        _candidateRevisions.removeWhere(
+          (id, _) => !_variantCounts.containsKey(id),
+        );
+        for (final entry in _candidateRevisions.entries) {
+          if (revisions[entry.key] != entry.value) {
+            nextCands[entry.key] = _candidateCounts[entry.key] ?? 0;
+          }
+        }
+        _candidateCounts
           ..clear()
           ..addAll(nextCands);
       });
@@ -171,15 +241,25 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
     }
   }
 
-  Future<void> _ensureCandidatesLoaded(String workId) async {
-    if (_loadingCandidateIds.contains(workId)) return;
-    setState(() => _loadingCandidateIds.add(workId));
+  void _updateRematchCount(String workId, RematchWorkResult result) {
+    if (!mounted || result.outcome == RematchWorkOutcome.networkError) return;
+    setState(() {
+      _candidateCounts[workId] = result.candidateCount;
+      _candidateRevisions[workId] = Object();
+    });
+  }
+
+  Future<void> _runForWork(
+    String workId,
+    Future<void> Function() action,
+  ) async {
+    if (_batchRetrying || _busyWorkIds.contains(workId)) return;
+    setState(() => _busyWorkIds.add(workId));
     try {
-      final list = await ref
-          .read(workManagementControllerProvider)
-          .getScrapeCandidates(workId);
+      await action();
+    } on ScrapeWorkConflict {
       if (!mounted) return;
-      setState(() => _candidatesByWork[workId] = list);
+      showKonataToast(context, '作品已变化，请刷新后重新核对', isError: true);
     } catch (error, stack) {
       if (!mounted) return;
       ref
@@ -187,30 +267,12 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
           .diagnosticLog
           .logError(
             subsystem: DiagnosticSubsystem.ui,
-            code: 'review_candidates_load_failed',
-            message: '复核候选读取失败',
+            code: 'review_action_failed',
+            message: '复核操作失败',
             error: error,
             stackTrace: stack,
           );
-      showKonataToast(context, '候选读取失败，请重试', isError: true);
-    } finally {
-      if (mounted) {
-        setState(() => _loadingCandidateIds.remove(workId));
-      }
-    }
-  }
-
-  Future<void> _runForWork(
-    String workId,
-    Future<void> Function() action,
-  ) async {
-    if (_busyWorkIds.contains(workId)) return;
-    setState(() => _busyWorkIds.add(workId));
-    try {
-      await action();
-    } catch (err) {
-      if (!mounted) return;
-      showKonataToast(context, '操作失败：$err', isError: true);
+      showKonataToast(context, '操作失败，请稍后重试', isError: true);
     } finally {
       if (mounted) {
         setState(() => _busyWorkIds.remove(workId));
@@ -219,7 +281,7 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
   }
 
   Future<void> _retryNetworkDegraded(List<Work> targets) async {
-    if (_batchRetrying || targets.isEmpty) return;
+    if (_batchRetrying || _busyWorkIds.isNotEmpty || targets.isEmpty) return;
     setState(() {
       _batchRetrying = true;
       _batchDone.value = 0;
@@ -238,17 +300,17 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
       for (final work in targets) {
         if (!mounted) break;
         try {
-          final result = await mgmt.rematchReviewWork(work.id);
+          final result = await mgmt.rematchReviewWork(
+            work.id,
+            expectedWork: work,
+          );
           if (result.outcome == RematchWorkOutcome.matched ||
               result.outcome == RematchWorkOutcome.autoMerged) {
             successCount++;
           } else if (result.outcome == RematchWorkOutcome.networkError) {
             failureCount++;
           } else {
-            final updatedCands = await mgmt.getScrapeCandidates(work.id);
-            if (mounted) {
-              setState(() => _candidatesByWork[work.id] = updatedCands);
-            }
+            _updateRematchCount(work.id, result);
           }
         } catch (error, stack) {
           failureCount++;
@@ -292,11 +354,9 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
     await _runForWork(work.id, () async {
       final mgmt = ref.read(workManagementControllerProvider);
       final library = ref.read(libraryControllerProvider);
-      final result = await mgmt.rematchReviewWork(work.id);
-      final freshCands = await mgmt.getScrapeCandidates(work.id);
-      if (mounted) {
-        setState(() => _candidatesByWork[work.id] = freshCands);
-      }
+      final result = await mgmt.rematchReviewWork(work.id, expectedWork: work);
+      if (!mounted) return;
+      _updateRematchCount(work.id, result);
       await library.reload();
       if (!mounted) return;
       switch (result.outcome) {
@@ -324,14 +384,14 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
     });
   }
 
-  Future<void> _handleManualMatch(Work work) async {
+  Future<void> _handleManualMatch(Work work) => _runForWork(work.id, () async {
     final matched = await ref
         .read(workManageDialogPortProvider)
         ?.showManualMatchDialog(context, workId: WorkId.trusted(work.id));
     if (matched == true && mounted) {
       await ref.read(libraryControllerProvider).reload();
     }
-  }
+  });
 
   Future<void> _handleMerge(Work work) async {
     await _runForWork(work.id, () async {
@@ -344,20 +404,21 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
     });
   }
 
-  Future<void> _handleSourceFiles(Work work) async {
+  Future<void> _handleSourceFiles(Work work) => _runForWork(work.id, () async {
     final changed = await ref
         .read(workManageDialogPortProvider)
         ?.showSourceFilesReviewDialog(context, workId: WorkId.trusted(work.id));
     if (changed == true && mounted) {
       await ref.read(libraryControllerProvider).reload();
     }
-  }
+  });
 
   Future<void> _handleDismiss(Work work) async {
     await _runForWork(work.id, () async {
       await ref
           .read(workManagementControllerProvider)
-          .dismissWorkReview(work.id);
+          .dismissWorkReview(work.id, expectedWork: work);
+      if (!mounted) return;
       await ref.read(libraryControllerProvider).reload();
       if (!mounted) return;
       showKonataToast(context, '已保留「${work.title}」并移出待复核');
@@ -369,13 +430,17 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
     ScrapeCandidateSummary candidate,
   ) async {
     await _runForWork(work.id, () async {
+      if (candidate.workId != work.id) throw ScrapeWorkConflict(work.id);
       await ref
           .read(workManagementControllerProvider)
           .bindWorkToTmdb(
             workId: work.id,
+            expectedWork: work,
             tmdbId: candidate.tmdbId,
+            requireReviewCandidate: true,
             mediaType: candidate.mediaType,
           );
+      if (!mounted) return;
       await ref.read(libraryControllerProvider).reload();
       if (!mounted) return;
       showKonataToast(context, '已绑定「${candidate.title}」');
@@ -399,11 +464,12 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
         if (dialog != null && identical(displayed, pending)) return dialog!;
         displayed = pending;
         final queue = _queueFor(pending);
-        final summaryFailed = _failedSummaryKey == queue.summaryKey;
+        final version = _version(queue);
+        final summaryFailed = _failedSummaryKey == version;
         if (pending.isNotEmpty &&
             !_loadingMeta &&
             !summaryFailed &&
-            queue.summaryKey != _loadedSummaryKey) {
+            version != _loadedSummaryKey) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) _syncWorkSummaries(queue);
           });
@@ -504,7 +570,9 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
                         retrying: _batchRetrying,
                         done: _batchDone,
                         total: _batchTotal,
-                        onRetry: () => _retryNetworkDegraded(networkWorks),
+                        onRetry: _busyWorkIds.isEmpty
+                            ? () => _retryNetworkDegraded(networkWorks)
+                            : null,
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -524,19 +592,22 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
                                 _batchRetrying ||
                                 _busyWorkIds.contains(work.id);
                             return ReviewWorkItemCard(
+                              key: ValueKey(work.id),
                               work: work,
                               folderLabel:
                                   _folderLabels[work.id] ??
                                   (summaryFailed ? '目录未读取' : '正在读取目录…'),
                               variantCount: _variantCounts[work.id] ?? 0,
-                              candidates:
-                                  _candidatesByWork[work.id] ??
-                                  const <ScrapeCandidateSummary>[],
-                              isLoadingCandidates: _loadingCandidateIds
-                                  .contains(work.id),
+                              candidateCount: _candidateCounts[work.id] ?? 0,
+                              candidateRevision: (
+                                queue.summaryKey,
+                                _candidatesVersion,
+                                _candidateRevisions[work.id],
+                              ),
+                              loadCandidates: () => ref
+                                  .read(workManagementControllerProvider)
+                                  .getScrapeCandidates(work.id),
                               isBusy: busy,
-                              onEnsureCandidatesLoaded: () =>
-                                  _ensureCandidatesLoaded(work.id),
                               onRematch: () => _handleRematch(work),
                               onManualMatch: hasWorkDialogs
                                   ? () => _handleManualMatch(work)
@@ -577,7 +648,7 @@ class _ReviewNetworkBatchRetryBar extends StatelessWidget {
   final bool retrying;
   final ValueListenable<int> done;
   final int total;
-  final VoidCallback onRetry;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {

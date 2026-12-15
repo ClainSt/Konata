@@ -1,5 +1,6 @@
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:flutter/widgets.dart';
+import 'package:konata_contracts/konata_contracts.dart' show WorkId;
 import 'package:konata_design_system/konata_design_system.dart';
 
 import '../data/media_display_formatter.dart';
@@ -13,10 +14,7 @@ enum _SourceReviewAction { manualMatch, fileMapping }
 /// 作品源路径与包含文件清单只读复核弹窗（帮助定位误合并或错配文件）。
 class SourceFilesReviewDialog extends StatefulWidget {
   /// 创建源文件清单复核弹窗。
-  const SourceFilesReviewDialog({
-    super.key,
-    required this.bundle,
-  });
+  const SourceFilesReviewDialog({super.key, required this.bundle});
 
   /// 当前作品详情聚合包。
   final WorkDetailBundle bundle;
@@ -42,9 +40,7 @@ class _SourceFilesReviewDialogState extends State<SourceFilesReviewDialog> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final bundle = widget.bundle;
-    final epById = <String, Episode>{
-      for (final e in bundle.episodes) e.id: e,
-    };
+    final epById = <String, Episode>{for (final e in bundle.episodes) e.id: e};
     final q = _query.trim().toLowerCase();
     final filtered = bundle.variants
         .where((v) {
@@ -64,13 +60,15 @@ class _SourceFilesReviewDialogState extends State<SourceFilesReviewDialog> {
           label: '手动精确匹配 / 拆分文件',
           icon: Icons.manage_search_rounded,
           compact: true,
-          onPressed: () => Navigator.of(context).pop(_SourceReviewAction.manualMatch),
+          onPressed: () =>
+              Navigator.of(context).pop(_SourceReviewAction.manualMatch),
         ),
         KonataPillButton.secondary(
           label: '进入编辑与文件映射',
           icon: Icons.edit_outlined,
           compact: true,
-          onPressed: () => Navigator.of(context).pop(_SourceReviewAction.fileMapping),
+          onPressed: () =>
+              Navigator.of(context).pop(_SourceReviewAction.fileMapping),
         ),
         KonataPillButton.primary(
           label: '关闭',
@@ -189,6 +187,7 @@ class _SourceFilesReviewDialogState extends State<SourceFilesReviewDialog> {
 
 /// 打开作品源文件复核弹窗，等待选中的匹配或映射操作完成。
 Future<bool> showSourceFilesReviewDialog({
+  ValueChanged<WorkId>? onRetired,
   required BuildContext context,
   required WorkDetailController controller,
   required WorkDetailBundle bundle,
@@ -196,9 +195,7 @@ Future<bool> showSourceFilesReviewDialog({
 }) async {
   final action = await showKonataGlassDialog<_SourceReviewAction>(
     context: context,
-    builder: (_) => SourceFilesReviewDialog(
-      bundle: bundle,
-    ),
+    builder: (_) => SourceFilesReviewDialog(bundle: bundle),
   );
   if (action == null || !context.mounted) return false;
   final changed = await showKonataGlassDialog<bool>(
@@ -211,6 +208,7 @@ Future<bool> showSourceFilesReviewDialog({
         imageLoader: imageLoader,
       ),
       _SourceReviewAction.fileMapping => WorkManualEditDialog(
+        onRetired: onRetired,
         controller: controller,
         bundle: bundle,
         imageLoader: imageLoader,

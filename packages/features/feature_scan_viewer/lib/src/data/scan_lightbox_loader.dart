@@ -1,15 +1,14 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
-import 'dart:math' as math;
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:engine_sources/engine_sources.dart';
 import 'package:konata_contracts/konata_contracts.dart';
-import 'package:path/path.dart' as p;
 
-import 'scan_thumbnail_scheduler.dart';
+import 'scan_stream_resources.dart';
 
 /// 单次高清扫图内存流式拉取句柄（支持取消令牌即时中止并安全释放上游连接）。
 final class ScanImageLoadHandle {
@@ -99,7 +98,14 @@ final class ScanLightboxMemoryWindow {
 
   final LinkedHashMap<String, ScanMemoryWindowEntry> _entries =
       LinkedHashMap<String, ScanMemoryWindowEntry>();
-  final List<String> _evictedHistory = <String>[];
+  static const _historyLimit = 256;
+  final _evictedHistory = ListQueue<String>();
+
+  void _trackEviction(String id) {
+    if (_evictedHistory.length >= _historyLimit) _evictedHistory.removeFirst();
+    _evictedHistory.addLast(id);
+  }
+
   int _totalBytes = 0;
 
   /// 当前滑窗已占用的总字节数。
@@ -130,15 +136,34 @@ final class ScanLightboxMemoryWindow {
     return existing;
   }
 
+  /// 固定页和即将插入的图片都必须保留。预读时先判断能否同时容纳，避免无效下载。
+  bool canStore(String variantId, int byteLength, {String? pinnedVariantId}) {
+    final pinned = variantId == pinnedVariantId
+        ? null
+        : _entries[pinnedVariantId];
+    final limit = maxEntries;
+    return byteLength <= maxSingleFrameBytes &&
+        byteLength + (pinned?.byteLength ?? 0) <= maxTotalBytes &&
+        (limit == null || limit >= (pinned == null ? 1 : 2));
+  }
+
   /// 写入条目并在超出 [maxTotalBytes] 或 [maxEntries] 时按最远距离淘汰旧条目。
   ///
-  /// 若单帧超过 [maxSingleFrameBytes] 护栏，拒绝入窗并立即回调 `onEvict` 返回 `false`。
+  /// 单图超限或无法与固定页共存时，只释放被拒绝的新图，不驱逐已有缓存。
   bool put(
     ScanMemoryWindowEntry entry, {
     int? currentIndex,
     String? pinnedVariantId,
   }) {
-    if (entry.byteLength > maxSingleFrameBytes) {
+    if (identical(_entries[entry.variantId], entry)) {
+      get(entry.variantId);
+      return true;
+    }
+    if (!canStore(
+      entry.variantId,
+      entry.byteLength,
+      pinnedVariantId: pinnedVariantId,
+    )) {
       _invokeEvict(entry);
       return false;
     }
@@ -165,7 +190,7 @@ final class ScanLightboxMemoryWindow {
       final victim = _entries.remove(victimKey);
       if (victim != null) {
         _totalBytes -= victim.byteLength;
-        _evictedHistory.add(victim.variantId);
+        _trackEviction(victim.variantId);
         _invokeEvict(victim);
       }
     }
@@ -177,7 +202,7 @@ final class ScanLightboxMemoryWindow {
     final removed = _entries.remove(variantId);
     if (removed == null) return false;
     _totalBytes -= removed.byteLength;
-    _evictedHistory.add(removed.variantId);
+    _trackEviction(removed.variantId);
     _invokeEvict(removed);
     return true;
   }
@@ -189,7 +214,7 @@ final class ScanLightboxMemoryWindow {
     _entries.clear();
     _totalBytes = 0;
     for (final entry in snapshot) {
-      _evictedHistory.add(entry.variantId);
+      _trackEviction(entry.variantId);
       _invokeEvict(entry);
     }
   }
@@ -258,192 +283,36 @@ final class ScanLightboxLoader {
     required MediaVariant variant,
     required MediaSourceView source,
   }) {
-    var cancelled = false;
-    StreamSubscription<List<int>>? activeSub;
-    Future<void> Function()? closeFn;
-    void Function()? abortCollector;
-
-    Future<void> cleanup() async {
-      cancelled = true;
-      abortCollector?.call();
-      abortCollector = null;
-      final sub = activeSub;
-      activeSub = null;
-      if (sub != null) {
-        try {
-          await sub.cancel();
-        } catch (error, stackTrace) {
-          diagnosticLog?.logError(
-            subsystem: DiagnosticSubsystem.source,
-            code: 'SCAN_LIGHTBOX_SUB_CANCEL_FAIL',
-            message: '取消扫图原图流订阅失败',
-            error: error,
-            stackTrace: stackTrace,
-            severity: DiagnosticSeverity.warn,
-            source: 'feature_scan_viewer:scan_lightbox_loader.dart',
-          );
-        }
-      }
-      final close = closeFn;
-      closeFn = null;
-      if (close != null) {
-        try {
-          await close();
-        } catch (error, stackTrace) {
-          diagnosticLog?.logError(
-            subsystem: DiagnosticSubsystem.source,
-            code: 'SCAN_LIGHTBOX_GW_CLOSE_FAIL',
-            message: '关闭扫图原图网关连接失败',
-            error: error,
-            stackTrace: stackTrace,
-            severity: DiagnosticSeverity.warn,
-            source: 'feature_scan_viewer:scan_lightbox_loader.dart',
-          );
-        }
-      }
-    }
-
-    Future<Uint8List?> run() async {
-      if (variant.fileSize > maxFullImageBytes) {
-        final limitMb = (maxFullImageBytes / (1024 * 1024)).round();
-        throw StateError('单张扫图原图体积超过 $limitMb MiB 内存安全护栏，已中止加载');
-      }
-
-      final customOpener = streamOpener;
-      if (customOpener != null) {
-        try {
-          final opened = await customOpener(source, variant, maxFullImageBytes);
-          closeFn = opened.close;
-          if (cancelled) {
-            unawaited(opened.stream.listen(null).cancel());
-            await cleanup();
-            return null;
-          }
-          return await _consumeGuardedStream(
-            stream: opened.stream,
-            isCancelled: () => cancelled,
-            onSubscription: (sub) => activeSub = sub,
-            onRegisterAbort: (fn) => abortCollector = fn,
-          );
-        } catch (err) {
-          if (cancelled) return null;
-          if (err is StateError) rethrow;
-          throw StateError(
-            SourceAccessErrorClassifier.toChineseMessage(err, source.kind),
-          );
-        } finally {
-          await cleanup();
-        }
-      }
-
-      final gw = await gatewayFactory.create(source);
-      if (cancelled) {
-        await gw.close();
-        return null;
-      }
-      closeFn = gw.close;
-
-      if (gw is! ByteRangeReadableGateway) {
-        await cleanup();
-        throw StateError('当前媒体源不支持流式读取高清大图');
-      }
-
-      final byteGw = gw as ByteRangeReadableGateway;
-      // 取消冗余长度探测，直接发起单次流式读取：
-      // 远程网络与本地传入空终点以兼容整包与范围响应并复用连接池；
-      // 局域网共享在已知文件长度时传入精确右边界省去二次往返。
-      final int? endInclusive =
-          (source.kind == MediaSourceKind.smb && variant.fileSize > 0)
-          ? math.min(variant.fileSize, maxFullImageBytes) - 1
-          : null;
-
-      try {
-        final stream = await byteGw.openByteRange(
-          variant.relativePath,
-          start: 0,
-          endInclusive: endInclusive,
+    final stream = ScanImageStream(
+      gatewayFactory: gatewayFactory,
+      source: source,
+      variant: variant,
+      opener: streamOpener,
+      maxBytes: maxFullImageBytes,
+      onCleanupError: (error, trace) {
+        diagnosticLog?.logError(
+          subsystem: DiagnosticSubsystem.source,
+          code: 'SCAN_LIGHTBOX_GW_CLOSE_FAIL',
+          message: '关闭扫图原图连接失败',
+          error: error,
+          stackTrace: trace,
+          severity: DiagnosticSeverity.warn,
+          source: 'feature_scan_viewer:scan_lightbox_loader.dart',
         );
-        if (cancelled) {
-          unawaited(stream.listen(null).cancel());
-          await cleanup();
-          return null;
-        }
-        return await _consumeGuardedStream(
-          stream: stream,
-          isCancelled: () => cancelled,
-          onSubscription: (sub) => activeSub = sub,
-          onRegisterAbort: (fn) => abortCollector = fn,
-        );
-      } catch (err) {
-        if (cancelled) return null;
-        if (err is StateError) rethrow;
-        throw StateError(
-          SourceAccessErrorClassifier.toChineseMessage(err, source.kind),
-        );
-      } finally {
-        await cleanup();
-      }
-    }
-
-    return ScanImageLoadHandle(future: run(), onCancel: cleanup);
-  }
-
-  Future<Uint8List?> _consumeGuardedStream({
-    required Stream<List<int>> stream,
-    required bool Function() isCancelled,
-    required void Function(StreamSubscription<List<int>> sub) onSubscription,
-    required void Function(void Function() abort) onRegisterAbort,
-  }) {
-    final builder = BytesBuilder(copy: false);
-    final done = Completer<Uint8List?>();
-    late final StreamSubscription<List<int>> sub;
-
-    onRegisterAbort(() {
-      builder.clear();
-      if (!done.isCompleted) {
-        done.complete(null);
-      }
-    });
-
-    sub = stream.listen(
-      (chunk) {
-        if (isCancelled()) {
-          builder.clear();
-          unawaited(sub.cancel());
-          if (!done.isCompleted) done.complete(null);
-          return;
-        }
-        if (builder.length + chunk.length > maxFullImageBytes) {
-          builder.clear();
-          unawaited(sub.cancel());
-          if (!done.isCompleted) {
-            final limitMb = (maxFullImageBytes / (1024 * 1024)).round();
-            done.completeError(
-              StateError('单张扫图原图流超过 $limitMb MiB 内存安全护栏，已中止读取'),
-            );
-          }
-          return;
-        }
-        builder.add(chunk);
       },
-      onError: (Object err) {
-        builder.clear();
-        if (!done.isCompleted) done.completeError(err);
-      },
-      onDone: () {
-        if (!done.isCompleted) {
-          done.complete(isCancelled() ? null : builder.takeBytes());
-        }
-      },
-      cancelOnError: true,
     );
-    onSubscription(sub);
-    if (isCancelled()) {
-      builder.clear();
-      unawaited(sub.cancel());
-      if (!done.isCompleted) done.complete(null);
+    Future<Uint8List?> read() async {
+      try {
+        return await stream.future;
+      } catch (error) {
+        if (error is StateError) rethrow;
+        throw StateError(
+          SourceAccessErrorClassifier.toChineseMessage(error, source.kind),
+        );
+      }
     }
-    return done.future;
+
+    return ScanImageLoadHandle(future: read(), onCancel: stream.cancel);
   }
 
   /// 异步校验本地原图是否存在并返回规范绝对路径（仅桌面端外部看图调用，零磁盘写入）。
@@ -454,14 +323,17 @@ final class ScanLightboxLoader {
     if (!MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
       return null;
     }
-    final relSegments = variant.relativePath
-        .split(RegExp(r'[/\\]+'))
-        .where((s) => s.isNotEmpty && s != '.' && s != '..')
-        .toList(growable: false);
-    if (relSegments.isEmpty) return null;
-    final fullPath = p.normalize(p.joinAll([source.location, ...relSegments]));
-    final file = File(fullPath);
-    if (!file.existsSync()) return null;
-    return file.path;
+    if (variant.sourceId != source.id.value) return null;
+    final path = LocalSourceGateway.resolveWithinRoot(
+      source.location,
+      variant.relativePath,
+    );
+    if (path == null) return null;
+    try {
+      // 共享目录离线时也不阻塞界面线程。
+      return await Isolate.run(() => File(path).existsSync()) ? path : null;
+    } on FileSystemException {
+      return null;
+    }
   }
 }

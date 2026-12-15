@@ -67,15 +67,20 @@ class DetailRescrapeProgressPill extends StatelessWidget {
             ),
             progressFraction: fraction,
           ),
-        WorkRescrapeSucceeded(:final message) => _buildCapsule(
-          context,
-          key: const ValueKey<String>('rescrape-succeeded'),
-          p: p,
-          accentColor: p.success,
-          leading: Icon(Icons.check_circle_rounded, size: 15, color: p.success),
-          text: message,
-          onTap: onDismiss,
-        ),
+        WorkRescrapeSucceeded(:final message, :final hasWarning) =>
+          _buildCapsule(
+            context,
+            key: const ValueKey<String>('rescrape-succeeded'),
+            p: p,
+            accentColor: hasWarning ? p.warning : p.success,
+            leading: Icon(
+              hasWarning ? Icons.warning_rounded : Icons.check_circle_rounded,
+              size: 15,
+              color: hasWarning ? p.warning : p.success,
+            ),
+            text: message,
+            onTap: onDismiss,
+          ),
         WorkRescrapeFailed(:final errorMessage) => _buildCapsule(
           context,
           key: const ValueKey<String>('rescrape-failed'),

@@ -332,15 +332,49 @@ abstract final class VideoBundleLoader {
     sourcesById: bundle.sourcesById,
     seriesGroup: bundle.seriesGroup,
     seriesMembers: bundle.seriesMembers,
-    playbackByEpisodeId: _episodeHistory(bundle.episodes, records),
+    playbackByEpisodeId: _episodeHistory(
+      bundle.work.id,
+      bundle.episodes,
+      bundle.variants,
+      records,
+    ),
     latestPlayback: records.findLatestByWork(bundle.work.id),
   );
 
   static Map<String, PlaybackRecordEntity> _episodeHistory(
+    WorkId workId,
     List<EpisodeRecord> episodes,
+    List<MediaVariantRecord> variants,
     PlaybackRecordDao records,
   ) {
     final latest = records.findLatestByEpisodes(episodes.map((ep) => ep.id));
+    // 先取当前作品自己的断点。跨库迁移尚未完成时，仅在物理文件仍对应同一集时回退。
+    if (variants.isNotEmpty &&
+        latest.values.any((row) => row.workId != workId)) {
+      final foreign = [
+        for (final row in latest.values)
+          if (row.workId != workId) row,
+      ];
+      final owned = records.findLatestByEpisodes(
+        foreign.map((row) => row.episodeId),
+        workId: workId,
+      );
+      final targets = {
+        for (final variant in variants)
+          if (!variant.isDeleted &&
+              variant.workId == workId &&
+              variant.assetKind == AssetKind.video)
+            variant.id: variant.episodeId,
+      };
+      for (final other in foreign) {
+        final current = owned[other.episodeId];
+        if (current != null) {
+          latest[other.episodeId] = current;
+        } else if (targets[other.variantId] != other.episodeId) {
+          latest.remove(other.episodeId);
+        }
+      }
+    }
     return Map.unmodifiable({
       for (final episode in episodes) episode.id.value: ?latest[episode.id],
     });
@@ -384,7 +418,12 @@ abstract final class VideoBundleLoader {
       episodes: episodes,
       variants: List<MediaVariantRecord>.unmodifiable(variants),
       sourcesById: Map<SourceId, MediaSourceRecord>.unmodifiable(sourcesById),
-      playbackByEpisodeId: _episodeHistory(episodes, user.playbackRecords),
+      playbackByEpisodeId: _episodeHistory(
+        workId,
+        episodes,
+        variants,
+        user.playbackRecords,
+      ),
       seriesGroup: seriesGroup,
       seriesMembers: seriesMembers,
       latestPlayback: latestPlayback,

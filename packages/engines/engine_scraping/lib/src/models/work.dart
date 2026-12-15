@@ -143,6 +143,59 @@ class Work {
   /// 系列编组归属与标签是否已被人工锁定（自动系列关联不得覆盖）。
   final bool seriesLocked;
 
+  /// 电影与剧集的数字编号各自独立，缺少来源信息时不能凭空认定改绑。
+  bool conflictsWithTmdb(int? otherId, TmdbMediaType? otherType) =>
+      tmdbId != null &&
+      otherId != null &&
+      (tmdbId != otherId ||
+          (tmdbMediaType != null &&
+              otherType != null &&
+              tmdbMediaType != otherType));
+
+  /// 人工保护的元数据和艺术图均需保留作品锁。
+  bool get hasFieldLock =>
+      metadataLocked ||
+      posterLocked ||
+      backdropLocked ||
+      portraitBackdropLocked ||
+      logoLocked;
+
+  /// 对比刮削可能覆盖的完整快照，避免同一毫秒内的编辑被时间戳判断漏掉。
+  bool hasSameScrapeState(Work other) =>
+      id == other.id &&
+      tmdbId == other.tmdbId &&
+      tmdbMediaType == other.tmdbMediaType &&
+      bangumiId == other.bangumiId &&
+      tvdbId == other.tvdbId &&
+      matchedSeason == other.matchedSeason &&
+      title == other.title &&
+      originalTitle == other.originalTitle &&
+      year == other.year &&
+      overview == other.overview &&
+      posterPath == other.posterPath &&
+      posterFallback == other.posterFallback &&
+      bangumiPosterPath == other.bangumiPosterPath &&
+      backdropPath == other.backdropPath &&
+      portraitBackdropPath == other.portraitBackdropPath &&
+      logoPath == other.logoPath &&
+      voteAverage == other.voteAverage &&
+      bangumiScore == other.bangumiScore &&
+      folderTmdbHint == other.folderTmdbHint &&
+      isManualLocked == other.isManualLocked &&
+      metadataLocked == other.metadataLocked &&
+      posterLocked == other.posterLocked &&
+      backdropLocked == other.backdropLocked &&
+      portraitBackdropLocked == other.portraitBackdropLocked &&
+      logoLocked == other.logoLocked &&
+      logoNegativeUntil == other.logoNegativeUntil &&
+      logoNegativeMask == other.logoNegativeMask &&
+      scrapeStatus == other.scrapeStatus &&
+      reviewReason == other.reviewReason &&
+      seriesId == other.seriesId &&
+      seriesOrder == other.seriesOrder &&
+      seriesLabel == other.seriesLabel &&
+      seriesLocked == other.seriesLocked;
+
   /// 复制并按需替换作品字段。
   Work copyWith({
     int? tmdbId,
@@ -182,6 +235,7 @@ class Work {
     bool? seriesLocked,
     bool clearReviewReason = false,
     bool clearBangumiPosterPath = false,
+    bool clearBangumiScore = false,
     bool clearBackdropPath = false,
     bool clearPortraitBackdropPath = false,
     bool clearSeries = false,
@@ -210,7 +264,9 @@ class Work {
           : (portraitBackdropPath ?? this.portraitBackdropPath),
       logoPath: clearLogoPath ? null : (logoPath ?? this.logoPath),
       voteAverage: voteAverage ?? this.voteAverage,
-      bangumiScore: bangumiScore ?? this.bangumiScore,
+      bangumiScore: clearBangumiScore
+          ? null
+          : (bangumiScore ?? this.bangumiScore),
       folderTmdbHint: folderTmdbHint ?? this.folderTmdbHint,
       isManualLocked: isManualLocked ?? this.isManualLocked,
       metadataLocked: metadataLocked ?? this.metadataLocked,

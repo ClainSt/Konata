@@ -10,6 +10,29 @@ abstract final class MediaSourceLocation {
       kind == MediaSourceKind.local && !isDocumentTree(location);
 }
 
+/// 按媒体源区分同名文件。只有 Windows 本地盘和 SMB 共享折叠大小写，
+/// 未知来源保留原路径，避免误合并。分开保存来源和路径，避免分隔符出现在文件名时冲突。
+final class MediaSourcePathKeys {
+  /// 每项提供来源编号、类型、根位置。单次加载仅判断一次根路径格式。
+  MediaSourcePathKeys(Iterable<(String, MediaSourceKind, String)> sources)
+    : _foldCase = {
+        for (final (id, kind, location) in sources)
+          if (kind == MediaSourceKind.smb ||
+              (kind == MediaSourceKind.local &&
+                  _windowsPath.hasMatch(location)))
+            id,
+      };
+
+  static final _windowsPath = RegExp(r'^(?:[a-zA-Z]:[\\/]|[\\/]{2})');
+  final Set<String> _foldCase;
+
+  /// 相对路径已由各来源按统一规范生成，不对远端路径进行二次解码。
+  (String, String) key(String sourceId, String relativePath) => (
+    sourceId,
+    _foldCase.contains(sourceId) ? relativePath.toLowerCase() : relativePath,
+  );
+}
+
 /// 远程或本地目录项强类型描述。
 class RemoteEntry {
   /// 创建目录项实例。
@@ -496,6 +519,9 @@ abstract interface class LocalStreamBridgePort {
 class SubtitleDirectorySnapshot {
   /// 创建目录索引快照。
   const SubtitleDirectorySnapshot({
+    this.source,
+    this.fontsDirectoryPath,
+    this.fontsArchivePath,
     required this.siblingPaths,
     required this.cachedAt,
     required this.hasUnscannedSubdirs,
@@ -504,6 +530,25 @@ class SubtitleDirectorySnapshot {
     this.unscannedSubdirs = const <String>[],
     this.validatorsByPath = const <String, String>{},
   });
+
+  /// 目录读取时的无凭据媒体源信息，用于排除换根目录或换账号前的旧结果。
+  final MediaSourceView? source;
+
+  /// 正片同级的远程字体目录与压缩包，预读和续扫时也须保留。
+  final String? fontsDirectoryPath;
+  final String? fontsArchivePath;
+
+  /// 来源编号可能在编辑后保持不变，目录与文件验证器还必须匹配同一个连接。
+  bool matchesSource(MediaSourceView current) => sameSource(source, current);
+
+  /// 核对连接参数与配置修改时间，不比较纯展示用的标签。
+  static bool sameSource(MediaSourceView? a, MediaSourceView b) =>
+      a != null &&
+      a.id == b.id &&
+      a.kind == b.kind &&
+      a.location == b.location &&
+      (a.username ?? '') == (b.username ?? '') &&
+      a.updatedAtMs == b.updatedAtMs;
 
   /// 同级及已扫描子目录下的全部文件相对路径。
   final List<String> siblingPaths;

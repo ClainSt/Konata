@@ -366,6 +366,147 @@ void main() {
     expect(events.map((e) => e.reason), ['created', 'updated', 'updated']);
   });
 
+  for (final change in ['改名', '密码', '改址']) {
+    test('同一毫秒提交$change后，拒绝旧表单再次保存或删除', () async {
+      final controller = SourcesController(
+        databases: db,
+        credentialStore: credentialStore,
+        gatewayFactory: _FakeGatewayFactory((_, _, _) => _FakeGateway()),
+        eventBus: eventBus,
+        scopedPrefs: prefs,
+        nowMs: () => 10,
+      );
+      addTearDown(controller.dispose);
+      final original = (await controller.saveSource(
+        kind: MediaSourceKind.webdav,
+        label: '初始',
+        location: 'https://fixture.invalid/a',
+        password: 'old',
+      )).source!;
+      final events = <MediaSourceChangedEvent>[];
+      final sub = eventBus.on<MediaSourceChangedEvent>().listen(events.add);
+      addTearDown(sub.cancel);
+      final first = await controller.saveSource(
+        existingId: original.id,
+        expectedSource: original,
+        kind: original.kind,
+        label: change == '改名' ? '新名称' : original.label,
+        location: change == '改址'
+            ? 'https://fixture.invalid/b'
+            : original.location,
+        password: 'first',
+      );
+      expect(first.success, isTrue);
+      expect(first.source!.updatedAtMs, greaterThan(original.updatedAtMs));
+      final stale = await controller.saveSource(
+        existingId: original.id,
+        expectedSource: original,
+        kind: original.kind,
+        label: '过期名称',
+        location: original.location,
+        password: 'late',
+      );
+      expect(stale.success, isFalse);
+      expect(stale.errorMessage, contains('媒体源已变化'));
+      await expectLater(
+        controller.deleteSource(original.id, expectedSource: original),
+        throwsStateError,
+      );
+      expect(await controller.readSavedPassword(original.id), 'first');
+      final saved = (await StorageScrapeRepository(
+        db,
+      ).findSourceById(original.id))!;
+      expect(saved.label, first.source!.label);
+      expect(saved.location, first.source!.location);
+      await Future<void>.delayed(Duration.zero);
+      expect(events.map((x) => x.reason), ['updated']);
+      final result = await controller.deleteSource(
+        original.id,
+        expectedSource: saved,
+      );
+      expect(result.cleanupComplete, isTrue);
+      expect(await controller.readSavedPassword(original.id), isNull);
+    });
+  }
+
+  test('同个来源并发编辑时只发布首次提交的凭据及配置', () async {
+    final controller = SourcesController(
+      databases: db,
+      credentialStore: credentialStore,
+      gatewayFactory: _FakeGatewayFactory((_, _, _) => _FakeGateway()),
+      eventBus: eventBus,
+      scopedPrefs: prefs,
+      nowMs: () => 10,
+    );
+    addTearDown(controller.dispose);
+    final original = (await controller.saveSource(
+      kind: MediaSourceKind.webdav,
+      label: '初始',
+      location: 'https://fixture.invalid/a',
+      password: 'old',
+    )).source!;
+    final results = await Future.wait([
+      for (var i = 0; i < 4; i++)
+        controller.saveSource(
+          existingId: original.id,
+          expectedSource: original,
+          kind: original.kind,
+          label: '编辑$i',
+          location: original.location,
+          password: 'value-$i',
+        ),
+    ]);
+    expect(results.where((result) => result.success), hasLength(1));
+    expect(results.first.success, isTrue);
+    expect(await controller.readSavedPassword(original.id), 'value-0');
+    expect(
+      (await StorageScrapeRepository(db).findSourceById(original.id))!.label,
+      '编辑0',
+    );
+  });
+
+  for (final same in [true, false]) {
+    test(same ? '同时新建同地址来源只保留一次提交' : '同时新建不同地址的自动名称各自唯一', () async {
+      final controller = SourcesController(
+        databases: db,
+        credentialStore: credentialStore,
+        gatewayFactory: _FakeGatewayFactory((_, _, _) => _FakeGateway()),
+        eventBus: eventBus,
+        scopedPrefs: prefs,
+        nowMs: () => 1000,
+      );
+      addTearDown(controller.dispose);
+      final events = <MediaSourceChangedEvent>[];
+      final sub = eventBus.on<MediaSourceChangedEvent>().listen(events.add);
+      addTearDown(sub.cancel);
+      final results = await Future.wait([
+        for (var i = 0; i < 4; i++)
+          controller.saveSource(
+            kind: MediaSourceKind.webdav,
+            label: '',
+            location: same
+                ? 'https://fixture.invalid/dav'
+                : 'https://fixture.invalid/dav$i',
+            username: 'demo',
+            password: 'value-$i',
+          ),
+      ]);
+      await Future<void>.delayed(Duration.zero);
+      final sources = await StorageScrapeRepository(db).getMediaSources();
+      expect(sources, hasLength(same ? 1 : 4));
+      expect(sources.map((s) => s.label).toSet(), hasLength(sources.length));
+      expect(results.where((res) => res.success), hasLength(sources.length));
+      expect(events, hasLength(sources.length));
+      for (final (i, res) in results.indexed) {
+        if (!res.success) {
+          expect(res.errorMessage, contains('相同地址'));
+          continue;
+        }
+        expect(await controller.readSavedPassword(res.source!.id), 'value-$i');
+      }
+    });
+  }
+
   test('媒体源改址提交失败保留旧凭据，草稿禁止借用旧认证', () async {
     final gateways = <MediaSourceView>[];
     final factory = _FakeGatewayFactory((source, password, clear) {
@@ -841,21 +982,48 @@ void main() {
       [ScrapeStatus.matched.name, 'second'],
     );
     void signal() => engine.changeBus.notifyTables(const {WorksSchema.table});
+    final beforeTx = events.length;
+    final committed = events.last;
     engine.execute('BEGIN');
     try {
       changeStatus();
       signal();
       await Future<void>.delayed(Duration.zero);
-      expect(counts('a'), (1, 0, 0, 3));
+      // 写入方的待复核数确实变为零。面向来源页的统计流只能发布已提交的计数。
+      expect(
+        library.works.findById(const WorkId.trusted('second'))!.scrapeStatus,
+        ScrapeStatus.matched,
+      );
+      expect(engine.readSnapshotToken, isNull);
+      expect(events, hasLength(beforeTx));
+      expect(counts('a'), (1, 1, 0, 3));
     } finally {
       engine.execute('ROLLBACK');
     }
+    await Future<void>.delayed(Duration.zero);
+    expect(events, hasLength(beforeTx + 1));
+    expect(events.last, same(committed));
     signal();
     await Future<void>.delayed(Duration.zero);
+    expect(events, hasLength(beforeTx + 2));
     expect(counts('a'), (1, 1, 0, 3));
+    engine.execute('BEGIN');
+    try {
+      changeStatus();
+      signal();
+      await Future<void>.delayed(Duration.zero);
+      expect(events, hasLength(beforeTx + 2));
+      expect(counts('a'), (1, 1, 0, 3));
+    } finally {
+      engine.execute('COMMIT');
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(events, hasLength(beforeTx + 3));
+    expect(counts('a'), (1, 0, 0, 3));
     changeStatus();
     signal();
     await Future<void>.delayed(Duration.zero);
+    expect(events, hasLength(beforeTx + 4));
     expect(counts('a'), (1, 0, 0, 3));
     putWork('second', ScrapeStatus.matched, deleted: 3);
     await Future<void>.delayed(Duration.zero);
@@ -882,6 +1050,21 @@ void main() {
     expect(counts('a'), (1, 0, 0, 2));
     put('second-booklet', 'no-files', 'a', '附册', AssetKind.scanGallery);
     await Future<void>.delayed(Duration.zero);
+    expect(counts('a'), (2, 0, 0, 2));
+    // 单独一本附册不需要匹配。同一来源下补回有效视频后才显示未识别作品。
+    put('video-back', 'no-files', 'a', '正片.mkv', AssetKind.video);
+    await Future<void>.delayed(Duration.zero);
+    expect(counts('a'), (2, 1, 1, 3));
+    put('video-back', 'no-files', 'b', '正片.mkv', AssetKind.video);
+    await Future<void>.delayed(Duration.zero);
+    expect(counts('a'), (2, 0, 0, 2));
+    expect(counts('b'), (1, 1, 1, 1));
+    library.mediaVariants.softDelete(
+      const VariantId.trusted('video-back'),
+      deletedAtMs: 5,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(events.last.keys, ['a']);
     expect(counts('a'), (2, 0, 0, 2));
   });
 

@@ -70,6 +70,66 @@ RemoteEntry _dir(String path, {String? etag, DateTime? modifiedAt}) =>
     );
 
 void main() {
+  for (final root in ['', '动画']) {
+    test('直属扫描与整树快照互不污染，保留直属字幕 $root', () async {
+      String path(String file) => root.isEmpty ? file : '$root/$file';
+      final tree = <String, List<RemoteEntry>>{
+        root: [
+          _file(path('作品 - 01.mkv')),
+          _dir(path('Subs'), etag: '固定'),
+          _dir(path('其他'), etag: '固定'),
+        ],
+        path('Subs'): [
+          _file(path('Subs/作品 - 01.zh.ass')),
+          _dir(path('Subs/其他')),
+          _file(path('Subs/随附视频.mkv')),
+        ],
+        path('其他'): [_file(path('其他/作品 - 02.mkv'))],
+      };
+      final gateway = _TreeGateway(tree);
+      const scanner = DirectoryScanner();
+      final first = await scanner.scan(
+        gateway,
+        sourceId: '全树',
+        scanRoots: [root],
+      );
+      expect(first.files.map((f) => f.fileName), contains('作品 - 02.mkv'));
+      gateway.calls.clear();
+      final direct = await scanner.scan(
+        gateway,
+        sourceId: '全树',
+        scanRoots: [root],
+        directFilesOnly: true,
+        previousSnapshot: first.snapshot,
+        onCheckpoint: (s) async => fail('单部刷新不能覆盖整树快照'),
+      );
+      expect(direct.snapshot, isNull);
+      expect(direct.files.single.fileName, '作品 - 01.mkv');
+      expect(direct.files.single.externalSubtitles, [
+        path('Subs/作品 - 01.zh.ass'),
+      ]);
+      expect(gateway.calls, {root: 1, path('Subs'): 1});
+      gateway.calls.clear();
+      final ignored = await scanner.scan(
+        gateway,
+        scanRoots: [root],
+        directFilesOnly: true,
+        shouldIgnore: (dir) => dir == path('Subs'),
+      );
+      expect(ignored.files.single.externalSubtitles, isEmpty);
+      expect(gateway.calls, {root: 1});
+      final next = await scanner.scan(
+        gateway,
+        sourceId: '全树',
+        scanRoots: [root],
+        previousSnapshot: first.snapshot,
+      );
+      expect(
+        next.files.map((f) => f.relativePath),
+        first.files.map((f) => f.relativePath),
+      );
+    });
+  }
   test('云盘深度优先扫描保留所有文件及稳定路径顺序', () async {
     final tree = <String, List<RemoteEntry>>{
       '': [_dir('a'), _dir('b')],
@@ -281,6 +341,29 @@ void main() {
       final checkpoint = await reopened.load(key);
       expect(checkpoint, isA<DirectoryScanSnapshot>());
       expect(checkpoint!.isComplete, isFalse);
+      // 修改忽略范围后不能从旧断点找回已忽略的第一部，已保存的原断点仍可正常恢复。
+      final withoutFirst = DirectoryScanSnapshotStore.keyFor(
+        source,
+        const [''],
+        ignoredPaths: const ['第一部'],
+      );
+      expect(withoutFirst, isNot(key));
+      expect(await reopened.load(withoutFirst), isNull);
+      final changed = _TreeGateway(tree);
+      final filtered = await scanner.scan(
+        changed,
+        sourceId: withoutFirst,
+        shouldIgnore: (path) => path == '第一部' || path.startsWith('第一部/'),
+        previousSnapshot: checkpoint,
+        onCheckpoint: reopened.save,
+        clockNow: now.add(const Duration(minutes: 30)),
+      );
+      expect(filtered.resumedFromCheckpoint, isFalse);
+      expect(filtered.files.single.relativePath, '第二部/Other - 01.mkv');
+      expect(changed.calls.keys, unorderedEquals(['', '第二部']));
+      expect((await reopened.load(key))!.isComplete, isFalse);
+      expect((await reopened.load(withoutFirst))!.isComplete, isTrue);
+
       expect(checkpoint.pendingQueue, <String>['第二部']);
 
       final resumed = _TreeGateway(tree);

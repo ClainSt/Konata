@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -9,6 +11,7 @@ import '../domain/lyric_candidate.dart';
 import '../domain/lyric_candidate_scorer.dart';
 import '../domain/lyric_cleaner.dart';
 import '../domain/lyric_merger.dart';
+import '../domain/lyric_offset_resolver.dart';
 import '../domain/lyric_search_query.dart';
 import 'lyric_cache_store.dart';
 import 'lyric_candidate_sources.dart';
@@ -417,45 +420,49 @@ class LyricsResolver {
     _activeSession = session;
 
     final first = await session.firstPaint;
-    unawaited(
-      session.settled.then((settlement) async {
-        if (settlement.cancelled) return;
-        if (settlement.allCandidates.isNotEmpty) {
-          _rememberCandidates(request.trackKey, settlement.allCandidates);
-          if (isAlive()) {
-            onCandidatesSettled?.call(settlement.allCandidates);
-          }
+    final settlementDone = session.settled.then((settlement) async {
+      if (settlement.cancelled) return;
+      if (settlement.allCandidates.isNotEmpty) {
+        _rememberCandidates(request.trackKey, settlement.allCandidates);
+        if (isAlive()) {
+          onCandidatesSettled?.call(settlement.allCandidates);
         }
-        await _persistSettlement(
-          request,
-          query,
-          settlement,
-          allowOverwriteUserEdited: bypassCache,
-          // 只有解锁重搜可改写手选内容，取消后必须撤销这种权限。
-          stillCurrent: bypassCache ? isAlive : null,
-        );
-        if (onProgressiveUpgrade == null ||
-            first == null ||
-            settlement.cancelled ||
-            !isAlive()) {
-          return;
-        }
-        final settledBest = settlement.best;
-        if (settledBest == null) return;
-        if (!shouldApplyProgressiveUpgrade(first, settledBest)) return;
-        final upgraded = _buildOutcome(
-          settledBest.candidate.lrcContent,
-          settledBest.candidate.source,
-          sourceId: settledBest.candidate.sourceId,
-          trackOffsetMillis: preservedOffset,
-          userOffsetLocked: preservedLock,
-          candidates: settlement.allCandidates,
-        );
-        if (upgraded != null && isAlive()) {
-          onProgressiveUpgrade(upgraded);
-        }
-      }),
-    );
+      }
+      await _persistSettlement(
+        request,
+        query,
+        settlement,
+        allowOverwriteUserEdited: bypassCache,
+        // 只有解锁重搜可改写手选内容，取消后必须撤销这种权限。
+        stillCurrent: bypassCache ? isAlive : null,
+      );
+      if (onProgressiveUpgrade == null ||
+          first == null ||
+          settlement.cancelled ||
+          !isAlive()) {
+        return;
+      }
+      final settledBest = settlement.best;
+      if (settledBest == null) return;
+      if (!shouldApplyProgressiveUpgrade(first, settledBest)) return;
+      final upgraded = _buildOutcome(
+        settledBest.candidate.lrcContent,
+        settledBest.candidate.source,
+        sourceId: settledBest.candidate.sourceId,
+        trackOffsetMillis: preservedOffset,
+        userOffsetLocked: preservedLock,
+        candidates: settlement.allCandidates,
+      );
+      if (upgraded != null && isAlive()) {
+        onProgressiveUpgrade(upgraded);
+      }
+    });
+    // 有可显示歌词时立即返回。空结果只在收束时产生，确保重播前已保存有效的未命中。
+    if (first == null) {
+      await settlementDone;
+    } else {
+      unawaited(settlementDone);
+    }
 
     if (!isAlive()) {
       return const LyricResolveOutcome(staleAborted: true);
@@ -495,34 +502,40 @@ class LyricsResolver {
     if (sources.isEmpty) return const [];
 
     final deduped = <String, LyricCandidate>{};
-    await Future.wait([
-      for (final source in sources)
-        source
-            .candidates(query)
-            .forEach((candidate) {
-              if (!candidate.isSynced || candidate.lrcContent.trim().isEmpty) {
-                return;
-              }
-              if (LyricCleaner.clean(candidate.lrcContent).isPlaceholder) {
-                return;
-              }
-              final key = '${candidate.source.name}::${candidate.sourceId}';
-              final prev = deduped[key];
-              if (prev == null ||
-                  (candidate.hasWordTiming && !prev.hasWordTiming) ||
-                  (candidate.hasTranslation && !prev.hasTranslation)) {
-                deduped[key] = candidate;
-              }
-            })
-            .timeout(LyricLookupConfig.raceDeadline)
-            .catchError((Object e) {
-              _logWarn(
-                'LYRIC_MANUAL_SOURCE',
-                '${source.label} 手动检索降级忽略',
-                error: e,
-              );
-            }),
-    ]);
+    Future<void> collect(LyricCandidateSource source) async {
+      StreamSubscription<LyricCandidate>? subscription;
+      try {
+        subscription = source.candidates(query).listen((candidate) {
+          if (!candidate.isSynced || candidate.lrcContent.trim().isEmpty) {
+            return;
+          }
+          if (LyricCleaner.clean(candidate.lrcContent).isPlaceholder) {
+            return;
+          }
+          final key = '${candidate.source.name}::${candidate.sourceId}';
+          final prev = deduped[key];
+          if (prev == null ||
+              (candidate.hasWordTiming && !prev.hasWordTiming) ||
+              (candidate.hasTranslation && !prev.hasTranslation)) {
+            deduped[key] = candidate;
+          }
+        });
+        await subscription.asFuture<void>().timeout(
+          LyricLookupConfig.raceDeadline,
+        );
+      } on Object catch (e) {
+        _logWarn('LYRIC_MANUAL_SOURCE', '${source.label} 手动检索降级忽略', error: e);
+      } finally {
+        // 截止时间到达后停止接收迟到的候选，释放来源的流订阅。
+        unawaited(
+          subscription?.cancel().catchError((Object e) {
+            _logWarn('LYRIC_MANUAL_CANCEL', '释放歌词候选流失败', error: e);
+          }),
+        );
+      }
+    }
+
+    await Future.wait(sources.map(collect));
 
     final scored = <ScoredLyricCandidate>[];
     final crossCache = LyricCrossSourceCache();
@@ -631,22 +644,26 @@ class LyricsResolver {
             userOffsetLocked: preservedLock,
             userEdited: true,
           ),
+          preserveTrackOffset: true,
         );
       } on Object catch (e) {
-        _logWarn('LYRIC_SAVE_MANUAL', '保存手动选定歌词失败已降级', error: e);
+        _logWarn('LYRIC_SAVE_MANUAL', '未能保存手动选定的歌词', error: e);
+        return null;
       }
     }
     return outcome;
   }
 
   /// 解除当前曲目的用户手动锁定（保留单曲偏移），供后续恢复自动匹配。
-  Future<void> unlockUserEdit(String trackKey) async {
+  Future<bool> unlockUserEdit(String trackKey) async {
     final repo = cacheRepository;
-    if (repo == null) return;
+    if (repo == null) return true;
     try {
       await repo.unlockUserEdit(trackKey);
+      return true;
     } on Object catch (e) {
-      _logWarn('LYRIC_UNLOCK_EDIT', '解除歌词锁定降级忽略', error: e);
+      _logWarn('LYRIC_UNLOCK_EDIT', '未能解除歌词锁定', error: e);
+      return false;
     }
   }
 
@@ -657,62 +674,90 @@ class LyricsResolver {
   readPersistedOffsets({
     required String trackKey,
     required String albumKey,
+    String? fallbackAlbumKey,
+    LyricOffsetSnapshot fallback = LyricOffsetSnapshot.zero,
   }) async {
+    final unchanged = (
+      trackOffsetMillis: fallback.trackOffsetMillis,
+      userOffsetLocked: fallback.userOffsetLocked,
+      albumOffsetMillis: fallback.albumOffsetMillis,
+    );
     final repo = cacheRepository;
-    if (repo == null) {
-      return (
-        trackOffsetMillis: 0,
-        userOffsetLocked: false,
-        albumOffsetMillis: 0,
-      );
-    }
+    if (repo == null) return unchanged;
     try {
-      final entry = await repo.findByTrackKey(trackKey);
+      final trackMs = await repo.findLockedTrackOffset(trackKey);
       final albumMs = albumKey.trim().isEmpty
           ? 0
-          : await repo.findAlbumOffsetMillis(albumKey);
+          : await repo.findAlbumOffsetMillis(
+              albumKey,
+              fallbackAlbumKey: fallbackAlbumKey,
+            );
       return (
-        trackOffsetMillis: entry?.offsetMillis ?? 0,
-        userOffsetLocked: entry?.userOffsetLocked ?? false,
+        trackOffsetMillis: trackMs ?? 0,
+        userOffsetLocked: trackMs != null,
         albumOffsetMillis: albumMs,
       );
     } on Object catch (e) {
       _logWarn('LYRIC_READ_OFFSETS', '读取歌词偏移降级忽略', error: e);
-      return (
-        trackOffsetMillis: 0,
-        userOffsetLocked: false,
-        albumOffsetMillis: 0,
-      );
+      return unchanged;
     }
   }
 
+  /// 相对目录只在本作品和媒体源内有效，写入用户库与同步切片时仅使用摘要。
+  static String albumOffsetKeyFor(LyricTrackQuery query) {
+    final album = query.albumKey?.trim() ?? '';
+    if (album.isEmpty || (query.sourceId == null && query.workId == null)) {
+      return album;
+    }
+    final value = jsonEncode([
+      query.sourceId?.value,
+      query.workId?.value,
+      album,
+    ]);
+    return 'group:${sha256.convert(utf8.encode(value))}';
+  }
+
   /// 持久化单曲时间轴偏移并锁定，保证自动缓存刷新不丢失用户校准值。
-  Future<void> saveTrackOffset(
+  Future<bool> saveTrackOffset(
     String trackKey, {
     required int offsetMillis,
     bool userOffsetLocked = true,
   }) async {
     final repo = cacheRepository;
-    if (repo == null) return;
+    if (repo == null) return false;
     try {
       await repo.updateTrackOffset(
         trackKey,
         offsetMillis: offsetMillis,
         userOffsetLocked: userOffsetLocked,
       );
+      return true;
     } on Object catch (e) {
-      _logWarn('LYRIC_SAVE_TRACK_OFFSET', '保存单曲歌词偏移降级忽略', error: e);
+      _logWarn('LYRIC_SAVE_TRACK_OFFSET', '保存单曲歌词偏移失败', error: e);
+      return false;
     }
   }
 
-  /// 持久化专辑级统一歌词偏移。
-  Future<void> saveAlbumOffset(String albumKey, int offsetMillis) async {
+  /// 写入专辑偏移。由单曲提升时在同一事务内清除原单曲校准。
+  Future<bool> saveAlbumOffset(
+    String albumKey,
+    int offsetMillis, {
+    String? fallbackAlbumKey,
+    String? clearTrackKey,
+  }) async {
     final repo = cacheRepository;
-    if (repo == null || albumKey.trim().isEmpty) return;
+    if (repo == null || albumKey.trim().isEmpty) return false;
     try {
-      await repo.saveAlbumOffsetMillis(albumKey, offsetMillis);
+      await repo.saveAlbumOffsetMillis(
+        albumKey,
+        offsetMillis,
+        fallbackAlbumKey: fallbackAlbumKey,
+        clearTrackKey: clearTrackKey,
+      );
+      return true;
     } on Object catch (e) {
-      _logWarn('LYRIC_SAVE_ALBUM_OFFSET', '保存专辑歌词偏移降级忽略', error: e);
+      _logWarn('LYRIC_SAVE_ALBUM_OFFSET', '保存专辑歌词偏移失败', error: e);
+      return false;
     }
   }
 
@@ -842,12 +887,12 @@ class LyricsResolver {
   Future<LyricCacheEntry?> _readCache(
     String trackKey,
     String? songKey, {
-    LyricCacheEntry? existingByTrack,
+    required LyricCacheEntry? existingByTrack,
   }) async {
     final repo = cacheRepository;
     if (repo == null) return null;
     try {
-      final byTrack = existingByTrack ?? await repo.findByTrackKey(trackKey);
+      final byTrack = existingByTrack;
       if (byTrack != null) {
         // 用户手动选定或编辑锁定条目永不因引擎版本更新失效。
         if (byTrack.userEdited && byTrack.status == LyricCacheStatus.found) {

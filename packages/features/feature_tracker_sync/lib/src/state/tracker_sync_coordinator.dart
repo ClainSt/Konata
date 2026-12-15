@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -8,10 +7,13 @@ import 'package:konata_storage/konata_storage.dart';
 
 import '../data/bangumi_browser_authorization.dart';
 import '../data/bangumi_oauth_client.dart';
+import '../data/bangumi_queue_batch.dart';
+import '../data/bangumi_queue_progress.dart';
 import '../data/bangumi_sync_client.dart';
 import '../data/bangumi_sync_config_store.dart';
 import '../data/bangumi_sync_models.dart';
 import '../data/bangumi_tracker_provider.dart';
+import '../data/tracker_completion_batch.dart';
 
 /// 多追番平台外部条目编号解析回调。
 typedef TrackerSubjectResolver =
@@ -520,6 +522,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   }
 
   Future<T> _enqueueSerial<T>(Future<T> Function() action) {
+    _openCompletions = null;
     final completer = Completer<T>();
     _serialChain = _serialChain.then((_) async {
       if (_disposed) {
@@ -540,15 +543,48 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     return completer.future;
   }
 
+  // 同一轮连续操作先合并入队。其他串行任务到达时封口，避免跨越账号切换。
+  List<TrackerCompletion>? _openCompletions;
+  final _waitingCompletions = <List<TrackerCompletion>>{};
+  Iterable<EpisodeCompletionChangedEvent> get _pendingCompletionEvents =>
+      _waitingCompletions.expand((batch) => batch).map((entry) => entry.event);
+
   void _onEpisodeCompletionEvent(EpisodeCompletionChangedEvent event) {
-    if (_disposed) {
+    if (_disposed) return;
+    final entry = TrackerCompletion.capture(_databases, event);
+    if (entry == null) return;
+    final current = _openCompletions;
+    if (current != null) {
+      current.add(entry);
       return;
     }
+    final batch = [entry];
+    _waitingCompletions.add(batch);
+    final task = _enqueueSerial(() => _handleCompletionBatch(batch));
+    _openCompletions = batch;
     unawaited(
-      _enqueueSerial(
-        () => _handleCompletionEventInternal(event),
-      ).catchError((_) {}),
+      task.whenComplete(() => _sealCompletions(batch)).catchError((
+        Object error,
+        StackTrace stack,
+      ) {
+        if (_disposed) return;
+        _diagnosticLog.logError(
+          subsystem: DiagnosticSubsystem.tracker,
+          code: 'TRACKER_EVENT_QUEUE_FAILED',
+          message: '完播事件入队或自动补推失败',
+          error: error.runtimeType.toString(),
+          stackTrace: stack,
+          source: 'TrackerSyncCoordinator',
+        );
+        _statusMessage = '完播同步中断，请检查待推队列并手动同步';
+        _safeNotify();
+      }),
     );
+  }
+
+  void _sealCompletions(List<TrackerCompletion> batch) {
+    if (identical(_openCompletions, batch)) _openCompletions = null;
+    _waitingCompletions.remove(batch);
   }
 
   void _onConfigUpdated(BangumiSyncConfig next) {
@@ -697,99 +733,34 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     }
   }
 
-  Future<void> _handleCompletionEventInternal(
-    EpisodeCompletionChangedEvent event,
-  ) async {
+  Future<void> _handleCompletionBatch(List<TrackerCompletion> events) async {
     _config = _configStore.readConfig();
-    if (!_config.enabled || !_config.autoSyncOnEpisodeComplete) {
-      return;
+    if (!_automaticSyncEnabled) return;
+    final configured = <ProgressTrackerProvider>[];
+    for (final provider in _providers.values.toList()) {
+      if (await _checkProviderConfigured(provider, retainOfflineIntent: true)) {
+        configured.add(provider);
+      }
     }
-
-    final work = _databases.library.works.findById(event.workId);
-    final episode = _databases.library.episodes.findById(event.episodeId);
-    if (work == null ||
-        work.isDeleted ||
-        episode == null ||
-        episode.isDeleted) {
-      return;
+    // 详情页逐集落盘并发送事件，连续标记时收齐本轮微任务。单集无需额外等待。
+    if (events.length > 1 && identical(_openCompletions, events)) {
+      await Future<void>.delayed(Duration.zero);
     }
-
-    final resolvedEpisodeNum =
-        BangumiEpisodeAligner.resolveMainEpisodeNumberForPush(
-          work: work,
-          episode: episode,
-        );
-    if (resolvedEpisodeNum == null) {
-      return;
-    }
-
-    final workEpisodes = _databases.library.episodes
-        .listByWork(work.id)
-        .where(
-          (ep) =>
-              !ep.isDeleted &&
-              ep.category == EpisodeCategory.main &&
-              ep.seasonNumber > 0,
-        )
-        .toList();
-    // 事件可能早于断点写入，当前正片以事件为准。
-    final otherCompleted = _databases.userState.playbackRecords
-        .completedEpisodeIds(
-          workEpisodes
-              .where((ep) => ep.id != event.episodeId)
-              .map((ep) => ep.id),
-        );
-    final currentCompleted =
-        event.completed && workEpisodes.any((ep) => ep.id == event.episodeId);
-    final completedCount = otherCompleted.length + (currentCompleted ? 1 : 0);
-
-    var enqueuedAny = false;
+    _sealCompletions(events);
+    if (!_automaticSyncEnabled || configured.isEmpty) return;
     final nowMs = _clock().toUtc().millisecondsSinceEpoch;
-    for (final provider in _providers.values) {
-      final subjectId = _subjectResolver(provider.trackerId, work);
-      if (subjectId == null || subjectId.isEmpty) {
-        continue;
-      }
-      final configured = await _checkProviderConfigured(
-        provider,
-        retainOfflineIntent: true,
-      );
-      if (!configured) {
-        continue;
-      }
-
-      final queueKey =
-          '${provider.trackerId}:$subjectId:s${episode.seasonNumber}:e$resolvedEpisodeNum';
-      final isPausedByAuth = isTrackerAuthInvalid(provider.trackerId);
-      final payloadJson = jsonEncode(<String, Object?>{
-        'workId': work.id.value,
-        'workTitle': work.title,
-        'episodeId': episode.id.value,
-        'completed': event.completed,
-        'localMainEpisodeCount': workEpisodes.length,
-        'localCompletedCount': completedCount,
-      });
-
-      _databases.userState.trackerSyncQueue.enqueue(
-        TrackerSyncQueueItem(
-          queueKey: queueKey,
-          trackerId: provider.trackerId,
-          externalSubjectId: subjectId,
-          seasonNumber: episode.seasonNumber,
-          episodeNumber: resolvedEpisodeNum,
-          targetStatus: event.completed
-              ? BangumiEpisodeWatchStatus.watched.apiValue
-              : BangumiEpisodeWatchStatus.unwatched.apiValue,
-          payloadJson: payloadJson,
-          enqueuedAtMs: nowMs,
-          nextRetryAtMs: isPausedByAuth ? nonRetryableNextRetryAtMs : 0,
-          lastError: isPausedByAuth
-              ? _authMessageByTracker[provider.trackerId]
-              : null,
-        ),
-      );
-      enqueuedAny = true;
-    }
+    final items = prepareTrackerCompletions(
+      databases: _databases,
+      events: events,
+      providers: configured,
+      resolveSubject: _subjectResolver,
+      nowMs: nowMs,
+      pausedAtMs: nonRetryableNextRetryAtMs,
+      isPaused: isTrackerAuthInvalid,
+      authError: (id) => _authMessageByTracker[id],
+    );
+    if (items.isEmpty) return;
+    enqueueTrackerProgressBatch(_databases, items);
 
     _pendingBangumiItems = _databases.userState.trackerSyncQueue
         .listDueForTracker(
@@ -799,7 +770,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         );
     _safeNotify();
 
-    if (enqueuedAny && _autoFlushOnEvent) {
+    if (_autoFlushOnEvent) {
       await _flushDueQueueInternal(
         automatic: true,
         nowOverride: DateTime.fromMillisecondsSinceEpoch(nowMs, isUtc: true),
@@ -843,24 +814,26 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         continue;
       }
 
-      final candidates = includeBackoffScheduled
-          ? _databases.userState.trackerSyncQueue.listDueForTracker(
-              id,
-              nowMs: nonRetryableNextRetryAtMs - 1,
-              limit: 200,
-            )
-          : _databases.userState.trackerSyncQueue.listDueForTracker(
-              id,
-              nowMs: nowMs,
-              limit: 200,
-            );
-
+      final queue = _databases.userState.trackerSyncQueue;
+      // 手动补推处理点击时的完整快照，定时补推仍限制单轮工作量。
+      final candidates = queue.listDueForTracker(
+        id,
+        nowMs: includeBackoffScheduled ? nonRetryableNextRetryAtMs - 1 : nowMs,
+        limit: includeBackoffScheduled ? -1 : 200,
+      );
+      final snapshotRevision = _databases.userState.engine.changeBus.revision;
       final batches = <List<TrackerSyncQueueItem>>[];
       final latest = <String, List<TrackerSyncQueueItem>>{};
       final payloads = <String, TrackerProgressPayload>{};
       for (final item in candidates) {
         if (item.nextRetryAtMs >= nonRetryableNextRetryAtMs) continue;
-        final meta = _decodePayloadMap(item.payloadJson);
+        final decoded = decodeQueueMetadata(item.payloadJson);
+        if (provider is BangumiTrackerProvider &&
+            (decoded == null || !validBangumiProgress(item, decoded))) {
+          batches.add([item]);
+          continue;
+        }
+        final meta = decoded ?? const <String, Object?>{};
         final completed = meta['completed'] is bool
             ? meta['completed'] as bool
             : item.targetStatus == BangumiEpisodeWatchStatus.watched.apiValue;
@@ -883,16 +856,31 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         }
       }
 
-      queue:
       for (final batch in batches) {
         if (!canContinue()) break;
         final epoch = _tokenPresenceEpoch;
-        final List<TrackerSyncResult> results;
+        final List<TrackerSyncResult?> results;
         try {
-          final events = [for (final item in batch) payloads[item.queueKey]!];
           results = provider is BangumiTrackerProvider
-              ? await provider.pushBatch(events, canContinue: canContinue)
-              : [await provider.pushProgress(events.single)];
+              ? await pushBangumiQueueBatch(
+                  databases: _databases,
+                  provider: provider,
+                  items: batch,
+                  payloads: payloads,
+                  snapshotRevision: snapshotRevision,
+                  canContinue: () =>
+                      canContinue() &&
+                      !_pendingCompletionEvents.any(
+                        (event) => batch.any(
+                          (item) =>
+                              payloads[item.queueKey]
+                                  ?.extraMetadata['workId'] ==
+                              event.workId.value,
+                        ),
+                      ),
+                  resolveSubject: _subjectResolver,
+                )
+              : [await provider.pushProgress(payloads[batch.single.queueKey]!)];
         } on BangumiPushInterrupted {
           break;
         } on BangumiLocalCredentialUnavailable catch (error, stack) {
@@ -902,12 +890,21 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         }
 
         if (_disposed) return succeededCount;
+        final succeeded = <String>[];
+        final failed =
+            <String, ({int retryCount, int nextRetryAtMs, String lastError})>{};
+        var stopTracker = false;
         for (var index = 0; index < batch.length; index++) {
           final item = batch[index];
           final result = results[index];
+          if (result == null ||
+              (snapshotRevision !=
+                      _databases.userState.engine.changeBus.revision &&
+                  !queue.isCurrent(item))) {
+            continue;
+          }
           if (result.success) {
-            _databases.userState.trackerSyncQueue.remove(item.queueKey);
-            succeededCount++;
+            succeeded.add(item.queueKey);
             continue;
           }
 
@@ -927,8 +924,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
                 updatedAtMs: nowMs,
               );
             }
-            _databases.userState.trackerSyncQueue.markRetryFailed(
-              item.queueKey,
+            failed[item.queueKey] = (
               retryCount: nextRetryCount,
               nextRetryAtMs: nonRetryableNextRetryAtMs,
               lastError: safeError,
@@ -945,33 +941,27 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
                 'queueKey': item.queueKey,
               },
             );
-            break queue;
-          }
-
-          if (!result.retryable || nextRetryCount >= maxRetryAttempts) {
-            _databases.userState.trackerSyncQueue.markRetryFailed(
-              item.queueKey,
-              retryCount: nextRetryCount,
-              nextRetryAtMs: nonRetryableNextRetryAtMs,
-              lastError: safeError,
-            );
-            _statusMessage = safeError;
-            continue;
+            stopTracker = true;
+            break;
           }
 
           final delayIndex = math.min(
             item.retryCount,
             backoffDelaySeconds.length - 1,
           );
-          final nextRetryAt = nowMs + backoffDelaySeconds[delayIndex] * 1000;
-          _databases.userState.trackerSyncQueue.markRetryFailed(
-            item.queueKey,
+          failed[item.queueKey] = (
             retryCount: nextRetryCount,
-            nextRetryAtMs: nextRetryAt,
+            nextRetryAtMs:
+                !result.retryable || nextRetryCount >= maxRetryAttempts
+                ? nonRetryableNextRetryAtMs
+                : nowMs + backoffDelaySeconds[delayIndex] * 1000,
             lastError: safeError,
           );
           _statusMessage = safeError;
         }
+        queue.applyFlushResults(succeeded: succeeded, failed: failed);
+        succeededCount += succeeded.length;
+        if (stopTracker) break;
       }
     }
     if (_disposed) return succeededCount;
@@ -989,9 +979,24 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     return succeededCount;
   }
 
+  Map<String, List<TrackerSyncQueueItem>> _pendingUnwatchedBySubject() {
+    final result = <String, List<TrackerSyncQueueItem>>{};
+    for (final item in _databases.userState.trackerSyncQueue.listDueForTracker(
+      BangumiTrackerProvider.trackerKey,
+      nowMs: nonRetryableNextRetryAtMs,
+      limit: -1,
+    )) {
+      if (item.targetStatus == BangumiEpisodeWatchStatus.unwatched.apiValue) {
+        (result[item.externalSubjectId] ??= []).add(item);
+      }
+    }
+    return result;
+  }
+
   Future<BangumiWorkSyncResult> _syncWorkInternal(
     WorkId workId, {
     int? expectedSubject,
+    List<TrackerSyncQueueItem>? pendingUnwatched,
     bool allowEmptyMatch = false,
     Future<String?> Function()? batchToken,
     Future<Map<int, BangumiCollectionType?>> Function()? batchCollections,
@@ -1050,7 +1055,9 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         );
       }
 
-      final episodes = _databases.library.episodes.listByWork(work.id);
+      final library = _databases.library;
+      var episodes = library.episodes.listByWork(work.id);
+      var episodeRevision = library.engine.changeBus.revision;
       if (!episodes.any(
         (e) =>
             !e.isDeleted &&
@@ -1072,18 +1079,66 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
               : '没有正片',
         );
       }
+      final user = _databases.userState;
+      final mainIds = _mainEpisodeNumbers(episodes).keys.toSet();
+      final completedIds = user.playbackRecords.completedEpisodeIds(
+        mainIds,
+        workId: work.id,
+      );
+      var progressRevision = user.engine.changeBus.revision;
+      final cancellations =
+          pendingUnwatched ??
+          _pendingUnwatchedBySubject()[subjectId.toString()] ??
+          const <TrackerSyncQueueItem>[];
+      var progressChanged = false;
+      bool hasNewProgress() {
+        if (_pendingCompletionEvents.any(
+          (event) =>
+              event.workId == work.id && mainIds.contains(event.episodeId),
+        )) {
+          return true;
+        }
+        if (progressRevision == user.engine.changeBus.revision) return false;
+        progressRevision = user.engine.changeBus.revision;
+        return !setEquals(
+          completedIds,
+          user.playbackRecords.completedEpisodeIds(mainIds, workId: work.id),
+        );
+      }
+
       BangumiWorkSyncResult stopped() => BangumiWorkSyncResult(
         workId: work.id,
         workTitle: work.title,
         subjectId: subjectId,
         pushedEpisodes: pushed,
-        skippedReason: '同步已停止',
+        skippedReason: progressChanged ? '同步期间观看状态已修改' : '同步已停止',
       );
       bool bindingIntact() {
-        final current = _databases.library.works.findById(work.id);
-        return current != null &&
-            !current.isDeleted &&
-            current.bangumiId == subjectId;
+        if (hasNewProgress()) {
+          progressChanged = true;
+          return false;
+        }
+        final current = library.works.findById(work.id);
+        if (current == null ||
+            current.isDeleted ||
+            current.bangumiId != subjectId ||
+            current.matchedSeason != work.matchedSeason ||
+            current.tmdbMediaType != work.tmdbMediaType) {
+          return false;
+        }
+        // 仅在网络等待期间发生库写入时复核集号与归属。改名可继续，改集、移除和改类须重做对齐。
+        final revision = library.engine.changeBus.revision;
+        if (revision == episodeRevision) return true;
+        final updated = library.episodes.listByWork(work.id);
+        if (!mapEquals(
+          _mainEpisodeNumbers(episodes),
+          _mainEpisodeNumbers(updated),
+        )) {
+          return false;
+        }
+        episodes = updated;
+        episodeRevision = revision;
+        return true;
       }
 
       if (authInvalid || _disposed) return stopped();
@@ -1094,17 +1149,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       final cached = index?.remove(subjectId);
       if (allowEmptyMatch && indexed && cached == null) {
         if (!bindingIntact()) return stopped();
-        final local = _databases.userState.playbackRecords.completedEpisodeIds(
-          episodes
-              .where(
-                (e) =>
-                    !e.isDeleted &&
-                    e.category == EpisodeCategory.main &&
-                    e.seasonNumber > 0,
-              )
-              .map((e) => e.id),
-        );
-        if (local.isEmpty) {
+        if (completedIds.isEmpty) {
           return BangumiWorkSyncResult(
             workId: work.id,
             workTitle: work.title,
@@ -1125,9 +1170,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
               (remoteEpisodes.any(
                     (ep) => ep.status == BangumiEpisodeWatchStatus.watched,
                   ) ||
-                  _databases.userState.playbackRecords
-                      .completedEpisodeIds(episodes.map((ep) => ep.id))
-                      .isNotEmpty));
+                  completedIds.isNotEmpty));
       final existingCollection = needsCheck
           ? await _client.fetchUserSubjectCollection(
               token: token,
@@ -1136,10 +1179,14 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
             )
           : cached;
       if (authInvalid || _disposed || !bindingIntact()) return stopped();
-      final completedIds = _databases.userState.playbackRecords
-          .completedEpisodeIds(episodes.map((ep) => ep.id));
+      final excluded = pendingBangumiCancellations(
+        work,
+        episodes,
+        cancellations,
+      );
 
       final plan = BangumiEpisodeAligner.buildPlan(
+        pendingCancellations: excluded,
         collectionWatched: existingCollection == BangumiCollectionType.collect,
         work: work,
         localEpisodes: episodes,
@@ -1152,7 +1199,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
           workId: work.id,
           workTitle: work.title,
           subjectId: subjectId,
-          skippedReason: '未找到可对齐的正片剧集',
+          skippedReason: excluded.isEmpty ? '未找到可对齐的正片剧集' : '正在同步取消已看状态',
         );
       }
 
@@ -1178,7 +1225,13 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       }
 
       var collectionUpdated = false;
-      final hasAnyCompleted = completedIds.isNotEmpty || pulled > 0;
+      // 特典、未绑定季和远端缺号均不代表当前番组有观看进度。
+      final localCompletedAfter =
+          plan.matchedLocalEpisodes
+              .where((ep) => completedIds.contains(ep.id))
+              .length +
+          pulled;
+      final hasAnyCompleted = localCompletedAfter > 0;
       final shouldMarkCollect =
           _config.autoMarkCollectionCompleted &&
           _config.syncMode == BangumiSyncMode.autoCompleteAndPush &&
@@ -1204,7 +1257,6 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         collectionUpdated = true;
       }
 
-      final localCompletedAfter = completedIds.length + pulled;
       return BangumiWorkSyncResult(
         workId: work.id,
         workTitle: work.title,
@@ -1304,6 +1356,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         return report;
       }
 
+      final cancellations = _pendingUnwatchedBySubject();
       if (selected == null) {
         await _flushDueQueueInternal(
           trackerId: BangumiTrackerProvider.trackerKey,
@@ -1435,6 +1488,8 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
             final res = await _syncWorkInternal(
               work.id,
               expectedSubject: work.bangumiId,
+              pendingUnwatched:
+                  cancellations[work.bangumiId.toString()] ?? const [],
               allowEmptyMatch:
                   selected == null &&
                   !checkEveryEpisode &&
@@ -1521,6 +1576,16 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     }
   }
 
+  static Map<EpisodeId, (int, int?, int?)> _mainEpisodeNumbers(
+    List<EpisodeRecord> episodes,
+  ) => {
+    for (final ep in episodes)
+      if (!ep.isDeleted &&
+          ep.seasonNumber > 0 &&
+          ep.category == EpisodeCategory.main)
+        ep.id: (ep.seasonNumber, ep.episodeNumber, ep.episodeNumberEnd),
+  };
+
   int _applyPulledEpisodeCompletions({
     required Set<EpisodeId> inferred,
     required WorkRecord work,
@@ -1531,7 +1596,9 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     final firstByEpisode = <EpisodeId, VariantId>{};
     for (final variant in variants) {
       final id = variant.episodeId;
-      if (id != null && !variant.isDeleted) {
+      if (id != null &&
+          !variant.isDeleted &&
+          variant.assetKind == AssetKind.video) {
         firstByEpisode[id] ??= variant.id;
       }
     }
@@ -1544,30 +1611,38 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     final records = _databases.userState.playbackRecords;
     var written = 0;
     _databases.userState.engine.runTransaction((tx) {
-      final latest = records.findLatestByEpisodes(pulledEpisodeIds);
+      final latest = records.findLatestByEpisodes(
+        pulledEpisodeIds,
+        workId: work.id,
+      );
       for (final epId in pulledEpisodeIds) {
         final ep = epById[epId];
         if (ep == null) {
           continue;
         }
         final existing = latest[epId];
+        // 整部看过仅补空白记录。手动撤销或回到起点也可能留下零秒的未完播记录。
         if (existing != null &&
-            (existing.isCompleted ||
-                (inferred.contains(epId) && existing.positionSeconds > 0))) {
+            (existing.isCompleted || inferred.contains(epId))) {
           continue;
         }
         written++;
         final variantId =
             existing?.variantId ??
             firstByEpisode[epId] ??
-            variants.firstOrNull?.id ??
             VariantId.trusted('tracker_sync_${work.id.value}');
 
         // 从远端回写本地完成状态时直接更新播放记录表，避免再次触发出站推送循环。
         records.upsertInTx(
           tx,
           PlaybackRecordEntity(
-            id: existing?.id ?? 'tracker_pull_${work.id.value}_${epId.value}',
+            id:
+                existing?.id ??
+                records.availableRecordId(
+                  'tracker_pull_${work.id.value}_${epId.value}',
+                  workId: work.id,
+                  episodeId: epId,
+                ),
             canonicalKey: existing?.canonicalKey ?? ep.canonicalKey,
             workId: work.id,
             episodeId: epId,
@@ -1621,21 +1696,6 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
           limit: -1,
         );
     _scheduleAutoFlush();
-  }
-
-  static Map<String, Object?> _decodePayloadMap(String raw) {
-    if (raw.trim().isEmpty) {
-      return const <String, Object?>{};
-    }
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map) {
-        return decoded.map((key, value) => MapEntry(key.toString(), value));
-      }
-    } catch (_) {
-      // 忽略损坏附加载荷并按基础字段执行推送。
-    }
-    return const <String, Object?>{};
   }
 
   static bool _looksLikeAuthFailure(String msg) {

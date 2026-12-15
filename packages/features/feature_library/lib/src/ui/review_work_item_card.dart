@@ -13,10 +13,10 @@ class ReviewWorkItemCard extends StatefulWidget {
     required this.work,
     required this.folderLabel,
     required this.variantCount,
-    required this.candidates,
-    required this.isLoadingCandidates,
+    required this.candidateCount,
+    required this.candidateRevision,
     required this.isBusy,
-    required this.onEnsureCandidatesLoaded,
+    required this.loadCandidates,
     required this.onRematch,
     required this.onManualMatch,
     required this.onInspectSourceFiles,
@@ -34,17 +34,17 @@ class ReviewWorkItemCard extends StatefulWidget {
   /// 关联本地或远程物理变体数量。
   final int variantCount;
 
-  /// 数据库或刚重跑生成的候选匹配列表。
-  final List<ScrapeCandidateSummary> candidates;
+  /// 批量读取的可选结果数。
+  final int candidateCount;
 
-  /// 候选列表是否正在异步读取中。
-  final bool isLoadingCandidates;
+  /// 作品队列或本条匹配结果已经更新时，展开的面板重新读取。
+  final Object candidateRevision;
 
   /// 当前卡片是否正在执行网络请求或数据库提交。
   final bool isBusy;
 
   /// 展开候选项时触发的按需加载回调。
-  final VoidCallback onEnsureCandidatesLoaded;
+  final Future<List<ScrapeCandidateSummary>> Function() loadCandidates;
 
   /// 触发自动重新匹配。
   final VoidCallback onRematch;
@@ -80,6 +80,43 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
     reverseCurve: Curves.easeInCubic,
   );
   bool _expanded = false;
+  Object? _request;
+  List<ScrapeCandidateSummary> _candidates = const [];
+  bool _failed = false;
+
+  @override
+  void didUpdateWidget(ReviewWorkItemCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.candidateRevision != widget.candidateRevision) {
+      _request = null;
+      _candidates = const [];
+      _failed = false;
+      if (_expanded) _readCandidates();
+    }
+  }
+
+  Future<void> _readCandidates() async {
+    final request = Object();
+    setState(() {
+      _request = request;
+      _failed = false;
+      _candidates = const [];
+    });
+    try {
+      final result = await widget.loadCandidates();
+      if (!mounted || _request != request) return;
+      setState(() {
+        _request = null;
+        _candidates = result;
+      });
+    } catch (_) {
+      if (!mounted || _request != request) return;
+      setState(() {
+        _request = null;
+        _failed = true;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -91,9 +128,10 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
     final next = !_expanded;
     setState(() => _expanded = next);
     if (next) {
-      widget.onEnsureCandidatesLoaded();
+      _readCandidates();
       _expandController.forward();
     } else {
+      _request = null;
       _expandController.reverse();
     }
   }
@@ -103,7 +141,9 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
     final p = context.palette;
     final work = widget.work;
     final compact = MediaQuery.sizeOf(context).width < 640;
-    final reasonText = ReviewReasonLabels.format(work.reviewReason);
+    final reasonText = work.scrapeStatus == ScrapeStatus.unmatched
+        ? '未识别，可手动匹配'
+        : ReviewReasonLabels.format(work.reviewReason);
 
     final quickHeaderActions = Wrap(
       spacing: 6,
@@ -178,8 +218,7 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
               ),
               _CandidateToggleButton(
                 expanded: _expanded,
-                candidateCount: widget.candidates.length,
-                loading: widget.isLoadingCandidates,
+                candidateCount: widget.candidateCount,
                 onTap: _toggleExpanded,
               ),
             ],
@@ -273,7 +312,17 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
   }
 
   Widget _buildCandidatesPanel(KonataPalette p) {
-    if (widget.isLoadingCandidates && widget.candidates.isEmpty) {
+    if (_failed) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: KonataPillButton.secondary(
+          label: '候选读取失败，点击重试',
+          compact: true,
+          onPressed: _readCandidates,
+        ),
+      );
+    }
+    if (_request != null) {
       return Padding(
         padding: const EdgeInsets.only(top: 12),
         child: Container(
@@ -305,7 +354,7 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
       );
     }
 
-    if (widget.candidates.isEmpty) {
+    if (_candidates.isEmpty) {
       return Padding(
         padding: const EdgeInsets.only(top: 12),
         child: Container(
@@ -331,12 +380,18 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
       ),
       child: Column(
         children: <Widget>[
-          for (var i = 0; i < widget.candidates.length; i++) ...<Widget>[
+          for (final (i, item) in _candidates.indexed) ...<Widget>[
             if (i > 0) const SizedBox(height: 8),
             _ReviewCandidateRow(
-              candidate: widget.candidates[i],
-              busy: widget.isBusy,
-              onAccept: () => widget.onAcceptCandidate(widget.candidates[i]),
+              key: ValueKey((
+                item.workId,
+                item.mediaType,
+                item.tmdbId,
+                item.rank,
+              )),
+              candidate: item,
+              busy: widget.isBusy || !_expanded,
+              onAccept: () => widget.onAcceptCandidate(item),
             ),
           ],
         ],
@@ -349,13 +404,11 @@ class _CandidateToggleButton extends StatefulWidget {
   const _CandidateToggleButton({
     required this.expanded,
     required this.candidateCount,
-    required this.loading,
     required this.onTap,
   });
 
   final bool expanded;
   final int candidateCount;
-  final bool loading;
   final VoidCallback onTap;
 
   @override
@@ -429,6 +482,7 @@ class _CandidateToggleButtonState extends State<_CandidateToggleButton> {
 /// 单个 TMDB 候选条目预览与一键采纳行组件。
 class _ReviewCandidateRow extends StatelessWidget {
   const _ReviewCandidateRow({
+    super.key,
     required this.candidate,
     required this.busy,
     required this.onAccept,

@@ -12,6 +12,9 @@ import 'test_fakes.dart';
 class _CountingFactory extends FakeGatewayFactory {
   _CountingFactory(super.files);
   int headerReads = 0;
+  int coverReads = 0;
+  int directories = 0;
+  Duration coverDelay = Duration.zero;
   int opened = 0;
   int closed = 0;
   bool failNext = false;
@@ -34,11 +37,30 @@ class _CountingGateway extends FakeByteRangeGateway {
   final _CountingFactory factory;
 
   @override
+  Future<List<RemoteEntry>> listDirectory(String relativePath) {
+    factory.directories++;
+    return super.listDirectory(relativePath);
+  }
+
+  @override
   Future<Stream<List<int>>> openByteRange(
     String relativePath, {
     required int start,
     int? endInclusive,
   }) {
+    if (relativePath.endsWith('.png')) {
+      factory.coverReads++;
+      if (factory.coverDelay > Duration.zero) {
+        return Future.delayed(
+          factory.coverDelay,
+          () => super.openByteRange(
+            relativePath,
+            start: start,
+            endInclusive: endInclusive,
+          ),
+        );
+      }
+    }
     if (relativePath.endsWith('.flac')) {
       factory.headerReads++;
       if (factory.failNext) {
@@ -84,6 +106,28 @@ AudioQueueItem _cueTrack(
   cueTrackTitle: title,
   cueSheetPath: variant.relativePath.replaceFirst('.flac', '.cue'),
 );
+
+AudioQueueItem _song(int id, {String directory = 'CD'}) {
+  final source = makeTestSource();
+  final file = makeTestCdVariant(
+    id: 'file-$id',
+    relativePath: '$directory/$id.flac',
+  );
+  return AudioQueueItem(
+    itemId: file.id.value,
+    workId: file.workId,
+    sourceId: source.id,
+    variantId: file.id,
+    title: '曲目 $id',
+    artist: '',
+    album: '合成专辑',
+    albumKey: 'fixture-album',
+    fileName: file.fileName,
+    relativePath: file.relativePath,
+    source: source,
+    variant: file,
+  );
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -189,6 +233,147 @@ void main() {
         expect(replacement.closed, replacement.opened);
       }
       expect(gateway.closed, gateway.opened);
+    });
+  }
+
+  for (final clear in [true, false]) {
+    test('普通文件旧读取迟到时隔离新会话并避免污染下一首，清缓存=$clear', () async {
+      final assets = AudioPlaybackAssets();
+      final gateway = _CountingFactory({
+        'CD/1.flac': Uint8List(4096),
+        'CD/cover.png': Uint8List.fromList([1, 2, 3]),
+      });
+      final entered = Completer<void>();
+      final resume = Completer<void>();
+      gateway.beforeClose = () {
+        gateway.beforeClose = null;
+        entered.complete();
+        return resume.future;
+      };
+      Future<ResolvedTrackAuxiliaryResult> load(int session) =>
+          assets.resolveTrackAuxiliary(
+            item: _song(1),
+            gatewayFactory: gateway,
+            physicalSession: clear ? null : session,
+          );
+      final old = load(1);
+      await entered.future;
+      if (clear) assets.clearCaches();
+      gateway.files['CD/1.lrc'] = Uint8List.fromList(
+        utf8.encode('[00:01.00]新歌词'),
+      );
+      gateway.files['CD/cover.png'] = Uint8List.fromList([4, 5, 6]);
+      try {
+        final current = load(2);
+        expect(current, isNot(same(old)));
+        final fresh = await current;
+        expect(fresh.coverBytes, [4, 5, 6]);
+        expect(fresh.extractedLyricsText, contains('新歌词'));
+      } finally {
+        resume.complete();
+        expect((await old).coverBytes, [1, 2, 3]);
+      }
+      final next = await load(2);
+      expect(next.coverBytes, [4, 5, 6]);
+      expect(next.extractedLyricsText, contains('新歌词'));
+      expect(gateway.opened, gateway.closed);
+    });
+  }
+
+  test('同专辑目录图片只读取一次，且不掩盖下一曲的内嵌封面', () async {
+    final assets = AudioPlaybackAssets();
+    final cover = Uint8List.fromList([1, 2, 3]);
+    final solo = Uint8List.fromList([4, 5, 6]);
+    final header = ByteData(40)
+      ..setUint32(0, 0x664c6143)
+      ..setUint32(4, 0x86000000 | (32 + solo.length))
+      ..setUint32(8, 3)
+      ..setUint32(36, solo.length);
+    final gateway = _CountingFactory({
+      'CD/cover.png': cover,
+      'CD/1.flac': Uint8List(4096),
+      'CD/2.flac': Uint8List(4096),
+      'CD/3.flac': Uint8List.fromList([
+        ...header.buffer.asUint8List(),
+        ...solo,
+      ]),
+    });
+    for (final index in [1, 2, 3, 1]) {
+      final result = await assets.resolveTrackAuxiliary(
+        item: _song(index),
+        gatewayFactory: gateway,
+        physicalSession: index,
+      );
+      expect(result.coverBytes, index == 3 ? solo : cover);
+    }
+    expect(gateway.directories, 1);
+    expect(gateway.coverReads, 1);
+    expect(gateway.opened, gateway.closed);
+  });
+
+  test('连续播放大量专辑后首个目录可重新探测新增的歌词', () async {
+    final assets = AudioPlaybackAssets();
+    final gateway = _CountingFactory({
+      for (var i = 0; i < 60; i++) 'CD$i/$i.flac': Uint8List(4096),
+    });
+    Future<ResolvedTrackAuxiliaryResult> load(int id) =>
+        assets.resolveTrackAuxiliary(
+          item: _song(id, directory: 'CD$id'),
+          gatewayFactory: gateway,
+        );
+    for (var i = 0; i < 60; i++) {
+      await load(i);
+    }
+    gateway.files['CD0/0.lrc'] = Uint8List.fromList(
+      utf8.encode('[00:01.00]新歌词'),
+    );
+    expect((await load(0)).extractedLyricsText, contains('新歌词'));
+  });
+
+  test('同目录有相似曲名时，分轨歌词优先精确名称', () async {
+    final source = makeTestSource();
+    final file = makeTestCdVariant(id: 'cue', relativePath: 'CD/album.flac');
+    final assets = AudioPlaybackAssets();
+    final gateway = _CountingFactory({
+      'CD/album.flac': Uint8List(4096),
+      'CD/Opening Remix.lrc': Uint8List.fromList(utf8.encode('[00:01.00]混音')),
+      'CD/Opening.lrc': Uint8List.fromList(utf8.encode('[00:01.00]原曲')),
+    });
+    final result = await assets.resolveTrackAuxiliary(
+      item: _cueTrack(source, file, 1, 'Opening'),
+      gatewayFactory: gateway,
+    );
+    expect(result.extractedLyricsText, contains('原曲'));
+    expect(result.extractedLyricsText, isNot(contains('混音')));
+  });
+
+  for (final sidecar in [false, true]) {
+    test('完整保留内嵌或外挂歌词中的毫秒、偏移、译文和逐字标签，外挂=$sidecar', () async {
+      const lyrics = '''[offset:125]
+[00:01.237]<00:01.237-00:01.742>青い<00:01.742-00:02.138>空
+[00:01.237]蓝天
+[00:01.237]bg:<00:01.332-00:01.620>あ
+[00:03.123]風が吹く
+[00:05.489]歌いましょう''';
+      final embedded = sidecar ? '[00:01.00]内嵌备用' : lyrics;
+      final comment = utf8.encode('LYRICS=$embedded');
+      final block = ByteData(20)
+        ..setUint32(0, 0x664c6143)
+        ..setUint32(4, 0x84000000 | (12 + comment.length))
+        ..setUint32(12, 1, Endian.little)
+        ..setUint32(16, comment.length, Endian.little);
+      final gateway = _CountingFactory({
+        'CD/1.flac': Uint8List.fromList([
+          ...block.buffer.asUint8List(),
+          ...comment,
+        ]),
+        if (sidecar) 'CD/1.lrc': Uint8List.fromList(utf8.encode(lyrics)),
+      });
+      final result = await AudioPlaybackAssets().resolveTrackAuxiliary(
+        item: _song(1),
+        gatewayFactory: gateway,
+      );
+      expect(result.extractedLyricsText?.trim(), lyrics);
     });
   }
 

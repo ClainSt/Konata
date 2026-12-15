@@ -805,20 +805,20 @@ exit 0
       }
 
       test('硬件锁直接分发实际门禁且失败后释放锁', () async {
-        final repo = Directory('${root.path}/isolated_repo')..createSync();
+        final repo = Directory('${root.path}/isolated_仓库 [中文]')..createSync();
         final init = await Process.run('git', [
           'init',
           '--quiet',
         ], workingDirectory: repo.path);
         expect(init.exitCode, 0);
         write(
-          'isolated_repo/scripts/lane_manager.ps1',
+          'isolated_仓库 [中文]/scripts/lane_manager.ps1',
           File(
             '${sourceRoot.path}/scripts/lane_manager.ps1',
           ).readAsStringSync(),
         );
         write('bin/flutter.cmd', '@exit /b 93\n');
-        write('isolated_repo/scripts/verify_gate.ps1', r'''
+        write('isolated_仓库 [中文]/scripts/verify_gate.ps1', r'''
 param([string]$Mode, [string]$StageTag)
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $path = Join-Path $root '.konata-hardware-gate.lock'
@@ -1584,6 +1584,46 @@ Future<void> main(List<String> args) async {
 }
 ''';
 
+      for (final diagnostic in [true, false]) {
+        test('超时遇到输出刷新时不抢写诊断，后续步骤仍可使用同一输出，诊断流 $diagnostic', () async {
+          final sink = _SlowOutput();
+          addTearDown(() => sink.close());
+          final budget = WindowsAppTestBudget(
+            bootstrap: const Duration(seconds: 4),
+            execution: const Duration(milliseconds: 160),
+          );
+          final complete = fixtureProgram('''
+  protocol();
+  begin(3);
+  finish(3);
+  send({'type':'done','success':true});
+''');
+          final codes = await IOOverrides.runZoned(
+            () async {
+              final first = await runFixture(complete, appTestBudget: budget);
+              final second = await runFixture(complete);
+              return (first, second);
+            },
+            stdout: diagnostic ? null : () => sink,
+            stderr: diagnostic ? () => sink : null,
+          );
+          expect(codes, (124, 0));
+          expect(budget.firstBusinessTest, isNotNull);
+          if (diagnostic) {
+            expect(
+              sink.lines.any(
+                (line) => line.contains('超过 ') && line.contains('业务测试与输出收尾'),
+              ),
+              isTrue,
+            );
+          } else {
+            expect(sink.lines.any((line) => line.contains('截止')), isTrue);
+            expect(sink.lines.any((line) => line.contains('通过')), isTrue);
+          }
+          expect(sink.overlaps, 0);
+          expect(sink.flushes, 2);
+        });
+      }
       test('真进程冷启后正常完成，宽于原单段并收齐两流', () async {
         final b = WindowsAppTestBudget(
           bootstrap: const Duration(seconds: 4),
@@ -1852,4 +1892,52 @@ Future<void> main() async {
       );
     });
   });
+}
+
+// 模拟慢速标准输出，flush 尚未完成时与真实 IOSink 一样拒绝新写入。
+final class _SlowOutput implements Stdout {
+  final lines = <String>[];
+  int flushes = 0;
+  int overlaps = 0;
+  bool _flushing = false;
+  bool _closed = false;
+
+  @override
+  Future<void> close() async {
+    _check();
+    _closed = true;
+  }
+
+  void _check() {
+    if (_closed) throw StateError('输出已关闭');
+    if (_flushing) {
+      overlaps++;
+      throw StateError('输出尚未排空');
+    }
+  }
+
+  @override
+  void add(List<int> data) => _check();
+
+  @override
+  void writeln([Object? object = '']) {
+    _check();
+    lines.add(object.toString());
+  }
+
+  @override
+  Future<void> flush() async {
+    _check();
+    _flushing = true;
+    try {
+      if (++flushes == 1) {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      }
+    } finally {
+      _flushing = false;
+    }
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

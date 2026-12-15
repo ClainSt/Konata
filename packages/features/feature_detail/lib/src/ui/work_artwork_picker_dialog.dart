@@ -204,10 +204,13 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
 
       if (isLogo) {
         setState(() => _saving = true);
-        await widget.controller.saveLocalLogoArtwork(sourcePath);
-        if (mounted && parentRoute?.isCurrent != false) {
+        await widget.controller.saveLocalLogoArtwork(
+          sourcePath,
+          expected: widget.work,
+        );
+        if (mounted && parentRoute?.isActive != false) {
           PaintingBinding.instance.imageCache.clear();
-          Navigator.of(context).pop(true);
+          completeKonataDialog(context, true);
         }
         return;
       }
@@ -225,6 +228,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
                 widget.kind == WorkArtworkKind.portraitBackdrop,
             onSaveCrop: (rect) async {
               await widget.controller.cropAndSaveLocalArtwork(
+                expected: widget.work,
                 isPoster: widget.kind == WorkArtworkKind.poster,
                 isPortraitBackdrop:
                     widget.kind == WorkArtworkKind.portraitBackdrop,
@@ -238,15 +242,15 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
         );
         if (savedFromCrop == true &&
             mounted &&
-            parentRoute?.isCurrent != false) {
+            parentRoute?.isActive != false) {
           PaintingBinding.instance.imageCache.clear();
-          Navigator.of(context).pop(true);
+          completeKonataDialog(context, true);
         }
       } finally {
         loaded.dispose();
       }
     } catch (error) {
-      if (mounted && parentRoute?.isCurrent != false) {
+      if (mounted && parentRoute?.isActive != false) {
         if (isLogo) setState(() => _saving = false);
         showKonataToast(
           context,
@@ -339,10 +343,11 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
       try {
         await widget.controller.applyExtractedBackdropFrame(
           _extractedFrames[frameIdx].imageBytes,
+          expected: widget.work,
         );
         if (mounted) {
           PaintingBinding.instance.imageCache.clear();
-          Navigator.of(context).pop(true);
+          completeKonataDialog(context, true);
         }
       } catch (error) {
         if (mounted) {
@@ -362,21 +367,25 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     try {
       await switch (widget.kind) {
         WorkArtworkKind.poster => widget.controller.updateWorkArtwork(
+          expected: widget.work,
           posterPath: raw,
         ),
         WorkArtworkKind.backdrop => widget.controller.updateWorkArtwork(
+          expected: widget.work,
           backdropPath: raw,
         ),
         WorkArtworkKind.portraitBackdrop => widget.controller.updateWorkArtwork(
+          expected: widget.work,
           portraitBackdropPath: raw,
         ),
         WorkArtworkKind.logo => widget.controller.updateWorkArtwork(
+          expected: widget.work,
           logoPath: raw,
         ),
       };
       if (mounted) {
         PaintingBinding.instance.imageCache.clear();
-        Navigator.of(context).pop(true);
+        completeKonataDialog(context, true);
       }
     } catch (error) {
       if (mounted) {
@@ -391,6 +400,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     setState(() => _saving = true);
     try {
       await widget.controller.resetArtworkLockToAuto(
+        expected: widget.work,
         resetPoster: widget.kind == WorkArtworkKind.poster,
         resetBackdrop: widget.kind == WorkArtworkKind.backdrop,
         resetPortraitBackdrop: widget.kind == WorkArtworkKind.portraitBackdrop,
@@ -398,7 +408,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
       );
       if (mounted) {
         PaintingBinding.instance.imageCache.clear();
-        Navigator.of(context).pop(true);
+        completeKonataDialog(context, true);
       }
     } catch (error) {
       if (mounted) {

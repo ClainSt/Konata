@@ -107,7 +107,7 @@ class _CloudAccountSignInDialogState extends State<_CloudAccountSignInDialog> {
     try {
       if (sent) {
         final location = await widget.session.finishSms(input);
-        if (mounted) Navigator.of(context).pop(location);
+        if (mounted) completeKonataDialog(context, location);
       } else {
         await widget.session.sendSms(input, nationalNumber: number);
         if (mounted) setState(() => _sent = true);

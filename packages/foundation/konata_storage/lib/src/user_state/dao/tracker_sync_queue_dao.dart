@@ -114,6 +114,32 @@ ON CONFLICT(${TrackerSyncQueueSchema.colQueueKey}) DO UPDATE SET
     );
   }
 
+  /// 读取指定外部条目同一季的所有操作，包含暂停和退避中的条目。
+  List<TrackerSyncQueueItem> listForSubject(
+    String trackerId,
+    String subject,
+    int season,
+  ) {
+    final rows = _engine.selectRepeated(
+      'SELECT * FROM ${TrackerSyncQueueSchema.table} '
+      'WHERE ${TrackerSyncQueueSchema.colTrackerId} = ? '
+      'AND ${TrackerSyncQueueSchema.colExternalSubjectId} = ? '
+      'AND ${TrackerSyncQueueSchema.colSeasonNumber} = ?;',
+      [trackerId, subject, season],
+    );
+    return [for (final row in rows) _mapRow(row)];
+  }
+
+  /// 与同一操作的其余分集替换一起提交。
+  void removeInTx(SqliteTransaction tx, String queueKey) {
+    tx.execute(
+      'DELETE FROM ${TrackerSyncQueueSchema.table} '
+      'WHERE ${TrackerSyncQueueSchema.colQueueKey} = ?;',
+      [queueKey],
+      _tables,
+    );
+  }
+
   /// 查询指定平台在 [nowMs] 时刻已到重试窗口的待发送队列项。
   List<TrackerSyncQueueItem> listDueForTracker(
     String trackerId, {
@@ -164,15 +190,45 @@ WHERE ${TrackerSyncQueueSchema.colTrackerId} = ?
     });
   }
 
-  /// 标记队列项同步失败并记录退避重试时间。
-  void markRetryFailed(
-    String queueKey, {
-    required int retryCount,
-    required int nextRetryAtMs,
-    required String lastError,
+  /// 请求等待期间，同一去重键可能已被新的播放动作覆盖。
+  bool isCurrent(TrackerSyncQueueItem item) {
+    final rows = _engine.selectRepeated(
+      'SELECT * FROM ${TrackerSyncQueueSchema.table} '
+      'WHERE ${TrackerSyncQueueSchema.colQueueKey} = ?;',
+      [item.queueKey],
+    );
+    if (rows.isEmpty) return false;
+    final current = _mapRow(rows.first);
+    return current.enqueuedAtMs == item.enqueuedAtMs &&
+        current.trackerId == item.trackerId &&
+        current.externalSubjectId == item.externalSubjectId &&
+        current.seasonNumber == item.seasonNumber &&
+        current.episodeNumber == item.episodeNumber &&
+        current.targetStatus == item.targetStatus &&
+        current.payloadJson == item.payloadJson &&
+        current.retryCount == item.retryCount &&
+        current.nextRetryAtMs == item.nextRetryAtMs &&
+        current.lastError == item.lastError;
+  }
+
+  /// 同一批次的成功和失败结果一并落盘，避免每移除一条就重读整个队列。
+  void applyFlushResults({
+    required Iterable<String> succeeded,
+    required Map<
+      String,
+      ({int retryCount, int nextRetryAtMs, String lastError})
+    >
+    failed,
   }) {
+    if (succeeded.isEmpty && failed.isEmpty) return;
     _engine.runTransaction((tx) {
-      tx.execute(
+      tx.executeBatch(
+        'DELETE FROM ${TrackerSyncQueueSchema.table} '
+        'WHERE ${TrackerSyncQueueSchema.colQueueKey} = ?;',
+        succeeded.map((key) => <Object?>[key]),
+        _tables,
+      );
+      tx.executeBatch(
         '''
 UPDATE ${TrackerSyncQueueSchema.table}
 SET ${TrackerSyncQueueSchema.colRetryCount} = ?,
@@ -180,23 +236,39 @@ SET ${TrackerSyncQueueSchema.colRetryCount} = ?,
     ${TrackerSyncQueueSchema.colLastError} = ?
 WHERE ${TrackerSyncQueueSchema.colQueueKey} = ?;
 ''',
-        <Object?>[retryCount, nextRetryAtMs, lastError, queueKey],
+        failed.entries.map(
+          (entry) => <Object?>[
+            entry.value.retryCount,
+            entry.value.nextRetryAtMs,
+            entry.value.lastError,
+            entry.key,
+          ],
+        ),
         _tables,
       );
     });
   }
 
+  /// 标记队列项同步失败并记录退避重试时间。
+  void markRetryFailed(
+    String queueKey, {
+    required int retryCount,
+    required int nextRetryAtMs,
+    required String lastError,
+  }) => applyFlushResults(
+    succeeded: const [],
+    failed: {
+      queueKey: (
+        retryCount: retryCount,
+        nextRetryAtMs: nextRetryAtMs,
+        lastError: lastError,
+      ),
+    },
+  );
+
   /// 同步成功后移除队列项。
-  void remove(String queueKey) {
-    _engine.runTransaction((tx) {
-      tx.execute(
-        'DELETE FROM ${TrackerSyncQueueSchema.table} '
-        'WHERE ${TrackerSyncQueueSchema.colQueueKey} = ?;',
-        <Object?>[queueKey],
-        _tables,
-      );
-    });
-  }
+  void remove(String queueKey) =>
+      applyFlushResults(succeeded: [queueKey], failed: const {});
 
   TrackerSyncQueueItem _mapRow(Row row) {
     return TrackerSyncQueueItem(

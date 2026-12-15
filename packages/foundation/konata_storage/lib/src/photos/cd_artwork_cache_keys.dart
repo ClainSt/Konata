@@ -18,6 +18,7 @@ abstract final class CdArtworkCacheKeys {
     source.kind.name,
     source.location,
     source.username,
+    if (source.updatedAtMs != 0) source.updatedAtMs,
   ];
 
   static String _path(String relativePath) =>
@@ -34,11 +35,12 @@ abstract final class CdArtworkCacheKeys {
     return 'cd_cover::v2::${_digest([..._source(source), variant.workId.value, variant.id.value, _path(variant.relativePath), variant.remoteFileId, variant.fileSize])}';
   }
 
-  /// 专辑目录封面：同一媒体源同目录共享，作品归属由图片存储目录隔离。
+  /// 仅目录图片可共享。用独立命名空间隔离无法确认来源的内嵌封面。
   static String album({
     required MediaSourceView source,
     required String relativePath,
-  }) => 'detail_cd_album::v2::${_directoryDigest(source, relativePath)}';
+  }) =>
+      'cd_cover::v2::${_digest(['folder', _directoryDigest(source, relativePath)])}';
 
   /// 网关同目录条目缓存，不与旧版仅含源 ID 的缓存混用。
   static String directory({

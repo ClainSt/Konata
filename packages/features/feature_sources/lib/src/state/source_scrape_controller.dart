@@ -263,8 +263,9 @@ class SourceScrapeController extends ChangeNotifier {
 
   /// 作品匹配状态、版本归属和软删除都能改变当前来源的待复核队列。
   Stream<List<SourcePendingReviewWork>> watchNeedsReviewForSource(
-    String sourceId,
-  ) {
+    String sourceId, {
+    bool includeUnmatched = false,
+  }) {
     // 多次提交可能在同一轮事件里依次送达。每次都通知，但同一订阅只读取一次稳定快照。
     Object? snapshot;
     List<SourcePendingReviewWork>? previous;
@@ -277,7 +278,10 @@ class SourceScrapeController extends ChangeNotifier {
           return cached;
         }
         previous = null;
-        final items = _readPendingReview(sourceId);
+        final items = _readPendingReview(
+          sourceId,
+          includeUnmatched: includeUnmatched,
+        );
         if (before != null && before == _reviewSnapshot()) {
           snapshot = before;
           previous = items;
@@ -299,12 +303,18 @@ class SourceScrapeController extends ChangeNotifier {
   /// 查询本源待复核作品，按更新时间降序、同一时间按作品主键升序排列。
   Future<List<SourcePendingReviewWork>> listNeedsReviewForSource(
     String sourceId,
-  ) async => _readPendingReview(sourceId);
+  ) => _repository.readCommitted(() => _readPendingReview(sourceId));
 
-  List<SourcePendingReviewWork> _readPendingReview(String sourceId) {
+  List<SourcePendingReviewWork> _readPendingReview(
+    String sourceId, {
+    bool includeUnmatched = false,
+  }) {
     return List<SourcePendingReviewWork>.unmodifiable(
       _repository
-          .getPendingReviewForSource(sourceId)
+          .getPendingReviewForSource(
+            sourceId,
+            includeUnmatched: includeUnmatched,
+          )
           .map(
             (entry) => SourcePendingReviewWork(
               work: entry.work,

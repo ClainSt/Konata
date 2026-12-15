@@ -2,6 +2,9 @@ part of 'scrape_rules.dart';
 
 final RegExp _parenYearPattern = RegExp(r'[（(]\s*((?:19|20)\d{2})\s*[）)]');
 
+final _yearCategory = RegExp(r'^(?:19|20)\d{2}年?$');
+final _shortTitle = RegExp(r"^[a-zA-Z0-9](?:['’]?[a-zA-Z0-9])?$");
+
 /// 构建遵循 `feat/scrape-pipeline` 多波次检索策略的去重搜索词表（最多 10 个；支持 Bangumi 交叉词救回）。
 List<String> buildSearchQueries(
   GroupedWorkFolder folder, {
@@ -23,9 +26,16 @@ List<String> buildSearchQueries(
       _cutTechnicalTail(stripped),
     );
     final clean = sanitized.isNotEmpty ? sanitized : stripped;
-    if (clean.isEmpty ||
-        _isJunkQuery(clean, allowGroupHomonym: allowGroupHomonym) ||
-        _isJunkQuery(stripped, allowGroupHomonym: allowGroupHomonym)) {
+    // 短片名只采信作品主标题，不能让父目录或别名先占位后挡住数字番名。
+    final primaryShortTitle =
+        (raw == inv.title || raw == folder.cleanTitle) &&
+        _shortTitle.hasMatch(stripped);
+    bool skip(String term) => _isJunkQuery(
+      term,
+      allowGroupHomonym: allowGroupHomonym,
+      allowShortTitle: primaryShortTitle,
+    );
+    if (clean.isEmpty || skip(clean) || skip(stripped)) {
       return;
     }
     final key = clean.toLowerCase().replaceAll(_reHot12, '');
@@ -197,6 +207,7 @@ List<String> buildSearchQueries(
       final parent = parts[idx].replaceFirst(_reHot26, '').trim();
       if (parent.isNotEmpty &&
           !_categoryFolderPattern.hasMatch(parent) &&
+          !_yearCategory.hasMatch(parent) &&
           !_genericSeasonName.hasMatch(parent)) {
         add(parent, expandVariants: false);
       }
@@ -221,6 +232,7 @@ List<String> buildSearchQueries(
       }
       final tail = tokens.skip(1).join(' ').trim();
       if (tail != base &&
+          !_yearCategory.hasMatch(tail) &&
           first.length <= 6 &&
           (_hasCjk(tail) ? tail.length >= 2 : tail.length >= 4)) {
         add(tail, expandVariants: false);
@@ -308,7 +320,11 @@ final RegExp _genericQueryWord = RegExp(
   caseSensitive: false,
 );
 
-bool _isJunkQuery(String query, {bool allowGroupHomonym = false}) {
+bool _isJunkQuery(
+  String query, {
+  bool allowGroupHomonym = false,
+  bool allowShortTitle = false,
+}) {
   final trimmed = query.trim();
   if (_genericQueryWord.hasMatch(trimmed)) return true;
   if (!allowGroupHomonym &&
@@ -316,6 +332,7 @@ bool _isJunkQuery(String query, {bool allowGroupHomonym = false}) {
       !_hasCjk(trimmed.replaceAll(_reHot43, ''))) {
     return true;
   }
+  if (allowShortTitle) return false;
   final letters = trimmed.replaceAll(_reHot44, '');
   if (!_hasCjk(trimmed) && letters.length <= 2) return true;
   return false;

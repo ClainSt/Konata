@@ -16,6 +16,7 @@ class WorkReviewBanner extends StatelessWidget {
     required this.onDismissReview,
     required this.onSelectCandidate,
     this.rematching = false,
+    this.busy = false,
   });
 
   /// 目标作品。
@@ -29,6 +30,9 @@ class WorkReviewBanner extends StatelessWidget {
 
   /// 是否正在执行在线自动重新匹配。
   final bool rematching;
+
+  /// 正在处理本作品的复核动作，避免其他选择重复提交。
+  final bool busy;
 
   /// 触发单作重新自动匹配。
   final VoidCallback onRematch;
@@ -84,7 +88,7 @@ class WorkReviewBanner extends StatelessWidget {
               KonataPillButton.ghost(
                 label: '忽略并保留原名',
                 compact: true,
-                onPressed: onDismissReview,
+                onPressed: busy || rematching ? null : onDismissReview,
               ),
             ],
           ),
@@ -95,8 +99,7 @@ class WorkReviewBanner extends StatelessWidget {
               [
                 if (work.reviewReason?.trim().isNotEmpty ?? false)
                   work.reviewReason!.trim(),
-                if (folderPath?.trim().isNotEmpty ?? false)
-                  '来源目录：$folderPath',
+                if (folderPath?.trim().isNotEmpty ?? false) '来源目录：$folderPath',
               ].join(' · '),
               style: TextStyle(
                 color: p.textSecondary,
@@ -112,12 +115,15 @@ class WorkReviewBanner extends StatelessWidget {
               children: [
                 for (final cand in candidates.take(4))
                   KonataPillButton.secondary(
+                    key: ValueKey((cand.workId, cand.mediaType, cand.tmdbId)),
                     label: cand.year != null
                         ? '${cand.title} (${cand.year})'
                         : cand.title,
                     icon: Icons.check_circle_outline_rounded,
                     compact: true,
-                    onPressed: () => onSelectCandidate(cand),
+                    onPressed: busy || rematching
+                        ? null
+                        : () => onSelectCandidate(cand),
                   ),
               ],
             ),
@@ -131,19 +137,19 @@ class WorkReviewBanner extends StatelessWidget {
                 label: rematching ? '正在重试匹配...' : '重新自动匹配',
                 icon: Icons.auto_fix_high_rounded,
                 compact: true,
-                onPressed: rematching ? null : onRematch,
+                onPressed: busy || rematching ? null : onRematch,
               ),
               KonataPillButton.secondary(
                 label: '手动精确匹配',
                 icon: Icons.search_rounded,
                 compact: true,
-                onPressed: onOpenManualMatch,
+                onPressed: busy || rematching ? null : onOpenManualMatch,
               ),
               KonataPillButton.ghost(
                 label: '查看源文件',
                 icon: Icons.folder_open_rounded,
                 compact: true,
-                onPressed: onOpenSourceFiles,
+                onPressed: busy || rematching ? null : onOpenSourceFiles,
               ),
             ],
           ),

@@ -265,6 +265,7 @@ class HardWorkRescueEngine {
 
   /// 对首轮未达成 [MatchLevel.autoBind] 的作品执行第二套困难目录专属救援。
   Future<HardRescueOutcome> rescue({
+    bool skipBangumi = false,
     required GroupedWorkFolder originalFolder,
     required MatchDecision pass1Decision,
     required List<BangumiSubjectCandidate> existingBangumi,
@@ -316,6 +317,7 @@ class HardWorkRescueEngine {
       final sup = await _fetcher.fetchHardRescueSupplements(
         rescuedFolder,
         newQueries: deepQueries,
+        skipBangumi: skipBangumi,
         existingBangumi: existingBangumi,
         existingTmdb: existingTmdb,
         onNetworkError: (err) {

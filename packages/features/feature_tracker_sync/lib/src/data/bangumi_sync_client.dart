@@ -194,7 +194,15 @@ final class BangumiSyncClient {
       return null;
     }
     final payload = _decodeJsonMap(response.bodyText, tokenToRedact: token);
-    return BangumiCollectionType.fromApiValue(_asInt(payload['type']));
+    final collection = BangumiCollectionType.fromApiValue(
+      _asInt(payload['type']),
+    );
+    if (collection == null ||
+        (payload.containsKey('subject_id') &&
+            _asInt(payload['subject_id']) != subjectId)) {
+      throw const BangumiApiException(message: 'Bangumi 收藏信息缺失或与条目不符，已停止同步');
+    }
+    return collection;
   }
 
   /// 创建或更新当前用户对指定条目的收藏状态。
@@ -218,9 +226,15 @@ final class BangumiSyncClient {
     int? type,
     int pageSize = 100,
   }) async {
+    if (pageSize <= 0) throw RangeError.value(pageSize, 'pageSize');
     final results = <BangumiRemoteEpisodeProgress>[];
+    final seen = <int>{};
     var offset = 0;
+    int? expected;
     const maxPages = 30;
+    const incomplete = BangumiApiException(
+      message: 'Bangumi 分集列表不完整或已变更，请稍后重试',
+    );
 
     for (var page = 0; page < maxPages; page++) {
       final queryParams = <String, String>{
@@ -236,43 +250,70 @@ final class BangumiSyncClient {
       );
       final payload = _decodeJsonMap(response.bodyText, tokenToRedact: token);
       final data = payload['data'];
-      if (data is! List) {
-        break;
+      final total = _asInt(payload['total']);
+      if (data is! List ||
+          (payload.containsKey('offset') &&
+              _asInt(payload['offset']) != offset) ||
+          (payload.containsKey('total') && (total == null || total < 0)) ||
+          (expected != null && expected != total) ||
+          (total != null && offset + data.length > total)) {
+        throw incomplete;
       }
-
-      var fetchedCount = 0;
+      expected ??= total;
       for (final item in data) {
-        if (item is! Map) {
-          continue;
-        }
-        final epRaw = item['episode'];
-        final epMap = epRaw is Map ? epRaw : item;
+        if (item is! Map) throw incomplete;
+        final nested = item['episode'];
+        if (item.containsKey('episode') && nested is! Map) throw incomplete;
+        final epMap = nested is Map ? nested : item;
         final epId = _asInt(epMap['id']);
-        if (epId == null) {
-          continue;
+        if (epId == null ||
+            epId <= 0 ||
+            !seen.add(epId) ||
+            (epMap.containsKey('subject_id') &&
+                _asInt(epMap['subject_id']) != subjectId)) {
+          throw incomplete;
         }
-        fetchedCount++;
-        final statusInt = _asInt(item['type']) ?? _asInt(epMap['status']);
+        // 嵌套响应中的外层类型是观看状态，内层类型是正片或特典，二者不能互换。
+        final statusInt = _asInt(
+          nested is Map
+              ? item['type'] ?? epMap['status']
+              : item['status'] ?? item['type'],
+        );
+        final category = nested is Map || item.containsKey('status')
+            ? _asInt(epMap['type'])
+            : null;
+        final status = BangumiEpisodeWatchStatus.fromApiValue(statusInt);
+        if (statusInt != status.apiValue) {
+          throw const BangumiApiException(message: 'Bangumi 分集观看状态无效，已停止同步');
+        }
+        final sort = _asDouble(epMap['sort']);
+        final ep = _asDouble(epMap['ep']);
+        if ((epMap['sort'] != null && (sort == null || !sort.isFinite)) ||
+            (epMap['ep'] != null && (ep == null || !ep.isFinite))) {
+          throw incomplete;
+        }
         results.add(
           BangumiRemoteEpisodeProgress(
             episodeId: epId,
-            type: _asInt(epMap['type']) ?? 0,
-            sort: _asDouble(epMap['sort']) ?? 0,
-            ep: _asDouble(epMap['ep']) ?? _asDouble(epMap['sort']) ?? 0,
-            status: BangumiEpisodeWatchStatus.fromApiValue(statusInt),
+            type: category ?? type ?? 0,
+            sort: sort ?? 0,
+            ep: ep ?? sort ?? 0,
+            status: status,
             name: (epMap['name_cn'] ?? epMap['name'] ?? '').toString().trim(),
           ),
         );
       }
 
-      final total = _asInt(payload['total']);
-      offset += fetchedCount;
-      if (fetchedCount < pageSize || (total != null && offset >= total)) {
-        break;
+      // 服务端可能缩小单页数量。总数已知时短页不能代表全部正片已取完。
+      offset += data.length;
+      if (expected != null) {
+        if (offset == expected) return results;
+        if (data.isEmpty) throw incomplete;
+      } else if (data.length < pageSize) {
+        return results;
       }
     }
-
-    return results;
+    throw incomplete;
   }
 
   /// 更新单个 Bangumi 剧集的观看状态（`PUT /v0/users/-/collections/-/episodes/{episode_id}`）。
@@ -615,7 +656,7 @@ final class BangumiSyncClient {
       return raw;
     }
     if (raw is num) {
-      return raw.toInt();
+      return raw.isFinite && raw == raw.truncate() ? raw.toInt() : null;
     }
     return int.tryParse(raw?.toString() ?? '');
   }

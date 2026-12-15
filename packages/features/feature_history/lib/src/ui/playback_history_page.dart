@@ -85,6 +85,7 @@ class _PlaybackHistoryPageState extends ConsumerState<PlaybackHistoryPage> {
   Widget build(BuildContext context) {
     final deps = ref.watch(featureHistoryDependenciesProvider);
     final controller = ref.watch(historyControllerProvider);
+    controller.setTimelineVisible(TickerMode.valuesOf(context).enabled);
     final imageLoader = widget.imageLoaderOverride ?? deps.imageLoader;
     final pathLoader =
         widget.pathArtworkLoaderOverride ?? deps.pathArtworkLoader;

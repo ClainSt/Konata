@@ -1381,9 +1381,12 @@ Future<int> runProcessStep({
   bool beepOnTimeout = true,
   WindowsAppTestBudget? appTestBudget,
 }) async {
+  String durationText(Duration duration) => duration.inMilliseconds % 1000 == 0
+      ? '${duration.inSeconds} 秒'
+      : '${duration.inMilliseconds} 毫秒';
   final budgetLabel = appTestBudget == null
-      ? '超时上限 ${timeout.inSeconds} 秒'
-      : '首测试 ${appTestBudget.bootstrap.inSeconds} 秒，执行 ${appTestBudget.execution.inSeconds} 秒，绝对上限 ${appTestBudget.hardDeadline.inSeconds} 秒';
+      ? '超时上限 ${durationText(timeout)}'
+      : '首测试 ${durationText(appTestBudget.bootstrap)}，执行 ${durationText(appTestBudget.execution)}，绝对上限 ${durationText(appTestBudget.hardDeadline)}';
   stdout.writeln(
     '==> [$label] (${appTestBudget == null ? workingDirectory : 'apps/konata'}) 执行：${arguments.join(' ')}（$budgetLabel）',
   );
@@ -1475,21 +1478,32 @@ Future<int> runProcessStep({
     rootExit = code;
     return code;
   });
-  void reportApp(String outcome) {
+  void reportApp(String outcome, {Stdout? target}) {
     final budget = appTestBudget;
     if (budget == null) return;
     String ms(Duration? value) => value?.inMilliseconds.toString() ?? '未观测';
-    stdout.writeln(
+    (target ?? stdout).writeln(
       '[$label] $outcome：标准输出首字节=${ms(budget.firstStdout)}，诊断首字节=${ms(budget.firstStderr)}，'
       '首业务测试=${ms(budget.firstBusinessTest)}，截止=${ms(budget.deadline)} 毫秒，'
       '根进程实际退出=${rootExit ?? '未观测'}，双流结束=$stdoutEof/$stderrEof。',
     );
   }
 
+  // 截止后进程退出和管道 EOF 仍可回调。不能让迟到的 flush 占用诊断正在写入的同一条流。
+  var closing = false;
+  ({Stdout sink, Future<void> done})? flushing;
   final completed = exit.then((code) async {
     await Future.wait([stdoutDone.future, stderrDone.future]);
-    await stdout.flush();
-    await stderr.flush();
+    for (final sink in [stdout, stderr]) {
+      if (closing) return code;
+      final done = sink.flush().then<void>((_) {});
+      flushing = (sink: sink, done: done);
+      try {
+        await done;
+      } finally {
+        flushing = null;
+      }
+    }
     if (appTestBudget?.expireIfDue(stopwatch.elapsed) ?? false) {
       throw TimeoutException('应用测试已过截止');
     }
@@ -1528,18 +1542,35 @@ Future<int> runProcessStep({
     }
     return code;
   } on TimeoutException {
+    closing = true;
+    final pending = flushing;
+    if (pending != null) {
+      // 子进程与两条管道已结束，超时结论已确定。等待占用中的 sink 释放再报告。
+      try {
+        await pending.done.timeout(const Duration(seconds: 3));
+      } catch (error) {
+        void reportFailure(Stdout available) {
+          available.writeln('❌ [$label] 已超时，日志刷新未确认：$error');
+          reportApp('截止，输出刷新失败', target: available);
+        }
+
+        reportFailure(identical(pending.sink, stdout) ? stderr : stdout);
+        return 124;
+      }
+    }
     final limit = appTestBudget?.deadline ?? timeout;
+    final limitText = durationText(limit);
     final phase = appTestBudget == null
         ? ''
         : appTestBudget.firstBusinessTest == null
         ? '，等待首个业务测试'
         : '，业务测试与输出收尾';
     stderr.writeln(
-      '❌ [$label] 超过 ${limit.inSeconds} 秒上限$phase（PID=${process.pid}，根进程退出：${rootExit ?? '未观测'}）。',
+      '❌ [$label] 超过 $limitText上限$phase（PID=${process.pid}，根进程退出：${rootExit ?? '未观测'}）。',
     );
     if (rootExit == null) {
       await _terminateProcessTree(process, exit, () => rootExit);
-    } else {
+    } else if (!stdoutEof || !stderrEof) {
       stderr.writeln('根进程已退出但输出未排空，无法确认所有后代已终止。');
     }
     try {
@@ -1556,6 +1587,7 @@ Future<int> runProcessStep({
     if (beepOnTimeout) await _playBeep();
     return 124;
   } catch (error) {
+    closing = true;
     stderr.writeln('[$label] 进程或日志收尾失败：$error');
     if (rootExit == null) {
       await _terminateProcessTree(process, exit, () => rootExit);

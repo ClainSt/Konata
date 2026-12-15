@@ -3,6 +3,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 import 'data/scan_lightbox_loader.dart';
+import 'data/scan_stream_resources.dart';
 import 'data/scan_thumbnail_scheduler.dart';
 
 /// 可选桌面窗口全屏控制端口（由应用壳按需注入，避免业务切片依赖桌面原生插件）。

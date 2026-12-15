@@ -202,6 +202,7 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
     final snap = _snapshotNotifier.value;
     final item = snap.currentItem;
     if (dao == null || item == null) return;
+    if (_binding?.accepts(item) == false) return;
     // 地址准备期间还没有新曲进度，物理曲终后也只接受该次明确的完播记录。
     if (!markCompleted && !_hasCurrentAudioFile) return;
 
@@ -222,17 +223,28 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
 
     final recordId =
         '${PlaybackRecordHelper.audioEpisodePrefix}${item.workId.value}::${item.itemId}';
+    // 隐藏和暂停可能连续到达。曲目没有推进时不能重新创建用户刚清除的历史。
+    final saved = (recordId, posSec, durSec, completed);
+    if (_lastSavedHistory == saved) return;
     final episodeId = EpisodeId(
       '${PlaybackRecordHelper.audioEpisodePrefix}${item.itemId}',
     );
 
     try {
+      final existing = dao.findLatestByEpisode(episodeId, workId: item.workId);
       dao.upsert(
         PlaybackRecordEntity(
-          id: recordId,
+          id:
+              existing?.id ??
+              dao.availableRecordId(
+                recordId,
+                workId: item.workId,
+                episodeId: episodeId,
+              ),
+          canonicalKey: existing?.canonicalKey,
           workId: item.workId,
           episodeId: episodeId,
-          variantId: item.variantId,
+          variantId: item.entryVariantId,
           playedAtMs: nowMs,
           seasonNumber: 1,
           episodeNumber: item.cueTrackIndex ?? (snap.currentIndex + 1),
@@ -244,6 +256,7 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
           updatedAtMs: nowMs,
         ),
       );
+      _lastSavedHistory = saved;
     } catch (error, stackTrace) {
       _recordError(
         code: 'AUDIO_HISTORY_UPSERT_FAIL',

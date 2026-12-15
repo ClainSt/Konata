@@ -158,6 +158,14 @@ class LyricDisplayController extends ChangeNotifier
   Future<void>? _pendingUserEdit;
   int _playbackSession = 0;
   int _trackGeneration = 0;
+  int _trackOffsetEdit = 0;
+  int _albumOffsetEdit = 0;
+  String _albumOffsetKey = '';
+
+  /// 仅在当前曲目可以确定专辑时允许统一校准。
+  bool get canAdjustAlbumOffset =>
+      _state.activeQuery != null && _albumOffsetKey.isNotEmpty;
+
   bool _disposed = false;
 
   /// 当前歌词展示状态快照。
@@ -183,6 +191,7 @@ class LyricDisplayController extends ChangeNotifier
     if (_disposed) return;
     _playbackSession++;
     final gen = ++_trackGeneration;
+    _albumOffsetKey = LyricsResolver.albumOffsetKeyFor(query);
     _pendingUpgrade = null;
     _resolver.cancelPendingLookups();
 
@@ -295,51 +304,73 @@ class LyricDisplayController extends ChangeNotifier
     if (_disposed || query == null) return;
     final clamped = LyricOffsetSnapshot.clampTrackOrAlbum(offsetMillis);
     final locked = userOffsetLocked && clamped != 0;
-    _applyUpdatedOffset(
-      _state.offsetSnapshot.copyWith(
-        trackOffsetMillis: clamped,
-        userOffsetLocked: locked,
-      ),
-    );
-    await _resolver.saveTrackOffset(
+    final session = _playbackSession;
+    final edit = ++_trackOffsetEdit;
+    final previous = _state.offsetSnapshot;
+    final saving = _resolver.saveTrackOffset(
       query.trackKey,
       offsetMillis: clamped,
       userOffsetLocked: locked,
     );
+    _applyUpdatedOffset(
+      previous.copyWith(trackOffsetMillis: clamped, userOffsetLocked: locked),
+    );
+    final saved = await saving;
+    if (!saved &&
+        !_disposed &&
+        session == _playbackSession &&
+        edit == _trackOffsetEdit) {
+      await _hydrateOffsets(query, trackEdit: edit, fallback: previous);
+    }
   }
 
-  /// 设置当前专辑统一歌词偏移（毫秒），作用于同专辑全部曲目并持久化。
+  /// 设置当前专辑统一歌词偏移（毫秒），作用于同专辑全部曲目。
   Future<void> setAlbumOffsetMillis(int offsetMillis) async {
-    final query = _state.activeQuery;
-    if (_disposed || query == null) return;
-    final clamped = LyricOffsetSnapshot.clampTrackOrAlbum(offsetMillis);
-    _applyUpdatedOffset(
-      _state.offsetSnapshot.copyWith(albumOffsetMillis: clamped),
-    );
-    await _resolver.saveAlbumOffset(query.albumKey ?? '', clamped);
+    await _writeAlbumOffset(offsetMillis, promote: false);
   }
 
-  /// 一键将当前单曲与专辑合成偏移提升为整张专辑统一偏移，同时归零单曲偏移。
-  Future<void> promoteCurrentOffsetToAlbum() async {
+  /// 仅在两项校准均已提交后报告成功。
+  Future<bool> promoteCurrentOffsetToAlbum() => _writeAlbumOffset(
+    _state.offsetSnapshot.albumOffsetMillis +
+        _state.offsetSnapshot.trackOffsetMillis,
+    promote: true,
+  );
+
+  Future<bool> _writeAlbumOffset(
+    int offsetMillis, {
+    required bool promote,
+  }) async {
     final query = _state.activeQuery;
-    if (_disposed || query == null) return;
-    final combinedAlbumMs = LyricOffsetSnapshot.clampTrackOrAlbum(
-      _state.offsetSnapshot.albumOffsetMillis +
-          _state.offsetSnapshot.trackOffsetMillis,
+    if (_disposed || query == null || !canAdjustAlbumOffset) return false;
+    final session = _playbackSession;
+    final albumEdit = ++_albumOffsetEdit;
+    final trackEdit = promote ? ++_trackOffsetEdit : null;
+    final previous = _state.offsetSnapshot;
+    final clamped = LyricOffsetSnapshot.clampTrackOrAlbum(offsetMillis);
+    // 先绑定写入目标。偏移通知的监听者可能立即切换曲目或专辑。
+    final saving = _resolver.saveAlbumOffset(
+      _albumOffsetKey,
+      clamped,
+      fallbackAlbumKey: query.albumKey,
+      clearTrackKey: promote ? query.trackKey : null,
     );
     _applyUpdatedOffset(
-      _state.offsetSnapshot.copyWith(
-        trackOffsetMillis: 0,
-        userOffsetLocked: false,
-        albumOffsetMillis: combinedAlbumMs,
+      previous.copyWith(
+        trackOffsetMillis: promote ? 0 : null,
+        userOffsetLocked: promote ? false : null,
+        albumOffsetMillis: clamped,
       ),
     );
-    await _resolver.saveAlbumOffset(query.albumKey ?? '', combinedAlbumMs);
-    await _resolver.saveTrackOffset(
-      query.trackKey,
-      offsetMillis: 0,
-      userOffsetLocked: false,
-    );
+    final saved = await saving;
+    if (!saved && !_disposed && session == _playbackSession) {
+      await _hydrateOffsets(
+        query,
+        trackEdit: trackEdit,
+        albumEdit: albumEdit,
+        fallback: previous,
+      );
+    }
+    return saved;
   }
 
   /// 设置指定音频输出路由的全局歌词补偿延迟（毫秒）并实时同步当前活跃路由。
@@ -484,25 +515,27 @@ class LyricDisplayController extends ChangeNotifier
   }
 
   /// 解除当前曲目的手动歌词锁定并重新执行自动多源匹配（保留已锁定的偏移）。
-  Future<void> resetToAutoMatch() async {
+  Future<bool> resetToAutoMatch() async {
     // 只排队写入解锁状态，后续网络检索不应阻塞新的手选。
     final gen = await _queueUserEdit((query, current) async {
-      final generation = current ? ++_trackGeneration : null;
-      if (current) {
-        _resolver.cancelPendingLookups();
-        _pendingUpgrade = null;
+      final generation = _trackGeneration;
+      final saved = await _resolver.unlockUserEdit(query.trackKey);
+      if (!saved || !current || _disposed || generation != _trackGeneration) {
+        return null;
       }
-      await _resolver.unlockUserEdit(query.trackKey);
-      return generation;
+      _resolver.cancelPendingLookups();
+      _pendingUpgrade = null;
+      return ++_trackGeneration;
     });
     final query = _state.activeQuery;
     if (_disposed || query == null || gen == null || gen != _trackGeneration) {
-      return;
+      return false;
     }
     _updateState(
       _state.copyWith(isUserEdited: false, hasPendingUpgrade: false),
     );
     await _resolveInternal(query, generation: gen, bypassCache: true);
+    return !_disposed && gen == _trackGeneration;
   }
 
   Future<void> _resolveInternal(
@@ -511,7 +544,12 @@ class LyricDisplayController extends ChangeNotifier
     required bool bypassCache,
   }) async {
     final req = _toResolveRequest(query);
-    unawaited(_hydrateOffsets(query, generation: generation));
+    final trackEdit = _trackOffsetEdit;
+    final hydration = _hydrateOffsets(
+      query,
+      trackEdit: trackEdit,
+      albumEdit: _albumOffsetEdit,
+    );
 
     final outcome = await _resolver.resolve(
       req,
@@ -540,19 +578,16 @@ class LyricDisplayController extends ChangeNotifier
       return;
     }
 
-    final persisted = await _resolver.readPersistedOffsets(
-      trackKey: query.trackKey,
-      albumKey: query.albumKey ?? '',
-    );
+    // 网络检索可能很慢。只复用本次加载的校准读取，保留等待期间的手动调整。
+    await hydration;
     if (_disposed || generation != _trackGeneration) return;
-
-    final resolvedOffset = _buildRouteOffsetSnapshot(
-      trackOffsetMillis: outcome.userOffsetLocked
-          ? outcome.trackOffsetMillis
-          : persisted.trackOffsetMillis,
-      albumOffsetMillis: persisted.albumOffsetMillis,
-      userOffsetLocked: outcome.userOffsetLocked || persisted.userOffsetLocked,
-    );
+    final resolvedOffset =
+        trackEdit == _trackOffsetEdit && outcome.userOffsetLocked
+        ? _state.offsetSnapshot.copyWith(
+            trackOffsetMillis: outcome.trackOffsetMillis,
+            userOffsetLocked: true,
+          )
+        : _state.offsetSnapshot;
 
     final doc = outcome.lrcDocument;
     final nextIndex = doc == null
@@ -579,19 +614,31 @@ class LyricDisplayController extends ChangeNotifier
     );
   }
 
+  /// 首次加载与写入失败均以用户库为准，避免连续失败时回退到未写入的中间值。
   Future<void> _hydrateOffsets(
     LyricTrackQuery query, {
-    required int generation,
+    int? trackEdit,
+    int? albumEdit,
+    LyricOffsetSnapshot fallback = LyricOffsetSnapshot.zero,
   }) async {
+    final generation = _trackGeneration;
     final persisted = await _resolver.readPersistedOffsets(
       trackKey: query.trackKey,
-      albumKey: query.albumKey ?? '',
+      albumKey: _albumOffsetKey,
+      fallbackAlbumKey: query.albumKey,
+      fallback: fallback,
     );
     if (_disposed || generation != _trackGeneration) return;
-    final next = _buildRouteOffsetSnapshot(
-      trackOffsetMillis: persisted.trackOffsetMillis,
-      albumOffsetMillis: persisted.albumOffsetMillis,
-      userOffsetLocked: persisted.userOffsetLocked,
+    final next = _state.offsetSnapshot.copyWith(
+      trackOffsetMillis: trackEdit == _trackOffsetEdit
+          ? persisted.trackOffsetMillis
+          : null,
+      albumOffsetMillis: albumEdit == _albumOffsetEdit
+          ? persisted.albumOffsetMillis
+          : null,
+      userOffsetLocked: trackEdit == _trackOffsetEdit
+          ? persisted.userOffsetLocked
+          : null,
     );
     if (next != _state.offsetSnapshot) {
       _applyUpdatedOffset(next);

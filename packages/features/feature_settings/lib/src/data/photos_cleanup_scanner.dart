@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
 
@@ -88,12 +86,6 @@ final class PhotosCleanupScanner {
   final PhotosStorage _photosStorage;
   final WorkDao _workDao;
 
-  /// 解析当前生效的 `photos/` 根目录路径。
-  Future<String> resolveRootPath() async {
-    final dir = await _photosStorage.resolveRootDirectory();
-    return dir.path;
-  }
-
   /// 格式化字节数为可读容量字符串。
   static String formatBytes(int bytes) {
     if (bytes < 1024) {
@@ -111,66 +103,34 @@ final class PhotosCleanupScanner {
   /// 扫描全站图片根目录并关联作品库元数据生成明细快照。
   Future<PhotosCleanupSnapshot> scanSnapshot() async {
     final globalStats = await _photosStorage.computeStats();
-    final rootDir = await _photosStorage.resolveRootDirectory();
-    if (!rootDir.existsSync()) {
+    if (globalStats.workCaches.isEmpty) {
       return PhotosCleanupSnapshot(
         globalStats: globalStats,
-        workEntries: const <WorkPhotoStorageEntry>[],
+        workEntries: const [],
       );
     }
-
     final worksByTag = <String, WorkRecord>{};
     for (final work in _workDao.listAll()) {
+      for (final tag in PhotosStorage.workDirectoryTags(work.id.value)) {
+        worksByTag.putIfAbsent(tag, () => work);
+      }
       worksByTag[work.id.value] = work;
-      worksByTag[PhotosStorage.encodeWorkIdTag(work.id.value)] = work;
     }
 
     final entries = <WorkPhotoStorageEntry>[];
-    for (final entity in rootDir.listSync(followLinks: false)) {
-      if (entity is! Directory) {
-        continue;
-      }
-      final dirName = p.basename(entity.path);
+    for (final entry in globalStats.workCaches.entries) {
+      final dirName = entry.key;
       final tag = _extractWorkTag(dirName) ?? dirName;
-      var matchedWork = worksByTag[tag];
-      if (matchedWork == null) {
-        for (final work in worksByTag.values) {
-          if (PhotosStorage.matchesWorkDirectoryTag(tag, work.id.value)) {
-            matchedWork = work;
-            break;
-          }
-        }
-      }
-
-      final categoryMap = <PhotoStorageCategory, PhotoCategoryStat>{};
-      var workBytes = 0;
-      var workFiles = 0;
-      String? posterFilePath;
-      for (final category in PhotoStorageCategory.values) {
-        var catBytes = 0;
-        var catFiles = 0;
-        for (final file in await _photosStorage.listManagedCategoryFiles(
-          workDirKey: dirName,
-          category: category,
-        )) {
-          catFiles++;
-          catBytes += file.lengthSync();
-          if (category == PhotoStorageCategory.posters &&
-              posterFilePath == null) {
-            posterFilePath = file.path;
-          }
-        }
-        categoryMap[category] = PhotoCategoryStat(
-          bytes: catBytes,
-          files: catFiles,
-        );
-        workBytes += catBytes;
-        workFiles += catFiles;
-      }
-
-      if (workFiles == 0) {
-        continue;
-      }
+      final matchedWork = worksByTag[tag];
+      final categoryMap = entry.value.byCategory;
+      final workBytes = categoryMap.values.fold<int>(
+        0,
+        (sum, stat) => sum + stat.bytes,
+      );
+      final workFiles = categoryMap.values.fold<int>(
+        0,
+        (sum, stat) => sum + stat.files,
+      );
 
       final fallbackTitle = _stripTagFromDirName(dirName);
       entries.add(
@@ -178,14 +138,12 @@ final class PhotosCleanupScanner {
           workId: matchedWork?.id.value ?? tag,
           workDirKey: dirName,
           displayTitle: matchedWork?.title ?? fallbackTitle,
-          folderPath: entity.path,
-          posterFilePath: posterFilePath,
+          folderPath: p.join(globalStats.rootPath, dirName),
+          posterFilePath: entry.value.posterPath,
           isOrphan: matchedWork == null,
           totalBytes: workBytes,
           totalFiles: workFiles,
-          byCategory: Map<PhotoStorageCategory, PhotoCategoryStat>.unmodifiable(
-            categoryMap,
-          ),
+          byCategory: categoryMap,
         ),
       );
     }

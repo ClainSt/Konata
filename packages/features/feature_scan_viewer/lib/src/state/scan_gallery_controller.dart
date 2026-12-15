@@ -149,6 +149,9 @@ final class ScanGalleryController extends ChangeNotifier {
   late ScanGalleryState _state;
   StreamSubscription<Set<String>>? _libraryWatchSub;
   bool _prewarmAspectRatios = true;
+  Object? _displayedSnapshot;
+  int _loadGeneration = 0;
+  int _volumeRevision = 0;
   static const _watchedTables = <String>{
     'media_variants',
     'works',
@@ -172,13 +175,15 @@ final class ScanGalleryController extends ChangeNotifier {
     final isWorkSwitch = _state.workId != workId;
     _prewarmAspectRatios = prewarmAspectRatios;
 
-    _state = _state.copyWith(
-      workId: workId,
-      isLoading: true,
-      clearErrorMessage: true,
-      clearSelectedVolumeKey: isWorkSwitch && initialVolumeKey == null,
-    );
+    final generation = ++_loadGeneration;
+    _displayedSnapshot = null;
+    // 切换作品要一起切换图片和来源。刷新同一作品时继续显示已提交的内容。
+    _state = isWorkSwitch
+        ? ScanGalleryState(workId: workId, isLoading: true, prefs: _state.prefs)
+        : _state.copyWith(isLoading: true, clearErrorMessage: true);
+    final selectionRevision = _volumeRevision;
     notifyListeners();
+    if (_disposed || generation != _loadGeneration) return;
 
     // 直接监听表提交，不额外查询当前作品的变体列表；系列成员变化也会刷新。
     if (autoWatchDatabase && _libraryWatchSub == null) {
@@ -194,7 +199,7 @@ final class ScanGalleryController extends ChangeNotifier {
         unawaited(
           _refreshFromDatabase(
             current,
-            preferredVolumeKey: _state.selectedVolumeKey,
+            automatic: true,
             prewarmAspectRatios: _prewarmAspectRatios,
           ),
         );
@@ -203,18 +208,19 @@ final class ScanGalleryController extends ChangeNotifier {
 
     await _refreshFromDatabase(
       workId,
-      preferredVolumeKey: initialVolumeKey ?? _state.selectedVolumeKey,
+      preferredVolumeKey: initialVolumeKey,
+      selectionRevision: selectionRevision,
       prewarmAspectRatios: prewarmAspectRatios,
     );
   }
 
   /// 强制从数据库刷新当前作品的扫图列表。
   Future<void> reload({bool prewarmAspectRatios = true}) async {
+    _loadGeneration++;
     final workId = _state.workId;
     if (workId == null || _disposed) return;
     await _refreshFromDatabase(
       workId,
-      preferredVolumeKey: _state.selectedVolumeKey,
       prewarmAspectRatios: prewarmAspectRatios,
     );
   }
@@ -222,56 +228,80 @@ final class ScanGalleryController extends ChangeNotifier {
   Future<void> _refreshFromDatabase(
     WorkId workId, {
     String? preferredVolumeKey,
+    int? selectionRevision,
     required bool prewarmAspectRatios,
+    bool automatic = false,
   }) async {
+    final generation = _loadGeneration;
+    bool stale() =>
+        _disposed || generation != _loadGeneration || _state.workId != workId;
     try {
-      final dataset = ScanGalleryRepository.loadWorkDataset(
-        _databases,
-        workId,
-        photosStorage: _photosStorage,
-      );
-      if (_disposed || _state.workId != workId) return;
-
-      final validVolumeKey =
-          preferredVolumeKey != null &&
-              dataset.scanSummary.hasMultipleSubdirs &&
-              dataset.scanSummary.chips.any((c) => c.key == preferredVolumeKey)
-          ? preferredVolumeKey
-          : null;
-
-      final filtered = _filterByVolume(
-        dataset.scanVariants,
-        dataset.scanSummary,
-        validVolumeKey,
-      );
-
-      _state = _state.copyWith(
-        workId: workId,
-        workTitle: dataset.work?.title ?? '',
-        allScans: dataset.scanVariants,
-        visibleScans: filtered,
-        sourcesById: dataset.sourcesById,
-        sourceViewsById: dataset.sourceViewsById,
-        scanSummary: dataset.scanSummary,
-        selectedVolumeKey: validVolumeKey,
-        clearSelectedVolumeKey: validVolumeKey == null,
-        showSeriesSharedBadge: dataset.showSeriesSharedBadge,
-        isLoading: false,
-        clearErrorMessage: true,
-      );
-      notifyListeners();
-
-      if (prewarmAspectRatios && dataset.scanVariants.isNotEmpty) {
-        unawaited(
-          _scheduler.prewarmCachedAndLocalAspectRatios(
-            workId: workId.value,
-            workTitle: dataset.work?.title,
-            variants: dataset.scanVariants,
-            sourcesById: dataset.sourceViewsById,
-          ),
+      final engine = _databases.library.engine;
+      await engine.readCommittedSnapshot(() {
+        if (stale()) return;
+        final token = engine.readSnapshotToken;
+        if (automatic && token != null && token == _displayedSnapshot) return;
+        final dataset = ScanGalleryRepository.loadWorkDataset(
+          _databases,
+          workId,
+          photosStorage: _photosStorage,
         );
-      }
+        if (_disposed || _state.workId != workId) return;
+
+        // 首次定位分卷只在等待期间没有新选择时生效。手动和自动刷新均沿用此刻的选择。
+        final selection =
+            selectionRevision == _volumeRevision && preferredVolumeKey != null
+            ? preferredVolumeKey
+            : _state.selectedVolumeKey;
+        final validVolumeKey =
+            selection != null &&
+                dataset.scanSummary.hasMultipleSubdirs &&
+                dataset.scanSummary.chips.any((c) => c.key == selection)
+            ? selection
+            : null;
+
+        final filtered = _filterByVolume(
+          dataset.scanVariants,
+          dataset.scanSummary,
+          validVolumeKey,
+        );
+
+        _state = _state.copyWith(
+          workId: workId,
+          workTitle: dataset.work?.title ?? '',
+          allScans: dataset.scanVariants,
+          visibleScans: filtered,
+          sourcesById: dataset.sourcesById,
+          sourceViewsById: dataset.sourceViewsById,
+          scanSummary: dataset.scanSummary,
+          selectedVolumeKey: validVolumeKey,
+          clearSelectedVolumeKey: validVolumeKey == null,
+          showSeriesSharedBadge: dataset.showSeriesSharedBadge,
+          isLoading: false,
+          clearErrorMessage: true,
+        );
+        // 同一轮连续写入可能送达多条表通知。只在两次快照版本一致时复用。
+        _displayedSnapshot = token != null && token == engine.readSnapshotToken
+            ? token
+            : null;
+        notifyListeners();
+
+        if (!stale() &&
+            prewarmAspectRatios &&
+            dataset.scanVariants.isNotEmpty) {
+          unawaited(
+            _scheduler.prewarmCachedAndLocalAspectRatios(
+              workId: workId.value,
+              workTitle: dataset.work?.title,
+              variants: dataset.scanVariants,
+              sourcesById: dataset.sourceViewsById,
+            ),
+          );
+        }
+      });
     } catch (error, stackTrace) {
+      if (stale()) return;
+      _displayedSnapshot = null;
       _diagnosticLog?.logError(
         subsystem: DiagnosticSubsystem.storage,
         code: 'SCAN_GALLERY_LOAD_FAIL',
@@ -317,6 +347,7 @@ final class ScanGalleryController extends ChangeNotifier {
   /// 切换二级分卷筛选；移出视口的卡片自行取消，保留卡片继续加载。
   void selectVolume(String? volumeKey) {
     if (_disposed || _state.selectedVolumeKey == volumeKey) return;
+    _volumeRevision++;
     final nextKey =
         volumeKey != null &&
             _state.scanSummary.hasMultipleSubdirs &&

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_audio/feature_player_audio.dart';
@@ -188,7 +189,8 @@ final class _HostFloatingPlaybackOverlay extends ConsumerStatefulWidget {
 }
 
 final class _HostFloatingPlaybackOverlayState
-    extends ConsumerState<_HostFloatingPlaybackOverlay> {
+    extends ConsumerState<_HostFloatingPlaybackOverlay>
+    with WidgetsBindingObserver {
   ActiveVideoSessionManager? _videoManager;
   AudioPlaybackController? _audioController;
   FloatingMiniPlayerKind _lastNotifiedMiniKind = FloatingMiniPlayerKind.none;
@@ -201,6 +203,32 @@ final class _HostFloatingPlaybackOverlayState
     super.initState();
     _bindAudioFocus();
     _bindControllers();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  Future<void> _saveActiveProgress() async {
+    final video = _videoManager?.controller;
+    final audio = _audioController;
+    await Future.wait([
+      if (video != null) video.persistBeforeSuspend(),
+      if (audio != null) audio.persistBeforeSuspend(),
+    ]);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      unawaited(_saveActiveProgress());
+    }
+  }
+
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    // 其他观察者仍可取消退出，不主动关闭会话或释放播放内核。
+    await _saveActiveProgress();
+    return AppExitResponse.exit;
   }
 
   @override
@@ -263,6 +291,7 @@ final class _HostFloatingPlaybackOverlayState
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _videoManager?.removeListener(_syncPlaybackSideEffects);
     _audioController?.activeListenable.removeListener(_syncPlaybackSideEffects);
     _audioController?.playingListenable.removeListener(

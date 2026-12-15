@@ -336,6 +336,152 @@ void main() {
       );
     });
 
+    for (final title in ['86', 'K', "W'Z", '1984']) {
+      test('短片名 $title 不被年份分类或父系列挤出首轮搜索', () {
+        final root = '2021/星光系列/$title';
+        final folder = _group([
+          for (var i = 1; i <= 3; i++)
+            videoInput('$root/$title - ${_ep(i)}.mkv'),
+        ]).single;
+        expect(folder.cleanTitle, title);
+        final terms = buildSearchQueries(folder);
+        expect(terms.first, title);
+        expect(terms, contains('星光'));
+        expect(terms, isNot(contains('2021')));
+      });
+    }
+
+    for (final title in ['86', 'K', '曾', '1984', '星光之旅 2099']) {
+      test('双源同名与集数吻合时主标题 $title 参与评分', () {
+        final folder = _group([
+          for (var i = 1; i <= 3; i++)
+            videoInput('2021/$title/$title - ${_ep(i)}.mkv'),
+        ]).single;
+        expect(folder.matchingInventory.titleHints, contains(title));
+        expect(folder.year, isNull);
+        expect(extractSearchYear(folder), isNull);
+        final candidate = BangumiSubjectCandidate(
+          id: 12,
+          name: title,
+          totalEpisodes: 3,
+          platform: 'TV',
+          year: 2021,
+        );
+        final decision = evaluateMatch(
+          folder,
+          [
+            TmdbWorkDetail(
+              tmdbId: 32,
+              title: title,
+              mediaType: TmdbMediaType.tv,
+              year: 2021,
+              seasons: const [
+                TmdbSeasonSummary(
+                  name: '第一季',
+                  seasonNumber: 1,
+                  episodeCount: 3,
+                ),
+              ],
+            ),
+          ],
+          bangumiCandidates: [candidate],
+        );
+        expect(decision.bestBangumi?.subject.id, 12);
+        expect(decision.level, MatchLevel.autoBind);
+        expect(decision.best?.detail.tmdbId, 32);
+      });
+    }
+
+    test('数字番名不能仅凭集数绑定相似数字，集号和原盘流不算标题证据', () {
+      for (final title in ['86', '01', '00000']) {
+        final folder = _group([
+          for (var i = 1; i <= 3; i++)
+            videoInput('2021/$title/$title - ${_ep(i)}.mkv'),
+        ]).single;
+        if (title != '86') {
+          expect(folder.matchingInventory.titleHints, isNot(contains(title)));
+        }
+        for (final other in ['186', '68', '860', '86 第二季']) {
+          final match = evaluateBangumiMatch(folder, [
+            BangumiSubjectCandidate(
+              id: 13,
+              name: other,
+              totalEpisodes: 3,
+              platform: 'TV',
+              year: 2021,
+            ),
+          ]);
+          expect(match.tier, isNot(MatchTier.high), reason: '$title 与 $other');
+        }
+      }
+    });
+
+    for (final (title, remote) in [
+      ('86', '086'),
+      ('1984', '19840'),
+      ('1984', '1984传说'),
+    ]) {
+      test('数字主标题 $title 与 $remote 同集数也不能自动绑定', () {
+        final folder = _group([
+          for (var i = 1; i <= 3; i++)
+            videoInput('$title/$title - ${_ep(i)}.mkv'),
+        ]).single;
+        final bgm = BangumiSubjectCandidate(
+          id: 11,
+          name: remote,
+          totalEpisodes: 3,
+          year: 2021,
+          platform: 'TV',
+        );
+        final decision = evaluateMatch(
+          folder,
+          [
+            TmdbWorkDetail(
+              tmdbId: 8,
+              title: remote,
+              mediaType: TmdbMediaType.tv,
+              year: 2021,
+              seasons: const [
+                TmdbSeasonSummary(
+                  name: '第一季',
+                  seasonNumber: 1,
+                  episodeCount: 3,
+                ),
+              ],
+            ),
+          ],
+          bangumiCandidates: [bgm],
+        );
+        expect(decision.level, isNot(MatchLevel.autoBind));
+        expect(evaluateBangumiMatch(folder, [bgm]).tier, isNot(MatchTier.high));
+      });
+    }
+
+    test('年份外形的片名与明确标注的发行年分别处理', () {
+      expect(WorkSeason.year({'title': '1984 (2021)'}), 2021);
+      expect(WorkSeason.year({'title': '星光之旅 2099 (2024)'}), 2024);
+      expect(WorkSeason.year({'title': '星光之旅 2021'}), 2021);
+      expect(WorkSeason.year({'title': '2021/86'}), isNull);
+      expect(WorkSeason.year({'title': '1984', 'year': 2022}), 2022);
+    });
+
+    test('检索保留作品名中的数字，不检索上级年份或单独的技术标签', () {
+      final folder = _group([
+        videoInput('2021/星光之旅 2099/星光之旅 2099 - 01.mkv'),
+        videoInput('2021/星光之旅 2099/星光之旅 2099 - 02.mkv'),
+      ]).single;
+      final terms = buildSearchQueries(
+        folder,
+        extraQueries: ['BD', 'SP', '01'],
+      );
+      expect(terms.first, '星光之旅 2099');
+      expect(terms, isNot(contains('2099')));
+      expect(terms, isNot(contains('2021')));
+      expect(terms, isNot(contains('01')));
+      expect(terms, isNot(contains('SP')));
+      expect(terms, isNot(contains('BD')));
+    });
+
     test('搜索词剔除压制组名、技术参数与画质标记', () {
       const root = '动画-多作品/摇曳露营△系列/电影 摇曳露营△ 1080P (2022)';
       final g = _group([

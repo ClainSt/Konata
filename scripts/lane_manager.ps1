@@ -17,17 +17,39 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-# 解析当前工作树路径与主仓库根目录，支持在任意 Worktree 内调用。
-$currentWorktreeRoot = (Resolve-Path (Split-Path $PSScriptRoot -Parent)).Path
-$worktreeListLines = @(& git -C $currentWorktreeRoot worktree list --porcelain)
-if ($LASTEXITCODE -ne 0 -or $worktreeListLines.Count -eq 0) {
+# Git 输出的路径按 UTF-8 单独解码，避免重定向时沿用系统代码页或改动终端设置。
+function Read-LaneGitLines([string]$WorktreeRoot, [string[]]$GitArguments) {
+    $start = [System.Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = 'git'
+    $start.WorkingDirectory = $WorktreeRoot
+    $start.UseShellExecute = $false
+    $start.RedirectStandardOutput = $true
+    $start.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false, $true)
+    foreach ($argument in $GitArguments) { $start.ArgumentList.Add($argument) }
+    $process = [System.Diagnostics.Process]::Start($start)
+    try {
+        $output = $process.StandardOutput.ReadToEnd()
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) {
+            throw "读取 Git 信息失败，退出码 $($process.ExitCode)：$WorktreeRoot"
+        }
+        if ($output.Length -gt 0) { $output.TrimEnd("`r", "`n") -split '\r?\n' }
+    } finally {
+        $process.Dispose()
+    }
+}
+
+# 解析当前工作树路径与主仓库根目录，支持在任意工作树内调用。
+$currentWorktreeRoot = (Resolve-Path -LiteralPath (Split-Path $PSScriptRoot -Parent)).Path
+$worktreeListLines = @(Read-LaneGitLines $currentWorktreeRoot @('worktree', 'list', '--porcelain'))
+if ($worktreeListLines.Count -eq 0) {
     throw '无法读取 `git worktree` 列表，请确认当前处于有效 Git 仓库内'
 }
 $firstWorktreeLine = @($worktreeListLines | Where-Object { $_.StartsWith('worktree ') }) | Select-Object -First 1
 if (-not $firstWorktreeLine) {
     throw '无法解析主仓库根目录'
 }
-$mainRepoRoot = (Resolve-Path $firstWorktreeLine.Substring(9).Trim()).Path
+$mainRepoRoot = (Resolve-Path -LiteralPath $firstWorktreeLine.Substring(9).Trim()).Path
 $projectsRoot = Split-Path $mainRepoRoot -Parent
 $lanesRoot = Join-Path $projectsRoot 'Konata-lanes'
 $hardwareLockPath = Join-Path $projectsRoot '.konata-hardware-gate.lock'
@@ -167,8 +189,8 @@ function Copy-UntrackedPrerequisites([string]$TargetWorktreeRoot) {
 
 # 写入车道私有的写权限白名单文件（位于工作树独立 gitdir 内，永不入 Git）。
 function Write-LaneWhitelist([string]$LanePath, [string]$LaneName, [string]$BranchName, [string]$BaseRef, [string[]]$AllowedPrefixes) {
-    $rawGitDir = (& git -C $LanePath rev-parse --git-dir).Trim()
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($rawGitDir)) {
+    $rawGitDir = Read-LaneGitLines $LanePath @('rev-parse', '--git-dir')
+    if ([string]::IsNullOrWhiteSpace($rawGitDir)) {
         throw "无法解析车道私有 gitdir：$LanePath"
     }
     $gitDirPath = if ([System.IO.Path]::IsPathRooted($rawGitDir)) {
@@ -223,7 +245,7 @@ function Invoke-LaneNew {
 
     . (Join-Path $PSScriptRoot 'toolchain.ps1')
     $toolchain = Initialize-KonataToolchain -RepoRoot $lanePath -Flutter
-    Push-Location $lanePath
+    Push-Location -LiteralPath $lanePath
     try {
         & $toolchain.Flutter pub get
         if ($LASTEXITCODE -ne 0) {
@@ -240,12 +262,12 @@ function Invoke-LaneStatus {
     Write-Output '=== Konata v3 多工作树车道状态 ==='
     $paths = @($worktreeListLines | Where-Object { $_.StartsWith('worktree ') } | ForEach-Object { $_.Substring(9).Trim() })
     foreach ($wt in $paths) {
-        $branchName = (& git -C $wt branch --show-current).Trim()
+        $branchName = Read-LaneGitLines $wt @('branch', '--show-current')
         if ([string]::IsNullOrWhiteSpace($branchName)) { $branchName = '(游离 HEAD)' }
         $dirtyCount = @(& git -C $wt status --porcelain).Count
         $lastCommit = (& git -C $wt log -1 --pretty=format:'%h %s' 2>$null)
         if (-not $lastCommit) { $lastCommit = '(尚无提交)' }
-        $rawGitDir = (& git -C $wt rev-parse --git-dir).Trim()
+        $rawGitDir = Read-LaneGitLines $wt @('rev-parse', '--git-dir')
         $gitDirPath = if ([System.IO.Path]::IsPathRooted($rawGitDir)) { $rawGitDir } else { Join-Path $wt $rawGitDir }
         $laneFile = Join-Path $gitDirPath 'konata-lane.json'
         $allowSummary = '全仓授权'
@@ -304,8 +326,7 @@ function Assert-RetirementCopy([string]$Source, [string]$Backup) {
 
 # 生成物必须先经过人工或 Agent 的证据与用户数据检查，再单独清理。
 function Assert-RetirementArtifacts([string]$LanePath, [string]$ArchiveRoot) {
-    $ignored = @(& git -C $LanePath -c core.quotePath=false ls-files --others --ignored --exclude-standard --directory)
-    if ($LASTEXITCODE -ne 0) { throw '无法枚举被忽略的文件，禁止回收。' }
+    $ignored = @(Read-LaneGitLines $LanePath @('-c', 'core.quotePath=false', 'ls-files', '--others', '--ignored', '--exclude-standard', '--directory'))
     foreach ($entry in $ignored) {
         $rel = $entry.TrimEnd('/')
         if ($rel.StartsWith('"') -or [System.IO.Path]::IsPathRooted($rel) -or $rel.Split('/') -contains '..') {
@@ -372,8 +393,8 @@ function Invoke-LaneCleanup {
     if (@(Get-ChildItem -LiteralPath $archiveRoot -Force).Count -eq 0) { throw '证据归档为空，必须先保存真实验收记录。' }
 
     Assert-RetirementArtifacts -LanePath $lanePath -ArchiveRoot $archiveRoot
-    $gitDir = (& git -C $lanePath rev-parse --absolute-git-dir).Trim()
-    if ($LASTEXITCODE -ne 0) { throw '无法读取车道元数据目录。' }
+    $gitDir = Read-LaneGitLines $lanePath @('rev-parse', '--absolute-git-dir')
+    if ([string]::IsNullOrWhiteSpace($gitDir)) { throw '无法读取车道元数据目录。' }
     foreach ($pending in @('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'index.lock')) {
         if (Test-Path -LiteralPath (Join-Path $gitDir $pending)) { throw '车道存在进行中的 Git 操作。' }
     }

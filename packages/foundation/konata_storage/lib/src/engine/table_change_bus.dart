@@ -12,6 +12,10 @@ final class TableChangeBus {
       StreamController<Set<String>>.broadcast();
 
   bool _disposed = false;
+  int _revision = 0;
+
+  /// 当前连接已发出的提交序号，只用于合并同一总线中排队的刷新通知。
+  int get revision => _revision;
 
   /// 表变更事件广播流，每次事件为该次提交触达的不可变表名集合。
   Stream<Set<String>> get stream => _controller.stream;
@@ -21,6 +25,7 @@ final class TableChangeBus {
     if (_disposed || _controller.isClosed || tables.isEmpty) {
       return;
     }
+    _revision++;
     _controller.add(Set<String>.unmodifiable(tables));
   }
 

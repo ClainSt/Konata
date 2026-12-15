@@ -522,6 +522,7 @@ final class KonataBootstrapContext {
       final webDavPool = WebDavConnectionPool();
       resources.acquire(_HostResource.webDavPool, webDavPool.dispose);
       final cloudTransport = GuangYaHttpTransport(
+        configureProxy: configureCustomProxy,
         config: () => resolvedHttpClient.config,
       );
       resources.acquire(_HostResource.cloudTransport, cloudTransport.close);

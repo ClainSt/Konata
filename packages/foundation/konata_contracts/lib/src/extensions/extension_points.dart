@@ -423,6 +423,7 @@ final class SyncSlicePayload {
     required this.exportedAtMs,
     required this.sourceDeviceId,
     required this.data,
+    this.localProtectedFields = const {},
   });
 
   /// 切片稳定标识（如 `prefs_slice`、`playback_history_slice`）。
@@ -439,6 +440,9 @@ final class SyncSlicePayload {
 
   /// 可 JSON 序列化的切片主体数据（严禁携带任何本机密码或绝对文件路径）。
   final Map<String, Object?> data;
+
+  /// 仅供本机合并规划使用的受保护字段。只记录实体与字段名，不进入归档或同步摘要。
+  final Set<({String id, String field})> localProtectedFields;
 
   /// 序列化为统一 JSON 字典。
   Map<String, Object?> toJson() => <String, Object?>{

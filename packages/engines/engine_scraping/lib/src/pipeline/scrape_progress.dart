@@ -118,7 +118,7 @@ class ScrapeProgress {
   /// 是否已发出取消请求。
   final bool cancelRequested;
 
-  /// 失败时的错误提示。
+  /// 失败时的错误提示，或已提交归并的未完成步骤提示。
   final String? errorMessage;
 
   /// 是否处于运行中。

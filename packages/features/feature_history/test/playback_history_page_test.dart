@@ -117,6 +117,165 @@ final class _FakeLog implements DiagnosticLogPort {
 }
 
 void main() {
+  testWidgets('五百条记录在连续提交时合并刷新，标签休眠期间不重建并在切回时一次追平', (tester) async {
+    final db = KonataDatabaseBundle.openInMemory();
+    addTearDown(db.close);
+    final visible = ValueNotifier(true);
+    addTearDown(visible.dispose);
+    const source = SourceId.trusted('isolated');
+    db.library.mediaSources.upsert(
+      const MediaSourceRecord(
+        id: source,
+        kind: MediaSourceKind.local,
+        label: '隔离来源',
+        location: 'D:/test',
+      ),
+    );
+    final records = <PlaybackRecordEntity>[];
+    db.library.engine.runTransaction((tx) {
+      for (var i = 0; i < 500; i++) {
+        final work = WorkId('work_${i ~/ 10}');
+        final ep = EpisodeId('episode_$i');
+        final variant = VariantId('variant_$i');
+        if (i % 10 == 0) {
+          db.library.works.upsertInTx(tx, WorkRecord(id: work, title: '作品$i'));
+        }
+        db.library.episodes.upsertInTx(
+          tx,
+          EpisodeRecord(
+            id: ep,
+            workId: work,
+            seasonNumber: 1,
+            episodeNumber: i % 10 + 1,
+          ),
+        );
+        db.library.mediaVariants.upsertInTx(
+          tx,
+          MediaVariantRecord(
+            id: variant,
+            episodeId: ep,
+            workId: work,
+            sourceId: source,
+            relativePath: '$i.mkv',
+            fileName: '$i.mkv',
+            fileSize: 100,
+            assetKind: AssetKind.video,
+          ),
+        );
+        records.add(
+          PlaybackRecordEntity(
+            id: 'r$i',
+            workId: work,
+            episodeId: ep,
+            variantId: variant,
+            playedAtMs: 1735000000000 + i,
+            episodeTitle: '回放$i',
+          ),
+        );
+      }
+    });
+    db.userState.engine.runTransaction((tx) {
+      for (final record in records) {
+        db.userState.playbackRecords.upsertInTx(tx, record);
+      }
+    });
+    final deps = FeatureHistoryDependencies(
+      databases: db,
+      navigator: _FakeNavigator(),
+      diagnosticLog: _FakeLog(),
+      platform: KonataPlatform.windows,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [featureHistoryDependenciesProvider.overrideWithValue(deps)],
+        child: MaterialApp(
+          theme: KonataTheme.darkTheme(),
+          home: Scaffold(
+            body: ValueListenableBuilder<bool>(
+              valueListenable: visible,
+              child: const PlaybackHistoryPage(),
+              builder: (_, enabled, child) => TickerMode(
+                enabled: enabled,
+                child: Offstage(offstage: !enabled, child: child),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final page = tester.element(find.byType(PlaybackHistoryPage));
+    final controller = ProviderScope.containerOf(
+      page,
+      listen: false,
+    ).read(historyControllerProvider);
+    expect(controller.totalCount, 500);
+    var changes = 0;
+    void changed() => changes++;
+    controller.addListener(changed);
+    final notifications = <int>[];
+    final foreground = <int>[];
+    final hidden = <int>[];
+    var revision = 0;
+    Future<int> burst() async {
+      revision++;
+      changes = 0;
+      final stopwatch = Stopwatch()..start();
+      for (var i = 0; i < 16; i++) {
+        db.library.works.upsert(
+          WorkRecord(id: records.last.workId, title: '更新$revision-$i'),
+        );
+      }
+      final last = records.last;
+      db.userState.playbackRecords.upsert(
+        PlaybackRecordEntity(
+          id: last.id,
+          workId: last.workId,
+          episodeId: last.episodeId,
+          variantId: last.variantId,
+          playedAtMs: last.playedAtMs + revision,
+          episodeTitle: '更新后的分集$revision',
+          positionSeconds: revision,
+          durationSeconds: 3600,
+        ),
+      );
+      await tester.idle();
+      stopwatch.stop();
+      await tester.pumpAndSettle();
+      return stopwatch.elapsedMicroseconds;
+    }
+
+    for (final active in [true, false]) {
+      visible.value = active;
+      await tester.pumpAndSettle();
+      for (var round = 0; round < 6; round++) {
+        final elapsed = await burst();
+        if (round > 0) {
+          (active ? foreground : hidden).add(elapsed);
+          notifications.add(changes);
+        }
+        if (active) {
+          final first = controller.dayGroups.first.works.first.latestItem;
+          expect(first.workTitle, '更新$revision-15');
+          expect(first.record.positionSeconds, revision);
+        }
+      }
+    }
+    changes = 0;
+    visible.value = true;
+    await tester.pumpAndSettle();
+    final first = controller.dayGroups.first.works.first.latestItem;
+    expect(first.workTitle, '更新$revision-15');
+    expect(first.record.positionSeconds, revision);
+    controller.removeListener(changed);
+    debugPrint(
+      '历史窗口五百条，十六次作品写入和一次进度更新，前台微秒$foreground，休眠微秒$hidden，刷新次数$notifications，切回$changes',
+    );
+    expect(notifications, [1, 1, 1, 1, 1, 0, 0, 0, 0, 0]);
+    expect(changes, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('首屏五百条全是视频时，仍能在音频页加载较早的记录', (tester) async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);

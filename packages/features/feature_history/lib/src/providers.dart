@@ -64,6 +64,7 @@ final historyControllerProvider = Provider<HistoryController>((ref) {
     sourceDeviceId: deps.sourceDeviceId,
     initialFilter: HistoryMediaFilter.video,
   );
+  ref.onCancel(() => controller.setTimelineVisible(false));
   ref.onDispose(controller.dispose);
   return controller;
 });

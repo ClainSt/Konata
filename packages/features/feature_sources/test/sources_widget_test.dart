@@ -260,6 +260,8 @@ class _FakeHttpClient implements KonataHttpClientPort {
 }
 
 class _FakeGateway implements MediaSourceGateway {
+  _FakeGateway([this.delayed]);
+  final Completer<String?>? delayed;
   @override
   Future<void> close() async {}
 
@@ -299,16 +301,17 @@ class _FakeGateway implements MediaSourceGateway {
   }) async => null;
 
   @override
-  Future<String?> testConnection() async => null;
+  Future<String?> testConnection() async => await delayed?.future;
 }
 
 class _FakeGatewayFactory implements MediaSourceGatewayFactoryPort {
+  Completer<String?>? delayed;
   @override
   Future<MediaSourceGateway> create(
     MediaSourceView source, {
     String? passwordOverride,
     bool clearPassword = false,
-  }) async => _FakeGateway();
+  }) async => _FakeGateway(delayed);
 }
 
 class _StubWidgetPipeline extends ScrapePipeline {
@@ -375,6 +378,8 @@ final class _SourceFaultVault implements SecureStoragePort {
   final values = <String, String>{};
   final mutations = <String>[];
   bool unreadable = true;
+  bool failWrite = false;
+  Completer<void>? writeGate;
 
   @override
   Future<String?> read(String key) async {
@@ -384,6 +389,8 @@ final class _SourceFaultVault implements SecureStoragePort {
 
   @override
   Future<void> write(String key, String? value) async {
+    if (writeGate != null) await writeGate!.future;
+    if (failWrite) throw StateError('内部安全存储模拟错误');
     mutations.add(key);
     unreadable = false;
     if (value == null) {
@@ -483,8 +490,10 @@ class _ReviewProgressController extends SourceScrapeController {
 
   @override
   Stream<List<SourcePendingReviewWork>> watchNeedsReviewForSource(
-    String sourceId,
-  ) {
+    String sourceId, {
+    bool includeUnmatched = false,
+  }) {
+    expect(includeUnmatched, isTrue);
     final stream = StreamController<List<SourcePendingReviewWork>>();
     addTearDown(() => stream.close());
     requests.add((id: sourceId, stream: stream));
@@ -1226,6 +1235,79 @@ void main() {
     });
   }
 
+  testWidgets('编辑连接信息会清除上一次测试结果，外部改动后保存必须重新确认', (tester) async {
+    final deps = _scanDependencies();
+    final repo = StorageScrapeRepository(deps.databases);
+    await repo.upsertMediaSource(
+      const MediaSource(
+        id: 's',
+        kind: MediaSourceKind.webdav,
+        label: '旧来源',
+        location: 'https://fixture.invalid/a',
+      ),
+    );
+    final snapshot = (await repo.findSourceById('s'))!;
+    final toastCtrl = KonataToastController();
+    addTearDown(toastCtrl.dispose);
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      await _wrapTestApp(
+        deps: deps,
+        toastCtrl: toastCtrl,
+        child: Builder(
+          builder: (context) => KonataPillButton.primary(
+            label: '编辑',
+            onPressed: () =>
+                showSourceEditorDialog(context, existingSource: snapshot),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    final fields = find.descendant(
+      of: find.byType(KonataGlassDialog),
+      matching: find.byType(EditableText),
+    );
+    await tester.tap(find.text('测试连通'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('连接成功'), findsOneWidget);
+    await tester.enterText(fields.at(1), 'https://fixture.invalid/b');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('连接成功'), findsNothing);
+    final gate = Completer<String?>();
+    (deps.gatewayFactory as _FakeGatewayFactory).delayed = gate;
+    await tester.enterText(fields.last, 'value-a');
+    await tester.tap(find.text('测试连通'));
+    await tester.pump();
+    expect(find.text('测试中...'), findsOneWidget);
+    await tester.enterText(fields.last, 'value-b');
+    gate.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('连接成功'), findsNothing);
+    expect(find.text('测试连通'), findsOneWidget);
+    deps.databases.library.engine.execute(
+      "CREATE TRIGGER reject_source_update BEFORE UPDATE ON media_sources BEGIN SELECT RAISE(ABORT,'模拟数据库私有信息'); END;",
+    );
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('模拟数据库私有信息'), findsNothing);
+    expect(find.textContaining('保存媒体源失败'), findsOneWidget);
+    expect((await repo.findSourceById('s'))!.location, snapshot.location);
+    deps.databases.library.engine.execute('DROP TRIGGER reject_source_update;');
+
+    await repo.upsertMediaSource(snapshot.copyWith(label: '已被修改'));
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('媒体源已变化'), findsOneWidget);
+    expect((await repo.findSourceById('s'))!.label, '已被修改');
+    expect((await repo.findSourceById('s'))!.location, snapshot.location);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('媒体源密码不可读时保留原记录，支持重试、替换及明确清除', (tester) async {
     final root = Directory('.dart_tool/konata-source-recovery');
     root.createSync(recursive: true);
@@ -1275,7 +1357,10 @@ void main() {
           builder: (context) => KonataPillButton.primary(
             label: '编辑测试源',
             onPressed: () async {
-              await showSourceEditorDialog(context, existingSource: source);
+              final snapshot = await repo.findSourceById(source.id);
+              if (context.mounted) {
+                await showSourceEditorDialog(context, existingSource: snapshot);
+              }
             },
           ),
         ),
@@ -1327,6 +1412,22 @@ void main() {
         .last;
     await tester.ensureVisible(password);
     await tester.enterText(password, 'replacement-password');
+    final gate = Completer<void>();
+    vault.writeGate = gate;
+    vault.failWrite = true;
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    expect(find.text('保存中...'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.text('保存中...'), findsOneWidget);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('内部安全存储模拟错误'), findsNothing);
+    expect(find.textContaining('凭据未能确认'), findsOneWidget);
+    expect(vault.mutations, [boundKey, passwordKey]);
+    vault.failWrite = false;
+    vault.writeGate = null;
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(vault.mutations, [boundKey, passwordKey, boundKey, passwordKey]);
@@ -1630,6 +1731,22 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
 
+    // 确认期间另一个页面改了来源，旧按钮不能把替换后的来源也移除。
+    await tester.tap(find.byTooltip('删除').first);
+    await tester.pumpAndSettle();
+    final before = await repo.getMediaSources();
+    final deleting = before.singleWhere(
+      (s) => find.text('移除媒体源「${s.label}」？').evaluate().isNotEmpty,
+    );
+    await repo.upsertMediaSource(deleting.copyWith(label: '已换名的源'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认移除索引'));
+    await tester.pumpAndSettle();
+    expect((await repo.findSourceById(deleting.id))?.label, '已换名的源');
+    expect(find.textContaining('媒体源已变化'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+
     // 验证移除确认弹窗与安全承诺文案。
     await tester.tap(find.byTooltip('删除').first);
     await tester.pumpAndSettle();
@@ -1742,7 +1859,7 @@ void main() {
                     workMicros: 1900000,
                   ),
                   matchedWorks: 1,
-                  reviewWorks: 1,
+                  unmatchedWorks: 1,
                   selectedRoots: const <String>['2024'],
                   folderVideoCounts: const <String, int>{'2024/Frieren': 24},
                   completedFolders: const <String>{'2024/Frieren'},
@@ -1752,6 +1869,7 @@ void main() {
               await allowFinish.future;
               return ScrapeProgress(
                 phase: ScrapePhase.completed,
+                errorMessage: '1 部已合并，播放历史、作品图片未完整迁移',
                 sourceId: src.id,
                 sourceLabel: src.label,
                 scannedDirectories: 4,
@@ -1845,6 +1963,9 @@ void main() {
           find.byType(StreamBuilder<List<SourcePendingReviewWork>>),
         )
         .stream;
+    await tester.tap(find.text('未识别 1 ↗'));
+    await _pumpFrames(tester);
+    expect(find.text('孤独摇滚待复核'), findsOneWidget);
     await tester.tap(find.text('性能统计'));
     await _pumpFrames(tester);
     expect(find.textContaining('预计剩余 9秒'), findsWidgets);
@@ -1885,6 +2006,17 @@ void main() {
     expect(reviewStream(), same(beforeTabSwitch));
     expect(find.text('多个候选分数接近，需人工核实'), findsOneWidget);
 
+    final previous = (await repo.findWorkById('w_rev_ui'))!;
+    await repo.upsertWork(
+      previous.copyWith(
+        scrapeStatus: ScrapeStatus.unmatched,
+        clearReviewReason: true,
+      ),
+    );
+    await _pumpFrames(tester);
+    expect(find.text('待复核条目 (1)'), findsOneWidget);
+    expect(find.text('未识别，可手动匹配'), findsOneWidget);
+    expect(find.text('2 个文件'), findsOneWidget);
     await tester.tap(find.text('查看详情').last);
     await _pumpFrames(tester);
     expect(navigator.openedWorkDetails, [const WorkId.trusted('w_rev_ui')]);
@@ -1893,6 +2025,7 @@ void main() {
     await scanFuture;
     await _pumpFrames(tester);
     expect(find.text('扫描完成'), findsOneWidget);
+    expect(find.text('1 部已合并，播放历史、作品图片未完整迁移'), findsOneWidget);
     expect(find.text('已匹配 4'), findsOneWidget);
     expect(find.text('待复核 1'), findsOneWidget);
     expect(find.text('未识别 0'), findsOneWidget);

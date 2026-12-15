@@ -56,9 +56,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
       return;
     }
 
-    final record = env.databases.userState.playbackRecords.findLatestByEpisode(
-      episode.id,
-    );
+    final record = _resumeRecord(bundle.work.id, episode.id, variants);
     final cached = bundle.playbackByEpisodeId[episode.id.value];
     final historyChanged = cached?.isCompleted != record?.isCompleted;
     final preferredId = preferredVariant?.id ?? record?.variantId;
@@ -66,6 +64,10 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
       (v) => v.id == preferredId,
       orElse: () => variants.first,
     );
+    if (!_validTarget(bundle, episode, variant)) {
+      showTransientNotice('播放目标已变更，请刷新后重试', isError: true);
+      return;
+    }
     final source = bundle.sourcesById[variant.sourceId];
     final completed = record?.isCompleted ?? false;
     final startSec =
@@ -150,6 +152,11 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
         !bundle
             .variantsForEpisode(_state.currentEpisode.id)
             .any((v) => v.id == variant.id)) {
+      return;
+    }
+
+    if (!_validTarget(bundle, _state.currentEpisode, variant)) {
+      showTransientNotice('视频版本已变更，请刷新后重试', isError: true);
       return;
     }
 
@@ -328,7 +335,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     _watchedTracker?.notifySeek();
     _session?.seekAbsolute(clamped);
     handlePositionUpdate(clamped);
-    await persistProgressNow();
+    await persistProgressNow(positionSeconds: clamped);
   }
 
   /// 按相对偏移秒数快进或快退。
@@ -353,7 +360,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
         ? (currentSec + deltaSeconds).clamp(0.0, dur).toDouble()
         : ((currentSec + deltaSeconds) < 0 ? 0.0 : currentSec + deltaSeconds);
     handlePositionUpdate(nextSec);
-    await persistProgressNow();
+    await persistProgressNow(positionSeconds: nextSec);
   }
 
   /// 步进至下一帧或上一帧（自动暂停以便逐帧查看）。

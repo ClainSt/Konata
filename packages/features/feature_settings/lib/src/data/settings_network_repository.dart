@@ -14,6 +14,18 @@ final class _NonSecretNetworkPrefs {
     this.proxyUrl = '',
   });
 
+  factory _NonSecretNetworkPrefs.fromConfig(KonataNetworkConfig config) =>
+      _NonSecretNetworkPrefs(
+        tmdbBackupApiBase: config.tmdbBackupApiBase.trim(),
+        tmdbBackupImageBase: config.tmdbBackupImageBase.trim(),
+        bangumiBackupApiBase: config.bangumiBackupApiBase.trim(),
+        bangumiBackupImageBase: config.bangumiBackupImageBase.trim(),
+        fanartBackupApiBase: config.fanartBackupApiBase.trim(),
+        fanartBackupImageBase: config.fanartBackupImageBase.trim(),
+        proxyMode: config.proxyMode,
+        proxyUrl: config.proxyUrl.trim(),
+      );
+
   final String tmdbBackupApiBase;
   final String tmdbBackupImageBase;
   final String bangumiBackupApiBase;
@@ -33,6 +45,42 @@ final class _NonSecretNetworkPrefs {
     'proxyMode': proxyMode.name,
     'proxyUrl': proxyUrl,
   };
+
+  static const addressLabels = {
+    'tmdbBackupApiBase': 'TMDB 备用接口',
+    'tmdbBackupImageBase': 'TMDB 备用图片',
+    'bangumiBackupApiBase': 'Bangumi 备用接口',
+    'bangumiBackupImageBase': 'Bangumi 备用图片',
+    'fanartBackupApiBase': 'Fanart 备用接口',
+    'fanartBackupImageBase': 'Fanart 备用图片',
+    'proxyUrl': '代理服务器',
+  };
+
+  // 先校验整份草稿，不能在发现不合规地址前提交其他密钥。
+  List<String> get invalidAddresses {
+    final payload = toJson();
+    return [
+      for (final key in addressLabels.keys)
+        if (KonataNetworkConfig.normalizeEndpoint(
+                  payload[key] as String,
+                  proxy: key == 'proxyUrl',
+                ) ==
+                null ||
+            (key == 'proxyUrl' &&
+                proxyMode == ProxyMode.custom &&
+                proxyUrl.trim().isEmpty))
+          key,
+    ];
+  }
+
+  String? get validationMessage {
+    final invalid = invalidAddresses;
+    if (invalid.isEmpty) return null;
+    final label = addressLabels[invalid.first];
+    return invalid.first == 'proxyUrl'
+        ? '$label地址未保存，请填写主机和端口，不要包含账号、密码或参数'
+        : '$label地址未保存，请填写 HTTP 或 HTTPS 根地址，不要包含账号、密码或参数';
+  }
 
   static _NonSecretNetworkPrefs fromJson(Map<String, Object?> json) {
     final modeName = (json['proxyMode'] ?? '').toString().trim();
@@ -142,7 +190,10 @@ final class SettingsNetworkRepository {
         continue;
       }
       final normalized = value is String
-          ? _legacyNetworkUrl(value, proxy: key == 'proxyUrl')
+          ? KonataNetworkConfig.normalizeEndpoint(
+              value,
+              proxy: key == 'proxyUrl',
+            )
           : null;
       if (normalized == null) {
         throw FormatException('旧网络偏好字段类型或值不合法：${entry.key}');
@@ -162,42 +213,15 @@ final class SettingsNetworkRepository {
     }
     if (merged['proxyMode'] == 'custom' &&
         (merged['proxyUrl'] is! String ||
-            (_legacyNetworkUrl(merged['proxyUrl'] as String, proxy: true) ?? '')
+            (KonataNetworkConfig.normalizeEndpoint(
+                      merged['proxyUrl'] as String,
+                      proxy: true,
+                    ) ??
+                    '')
                 .isEmpty)) {
       throw const FormatException('旧版自定义代理缺少有效地址');
     }
     return merged;
-  }
-
-  /// 只接受无认证、查询或片段的网络地址，不把本机路径解释为代理。
-  static String? _legacyNetworkUrl(String raw, {required bool proxy}) {
-    final value = raw.trim();
-    if (value.isEmpty) return '';
-    if (RegExp(r'[\x00-\x20\x7f\\]').hasMatch(value) ||
-        RegExp(r'^[A-Za-z]:/').hasMatch(value) ||
-        value.startsWith('/')) {
-      return null;
-    }
-    final candidate = proxy && !value.contains('://') ? 'http://$value' : value;
-    final uri = Uri.tryParse(candidate);
-    if (uri == null ||
-        !uri.hasAuthority ||
-        uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty ||
-        uri.authority.contains('@') ||
-        uri.hasQuery ||
-        uri.hasFragment) {
-      return null;
-    }
-    final schemes = proxy
-        ? {'http', 'https', 'socks', 'socks5'}
-        : {'http', 'https'};
-    if (!schemes.contains(uri.scheme.toLowerCase())) return null;
-    if (uri.hasPort && (uri.port <= 0 || uri.port > 65535)) return null;
-    if (proxy && (!uri.hasPort || (uri.path.isNotEmpty && uri.path != '/'))) {
-      return null;
-    }
-    return candidate;
   }
 
   final ScopedPrefsStore _scopedPrefs;
@@ -207,6 +231,7 @@ final class SettingsNetworkRepository {
   Future<KonataNetworkConfig> load({
     void Function(String key, Object error, StackTrace stack)?
     onCredentialReadFailure,
+    void Function(List<String> labels)? onInvalidAddresses,
   }) async {
     Future<String> readCredential(String key) async {
       try {
@@ -218,7 +243,22 @@ final class SettingsNetworkRepository {
       }
     }
 
-    final prefs = _scopedPrefs.read(_slice);
+    var prefs = _scopedPrefs.read(_slice);
+    // 兼容旧版本曾保存的带认证地址。仅读取安全字段，原记录等待用户纠正后再保存。
+    final invalid = prefs.invalidAddresses;
+    if (invalid.isNotEmpty) {
+      final safe = prefs.toJson();
+      for (final key in invalid) {
+        safe.remove(key);
+      }
+      if (invalid.contains('proxyUrl') && prefs.proxyMode == ProxyMode.custom) {
+        safe.remove('proxyMode');
+      }
+      prefs = _NonSecretNetworkPrefs.fromJson(safe);
+      onInvalidAddresses?.call([
+        for (final key in invalid) _NonSecretNetworkPrefs.addressLabels[key]!,
+      ]);
+    }
     final tmdbCred = await readCredential(tmdbCredentialKey);
     final fanartClient = await readCredential(fanartClientKeyStorageKey);
     final fanartOverride = await readCredential(fanartApiKeyOverrideStorageKey);
@@ -251,6 +291,10 @@ final class SettingsNetworkRepository {
     );
   }
 
+  /// 返回不含用户输入的地址错误，允许设置页保留草稿继续编辑。
+  static String? addressValidationError(KonataNetworkConfig config) =>
+      _NonSecretNetworkPrefs.fromConfig(config).validationMessage;
+
   /// 统一提取三个可独立编辑的凭据槽，供保存前比较实际修改。
   static Map<String, String> credentialValues(KonataNetworkConfig config) => {
     tmdbCredentialKey: config.credential.trim(),
@@ -263,6 +307,9 @@ final class SettingsNetworkRepository {
     KonataNetworkConfig config, {
     Set<String>? credentialKeys,
   }) async {
+    final prefs = _NonSecretNetworkPrefs.fromConfig(config);
+    final error = prefs.validationMessage;
+    if (error != null) throw FormatException(error);
     final values = credentialValues(config);
     for (final entry in values.entries) {
       if (credentialKeys == null || credentialKeys.contains(entry.key)) {
@@ -270,19 +317,7 @@ final class SettingsNetworkRepository {
       }
     }
 
-    _scopedPrefs.write(
-      _slice,
-      _NonSecretNetworkPrefs(
-        tmdbBackupApiBase: config.tmdbBackupApiBase.trim(),
-        tmdbBackupImageBase: config.tmdbBackupImageBase.trim(),
-        bangumiBackupApiBase: config.bangumiBackupApiBase.trim(),
-        bangumiBackupImageBase: config.bangumiBackupImageBase.trim(),
-        fanartBackupApiBase: config.fanartBackupApiBase.trim(),
-        fanartBackupImageBase: config.fanartBackupImageBase.trim(),
-        proxyMode: config.proxyMode,
-        proxyUrl: config.proxyUrl.trim(),
-      ),
-    );
+    _scopedPrefs.write(_slice, prefs);
   }
 
   /// 读取当前保存的全部非空凭据明文集合，供诊断导出二次脱敏使用。
@@ -294,7 +329,9 @@ final class SettingsNetworkRepository {
         (await _secureStorage.read(fanartApiKeyOverrideStorageKey))?.trim() ??
             '',
       ];
-      return values.where((v) => v.isNotEmpty).toList(growable: false);
+      // 先替换较长凭据，避免共用前缀时把剩余后缀留在报告中。
+      return values.where((v) => v.isNotEmpty).toList(growable: false)
+        ..sort((a, b) => b.length.compareTo(a.length));
     } catch (_, stack) {
       // 不允许原始安全存储异常或未确认脱敏范围的诊断正文进入界面或导出文件。
       Error.throwWithStackTrace(

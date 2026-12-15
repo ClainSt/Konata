@@ -59,6 +59,7 @@ abstract final class ScanGalleryRepository {
       relativePath: record.relativePath,
       fileName: record.fileName,
       fileSize: record.fileSize,
+      remoteFileId: record.remoteFileId,
       assetKind: record.assetKind,
       releaseGroup: record.releaseGroup,
       subtitleGroup: record.subtitleGroup,
@@ -74,6 +75,9 @@ abstract final class ScanGalleryRepository {
     );
   }
 
+  static MediaSourcePathKeys _pathKeys(Iterable<MediaSourceRecord> sources) =>
+      MediaSourcePathKeys(sources.map((s) => (s.id.value, s.kind, s.location)));
+
   /// 快速统计作品下可见的扫图总张数（含同系列 `seriesShared` 扫图变体）。
   static int countScansForWork(KonataDatabaseBundle databases, WorkId workId) {
     final library = databases.library;
@@ -84,9 +88,10 @@ abstract final class ScanGalleryRepository {
       work.id,
       ..._sharedOwners(work, members),
     ], includeExclusiveFor: work.id);
+    final keys = _pathKeys(library.mediaSources.listAll());
     return {
       for (final path in paths)
-        '${path.sourceId.value}::${path.relativePath.toLowerCase()}',
+        keys.key(path.sourceId.value, path.relativePath),
     }.length;
   }
 
@@ -116,15 +121,16 @@ abstract final class ScanGalleryRepository {
       includeExclusiveFor: work.id,
     );
     // 同源路径冲突时，优先当前作品，再按系列成员顺序和作品内的路径、主键取首条。
-    final seen = <String>{};
+    final sources = library.mediaSources.listAll();
+    final keys = _pathKeys(sources);
+    final seen = <(String, String)>{};
     final scans = <({MediaVariantRecord record, String path})>[];
     for (final owner in owners) {
       final records = grouped[owner];
       if (records == null) continue;
       for (final record in records) {
-        final path = record.relativePath.toLowerCase();
-        if (seen.add('${record.sourceId.value}::$path')) {
-          scans.add((record: record, path: path));
+        if (seen.add(keys.key(record.sourceId.value, record.relativePath))) {
+          scans.add((record: record, path: record.relativePath.toLowerCase()));
         }
       }
     }
@@ -135,7 +141,6 @@ abstract final class ScanGalleryRepository {
       return a.path.compareTo(b.path);
     });
 
-    final sources = databases.library.mediaSources.listAll();
     final sourcesById = <String, MediaSourceRecord>{
       for (final src in sources) src.id.value: src,
     };

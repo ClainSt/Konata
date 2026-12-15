@@ -5,18 +5,6 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
   static bool _isTextSubtitlePath(String rawPath) =>
       KonataMediaExtensions.isTextSubtitleFile(rawPath.split('?').first);
 
-  static bool _isFontsZipName(String fileName) {
-    final lower = fileName.trim().toLowerCase();
-    return lower == 'fonts.zip' ||
-        lower == 'font.zip' ||
-        (lower.endsWith('.zip') && lower.contains('font'));
-  }
-
-  static bool _isFontsDirName(String dirName) {
-    final lower = dirName.trim().toLowerCase();
-    return lower == 'fonts' || lower == 'font';
-  }
-
   /// 本地同级/父级 `Fonts/` 原位只读直挂极速检测（零解压、不阻塞首帧起播）。
   Future<String?> _resolveLocalInPlaceFontsDir(String localMediaAbsPath) async {
     final inPlace = await _fontPoolManager.resolveInPlaceSiblingFontsDir(
@@ -239,13 +227,10 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
       final parentRel = SubtitleAndAudioChoices.parentDirOf(
         variant.relativePath,
       );
-      final cachedSnapshot = _lookupDirectorySnapshot(
-        source.id.value,
-        parentRel,
-      );
+      final cachedSnapshot = _lookupDirectorySnapshot(source, parentRel);
       final cachedSubs = await streamBridge.resolveExistingCachedSubtitles(
         workId: request.workId,
-        sourceId: source.id.value,
+        sourceId: PlaybackSidecarHelpers.subtitleCacheScope(source),
         subtitleRelativePaths: variant.externalSubtitles,
         validatorsByPath: cachedSnapshot?.validatorsByPath,
       );
@@ -302,143 +287,41 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
         final parentRel = SubtitleAndAudioChoices.parentDirOf(
           variant.relativePath,
         );
-        final cachedSnapshot = _lookupDirectorySnapshot(
-          source.id.value,
-          parentRel,
-        );
-        if (cachedSnapshot != null && !cachedSnapshot.incompleteForSimplified) {
-          siblingPaths.addAll(cachedSnapshot.siblingPaths);
-          validatorsByPath.addAll(cachedSnapshot.validatorsByPath);
-          for (final rel in cachedSnapshot.siblingPaths) {
-            if (remoteFontsZipRelPath == null &&
-                _isFontsZipName(p.posix.basename(rel))) {
-              remoteFontsZipRelPath = rel;
-            }
-          }
-        } else if (cachedSnapshot != null &&
-            cachedSnapshot.incompleteForSimplified &&
-            cachedSnapshot.unscannedSubdirs.isNotEmpty) {
-          // 已有快照仅在前 4 个子目录命中非简中字幕且仍有未扫目录：续扫剩余子目录，不写假阴性负缓存。
-          final mergedPaths = <String>[...cachedSnapshot.siblingPaths];
-          final mergedValidators = <String, String>{
-            ...cachedSnapshot.validatorsByPath,
-          };
-          var extraScanned = 0;
-          for (final subDir in cachedSnapshot.unscannedSubdirs) {
-            if (_disposed || generation != _loadGeneration) return;
-            extraScanned += 1;
-            try {
-              final subEntries = await sidecarGw.listDirectory(subDir);
-              for (final sub in subEntries) {
-                if (!sub.isDirectory) {
-                  mergedPaths.add(sub.relativePath);
-                  final validator = sub.cacheValidator;
-                  if (validator != null) {
-                    mergedValidators[sub.relativePath] = validator;
-                  }
-                }
-              }
-            } on Object catch (e) {
-              PlaybackLogHelper.record(
-                logStore,
-                'mpv-sidecar',
-                '续扫远程字幕子目录失败',
-                context: {
-                  'failureKind': _remoteSubtitleDirectoryFailureKind(e),
-                },
-              );
-            }
-          }
-          _putSessionDirectoryCache(
-            sourceId: source.id.value,
+        var snapshot = _lookupDirectorySnapshot(source, parentRel);
+        if (snapshot == null || snapshot.incompleteForSimplified) {
+          final previous =
+              snapshot != null && snapshot.unscannedSubdirs.isNotEmpty
+              ? snapshot
+              : null;
+          snapshot = await _sessionDirectoryCache.readDirectory(
+            source: source,
             dirRelativePath: parentRel,
-            siblingPaths: mergedPaths,
-            hasUnscannedSubdirs: false,
-            scannedSubdirCount:
-                cachedSnapshot.scannedSubdirCount + extraScanned,
-            unscannedSubdirs: const [],
-            validatorsByPath: mergedValidators,
+            gateway: sidecarGw,
+            previous: previous,
+            isCancelled: () => _disposed || generation != _loadGeneration,
+            onSubdirError: (error) => PlaybackLogHelper.record(
+              logStore,
+              'mpv-sidecar',
+              previous == null ? '扫描远程字幕子目录失败' : '续扫远程字幕子目录失败',
+              context: {
+                'failureKind': _remoteSubtitleDirectoryFailureKind(error),
+              },
+            ),
           );
-          siblingPaths.addAll(mergedPaths);
-          validatorsByPath.addAll(mergedValidators);
-        } else {
-          final entries = await sidecarGw.listDirectory(parentRel);
-          if (_disposed || generation != _loadGeneration) return;
-
-          final discoveredPaths = <String>[];
-          final discoveredValidators = <String, String>{};
-          final candidateSubdirs = <String>[];
-          for (final entry in entries) {
-            if (!entry.isDirectory) {
-              discoveredPaths.add(entry.relativePath);
-              final validator = entry.cacheValidator;
-              if (validator != null) {
-                discoveredValidators[entry.relativePath] = validator;
-              }
-              if (remoteFontsZipRelPath == null &&
-                  _isFontsZipName(entry.name)) {
-                remoteFontsZipRelPath = entry.relativePath;
-              }
-            } else {
-              if (remoteFontsDirRelPath == null &&
-                  _isFontsDirName(entry.name)) {
-                remoteFontsDirRelPath = entry.relativePath;
-              } else if (SubtitleAndAudioChoices.isSidecarSubdirName(
-                entry.name,
-              )) {
-                candidateSubdirs.add(entry.relativePath);
-              }
-            }
-          }
-          var scannedSubdirs = 0;
-          for (final subDir in candidateSubdirs) {
-            if (_disposed || generation != _loadGeneration) return;
-            if (scannedSubdirs >= 4) {
-              break;
-            }
-            scannedSubdirs += 1;
-            try {
-              final subEntries = await sidecarGw.listDirectory(subDir);
-              for (final sub in subEntries) {
-                if (!sub.isDirectory) {
-                  discoveredPaths.add(sub.relativePath);
-                  final validator = sub.cacheValidator;
-                  if (validator != null) {
-                    discoveredValidators[sub.relativePath] = validator;
-                  }
-                }
-              }
-            } on Object catch (e) {
-              PlaybackLogHelper.record(
-                logStore,
-                'mpv-sidecar',
-                '扫描远程字幕子目录失败',
-                context: {
-                  'failureKind': _remoteSubtitleDirectoryFailureKind(e),
-                },
-              );
-            }
-          }
-          final remainingSubdirs = scannedSubdirs < candidateSubdirs.length
-              ? candidateSubdirs.sublist(scannedSubdirs)
-              : const <String>[];
-          _putSessionDirectoryCache(
-            sourceId: source.id.value,
-            dirRelativePath: parentRel,
-            siblingPaths: discoveredPaths,
-            hasUnscannedSubdirs: remainingSubdirs.isNotEmpty,
-            scannedSubdirCount: scannedSubdirs,
-            unscannedSubdirs: remainingSubdirs,
-            validatorsByPath: discoveredValidators,
-          );
-          siblingPaths.addAll(discoveredPaths);
-          validatorsByPath.addAll(discoveredValidators);
         }
+        if (snapshot == null || _disposed || generation != _loadGeneration) {
+          return;
+        }
+        siblingPaths.addAll(snapshot.siblingPaths);
+        validatorsByPath.addAll(snapshot.validatorsByPath);
+        remoteFontsZipRelPath = snapshot.fontsArchivePath;
+        remoteFontsDirRelPath = snapshot.fontsDirectoryPath;
       } on Object catch (e) {
         PlaybackLogHelper.record(
           logStore,
           'mpv-sidecar',
-          '拉取远程同级目录清单失败：$e',
+          '拉取远程同级目录清单失败',
+          context: {'failureKind': _remoteSubtitleDirectoryFailureKind(e)},
           isError: true,
         );
       }
@@ -462,7 +345,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
       final localSubs = await streamBridge.materializeRemoteSubtitles(
         gateway: byteGw,
         workId: request.workId,
-        sourceId: source.id.value,
+        sourceId: PlaybackSidecarHelpers.subtitleCacheScope(source),
         subtitleRelativePaths: <String>{
           ...matchedSubPaths,
           ...variant.externalSubtitles,
@@ -898,15 +781,16 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
   }
 
   SubtitleDirectorySnapshot? _lookupDirectorySnapshot(
-    String sourceId,
+    MediaSourceView source,
     String dirRelativePath,
-  ) {
-    return subtitleDirectoryIndex?.lookupDirectorySnapshot(
-          sourceId,
-          dirRelativePath,
-        ) ??
-        _sessionDirectoryCache['$sourceId::$dirRelativePath'];
-  }
+  ) => _sessionDirectoryCache.forPlayback(
+    source,
+    dirRelativePath,
+    subtitleDirectoryIndex?.lookupDirectorySnapshot(
+      source.id.value,
+      dirRelativePath,
+    ),
+  );
 
   List<String> _matchExternalSubtitlePaths({
     required String videoRelativePath,
@@ -923,26 +807,5 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
       videoRelativePath: videoRelativePath,
       allSubtitlePaths: allSubtitleRelativePaths,
     );
-  }
-
-  void _putSessionDirectoryCache({
-    required String sourceId,
-    required String dirRelativePath,
-    required List<String> siblingPaths,
-    required bool hasUnscannedSubdirs,
-    required int scannedSubdirCount,
-    required List<String> unscannedSubdirs,
-    required Map<String, String> validatorsByPath,
-  }) {
-    _sessionDirectoryCache['$sourceId::$dirRelativePath'] =
-        SubtitleDirectorySnapshot(
-          siblingPaths: siblingPaths,
-          cachedAt: DateTime.now(),
-          hasUnscannedSubdirs: hasUnscannedSubdirs,
-          incompleteForSimplified: hasUnscannedSubdirs,
-          scannedSubdirCount: scannedSubdirCount,
-          unscannedSubdirs: unscannedSubdirs,
-          validatorsByPath: validatorsByPath,
-        );
   }
 }

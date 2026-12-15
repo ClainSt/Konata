@@ -173,6 +173,16 @@ final class KonataSqliteEngine {
   int _savepointSeq = 0;
   Set<String>? _activeTxDirtyTables;
 
+  // 只在订阅恰好撞上未提交事务时分配。回滚不会广播表变更，也必须唤醒首次订阅。
+  Completer<void>? _waitingForCommit;
+
+  void _releaseSnapshotReaders() {
+    final pending = _waitingForCommit;
+    if (pending == null || (!_closed && !_db.autocommit)) return;
+    _waitingForCommit = null;
+    pending.complete();
+  }
+
   /// 当前数据库是否已关闭。
   bool get isClosed => _closed;
 
@@ -184,6 +194,18 @@ final class KonataSqliteEngine {
   Object? get readSnapshotToken {
     _ensureOpen();
     if (!_db.autocommit || _pendingBackgroundWrites != 0) return null;
+    return _snapshotCounters();
+  }
+
+  /// 取得写锁后核对事务外的只读快照，不能在事务中生成新的可复用凭据。
+  bool matchesSnapshotBeforeWrite(Object token) {
+    _ensureOpen();
+    return !_db.autocommit &&
+        _pendingBackgroundWrites == 0 &&
+        token == _snapshotCounters();
+  }
+
+  Object _snapshotCounters() {
     // 当前连接的写入、其他连接的提交和表结构变化分别检查，不依赖调用方登记表名。
     return (
       this,
@@ -251,7 +273,12 @@ final class KonataSqliteEngine {
     Set<String> affectedTables = const <String>{},
   ]) {
     _ensureOpen();
-    _db.execute(sql, parameters);
+    try {
+      _db.execute(sql, parameters);
+    } finally {
+      // 也涵盖仓储经由 execute 管理的异步事务和 SQLite 自动回滚。
+      if (_waitingForCommit != null) _releaseSnapshotReaders();
+    }
     if (affectedTables.isNotEmpty) {
       if (_activeTxDirtyTables != null) {
         _activeTxDirtyTables!.addAll(affectedTables);
@@ -298,6 +325,7 @@ final class KonataSqliteEngine {
     } finally {
       // 提交或释放保存点失败也只恢复一次父事务状态。
       _activeTxDirtyTables = parentDirty;
+      _releaseSnapshotReaders();
     }
 
     if (parentDirty != null) {
@@ -352,6 +380,8 @@ final class KonataSqliteEngine {
       user._activeTxDirtyTables = null;
       library._pairActive = false;
       user._pairActive = false;
+      library._releaseSnapshotReaders();
+      user._releaseSnapshotReaders();
     }
     library._ensureOpen();
     user._ensureOpen();
@@ -415,6 +445,17 @@ final class KonataSqliteEngine {
     return result;
   }
 
+  /// 给页面读取一次已提交的快照。连续事务切换时再次核对连接状态，
+  /// 提交或回滚后再执行同步查询。写入方在自己的事务中应直接使用事务句柄。
+  Future<T> readCommittedSnapshot<T>(T Function() read) async {
+    _ensureOpen();
+    while (!_db.autocommit) {
+      await (_waitingForCommit ??= Completer<void>()).future;
+      _ensureOpen();
+    }
+    return read();
+  }
+
   /// 响应式查询订阅：订阅即刻发射当前快照，后续在 [tables] 任一表提交变更时自动重新查询发射。
   Stream<T> watchQuery<T>({
     required Set<String> tables,
@@ -426,9 +467,14 @@ final class KonataSqliteEngine {
     StreamSubscription<Set<String>>? subscription;
 
     void emitSnapshot() {
-      if (_closed || controller.isClosed) return;
+      if (_closed || controller.isClosed || !controller.hasListener) return;
       try {
         _ensureOpen();
+        if (!_db.autocommit) {
+          final pending = _waitingForCommit ??= Completer<void>();
+          unawaited(pending.future.then((_) => emitSnapshot()));
+          return;
+        }
         controller.add(query(_db));
       } catch (error, stackTrace) {
         controller.addError(error, stackTrace);
@@ -465,6 +511,7 @@ final class KonataSqliteEngine {
     if (_closed) return;
     if (_pairActive) throw StateError('双库事务期间禁止关闭数据库');
     _closed = true;
+    _releaseSnapshotReaders();
     for (final statement in _readStatements.values) {
       statement.close();
     }

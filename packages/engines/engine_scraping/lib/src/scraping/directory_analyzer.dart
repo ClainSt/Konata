@@ -36,6 +36,16 @@ class LogicalItem {
 
   /// 多集合并文件的区间结束集号（`null` 表示单集；非空时必大于 [episode]）。
   final int? episodeEnd;
+
+  // 只展开解析器已接受的正片范围，按偏移量枚举以免末集在整数上界回绕。
+  int get _lastOffset {
+    final first = episode;
+    final last = episodeEnd;
+    if (first == null || first < 0 || last == null || last <= first) return 0;
+    final offset = last - first;
+    return offset < CloudMediaFileClassifier.maxEpisodeRangeSpan ? offset : 0;
+  }
+
   final List<String> files = [];
 
   /// 归并至同一正片逻辑条目下的各压制版本归一化系列标题。
@@ -154,12 +164,8 @@ class DirectoryInventory {
   Set<int> get episodes => {
     for (final item in main)
       if (item.episode != null)
-        for (
-          var e = item.episode!;
-          e <= (item.episodeEnd ?? item.episode!);
-          e++
-        )
-          e,
+        for (var offset = 0; offset <= item._lastOffset; offset++)
+          item.episode! + offset,
   };
   int get episodeCount => episodes.length;
   int get featureCount => main.where((item) => item.episode == null).length;
@@ -615,7 +621,9 @@ abstract final class DirectoryAnalyzer {
           !hasMovieHint &&
           _leadingZeroStandaloneEp.hasMatch(soleBase) &&
           !_ordinalTitleBeforeEp.hasMatch(soleBase);
-      if (!hasStrictEpisodicMarker &&
+      final verifiedRange = !hasMovieHint && numbered.single.episodeEnd != null;
+      if (!verifiedRange &&
+          !hasStrictEpisodicMarker &&
           !hasBracketOrHyphenEpisode &&
           !isBareEpisodeFile &&
           !hasLeadingZeroStandaloneEp) {
@@ -866,7 +874,12 @@ abstract final class DirectoryAnalyzer {
               ? null
               : WorkSeason.explicit({'title': name}));
     final titleHints = <String>[];
-    hint(titleHints, effectiveTitle);
+    if (!useConsistentFileAsPrimary &&
+        _compactPrimaryTitle.hasMatch(effectiveTitle)) {
+      titleHints.add(effectiveTitle);
+    } else {
+      hint(titleHints, effectiveTitle);
+    }
     final folderSplit = splitSeasonSuffix(effectiveTitle, isSeries: isSeries);
     if (!multiSeasonFolder) inferredSeason ??= folderSplit.season;
     if (folderSplit.baseTitle != effectiveTitle) {
@@ -1176,12 +1189,8 @@ abstract final class DirectoryAnalyzer {
     final mainEpisodes = <int>{
       for (final item in main.values)
         if (item.episode != null && item.episode! >= 1)
-          for (
-            var e = item.episode!;
-            e <= (item.episodeEnd ?? item.episode!);
-            e++
-          )
-            e,
+          for (var offset = 0; offset <= item._lastOffset; offset++)
+            item.episode! + offset,
     };
     if (mainEpisodes.length < 2) return soft;
 
@@ -1249,8 +1258,8 @@ abstract final class DirectoryAnalyzer {
         end++;
       }
       var mainInRun = 0;
-      for (var i = start; i <= end; i++) {
-        if (mainEpisodes.contains(i)) mainInRun++;
+      for (var delta = 0; delta <= end - start; delta++) {
+        if (mainEpisodes.contains(start + delta)) mainInRun++;
       }
       final contiguousWithMainRun =
           end - start + 1 >= 3 &&
@@ -1915,6 +1924,11 @@ abstract final class DirectoryAnalyzer {
       ).replaceAll(_reHot31, ' ');
 
   static bool _isVideo(String path) => KonataMediaExtensions.isVideoFile(path);
+
+  // 主目录可以是单字或数字片名，补零集号、原盘流编号和校验码不能产生标题证据。
+  static final _compactPrimaryTitle = RegExp(
+    r'^(?:[a-zA-Z\u3040-\u9fff]|[1-9]\d{0,4})$',
+  );
 
   static final _genericOrganizerFolderToken = RegExp(
     r'^(?:'

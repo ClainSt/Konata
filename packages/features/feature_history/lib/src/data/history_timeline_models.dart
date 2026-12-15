@@ -61,7 +61,7 @@ final class HistoryEntryView {
   late final String episodeSubtitle =
       EpisodeTitleFormatter.formatHistorySubtitleFields(
         episodeTitle: record.episodeTitle,
-        isAudioRecord: record.isAudioRecord,
+        isAudioRecord: isAudio,
         seasonNumber: record.seasonNumber,
         episodeNumber: record.episodeNumber,
         workTitle: work?.title ?? workTitle,
@@ -208,6 +208,15 @@ abstract final class HistoryTimelineGrouper {
     return variant?.assetKind == AssetKind.cdAlbum;
   }
 
+  // 跨库恢复或重新归类后，剧集可能已属于别的作品。逐条核对，不受窗口大小影响。
+  static EpisodeRecord? _episodeFor(
+    PlaybackRecordEntity record,
+    Map<EpisodeId, EpisodeRecord> episodesById,
+  ) {
+    final episode = episodesById[record.episodeId];
+    return episode?.workId == record.workId ? episode : null;
+  }
+
   /// 将记录按媒体筛选与关键字过滤，并聚合为「今天 / 昨天 / 具体日期 -> 作品」结构。
   static List<HistoryDayGroup> buildGroups({
     required List<PlaybackRecordEntity> records,
@@ -227,7 +236,7 @@ abstract final class HistoryTimelineGrouper {
         continue;
       }
       final work = worksById[rec.workId];
-      final episode = episodesById[rec.episodeId];
+      final episode = _episodeFor(rec, episodesById);
       final variant = variantsById[rec.variantId];
       final isAudio = resolveIsAudio(rec, variant);
 
@@ -285,7 +294,7 @@ abstract final class HistoryTimelineGrouper {
                 final itemViews = group.entries
                     .map((entry) {
                       final rec = entry.record;
-                      final ep = episodesById[rec.episodeId];
+                      final ep = _episodeFor(rec, episodesById);
                       final variant = variantsById[rec.variantId];
                       final isAudio = resolveIsAudio(rec, variant);
                       return HistoryEntryView(

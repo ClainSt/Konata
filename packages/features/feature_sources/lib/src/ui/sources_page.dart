@@ -131,9 +131,18 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
   Future<void> _deleteSource(MediaSource source) async {
     final confirmed = await showDeleteSourceDialog(context, source: source);
     if (!mounted || !confirmed) return;
-    final result = await ref
-        .read(sourcesControllerProvider)
-        .deleteSource(source.id);
+    final SourceDeletionResult result;
+    try {
+      result = await ref
+          .read(sourcesControllerProvider)
+          .deleteSource(source.id, expectedSource: source);
+    } on SourceEditConflict catch (error) {
+      if (mounted) showKonataToast(context, error.message, isError: true);
+      return;
+    } catch (_) {
+      if (mounted) showKonataToast(context, '移除媒体源失败，请刷新后重试', isError: true);
+      return;
+    }
     if (!mounted) return;
     if (!result.cleanupComplete) {
       showKonataToast(

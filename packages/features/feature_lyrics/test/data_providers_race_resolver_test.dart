@@ -754,6 +754,46 @@ void main() {
       expect(sourceCalls, 0);
     });
 
+    test('本地逐字歌词经过清洗后毫秒、译文与和声保持同步', () async {
+      final bundle = KonataDatabaseBundle.openInMemory();
+      addTearDown(bundle.close);
+      var calls = 0;
+      final resolver = LyricsResolver(
+        cacheRepository: StorageLyricCacheRepository.fromBundle(bundle),
+        sourcesFactory: () async {
+          calls++;
+          return [];
+        },
+      );
+      final result = await resolver.resolve(
+        LyricResolveRequest(
+          trackKey: 'precise-local',
+          query: LyricSearchQuery(
+            title: '晴天',
+            artist: '合成',
+            durationSeconds: 65,
+          ),
+          embeddedLrcText: '''[offset:125]
+[00:01.237]<00:01.237-00:01.742>青い<00:01.742-00:02.138>空
+[00:01.237]蓝天
+[00:01.237]bg:<00:01.332-00:01.620>あ
+[00:03.123]風が吹く
+[00:05.489]歌いましょう''',
+        ),
+      );
+      final lines = result.lrcDocument!.lines;
+      expect(lines, hasLength(3));
+      expect(lines[0].startSeconds, closeTo(1.112, .0001));
+      expect(lines[1].startSeconds, closeTo(2.998, .0001));
+      expect(lines[2].startSeconds, closeTo(5.364, .0001));
+      expect(lines[0].secondaryLines, contains('蓝天'));
+      expect(lines[0].words.first.startSeconds, closeTo(1.112, .0001));
+      expect(lines[0].words.last.endSeconds, closeTo(2.013, .0001));
+      expect(lines[0].harmonyWords.first.startSeconds, closeTo(1.207, .0001));
+      expect(result.activeSpanLines, isNotEmpty);
+      expect(calls, 0);
+    });
+
     test('未补全数字轨名不使用旧自动缓存或联网，手选与内嵌歌词仍优先', () async {
       final bundle = KonataDatabaseBundle.openInMemory();
       addTearDown(bundle.close);

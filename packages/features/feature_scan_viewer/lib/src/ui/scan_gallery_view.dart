@@ -10,6 +10,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 
 import '../data/scan_display_formatter.dart';
 import '../data/scan_gallery_prefs.dart';
+import '../data/scan_image_identity.dart';
 import '../data/scan_thumbnail_scheduler.dart';
 import 'scan_thumbnail_card.dart';
 
@@ -117,7 +118,7 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
   ScanGalleryDensity _localDensity = ScanGalleryDensity.standard;
 
   // 为已排入视口及上方已滚过区域的条目锁定宽高比，防止异步获知新比例导致滚动条跳动。
-  final Map<String, double> _lockedJustifiedRatios = <String, double>{};
+  final _lockedJustifiedRatios = <ScanImageIdentity, double>{};
 
   ScanGalleryMode get _effectiveMode => widget.mode ?? _localMode;
   ScanGalleryDensity get _effectiveDensity => widget.density ?? _localDensity;
@@ -140,18 +141,20 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
       );
       widget.scheduler.aspectRatioRevision.addListener(_onAspectRatioUpdated);
     }
-    if (oldWidget.workId != widget.workId ||
+    final galleryChanged =
+        oldWidget.workId != widget.workId ||
         oldWidget.selectedVolumeKey != widget.selectedVolumeKey ||
-        oldWidget.items.length != widget.items.length ||
+        !identical(oldWidget.scheduler, widget.scheduler) ||
+        !identical(oldWidget.items, widget.items) ||
+        !identical(oldWidget.sourcesById, widget.sourcesById);
+    if (galleryChanged ||
         oldWidget.mode != widget.mode ||
         oldWidget.density != widget.density) {
       _lockedJustifiedRatios.clear();
-      if (widget.prewarmOnMount &&
-          (oldWidget.workId != widget.workId ||
-              oldWidget.selectedVolumeKey != widget.selectedVolumeKey ||
-              oldWidget.items.length != widget.items.length)) {
-        unawaited(_prewarmAspectRatios());
-      }
+    }
+    if (widget.prewarmOnMount &&
+        (galleryChanged || !oldWidget.prewarmOnMount)) {
+      unawaited(_prewarmAspectRatios());
     }
   }
 
@@ -205,15 +208,19 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
   }
 
   double _resolveJustifiedRatio(MediaVariant variant, {required bool freeze}) {
-    final locked = _lockedJustifiedRatios[variant.id];
+    final image = scanImageIdentity(
+      variant,
+      widget.sourcesById[variant.sourceId],
+    );
+    final locked = _lockedJustifiedRatios[image];
     if (locked != null) return locked;
-    final known = widget.scheduler.cachedAspectRatio(variant.id);
+    final known = widget.scheduler.cachedAspectRatio(variant.id, image: image);
     if (known != null) {
-      _lockedJustifiedRatios[variant.id] = known;
+      _lockedJustifiedRatios[image] = known;
       return known;
     }
     if (freeze) {
-      _lockedJustifiedRatios[variant.id] = _defaultFrameRatio;
+      _lockedJustifiedRatios[image] = _defaultFrameRatio;
     }
     return _defaultFrameRatio;
   }

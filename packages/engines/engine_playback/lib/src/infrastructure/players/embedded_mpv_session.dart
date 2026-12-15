@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:engine_sources/engine_sources.dart' show SubtitleDirectoryIndex;
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
@@ -178,8 +179,7 @@ class EmbeddedMpvSession {
   final ExternalSubtitleMatchFn? externalSubtitleMatcher;
   final bool? isWindowsOverride;
   final bool? isAndroidOverride;
-  final Map<String, SubtitleDirectorySnapshot> _sessionDirectoryCache =
-      <String, SubtitleDirectorySnapshot>{};
+  final _sessionDirectoryCache = SubtitleDirectoryIndex();
   final SubtitleFontPoolManager _fontPoolManager;
 
   String _defaultSubFontsDir = '';

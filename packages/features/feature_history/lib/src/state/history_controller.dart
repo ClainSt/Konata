@@ -38,7 +38,7 @@ final class HistoryController extends ChangeNotifier {
     _recentSub = _databases.userState.playbackRecords
         .watchChanges()
         .skip(1)
-        .listen((_) => refresh(limit: _recentLimit));
+        .listen((_) => _onStorageChange());
     _worksSub = _databases.library.engine
         .watchQuery<void>(
           tables: const {
@@ -49,7 +49,7 @@ final class HistoryController extends ChangeNotifier {
           query: (_) {},
         )
         .skip(1)
-        .listen((_) => _rebuildGroups());
+        .listen((_) => _onStorageChange());
   }
 
   final KonataDatabaseBundle _databases;
@@ -71,6 +71,33 @@ final class HistoryController extends ChangeNotifier {
   late final StreamSubscription<void> _recentSub;
   late final StreamSubscription<void> _worksSub;
   bool _disposed = false;
+  bool _visible = true;
+  bool _refreshPending = false;
+  int _recordsRevision = -1;
+  int _libraryRevision = -1;
+
+  /// 标签休眠期间只记录变动。页面恢复时合并其间的播放进度和媒体库更新。
+  void setTimelineVisible(bool visible) {
+    if (_disposed || visible == _visible) return;
+    _visible = visible;
+    if (visible && _refreshPending) {
+      // 让页面先完成依赖切换，避免在布局阶段通知其他监听者。
+      scheduleMicrotask(_onStorageChange);
+    }
+  }
+
+  void _onStorageChange() {
+    if (_disposed) return;
+    _refreshPending = !_visible;
+    if (!_visible) return;
+    // 连续事务会排队投递多个通知。首次重读已包含后续提交，避免对同一份数据重复分组。
+    if (_recordsRevision != _databases.userState.engine.changeBus.revision) {
+      refresh(limit: _recentLimit);
+    } else if (_libraryRevision !=
+        _databases.library.engine.changeBus.revision) {
+      _rebuildGroups();
+    }
+  }
 
   List<PlaybackRecordEntity> _latestRecords = const <PlaybackRecordEntity>[];
   Map<WorkId, WorkRecord> _worksById = const <WorkId, WorkRecord>{};
@@ -400,6 +427,7 @@ final class HistoryController extends ChangeNotifier {
   }
 
   void _acceptWindow(List<PlaybackRecordEntity> rows) {
+    _recordsRevision = _databases.userState.engine.changeBus.revision;
     _hasOlderRecords = rows.length > _recentLimit;
     _latestRecords = _hasOlderRecords ? rows.sublist(0, _recentLimit) : rows;
   }
@@ -421,14 +449,14 @@ final class HistoryController extends ChangeNotifier {
       final library = _databases.library;
       final neededWorkIds = _latestRecords.map((r) => r.workId).toSet();
       _worksById = library.works.findByIds(neededWorkIds, includeDeleted: true);
-      // 仅沿用窗口内作品的剧集，迁出窗口的剧集仍使用播放时的标题。
       _episodesById = library.episodes.findByIds(
         _latestRecords.map((r) => r.episodeId),
-      )..removeWhere((_, episode) => !neededWorkIds.contains(episode.workId));
+      );
       _variantsById = library.mediaVariants.findByIds(
         _latestRecords.map((r) => r.variantId),
       );
       _mainEpisodeCounts = library.episodes.countMainByWorkIds(neededWorkIds);
+      _libraryRevision = library.engine.changeBus.revision;
     }
 
     _dayGroups = HistoryTimelineGrouper.buildGroups(

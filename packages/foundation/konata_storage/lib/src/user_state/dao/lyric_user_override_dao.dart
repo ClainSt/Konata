@@ -127,6 +127,22 @@ ON CONFLICT(${LyricUserOverridesSchema.colOverrideKey}) DO UPDATE SET
     );
   }
 
+  /// 只读取有效的手动校准值，避免切歌时重复载入用户保存的整段歌词。
+  int? findLockedTrackOffset(String overrideKey) {
+    final rs = _engine.select(
+      'SELECT ${LyricUserOverridesSchema.colOffsetMillis} '
+      'FROM ${LyricUserOverridesSchema.table} '
+      'WHERE ${LyricUserOverridesSchema.colOverrideKey} = ? '
+      'AND ${LyricUserOverridesSchema.colScope} = ? '
+      'AND ${LyricUserOverridesSchema.colUserOffsetLocked} = 1 '
+      'AND ${LyricUserOverridesSchema.colDeletedAtMs} IS NULL;',
+      <Object?>[overrideKey, LyricOverrideScope.track.name],
+    );
+    return rs.isEmpty
+        ? null
+        : rs.first[LyricUserOverridesSchema.colOffsetMillis] as int?;
+  }
+
   /// 按覆盖主键查询有效记录。
   LyricUserOverrideRecord? findByKey(
     String overrideKey, {
@@ -150,7 +166,9 @@ ON CONFLICT(${LyricUserOverridesSchema.colOverrideKey}) DO UPDATE SET
   }
 
   /// 响应式监听全部有效用户歌词覆盖记录。
-  Stream<List<LyricUserOverrideRecord>> watchAll({bool includeDeleted = false}) {
+  Stream<List<LyricUserOverrideRecord>> watchAll({
+    bool includeDeleted = false,
+  }) {
     return _engine.watchQuery<List<LyricUserOverrideRecord>>(
       tables: _tables,
       query: (db) => _queryAll(db.select, includeDeleted: includeDeleted),
@@ -163,19 +181,34 @@ ON CONFLICT(${LyricUserOverridesSchema.colOverrideKey}) DO UPDATE SET
     required int deletedAtMs,
     String sourceDeviceId = '',
   }) {
-    _engine.runTransaction((tx) {
-      tx.execute(
-        '''
+    _engine.runTransaction(
+      (tx) => softDeleteInTx(
+        tx,
+        overrideKey,
+        deletedAtMs: deletedAtMs,
+        sourceDeviceId: sourceDeviceId,
+      ),
+    );
+  }
+
+  /// 与同一事务内的其他歌词校准同时生效。
+  void softDeleteInTx(
+    SqliteTransaction tx,
+    String overrideKey, {
+    required int deletedAtMs,
+    String sourceDeviceId = '',
+  }) {
+    tx.execute(
+      '''
 UPDATE ${LyricUserOverridesSchema.table}
 SET ${LyricUserOverridesSchema.colDeletedAtMs} = ?,
     ${LyricUserOverridesSchema.colUpdatedAtMs} = ?,
     ${LyricUserOverridesSchema.colSourceDeviceId} = ?
 WHERE ${LyricUserOverridesSchema.colOverrideKey} = ?;
 ''',
-        <Object?>[deletedAtMs, deletedAtMs, sourceDeviceId, overrideKey],
-        _tables,
-      );
-    });
+      <Object?>[deletedAtMs, deletedAtMs, sourceDeviceId, overrideKey],
+      _tables,
+    );
   }
 
   List<LyricUserOverrideRecord> _queryAll(

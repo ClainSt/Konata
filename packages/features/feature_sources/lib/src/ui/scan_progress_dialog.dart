@@ -103,7 +103,10 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
           _reviews = reviews = (
             controller: scrapeController,
             sourceId: activeSourceId,
-            stream: scrapeController.watchNeedsReviewForSource(activeSourceId),
+            stream: scrapeController.watchNeedsReviewForSource(
+              activeSourceId,
+              includeUnmatched: true,
+            ),
           );
         }
         return StreamBuilder<List<SourcePendingReviewWork>>(
@@ -284,6 +287,14 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
     );
   }
 
+  Widget _reviewChip(String label, KonataPalette p) => MouseRegion(
+    cursor: SystemMouseCursors.click,
+    child: GestureDetector(
+      onTap: () => setState(() => _activeTab = _ProgressTab.review),
+      child: ScanProgressStatChip(label: '$label ↗', badge: p.warningBadge),
+    ),
+  );
+
   Widget _buildSummaryCard(KonataPalette p, ScrapeTaskPhase phase) {
     final phaseTitle = phase.statusLabel;
 
@@ -360,19 +371,9 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
                 badge: p.accentBadge,
               ),
               if (phase.reviewWorks > 0)
-                MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: GestureDetector(
-                    onTap: () =>
-                        setState(() => _activeTab = _ProgressTab.review),
-                    child: ScanProgressStatChip(
-                      label: '待复核 ${phase.reviewWorks} ↗',
-                      badge: p.warningBadge,
-                    ),
-                  ),
-                ),
+                _reviewChip('待复核 ${phase.reviewWorks}', p),
               if (phase.unmatchedWorks > 0)
-                ScanProgressStatChip(label: '未识别 ${phase.unmatchedWorks}'),
+                _reviewChip('未识别 ${phase.unmatchedWorks}', p),
             ],
           ),
           if (hasDifficultyStats ||
@@ -411,10 +412,10 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
             const SizedBox(height: 8),
             Text(
               NetworkErrorSanitizer.toUserMessage(phase.errorMessage!),
-              maxLines: 2,
+              maxLines: phase is ScrapeCompletedPhase ? null : 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: p.danger,
+                color: phase is ScrapeCompletedPhase ? p.warning : p.danger,
                 fontSize: KonataTheme.fontSizeCaption,
               ),
             ),

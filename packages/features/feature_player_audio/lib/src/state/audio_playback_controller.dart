@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 
 import '../data/data.dart';
 
+part 'audio_playback_controller_binding.dart';
 part 'audio_playback_controller_events.dart';
 part 'audio_playback_controller_queue.dart';
 part 'audio_playback_controller_safety.dart';
@@ -50,7 +51,8 @@ class AudioPlaybackController extends ChangeNotifier {
     this._logPort,
     this._mpvClientFactoryOverride,
     this._isWindowsOverride,
-  }) : _playbackRecordDao =
+  }) : _library = database?.library,
+       _playbackRecordDao =
            playbackRecordDao ?? database?.userState.playbackRecords {
     final prefs = _preferences.read();
     final initialPlan = _safetyCoordinator.compilePlan(
@@ -112,6 +114,19 @@ class AudioPlaybackController extends ChangeNotifier {
   final LocalStreamBridgePort _streamBridge;
   final PlaybackHostWindowPort _windowPort;
   final LyricDisplayPort? _lyricPort;
+  final LibraryDatabase? _library;
+  _AudioPlaybackBinding? _binding;
+
+  _AudioPlaybackBinding? _bindingFor(
+    WorkRecord work,
+    List<MediaVariantRecord> variants,
+  ) {
+    final library = _library;
+    return library == null
+        ? null
+        : _AudioPlaybackBinding(library, work.id, variants);
+  }
+
   final PlaybackRecordDao? _playbackRecordDao;
   final PhotosStorage? _photosStorage;
   final ArtworkCacheStore? _artworkCacheStore;
@@ -179,10 +194,12 @@ class AudioPlaybackController extends ChangeNotifier {
   int? _timePosObserveId;
   int _nextObserveId = 10;
   int _mediaOpenSeq = 0;
+  int _collectionEpoch = 0;
 
   double _rawDurationSeconds = 0.0;
   double _lastConfirmedAudioPosSeconds = 0.0;
   DateTime? _lastHistoryPersistAt;
+  (String, int, int, bool)? _lastSavedHistory;
   DateTime? _lastMediaSessionSyncAt;
 
   Timer? _cueBoundaryTimer;
@@ -191,6 +208,8 @@ class AudioPlaybackController extends ChangeNotifier {
   String? _prefetchedItemId;
   String? _prefetchedStreamToken;
   int? _expectedAppendPlaylistEntryId;
+  int? _removedAppendPlaylistEntryId;
+  StreamSubscription<Set<String>>? _prefetchChanges;
   int? _pendingReplacementEntryId;
   bool _awaitingReplacementStart = false;
   AudioQueueItem? _loadedPhysicalItem;
@@ -274,6 +293,7 @@ class AudioPlaybackController extends ChangeNotifier {
     if (_disposed) return;
     if (_closeOperation != null) throw StateError('播放会话正在关闭');
     if (_desktopRelayInProgress) return;
+    final collectionSeq = ++_mediaOpenSeq;
     _desktopRelayEpoch++;
     if (_externalRelayActive) {
       await _desktopRelayGateway?.stopActiveExternalAudioSession(
@@ -281,12 +301,12 @@ class AudioPlaybackController extends ChangeNotifier {
       );
       _externalRelayActive = false;
     }
-    if (_disposed) return;
-    _activeWork = work;
-    final collectionSeq = ++_mediaOpenSeq;
+    if (_disposed || collectionSeq != _mediaOpenSeq) return;
     _clearPrefetchTracking(releaseBridge: true);
 
+    final binding = _bindingFor(work, variants);
     final builtQueue = await _prepareCdQueue(
+      binding: binding,
       work: work,
       variants: variants,
       sources: sources,
@@ -297,7 +317,15 @@ class AudioPlaybackController extends ChangeNotifier {
     );
     if (_disposed || collectionSeq != _mediaOpenSeq) return;
 
+    // 发布新队列前仍能确定旧时钟的归属。空专辑不能藏起仍在播放的会话。
+    if (_hasCurrentAudioFile) {
+      unawaited(_persistPlaybackHistory(force: false));
+    }
     if (builtQueue.isEmpty) {
+      if (_loadedPhysicalItem != null && _activeNotifier.value) {
+        _updateSnapshot(snapshot.copyWith(errorMessage: '未找到可播放的音轨，保留当前曲目'));
+        return;
+      }
       _updateSnapshot(
         _snapshotNotifier.value.copyWith(
           status: AudioPlaybackStatus.error,
@@ -313,26 +341,29 @@ class AudioPlaybackController extends ChangeNotifier {
       return;
     }
 
-    var targetIndex = AudioPlaybackQueueBuilder.resolveTargetQueueIndex(
-      queue: builtQueue,
-      initialVariant: initialVariant,
-      initialCueTrackIndex: initialCueTrackIndex,
-    );
-    if (targetIndex < 0) targetIndex = 0;
+    final found = initialVariant == null
+        ? 0
+        : AudioPlaybackQueueBuilder.findTargetQueueIndex(
+            queue: builtQueue,
+            initialVariant: initialVariant,
+            initialCueTrackIndex: initialCueTrackIndex,
+          );
+    final targetIndex = found < 0 ? 0 : found;
     final targetItem = builtQueue[targetIndex];
-    final matchesResumeVariant =
-        initialVariant == null ||
-        targetItem.variantId == initialVariant.id ||
-        (targetItem.sourceId == initialVariant.sourceId &&
-            targetItem.cueSheetPath != null &&
-            AudioPlaybackQueueBuilder.normalizeQueuePath(
-                  targetItem.cueSheetPath!,
-                ).toLowerCase() ==
-                AudioPlaybackQueueBuilder.normalizeQueuePath(
-                  initialVariant.relativePath,
-                ).toLowerCase());
+    if (binding != null && !binding.accepts(targetItem)) {
+      _updateSnapshot(snapshot.copyWith(errorMessage: '音频文件或媒体源已更改，请重新选择'));
+      return;
+    }
+    _collectionEpoch++;
+    _activeWork = work;
+    _binding = binding;
     final matchesResumeTarget =
-        matchesResumeVariant &&
+        found >= 0 &&
+        (initialVariant == null ||
+            targetItem.entryVariantId == initialVariant.id ||
+            AudioPlaybackQueueBuilder.isCueManifestPath(
+              initialVariant.relativePath,
+            )) &&
         (initialCueTrackIndex == null ||
             targetItem.cueTrackIndex == initialCueTrackIndex);
 
@@ -386,6 +417,7 @@ class AudioPlaybackController extends ChangeNotifier {
     required WorkRecord work,
     required List<MediaVariantRecord> variants,
     required List<MediaSourceView> sources,
+    required _AudioPlaybackBinding? binding,
     required bool Function() isCurrent,
     MediaVariantRecord? initialVariant,
     int? initialCueTrackIndex,
@@ -396,94 +428,77 @@ class AudioPlaybackController extends ChangeNotifier {
       for (final s in sources) s.id.value: s,
     };
 
-    CueSheet? initialCueSheet;
-    if (initialVariant != null &&
-        p.extension(initialVariant.fileName).toLowerCase() == '.cue') {
-      final source = sourceById[initialVariant.sourceId.value];
-      if (source != null) {
-        try {
-          initialCueSheet = await _assets.loadCueSheet(
-            source: source,
-            cueRelativePath: initialVariant.relativePath,
-            gatewayFactory: _gatewayFactory,
-            knownFileSize: initialVariant.fileSize,
-          );
-        } catch (error, stackTrace) {
-          _recordError(
-            code: 'AUDIO_CUE_INITIAL_LOAD_FAIL',
-            message: '初始 .cue 分轨清单解析失败',
-            error: error,
-            stackTrace: stackTrace,
-          );
-        }
-      }
-    }
-
-    if (!isCurrent()) return const [];
-    var builtQueue = AudioPlaybackQueueBuilder.buildInitialQueue(
+    final queue = AudioPlaybackQueueBuilder.buildInitialQueue(
       work: work,
       variants: variants,
       sourceById: sourceById,
-      initialVariant: initialVariant,
-      initialCueSheet: initialCueSheet,
-      initialCueTrackIndex: initialCueTrackIndex,
       activeAlbumKey: activeAlbumKey,
     );
-
-    // 历史保存的是物理版本；恢复伴随 CUE 分轨时先展开清单再定位轨号。
-    if ((initialCueTrackIndex != null || expandSelectedCue) &&
-        initialVariant != null &&
-        initialCueSheet == null) {
-      final target = builtQueue
-          .where(
-            (item) =>
-                item.variantId == initialVariant.id ||
-                (item.sourceId == initialVariant.sourceId &&
-                    item.cueSheetPath == initialVariant.relativePath),
-          )
-          .firstOrNull;
-      if (target != null && target.cueSheetPath != null) {
-        try {
-          final cuePath = AudioPlaybackQueueBuilder.normalizeQueuePath(
-            target.cueSheetPath!,
-          ).toLowerCase();
-          initialCueSheet = await _assets.loadCueSheet(
-            source: target.source,
-            cueRelativePath: target.cueSheetPath!,
-            gatewayFactory: _gatewayFactory,
-            knownFileSize: variants
-                .where(
-                  (v) =>
-                      v.sourceId == target.sourceId &&
-                      AudioPlaybackQueueBuilder.normalizeQueuePath(
-                            v.relativePath,
-                          ).toLowerCase() ==
-                          cuePath,
-                )
-                .firstOrNull
-                ?.fileSize,
-          );
-        } catch (error, stackTrace) {
-          _recordError(
-            code: 'AUDIO_CUE_RESUME_LOAD_FAIL',
-            message: '历史 CUE 分轨加载失败',
-            error: error,
-            stackTrace: stackTrace,
-          );
-        }
-        if (!isCurrent()) return const [];
-        if (initialCueSheet != null) {
-          builtQueue = AudioPlaybackQueueBuilder.expandInitialCue(
-            work: work,
-            queue: builtQueue,
-            initialVariant: initialVariant,
-            sheet: initialCueSheet,
-          );
-        }
-      }
+    if (initialVariant == null ||
+        (initialCueTrackIndex == null &&
+            !expandSelectedCue &&
+            !AudioPlaybackQueueBuilder.isCueManifestPath(
+              initialVariant.relativePath,
+            ))) {
+      return queue;
     }
 
-    return builtQueue;
+    // 先在有效版本里定位清单，再按该清单自己的路径和长度读取。
+    final index = AudioPlaybackQueueBuilder.findTargetQueueIndex(
+      queue: queue,
+      initialVariant: initialVariant,
+    );
+    if (index < 0) return queue;
+    final target = queue[index];
+    if (binding != null && !binding.accepts(target)) return queue;
+    final path = target.cueSheetPath;
+    if (path == null) return queue;
+    final cuePath = AudioPlaybackQueueBuilder.normalizeQueuePath(path);
+    final cue = variants
+        .where(
+          (v) =>
+              v.sourceId == target.sourceId &&
+              !v.isDeleted &&
+              v.assetKind == AssetKind.cdAlbum &&
+              AudioPlaybackQueueBuilder.normalizeQueuePath(v.relativePath) ==
+                  cuePath,
+        )
+        .firstOrNull;
+    if (cue == null) return queue;
+    CueSheet? sheet;
+    try {
+      sheet = await _assets.loadCueSheet(
+        source: target.source,
+        cueRelativePath: path,
+        gatewayFactory: _gatewayFactory,
+        knownFileSize: cue.fileSize,
+      );
+    } catch (error, stackTrace) {
+      _recordError(
+        code: 'AUDIO_CUE_INITIAL_LOAD_FAIL',
+        message: '初始 .cue 分轨清单解析失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    if (!isCurrent()) return const [];
+    if (sheet == null) return queue;
+    if (AudioPlaybackQueueBuilder.isCueManifestPath(target.relativePath)) {
+      return AudioPlaybackQueueBuilder.expandCueTracksInQueue(
+        queue: queue,
+        targetIndex: index,
+        work: work,
+        resolvedAudioHost: target,
+        sheet: sheet,
+        cueRelativePath: path,
+      ).queue;
+    }
+    return AudioPlaybackQueueBuilder.expandInitialCue(
+      work: work,
+      queue: queue,
+      initialVariant: initialVariant,
+      sheet: sheet,
+    );
   }
 
   /// 直接按指定曲目建立外部接力请求，不创建临时内置音频会话。
@@ -508,7 +523,9 @@ class AudioPlaybackController extends ChangeNotifier {
         variants
             .where((v) => v.assetKind == AssetKind.cdAlbum && !v.isDeleted)
             .firstOrNull;
+    final binding = _bindingFor(work, variants);
     final queue = await _prepareCdQueue(
+      binding: binding,
       work: work,
       variants: variants.where((v) => !v.isDeleted).toList(),
       sources: sources,
@@ -523,26 +540,19 @@ class AudioPlaybackController extends ChangeNotifier {
         effectiveVariant == null) {
       return const LaunchPlaybackResult(launched: false, message: '没有可用的目标音轨');
     }
-    final index = AudioPlaybackQueueBuilder.resolveTargetQueueIndex(
+    final index = AudioPlaybackQueueBuilder.findTargetQueueIndex(
       queue: queue,
       initialVariant: effectiveVariant,
       initialCueTrackIndex: initialCueTrackIndex,
     );
-    final item = queue[index];
-    final matchesVariant =
-        item.variantId == effectiveVariant.id ||
-        (item.sourceId == effectiveVariant.sourceId &&
-            item.cueSheetPath != null &&
-            AudioPlaybackQueueBuilder.normalizeQueuePath(
-                  item.cueSheetPath!,
-                ).toLowerCase() ==
-                AudioPlaybackQueueBuilder.normalizeQueuePath(
-                  effectiveVariant.relativePath,
-                ).toLowerCase());
-    if (!matchesVariant ||
+    if (index < 0 ||
+        (queue[index].entryVariantId != effectiveVariant.id &&
+            !AudioPlaybackQueueBuilder.isCueManifestPath(
+              effectiveVariant.relativePath,
+            )) ||
         (initialCueTrackIndex != null &&
-            item.cueTrackIndex != initialCueTrackIndex) ||
-        item.isUnexpandedCueManifest) {
+            queue[index].cueTrackIndex != initialCueTrackIndex) ||
+        queue[index].isUnexpandedCueManifest) {
       return const LaunchPlaybackResult(
         launched: false,
         message: '指定音轨或 CUE 分轨未完整关联，请重新选择',
@@ -552,6 +562,7 @@ class AudioPlaybackController extends ChangeNotifier {
     return _relayActiveToDesktopImpl(
       allowWithoutBeefweb: allowWithoutBeefweb,
       launchWork: work,
+      launchBinding: binding,
       launchQueue: queue,
       launchIndex: index,
       launchStartSeconds: start.isFinite && start >= 0 ? start : 0,
@@ -570,6 +581,18 @@ class AudioPlaybackController extends ChangeNotifier {
       initialTrackSeconds: initialTrackSeconds,
       manualSelection: manualSelection,
     );
+  }
+
+  /// 离开应用时保存当前逻辑曲目的有效进度，不改变后台播放与音频焦点。
+  Future<void> persistBeforeSuspend() async {
+    if (_disposed ||
+        _closeOperation != null ||
+        !_activeNotifier.value ||
+        !_playingNotifier.value ||
+        !_hasCurrentAudioFile) {
+      return;
+    }
+    await _persistPlaybackHistory(force: false);
   }
 
   /// 显式切换播放或暂停态，暂停时自动取消 150 ms 微淡入并挂起时钟监听。
@@ -832,22 +855,18 @@ class AudioPlaybackController extends ChangeNotifier {
     String cueRelativePath, {
     int? queueIndex,
   }) async {
-    final norm = AudioPlaybackQueueBuilder.normalizeQueuePath(
-      cueRelativePath,
-    ).toLowerCase();
+    final norm = AudioPlaybackQueueBuilder.normalizeQueuePath(cueRelativePath);
     final snap = snapshot;
-    final expanded = snap.expandedCuePaths.contains(norm);
     bool matches(AudioQueueItem item) =>
         item.cueSheetPath != null &&
-        AudioPlaybackQueueBuilder.normalizeQueuePath(
-              item.cueSheetPath!,
-            ).toLowerCase() ==
+        AudioPlaybackQueueBuilder.normalizeQueuePath(item.cueSheetPath!) ==
             norm;
-    final index =
+    final expandedIndex =
         queueIndex ??
-        snap.queue.indexWhere(
-          (item) => item.isCueTrack == expanded && matches(item),
-        );
+        snap.queue.indexWhere((item) => item.isCueTrack && matches(item));
+    final index = expandedIndex >= 0
+        ? expandedIndex
+        : snap.queue.indexWhere(matches);
     if (index < 0 ||
         index >= snap.queue.length ||
         !matches(snap.queue[index])) {
@@ -1044,6 +1063,7 @@ class AudioPlaybackController extends ChangeNotifier {
     if (active != null) return active.future;
     final operation = Completer<void>();
     _closeOperation = operation;
+    _mediaOpenSeq++;
     unawaited(_finishClose(operation));
     return operation.future;
   }
@@ -1078,7 +1098,9 @@ class AudioPlaybackController extends ChangeNotifier {
     _engine.resetSession(stage: PlaybackStageKind.audio);
     _assets.releaseCueHeader();
 
+    _collectionEpoch++;
     _activeWork = null;
+    _binding = null;
     _loadedPhysicalItem = null;
     _rawDurationSeconds = 0.0;
     _lastConfirmedAudioPosSeconds = 0.0;
@@ -1102,6 +1124,11 @@ class AudioPlaybackController extends ChangeNotifier {
     );
     _clearLyrics();
     await _androidMediaSessionPort?.stopSession();
+  }
+
+  void _detachPrefetchObserver() {
+    unawaited(_prefetchChanges?.cancel());
+    _prefetchChanges = null;
   }
 
   @override

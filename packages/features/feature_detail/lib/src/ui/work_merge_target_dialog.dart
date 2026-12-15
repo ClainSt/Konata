@@ -151,7 +151,7 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
       }
       if (!mounted) return;
       if (outcome.followUpComplete) {
-        Navigator.of(context).pop(outcome);
+        completeKonataDialog(context, outcome);
       } else {
         _searchFocusNode.unfocus();
         setState(() => _committedOutcome = outcome);

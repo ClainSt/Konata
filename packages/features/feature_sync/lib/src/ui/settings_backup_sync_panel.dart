@@ -938,8 +938,8 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
         mode: _data.mode,
       );
       if (!mounted) return;
-      Navigator.of(context).pop();
-      showKonataToast(context, '备份恢复完成：${outcome.toSummaryMessage()}');
+      showKonataToast(context, '备份恢复完成，${outcome.toSummaryMessage()}');
+      completeKonataDialog(context);
     } catch (_) {
       if (!mounted) return;
       setState(() => _applying = false);

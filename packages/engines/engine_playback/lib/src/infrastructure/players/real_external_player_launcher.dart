@@ -638,7 +638,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
           localSubtitlePaths = await streamBridge.materializeRemoteSubtitles(
             gateway: readableGw,
             workId: work.id.value,
-            sourceId: source.id.value,
+            sourceId: PlaybackSidecarHelpers.subtitleCacheScope(source),
             subtitleRelativePaths: variant.externalSubtitles,
           );
         }

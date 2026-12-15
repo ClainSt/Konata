@@ -29,6 +29,7 @@ abstract final class WorkRemovalService {
   /// 移除索引、可选忽略目录，并清理受管本机图片；不接触物理媒体源。
   static Future<WorkRemovalResult> remove({
     required LibraryRepository repository,
+    WorkRemovalTarget? expected,
     required Future<void> Function(String) deleteWorkPhotos,
     required DomainEventBus eventBus,
     required String workId,
@@ -37,6 +38,7 @@ abstract final class WorkRemovalService {
   }) async {
     final ignoredSources = repository.deleteWorkRelations(
       workId,
+      expected: expected,
       ignoreFolderOnRescan: ignoreFolderOnRescan,
     );
     if (ignoredSources == null) return const WorkRemovalResult(removed: false);

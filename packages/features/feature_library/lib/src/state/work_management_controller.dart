@@ -87,7 +87,9 @@ class WorkManagementController {
   Future<WorkRemovalResult> deleteWork(
     String workId, {
     bool ignoreFolderOnRescan = false,
+    WorkRemovalTarget? expected,
   }) => WorkRemovalService.remove(
+    expected: expected,
     repository: _repository,
     deleteWorkPhotos: photosStorage.deleteWorkPhotos,
     eventBus: eventBus,
@@ -108,180 +110,82 @@ class WorkManagementController {
     if (sourceWorkId == targetWorkId) {
       throw ArgumentError('源作品与目标作品不能相同');
     }
+    final chosenIds = onlyVariantIds?.toList(growable: false);
+    await ReleaseGroups.prepare();
+    late final List<Episode> existingEpisodes;
     final applied = _repository.applyWorkMerge(
       sourceWorkId: sourceWorkId,
       targetWorkId: targetWorkId,
       plan: (snapshot) {
         final sourceWork = snapshot.source;
         final targetWork = snapshot.target;
-        final sourceEpisodes = snapshot.sourceEpisodes;
-        final sourceVariants = snapshot.sourceVariants;
-        final targetEpisodes = snapshot.targetEpisodes;
-        final variantsToMove = _selectRelationVariants(
-          sourceVariants,
-          onlyVariantIds,
-        );
-        final movedIds = variantsToMove.map((variant) => variant.id).toSet();
-        final remainingVariants = sourceVariants
-            .where((variant) => !movedIds.contains(variant.id))
-            .toList(growable: false);
-        final moveAllSource = remainingVariants.isEmpty;
-
-        final targetEpBySlot = <String, Episode>{
-          for (final ep in targetEpisodes) _episodeSlotKey(ep): ep,
+        existingEpisodes = snapshot.targetEpisodes;
+        final category = switch (categoryMode) {
+          MergeVideoCategoryMode.preserve => null,
+          MergeVideoCategoryMode.asMain => EpisodeCategory.main,
+          MergeVideoCategoryMode.asExtra => EpisodeCategory.extra,
         };
-        final sourceEpById = <String, Episode>{
-          for (final ep in sourceEpisodes) ep.id: ep,
-        };
-        final referencedEpIds = <String>{
-          for (final v in variantsToMove)
-            if (v.episodeId != null) v.episodeId!,
-        };
-        final episodesToMigrate = moveAllSource
-            ? sourceEpisodes
-            : sourceEpisodes
-                  .where((ep) => referencedEpIds.contains(ep.id))
-                  .toList(growable: false);
-
-        final plannedEpisodes = <Episode>[];
-        final remappedEpisodeIds = <String, String>{};
-        for (final srcEp in episodesToMigrate) {
-          final adjustedCategory = switch (categoryMode) {
-            MergeVideoCategoryMode.preserve => srcEp.category,
-            MergeVideoCategoryMode.asExtra => EpisodeCategory.extra,
-            MergeVideoCategoryMode.asMain => EpisodeCategory.main,
-          };
-          final adjustedExtraType = switch (categoryMode) {
-            MergeVideoCategoryMode.preserve => srcEp.extraType,
-            MergeVideoCategoryMode.asExtra => srcEp.extraType ?? ExtraKind.sp,
-            MergeVideoCategoryMode.asMain => null,
-          };
-          final adjustedSeason = switch (categoryMode) {
-            MergeVideoCategoryMode.preserve => srcEp.seasonNumber,
-            MergeVideoCategoryMode.asExtra => 0,
-            MergeVideoCategoryMode.asMain => targetWork.matchedSeason ?? 1,
-          };
-          final adjustedTemplate = Episode(
-            id: srcEp.id,
-            workId: targetWorkId,
-            seasonNumber: adjustedSeason,
-            episodeNumber: srcEp.episodeNumber,
-            episodeNumberEnd: srcEp.episodeNumberEnd,
-            category: adjustedCategory,
-            extraType: adjustedExtraType,
-            title: srcEp.title,
-            overview: srcEp.overview,
-            stillPath: srcEp.stillPath,
-          );
-          final slotKey = _episodeSlotKey(adjustedTemplate);
-          final existingTarget = targetEpBySlot[slotKey];
-          if (existingTarget != null) {
-            remappedEpisodeIds[srcEp.id] = existingTarget.id;
-          } else {
-            final newEpId = ScrapeWorkPersister.deterministicId(
-              '$targetWorkId::merged::$slotKey',
-            );
-            final copied = Episode(
-              id: newEpId,
-              workId: targetWorkId,
-              seasonNumber: adjustedSeason,
-              episodeNumber: srcEp.episodeNumber,
-              episodeNumberEnd: srcEp.episodeNumberEnd,
-              category: adjustedCategory,
-              extraType: adjustedExtraType,
-              title: srcEp.title,
-              overview: srcEp.overview,
-              stillPath: srcEp.stillPath,
-            );
-            plannedEpisodes.add(copied);
-            targetEpBySlot[slotKey] = copied;
-            remappedEpisodeIds[srcEp.id] = newEpId;
-          }
-        }
-
-        final plannedVariants = <MediaVariant>[];
-        for (final variant in variantsToMove) {
-          final oldEpId = variant.episodeId;
-          var newEpId = oldEpId != null
-              ? (remappedEpisodeIds[oldEpId] ??
-                    (sourceEpById.containsKey(oldEpId) ? null : oldEpId))
-              : null;
-          if (newEpId == null &&
-              categoryMode != MergeVideoCategoryMode.preserve) {
-            final forcedCat = categoryMode == MergeVideoCategoryMode.asExtra
-                ? EpisodeCategory.extra
-                : EpisodeCategory.main;
-            final forcedSeason = forcedCat == EpisodeCategory.extra
-                ? 0
-                : (targetWork.matchedSeason ?? 1);
-            final forcedEp = Episode(
-              id: ScrapeWorkPersister.deterministicId(
-                '$targetWorkId::merged_var::${variant.id}',
-              ),
-              workId: targetWorkId,
-              seasonNumber: forcedSeason,
-              episodeNumber: forcedCat == EpisodeCategory.extra
-                  ? null
-                  : (plannedVariants.length + 1),
-              category: forcedCat,
-              extraType: forcedCat == EpisodeCategory.extra
-                  ? ExtraKind.sp
-                  : null,
-              title: variant.fileName,
-            );
-            plannedEpisodes.add(forcedEp);
-            newEpId = forcedEp.id;
-          }
-          plannedVariants.add(
-            variant.copyWith(
-              workId: targetWorkId,
-              episodeId: newEpId,
-              clearEpisodeId: newEpId == null,
-              workLocked: true,
-            ),
-          );
-        }
-
-        final enrichedTarget = targetWork.copyWith(
-          originalTitle:
-              (targetWork.originalTitle == null ||
-                  targetWork.originalTitle!.trim().isEmpty)
-              ? sourceWork.originalTitle
-              : targetWork.originalTitle,
-          overview:
-              (targetWork.overview == null ||
-                  targetWork.overview!.trim().isEmpty)
-              ? sourceWork.overview
-              : targetWork.overview,
-          posterPath:
-              (targetWork.posterPath == null ||
-                  targetWork.posterPath!.trim().isEmpty)
-              ? sourceWork.posterPath
-              : targetWork.posterPath,
-          backdropPath:
-              (targetWork.backdropPath == null ||
-                  targetWork.backdropPath!.trim().isEmpty)
-              ? sourceWork.backdropPath
-              : targetWork.backdropPath,
-          bangumiId: targetWork.bangumiId ?? sourceWork.bangumiId,
-          bangumiScore: targetWork.bangumiScore ?? sourceWork.bangumiScore,
+        // 只迁移部分文件或两侧已有不同条目标识时，原作资料不能作为目标作品的缺省值。
+        final inherit =
+            (chosenIds == null ||
+                chosenIds.length == snapshot.sourceVariants.length) &&
+            (targetWork.bangumiId == null ||
+                sourceWork.bangumiId == null ||
+                targetWork.bangumiId == sourceWork.bangumiId) &&
+            (targetWork.tmdbId == null ||
+                sourceWork.tmdbId == null ||
+                (targetWork.tmdbId == sourceWork.tmdbId &&
+                    targetWork.tmdbMediaType == sourceWork.tmdbMediaType &&
+                    targetWork.matchedSeason == sourceWork.matchedSeason));
+        String? fill(String? value, String? fallback, bool locked) =>
+            inherit && !locked && (value?.trim().isEmpty ?? true)
+            ? fallback
+            : value;
+        final useBangumi =
+            inherit &&
+            !targetWork.metadataLocked &&
+            (targetWork.bangumiId == null ||
+                targetWork.bangumiId == sourceWork.bangumiId);
+        final adoptBangumi =
+            useBangumi &&
+            targetWork.bangumiId == null &&
+            sourceWork.bangumiId != null;
+        final target = targetWork.copyWith(
+          originalTitle: fill(
+            targetWork.originalTitle,
+            sourceWork.originalTitle,
+            targetWork.metadataLocked,
+          ),
+          overview: fill(
+            targetWork.overview,
+            sourceWork.overview,
+            targetWork.metadataLocked,
+          ),
+          posterPath: fill(
+            targetWork.posterPath,
+            sourceWork.posterPath,
+            targetWork.posterLocked,
+          ),
+          backdropPath: fill(
+            targetWork.backdropPath,
+            sourceWork.backdropPath,
+            targetWork.backdropLocked,
+          ),
+          bangumiId: adoptBangumi ? sourceWork.bangumiId : null,
+          bangumiScore: adoptBangumi
+              ? sourceWork.bangumiScore
+              : targetWork.bangumiScore ??
+                    (useBangumi ? sourceWork.bangumiScore : null),
+          clearBangumiScore: adoptBangumi && sourceWork.bangumiScore == null,
           isManualLocked: true,
           scrapeStatus: ScrapeStatus.matched,
           clearReviewReason: true,
         );
-        final keptEpIds = <String>{
-          for (final v in remainingVariants)
-            if (v.episodeId != null) v.episodeId!,
-        };
-        return (
-          target: enrichedTarget,
-          episodes: plannedEpisodes,
-          variants: plannedVariants,
-          retiredEpisodeIds: [
-            for (final ep in sourceEpisodes)
-              if (moveAllSource || !keptEpIds.contains(ep.id)) ep.id,
-          ],
-          retireSource: moveAllSource,
+        return ManualWorkTransfer.planMerge(
+          snapshot: snapshot,
+          selectedIds: chosenIds,
+          updatedTarget: target,
+          forceCategory: category,
         );
       },
     );
@@ -289,14 +193,14 @@ class WorkManagementController {
     final movedVariants = applied.variants.length;
     final movedEpisodes = applied.episodes.length;
     final moveAllSource = applied.retireSource;
-    if (moveAllSource) {
-      await _repository.clearScrapeCandidates(sourceWorkId);
-      await photosStorage.mergeWorkPhotos(
-        sourceWorkId: sourceWorkId,
-        targetWorkId: targetWorkId,
-        targetTitle: enrichedTarget.title,
-      );
-    }
+    final failures = await WorkTransferCompletion.finish(
+      repository: _repository,
+      sourceWorkId: sourceWorkId,
+      applied: applied,
+      existingEpisodes: existingEpisodes,
+      mergePhotos: photosStorage.mergeWorkPhotos,
+      diagnosticLog: diagnosticLog,
+    );
 
     var seriesReconciliationFailed = false;
     try {
@@ -334,30 +238,8 @@ class WorkManagementController {
       movedEpisodeCount: movedEpisodes,
       sourceDeleted: moveAllSource,
       seriesReconciliationFailed: seriesReconciliationFailed,
+      followUpFailures: failures,
     );
-  }
-
-  /// 在关系事务的一致快照内验证完整选择，拒绝过期或重复标识。
-  static List<MediaVariant> _selectRelationVariants(
-    List<MediaVariant> current,
-    List<String>? requestedIds,
-  ) {
-    if (requestedIds == null) {
-      if (current.isEmpty) throw StateError('未选中任何可迁移的文件');
-      return current;
-    }
-    final ids = requestedIds.toSet();
-    if (ids.isEmpty) throw StateError('请先选择至少一个文件');
-    if (ids.length != requestedIds.length) {
-      throw StateError('所选文件存在重复，请重新选择');
-    }
-    final selected = current
-        .where((v) => ids.contains(v.id))
-        .toList(growable: false);
-    if (selected.length != ids.length) {
-      throw StateError('所选文件归属已经变化，请重新选择');
-    }
-    return selected;
   }
 
   /// 将指定的部分视频文件从原作品拆分出来，创建待绑定独立作品并返回新作品主键。
@@ -369,11 +251,10 @@ class WorkManagementController {
     final applied = _repository.applyWorkSplit(
       sourceWorkId: sourceWorkId,
       plan: (sourceWork, sourceEpisodes, allVariants) {
-        final selectedVariants = _selectRelationVariants(
+        final selectedVariants = ManualWorkTransfer.selectVariants(
           allVariants,
           variantIds,
         );
-        final selectedSet = selectedVariants.map((v) => v.id).toSet();
         final now = _nowMs();
         final derivedDir = MediaDisplayFormatter.extractParentDirectory(
           selectedVariants.first.relativePath,
@@ -394,36 +275,21 @@ class WorkManagementController {
           year: sourceWork.year,
           scrapeStatus: ScrapeStatus.needsReview,
         );
-        final remaining = allVariants
-            .where((v) => !selectedSet.contains(v.id))
-            .toList(growable: false);
-        final keptEpIds = <String>{
-          for (final v in remaining)
-            if (v.episodeId != null) v.episodeId!,
-        };
-        return (
+        return ManualWorkTransfer.planIndependentSplit(
           target: splitWork,
-          episodes: <Episode>[],
-          variants: [
-            for (final v in selectedVariants)
-              v.copyWith(
-                workId: newWorkId,
-                clearEpisodeId: true,
-                workLocked: true,
-              ),
-          ],
-          retiredEpisodeIds: [
-            for (final ep in sourceEpisodes)
-              if (!keptEpIds.contains(ep.id)) ep.id,
-          ],
-          retireSource: remaining.isEmpty,
+          sourceEpisodes: sourceEpisodes,
+          sourceVariants: allVariants,
+          selected: selectedVariants,
         );
       },
     );
     final newWorkId = applied.target.id;
-    if (applied.retireSource) {
-      await _repository.clearScrapeCandidates(sourceWorkId);
-    }
+    await WorkTransferCompletion.finish(
+      repository: _repository,
+      sourceWorkId: sourceWorkId,
+      applied: applied,
+      diagnosticLog: diagnosticLog,
+    );
 
     _publishWorkChanged(sourceWorkId, 'split_source');
     _publishWorkChanged(newWorkId, 'split_created');
@@ -431,24 +297,20 @@ class WorkManagementController {
   }
 
   /// 将待复核条目人工确认放行（转为已匹配并锁定人工标记）。
-  Future<Work> dismissWorkReview(String workId) async {
-    final existing = await _repository.findWorkById(workId);
-    if (existing == null) {
-      throw StateError('作品不存在: $workId');
-    }
-    final updated = existing.copyWith(
-      scrapeStatus: ScrapeStatus.matched,
-      isManualLocked: true,
-      clearReviewReason: true,
+  Future<Work> dismissWorkReview(String workId, {Work? expectedWork}) async {
+    final updated = await ManualWorkBinding.acceptReview(
+      _repository,
+      workId,
+      expected: expectedWork,
     );
-    await _repository.upsertWork(updated);
-    await _repository.clearScrapeCandidates(workId);
     _publishWorkChanged(workId, 'review_dismissed');
     return updated;
   }
 
   /// 为指定作品执行纯 TMDB 重新绑定并可选写入人工锁定。
   Future<Work> bindWorkToTmdb({
+    Work? expectedWork,
+    bool requireReviewCandidate = false,
     required String workId,
     required int tmdbId,
     required TmdbMediaType mediaType,
@@ -460,6 +322,8 @@ class WorkManagementController {
       workId,
       tmdbId,
       mediaType,
+      expectedWork: expectedWork,
+      requireReviewCandidate: requireReviewCandidate,
       markManualLocked: markManualLocked,
       resetManualLocks: resetManualLocks,
     );
@@ -468,9 +332,15 @@ class WorkManagementController {
   }
 
   /// 对待复核作品发起交互式重新自动匹配。
-  Future<RematchWorkResult> rematchReviewWork(String workId) async {
+  Future<RematchWorkResult> rematchReviewWork(
+    String workId, {
+    Work? expectedWork,
+  }) async {
     final pipeline = await _createPipeline();
-    final result = await pipeline.rematchReviewWork(workId);
+    final result = await pipeline.rematchReviewWork(
+      workId,
+      expectedWork: expectedWork,
+    );
     _publishWorkChanged(workId, 'rematched');
     return result;
   }
@@ -501,17 +371,33 @@ class WorkManagementController {
     return updated;
   }
 
+  /// 批量读取折叠卡片的候选数量，未返回的作品当前没有候选。
+  Future<Map<String, int>> loadReviewCandidateCounts(List<String> ids) =>
+      _repository.getReviewCandidateCounts(ids);
+
   /// 查询指定待复核作品已落盘的推荐候选摘要列表。
-  Future<List<ScrapeCandidateSummary>> getScrapeCandidates(String workId) {
-    return _repository.getScrapeCandidates(workId);
+  Future<List<ScrapeCandidateSummary>> getScrapeCandidates(
+    String workId,
+  ) async {
+    try {
+      return await _repository.getScrapeCandidates(workId);
+    } catch (error, stack) {
+      diagnosticLog?.logError(
+        subsystem: DiagnosticSubsystem.ui,
+        code: 'review_candidates_load_failed',
+        message: '复核候选读取失败',
+        error: error,
+        stackTrace: stack,
+      );
+      rethrow;
+    }
   }
 
   /// 查询当前一批待复核作品的版本路径，未收录物理文件的作品不返回条目。
   Future<Map<String, List<ReviewVariantPath>>> loadReviewPaths(
     List<String> ids,
-  ) async {
-    return _repository.getReviewPathsByWorkIds(ids);
-  }
+  ) =>
+      _repository.readCommitted(() => _repository.getReviewPathsByWorkIds(ids));
 
   /// 根据媒体源 ID 查找媒体源显示信息，供源文件与待复核弹窗展示来源标签。
   Future<Map<String, MediaSource>> loadSourcesById() async {
@@ -608,9 +494,5 @@ class WorkManagementController {
         occurredAtMs: _nowMs(),
       ),
     );
-  }
-
-  static String _episodeSlotKey(Episode ep) {
-    return '${ep.category.name}:${ep.seasonNumber}:${ep.episodeNumber ?? 'u'}:${ep.extraType?.name ?? ''}';
   }
 }

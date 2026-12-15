@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -9,6 +11,9 @@ import 'package:path/path.dart' as p;
 
 import '../paths/atomic_file_writer.dart';
 import '../paths/portable_storage_root_service.dart';
+
+part 'photos_directory_changes.dart';
+part 'photos_inventory.dart';
 
 /// 图片文件失效时的外部内存驱逐回调（由宿主注入，底层保持零界面框架依赖）。
 typedef PhotoEvictCallback = Future<void> Function(File file);
@@ -79,6 +84,8 @@ final class PhotosStorageStats {
     required this.totalFiles,
     required this.workFolderCount,
     required this.byCategory,
+    this.workCaches = const {},
+    this.regenerable = PhotoCategoryStat.zero,
   });
 
   /// 当前生效的根目录绝对路径。
@@ -96,15 +103,14 @@ final class PhotosStorageStats {
   /// 五类子目录的分项字节与文件数统计。
   final Map<PhotoSubfolder, PhotoCategoryStat> byCategory;
 
-  /// 获取可再生微缩图缓存总字节数。
-  int get regenerableBytes =>
-      (byCategory[PhotoSubfolder.scans]?.bytes ?? 0) +
-      (byCategory[PhotoSubfolder.thumbnails]?.bytes ?? 0);
+  /// 仅收录包含可清理图片的作品目录，不含用户自选文件。
+  final Map<String, WorkPhotoCacheStat> workCaches;
 
-  /// 获取可再生微缩图缓存总文件数。
-  int get regenerableFiles =>
-      (byCategory[PhotoSubfolder.scans]?.files ?? 0) +
-      (byCategory[PhotoSubfolder.thumbnails]?.files ?? 0);
+  /// 可重新生成的缓存，排除同目录内用户导入的图片。
+  final PhotoCategoryStat regenerable;
+
+  int get regenerableBytes => regenerable.bytes;
+  int get regenerableFiles => regenerable.files;
 }
 
 /// 统一根目录 `<Root>/photos/<作品名> [<workIdTag>]/<子目录>/` 纯 Dart 图片存储管理器。
@@ -129,6 +135,14 @@ final class PhotosStorage {
 
   final Map<String, String> _knownTitleByWorkId = <String, String>{};
   final Map<String, String> _workDirPathByTag = <String, String>{};
+  final _cleanups = _ArtworkCleanups();
+
+  /// 读取或下载图片前捕获清理代次，按归属复核异步结果。
+  int get cleanupGeneration => _cleanups.generation;
+
+  /// 指定作品分类是否在开始读取或下载后被用户清理过。
+  bool wasArtworkCleared(int since, String workId, PhotoSubfolder subfolder) =>
+      _cleanups.contains(since, workId, subfolder);
 
   static final RegExp _safePlainId = RegExp(r'^[A-Za-z0-9_-]{1,32}$');
   static final RegExp _nonTagChars = RegExp(r'[^A-Za-z0-9_-]+');
@@ -167,6 +181,13 @@ final class PhotosStorage {
         .toString()
         .substring(0, 10);
     return '$head-$hash10';
+  }
+
+  /// 批量关联旧目录时，每个作品的兼容标签只计算一次。
+  static Set<String> workDirectoryTags(String workId) {
+    final clean = workId.trim();
+    if (clean.isEmpty) return const {};
+    return {clean, encodeWorkIdTag(clean), _legacyWorkDirectoryTag(clean)};
   }
 
   /// 识别当前、原始及旧刮削引擎标签，用于历史目录兼容，不生成旧格式新目录。
@@ -229,8 +250,8 @@ final class PhotosStorage {
     if (existingDirs.isEmpty) return;
 
     for (final src in existingDirs) {
-      if (_pathsEqual(src.path, desiredDir.path)) continue;
-      await _mergeOrRenameDirectory(src, desiredDir);
+      if (p.equals(src.path, desiredDir.path)) continue;
+      await _mergePhotoDirectories(root, src, desiredDir);
     }
     _workDirPathByTag[encodeWorkIdTag(cleanId)] = desiredDir.path;
   }
@@ -254,6 +275,7 @@ final class PhotosStorage {
     final root = await resolveRootDirectory();
     if (!root.existsSync()) return;
 
+    _cleanups.record(tag: encodeWorkIdTag(cleanSource));
     final sourceDirs = _findAllWorkDirsForId(root, cleanSource);
     if (sourceDirs.isEmpty) return;
     final targetDir = await resolveWorkDirectory(
@@ -261,27 +283,25 @@ final class PhotosStorage {
       title: targetTitle,
     );
     for (final src in sourceDirs) {
-      await _mergeOrRenameDirectory(src, targetDir);
+      await _mergePhotoDirectories(root, src, targetDir);
     }
     _knownTitleByWorkId.remove(cleanSource);
+    _cleanups.record(tag: encodeWorkIdTag(cleanSource));
+    _cleanups.record(tag: encodeWorkIdTag(cleanTarget));
     _workDirPathByTag.remove(encodeWorkIdTag(cleanSource));
   }
 
-  /// 删除作品名下全部本地图片目录（绝不触碰媒体源物理文件）。
+  /// 移除作品时只清理标准子目录内的缓存，保留手动导入的图片和其他文件。
   Future<void> deleteWorkPhotos(String workId) async {
     final cleanId = workId.trim();
     if (cleanId.isEmpty) return;
+    _cleanups.record(tag: encodeWorkIdTag(cleanId));
     final root = await resolveRootDirectory();
-    if (!root.existsSync()) return;
 
     for (final dir in _findAllWorkDirsForId(root, cleanId)) {
       if (!_isManagedDirectory(root, dir)) continue;
-      for (final entity in dir.listSync(recursive: true, followLinks: false)) {
-        if (entity is File) {
-          await onEvictImageFile?.call(entity);
-        }
-      }
-      dir.deleteSync(recursive: true);
+      await _removeWorkDirectory(root, dir, onEvictImageFile);
+      _cleanups.record(tag: encodeWorkIdTag(cleanId));
     }
     _knownTitleByWorkId.remove(cleanId);
     _workDirPathByTag.remove(encodeWorkIdTag(cleanId));
@@ -289,16 +309,25 @@ final class PhotosStorage {
 
   /// 定位作品目录（默认懒解析，不主动建空目录）。
   Future<Directory> resolveWorkDirectory(String workId, {String? title}) async {
+    final root = await resolveRootDirectory();
+    return _workDirectoryIn(root, workId, title, verifyCached: true);
+  }
+
+  Directory _workDirectoryIn(
+    Directory root,
+    String workId,
+    String? title, {
+    required bool verifyCached,
+  }) {
     final cleanId = workId.trim();
     if (title != null && title.trim().isNotEmpty) {
       _knownTitleByWorkId[cleanId] = title.trim();
     }
-    final root = await resolveRootDirectory();
     final tag = encodeWorkIdTag(cleanId);
     final cachedPath = _workDirPathByTag[tag];
     if (cachedPath != null && Directory(cachedPath).existsSync()) {
       final dir = Directory(cachedPath);
-      if (_isManagedDirectory(root, dir)) return dir;
+      if (!verifyCached || _isManagedDirectory(root, dir)) return dir;
       _workDirPathByTag.remove(tag);
     }
     final knownTitle = _knownTitleByWorkId[cleanId];
@@ -333,9 +362,10 @@ final class PhotosStorage {
     PhotoSubfolder subfolder, {
     String? title,
   }) async {
-    final workDir = await resolveWorkDirectory(workId, title: title);
-    final dir = Directory(p.join(workDir.path, subfolder.dirName));
     final root = await resolveRootDirectory();
+    // 子目录校验会逐段复核作品目录，避免在同一次读取中重复解析两遍真实路径。
+    final workDir = _workDirectoryIn(root, workId, title, verifyCached: false);
+    final dir = Directory(p.join(workDir.path, subfolder.dirName));
     if (!_isManagedDirectory(root, dir, allowMissing: true)) {
       throw FileSystemException('图片目录链接或路径越界', dir.path);
     }
@@ -369,6 +399,9 @@ final class PhotosStorage {
       final expected = p.joinAll([realRoot, ...segments]);
       if (!p.equals(realPath, expected)) return false;
       await file.delete();
+      if (_photoRole(file.path) == _PhotoRole.cache) {
+        _cleanups.record(tag: encodeWorkIdTag(workId), subfolder: subfolder);
+      }
       await onEvictImageFile?.call(file);
       return true;
     } on FileSystemException catch (error) {
@@ -377,12 +410,52 @@ final class PhotosStorage {
     }
   }
 
-  static String _scanFileName(
-    String variantId,
-    String relativePath,
-    int size,
-  ) =>
-      '${shortDigest('${relativePath.replaceAll('\\', '/')}#$size#$variantId')}.webp';
+  /// 根据已定位的作品子目录计算缩略图路径，可供后台批量查缓存。
+  /// 媒体源地址、账户和云盘文件编号仅用于摘要，不在文件名暴露原文。
+  static File scanThumbnailIn(
+    Directory directory, {
+    required String variantId,
+    required String relativePath,
+    required int fileSize,
+    MediaSourceView? source,
+    String? remoteFileId,
+    bool allowLegacyRead = false,
+  }) {
+    final path = relativePath.replaceAll('\\', '/');
+    final remote = remoteFileId?.isNotEmpty == true ? remoteFileId : null;
+    File fromKey(String key) =>
+        File(p.join(directory.path, '${shortDigest(key)}.webp'));
+    File legacy() => fromKey('$path#$fileSize#$variantId');
+    if (source == null && remote == null) return legacy();
+
+    final scoped = fromKey(
+      jsonEncode([
+        variantId,
+        path,
+        fileSize,
+        remote,
+        source?.id.value,
+        source?.kind.name,
+        source?.location,
+        source?.username,
+      ]),
+    );
+    // 旧缓存没有记录根目录。只在源配置可追溯且早于缓存、且不依赖云盘编号时兼容读取。
+    final modified = source?.updatedAtMs ?? 0;
+    if (allowLegacyRead &&
+        modified > 0 &&
+        remote == null &&
+        source?.kind != MediaSourceKind.cloudDrive &&
+        !scoped.existsSync()) {
+      final old = legacy();
+      final stat = old.statSync();
+      if (stat.type == FileSystemEntityType.file &&
+          stat.modified.millisecondsSinceEpoch > modified) {
+        return old;
+      }
+    }
+    return scoped;
+  }
 
   /// 返回指定作品扫图微缩图的目标文件路径（写入前才建目录）。
   Future<File> scanThumbnailFile({
@@ -390,6 +463,9 @@ final class PhotosStorage {
     required String variantId,
     required String relativePath,
     required int fileSize,
+    MediaSourceView? source,
+    String? remoteFileId,
+    bool allowLegacyRead = false,
     String? title,
   }) async {
     final dir = await resolveSubfolderDirectory(
@@ -397,8 +473,14 @@ final class PhotosStorage {
       PhotoSubfolder.scans,
       title: title,
     );
-    return File(
-      p.join(dir.path, _scanFileName(variantId, relativePath, fileSize)),
+    return scanThumbnailIn(
+      dir,
+      variantId: variantId,
+      relativePath: relativePath,
+      fileSize: fileSize,
+      source: source,
+      remoteFileId: remoteFileId,
+      allowLegacyRead: allowLegacyRead,
     );
   }
 
@@ -408,6 +490,8 @@ final class PhotosStorage {
     required String variantId,
     required String relativePath,
     required int fileSize,
+    MediaSourceView? source,
+    String? remoteFileId,
     String? title,
   }) async {
     final file = await scanThumbnailFile(
@@ -415,15 +499,12 @@ final class PhotosStorage {
       variantId: variantId,
       relativePath: relativePath,
       fileSize: fileSize,
+      source: source,
+      remoteFileId: remoteFileId,
       title: title,
+      allowLegacyRead: true,
     );
-    if (!file.existsSync()) return null;
-    try {
-      final bytes = await file.readAsBytes();
-      return bytes.isEmpty ? null : bytes;
-    } on FileSystemException {
-      return null;
-    }
+    return _readRegularFile(file);
   }
 
   /// 仅读取已缓存扫图微缩图前 32 字节帧头（用于极速解析宽高比）。
@@ -432,6 +513,8 @@ final class PhotosStorage {
     required String variantId,
     required String relativePath,
     required int fileSize,
+    MediaSourceView? source,
+    String? remoteFileId,
     String? title,
   }) async {
     final file = await scanThumbnailFile(
@@ -439,9 +522,15 @@ final class PhotosStorage {
       variantId: variantId,
       relativePath: relativePath,
       fileSize: fileSize,
+      source: source,
+      remoteFileId: remoteFileId,
       title: title,
+      allowLegacyRead: true,
     );
-    if (!file.existsSync()) return null;
+    if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      return null;
+    }
     RandomAccessFile? raf;
     try {
       raf = await file.open();
@@ -460,6 +549,8 @@ final class PhotosStorage {
     required String variantId,
     required String relativePath,
     required int fileSize,
+    MediaSourceView? source,
+    String? remoteFileId,
     required Uint8List webpBytes,
     String? title,
   }) async {
@@ -468,6 +559,8 @@ final class PhotosStorage {
       variantId: variantId,
       relativePath: relativePath,
       fileSize: fileSize,
+      source: source,
+      remoteFileId: remoteFileId,
       title: title,
     );
     await _writeAtomic(file, webpBytes);
@@ -488,20 +581,9 @@ final class PhotosStorage {
       title: title,
     );
     if (!dir.existsSync()) return null;
-    final prefix = shortDigest(cacheKey);
-    for (final entity in dir.listSync(followLinks: false)) {
-      if (entity is! File) continue;
-      final name = p.basename(entity.path);
-      if (name.startsWith(prefix)) {
-        try {
-          final bytes = await entity.readAsBytes();
-          if (bytes.isNotEmpty) return bytes;
-        } on FileSystemException {
-          return null;
-        }
-      }
-    }
-    return null;
+    final file = _publishedArtwork(dir, shortDigest(cacheKey));
+    if (file == null) return null;
+    return _readRegularFile(file);
   }
 
   /// 将图片字节按缓存键原子写入指定作品子目录并返回落盘文件。
@@ -512,15 +594,20 @@ final class PhotosStorage {
     required Uint8List bytes,
     String extension = '.bin',
     String? title,
+    bool Function()? stillCurrent,
   }) async {
+    final since = cleanupGeneration;
+    bool canPublish() =>
+        !wasArtworkCleared(since, workId, subfolder) &&
+        (stillCurrent?.call() ?? true);
     final dir = await resolveSubfolderDirectory(
       workId,
       subfolder,
       title: title,
     );
-    final ext = extension.startsWith('.') ? extension : '.$extension';
+    final ext = _checkedExtension(extension);
     final file = File(p.join(dir.path, '${shortDigest(cacheKey)}$ext'));
-    await _writeAtomic(file, bytes);
+    await _writeAtomic(file, bytes, canPublish: canPublish);
     _workDirPathByTag[encodeWorkIdTag(workId)] = file.parent.parent.path;
     await onEvictImageFile?.call(file);
     return file;
@@ -538,15 +625,15 @@ final class PhotosStorage {
       subfolder,
       title: title,
     );
-    final file = File(p.join(dir.path, p.basename(fileName)));
-    if (!file.existsSync()) return null;
-    try {
-      final bytes = await file.readAsBytes();
-      return bytes.isEmpty ? null : bytes;
-    } on FileSystemException {
-      return null;
-    }
+    return _readRegularFile(File(p.join(dir.path, p.basename(fileName))));
   }
+
+  // 同步保存不同图时毫秒值可能相等。序号覆盖同一隔离线程的所有图库实例，
+  // 随机前缀将不同进程和隔离线程的写入分开。
+  static final _writerTag = Random.secure().nextInt(1 << 32).toRadixString(36);
+  static int _writeSequence = 0;
+  static String _nextFileTag() =>
+      '${DateTime.now().millisecondsSinceEpoch}_${_writerTag}_${(++_writeSequence).toRadixString(36)}';
 
   /// 将用户选定或裁切后的自定义艺术图原子写入作品对应子目录。
   Future<File> saveCustomArtwork({
@@ -561,59 +648,49 @@ final class PhotosStorage {
       subfolder,
       title: title,
     );
-    final ext = extension.startsWith('.') ? extension : '.$extension';
-    final ts = DateTime.now().millisecondsSinceEpoch;
-    final file = File(p.join(dir.path, 'custom_$ts$ext'));
+    final ext = _checkedExtension(extension);
+    final file = File(p.join(dir.path, 'custom_${_nextFileTag()}$ext'));
     await _writeAtomic(file, bytes);
     _workDirPathByTag[encodeWorkIdTag(workId)] = file.parent.parent.path;
     await onEvictImageFile?.call(file);
     return file;
   }
 
-  /// 统计全站图片目录五类子目录的字节与文件占用。
-  Future<PhotosStorageStats> computeStats() async {
-    final root = await resolveRootDirectory();
-    final counts = <PhotoSubfolder, ({int bytes, int files})>{
-      for (final s in PhotoSubfolder.values) s: (bytes: 0, files: 0),
-    };
-    var workFolders = 0;
-    if (root.existsSync()) {
-      for (final entity in root.listSync(followLinks: false)) {
-        if (entity is! Directory) continue;
-        workFolders++;
-        for (final sub in PhotoSubfolder.values) {
-          final subDir = Directory(p.join(entity.path, sub.dirName));
-          if (!_isManagedDirectory(root, subDir)) continue;
-          var bytes = counts[sub]!.bytes;
-          var files = counts[sub]!.files;
-          for (final item in subDir.listSync(followLinks: false)) {
-            if (item is File) {
-              files++;
-              bytes += item.lengthSync();
-            }
-          }
-          counts[sub] = (bytes: bytes, files: files);
-        }
-      }
-    }
-    final byCategory = <PhotoSubfolder, PhotoCategoryStat>{
-      for (final entry in counts.entries)
-        entry.key: PhotoCategoryStat(
-          bytes: entry.value.bytes,
-          files: entry.value.files,
-        ),
-    };
-    final totalBytes = byCategory.values.fold<int>(0, (s, c) => s + c.bytes);
-    final totalFiles = byCategory.values.fold<int>(0, (s, c) => s + c.files);
-    return PhotosStorageStats(
-      rootPath: root.path,
-      totalBytes: totalBytes,
-      totalFiles: totalFiles,
-      workFolderCount: workFolders,
-      byCategory: Map<PhotoSubfolder, PhotoCategoryStat>.unmodifiable(
-        byCategory,
-      ),
+  /// 按画面实际来源命名自动抽帧图片。保留既有剧照前缀，便于官方剧照到达时识别和替换。
+  static String videoFrameName(String cacheKey, {required bool backdrop}) {
+    final prefix = backdrop
+        ? 'video_frame_auto_v2_src_'
+        : 'video_still_v2_src_';
+    return '$prefix${shortDigest(cacheKey)}.png';
+  }
+
+  /// 复用图库的受管目录检查与同卷原子写入，避免直接删除正被其他页面读取的旧图。
+  Future<File> saveVideoFrame({
+    required String workId,
+    required String cacheKey,
+    required Uint8List bytes,
+    required bool backdrop,
+    String? title,
+  }) async {
+    final directory = await resolveSubfolderDirectory(
+      workId,
+      backdrop ? PhotoSubfolder.backdrops : PhotoSubfolder.thumbnails,
+      title: title,
     );
+    final file = File(
+      p.join(directory.path, videoFrameName(cacheKey, backdrop: backdrop)),
+    );
+    await _writeAtomic(file, bytes);
+    _workDirPathByTag[encodeWorkIdTag(workId)] = file.parent.parent.path;
+    await onEvictImageFile?.call(file);
+    return file;
+  }
+
+  /// 单次遍历汇总实际占用与清理清单，只传递路径，避免将宿主回调发送到工作线程。
+  Future<PhotosStorageStats> computeStats() async {
+    final path = (await resolveRootDirectory()).path;
+    if (!Directory(path).existsSync()) return _photoInventory(path);
+    return Isolate.run(() => _photoInventory(path));
   }
 
   /// 安全列举指定作品目录下的图片文件，拒绝跨目录链接及任意外部路径。
@@ -647,6 +724,12 @@ final class PhotosStorage {
     if (categories.isEmpty || workDirKeys?.isEmpty == true) {
       return (removedFiles: 0, freedBytes: 0);
     }
+    final ownerTag = workId == null ? null : encodeWorkIdTag(workId);
+    if (workDirKeys == null) {
+      for (final category in categories) {
+        _cleanups.record(tag: ownerTag, subfolder: category.toSubfolder());
+      }
+    }
     final root = await resolveRootDirectory();
     if (!root.existsSync()) return (removedFiles: 0, freedBytes: 0);
     final dirs = workId == null
@@ -658,12 +741,25 @@ final class PhotosStorage {
       if (workDirKeys != null && !workDirKeys.contains(p.basename(dir.path))) {
         continue;
       }
+      final name = p.basename(dir.path);
+      final start = name.lastIndexOf(' [');
+      final tag =
+          ownerTag ??
+          (start < 0 || !name.endsWith(']')
+              ? name
+              : name.substring(start + 2, name.length - 1));
       for (final cat in categories) {
+        if (workDirKeys != null) {
+          _cleanups.record(tag: tag, subfolder: cat.toSubfolder());
+        }
         final subDir = Directory(p.join(dir.path, cat.dirName));
         if (!_isManagedDirectory(root, subDir)) continue;
         for (final file
             in subDir.listSync(followLinks: false).whereType<File>()) {
           try {
+            if (_photoRole(file.path) != _PhotoRole.cache) continue;
+            final before = file.statSync();
+            if (before.type != FileSystemEntityType.file) continue;
             await onEvictImageFile?.call(file);
             // 驱逐回调可能异步等待，实际删除前再次确认父目录和文件仍为受管实体。
             if (!_isManagedDirectory(root, subDir) ||
@@ -671,10 +767,17 @@ final class PhotosStorage {
                     FileSystemEntityType.file) {
               continue;
             }
-            final bytes = file.lengthSync();
+            final after = file.statSync();
+            if (after.type != FileSystemEntityType.file ||
+                after.modified != before.modified ||
+                after.changed != before.changed ||
+                after.size != before.size) {
+              continue;
+            }
             file.deleteSync();
             removed++;
-            freed += bytes;
+            _cleanups.record(tag: tag, subfolder: cat.toSubfolder());
+            freed += before.size;
           } on FileSystemException catch (error) {
             developer.log(
               '图片分类清理未完成',
@@ -723,23 +826,47 @@ final class PhotosStorage {
     }
   }
 
-  Future<void> _writeAtomic(File target, Uint8List bytes) async {
+  Future<void> _writeAtomic(
+    File target,
+    Uint8List bytes, {
+    bool Function()? canPublish,
+  }) async {
+    void checkCurrent() {
+      if (canPublish?.call() == false) {
+        throw const FileSystemException('图片已清理或被新版本取代');
+      }
+    }
+
     final root = await resolveRootDirectory();
+    checkCurrent();
     if (!_isManagedDirectory(root, target.parent, allowMissing: true) ||
         FileSystemEntity.typeSync(target.path, followLinks: false) ==
             FileSystemEntityType.link) {
       throw FileSystemException('图片写入路径越界', target.path);
     }
     target.parent.createSync(recursive: true);
-    final part = File(
-      '${target.path}.part.${DateTime.now().microsecondsSinceEpoch}',
-    );
-    await part.writeAsBytes(bytes, flush: true);
-    await AtomicFileWriter.replaceFile(
-      part,
-      target,
-      expectedLength: bytes.length,
-    );
+    final part = File('${target.path}.part.${_nextFileTag()}');
+    try {
+      await part.writeAsBytes(bytes, flush: true);
+      checkCurrent();
+      await AtomicFileWriter.replaceFile(
+        part,
+        target,
+        expectedLength: bytes.length,
+        canPublish: canPublish,
+      );
+    } catch (_) {
+      try {
+        if (part.existsSync()) await part.delete();
+      } on FileSystemException catch (error) {
+        developer.log(
+          '清理图片临时文件失败',
+          name: 'konata.photos_storage',
+          error: error,
+        );
+      }
+      rethrow;
+    }
   }
 
   List<Directory> _findAllWorkDirsForId(Directory root, String workId) {
@@ -747,11 +874,7 @@ final class PhotosStorage {
     final clean = workId.trim();
     if (clean.isEmpty) return const <Directory>[];
     // 同一次目录扫描只计算一次兼容标签，保留原枚举顺序与逐目录安全校验。
-    final tags = <String>{
-      clean,
-      encodeWorkIdTag(clean),
-      _legacyWorkDirectoryTag(clean),
-    };
+    final tags = workDirectoryTags(clean);
     final matches = <Directory>[];
     for (final entity in root.listSync(followLinks: false)) {
       if (entity is! Directory) continue;
@@ -763,52 +886,4 @@ final class PhotosStorage {
     }
     return matches;
   }
-
-  Future<void> _mergeOrRenameDirectory(Directory src, Directory dst) async {
-    final root = await resolveRootDirectory();
-    if (!_isManagedDirectory(root, src) ||
-        !_isManagedDirectory(root, dst, allowMissing: true)) {
-      return;
-    }
-    if (!dst.existsSync()) {
-      try {
-        dst.parent.createSync(recursive: true);
-        await src.rename(dst.path);
-        return;
-      } catch (error) {
-        developer.log(
-          '图片目录直接重命名失败，回退逐文件合并',
-          name: 'konata.photos_storage',
-          error: error,
-        );
-      }
-    }
-    dst.createSync(recursive: true);
-    for (final entity in src.listSync(recursive: true, followLinks: false)) {
-      if (entity is! File) continue;
-      final rel = p.relative(entity.path, from: src.path);
-      final targetFile = File(p.join(dst.path, rel));
-      if (!_isManagedDirectory(root, targetFile.parent, allowMissing: true) ||
-          FileSystemEntity.typeSync(targetFile.path, followLinks: false) ==
-              FileSystemEntityType.link) {
-        throw FileSystemException('图片合并目标路径越界', targetFile.path);
-      }
-      targetFile.parent.createSync(recursive: true);
-      if (!targetFile.existsSync()) {
-        await entity.copy(targetFile.path);
-      }
-    }
-    try {
-      src.deleteSync(recursive: true);
-    } catch (error) {
-      developer.log(
-        '清理原图片目录失败已忽略',
-        name: 'konata.photos_storage',
-        error: error,
-      );
-    }
-  }
-
-  static bool _pathsEqual(String a, String b) =>
-      p.normalize(a).toLowerCase() == p.normalize(b).toLowerCase();
 }

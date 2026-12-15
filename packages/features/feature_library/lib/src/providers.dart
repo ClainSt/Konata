@@ -56,6 +56,22 @@ final class FeatureLibraryDependencies {
   /// 当前宿主运行平台形态。
   final KonataPlatform platform;
 
+  /// 待复核的目录、来源标签和文件数只依赖这两张表。
+  Stream<Set<String>> get reviewPathChanges =>
+      databases.library.engine.changeBus.stream.where(
+        (tables) =>
+            tables.contains(MediaVariantsSchema.table) ||
+            tables.contains(MediaSourcesSchema.table),
+      );
+
+  /// 仅在有待复核项时订阅，避免打开空队列时提前创建缓存库。
+  Stream<Set<String>> get reviewCandidateChanges => databases
+      .cache
+      .engine
+      .changeBus
+      .stream
+      .where((tables) => tables.contains(ScrapeCandidatesSchema.table));
+
   /// 宿主共享的图片加载能力。
   final ArtworkByteLoader? artworkLoader;
 }

@@ -34,6 +34,7 @@ class WorkManualEditDialog extends StatefulWidget {
     required this.controller,
     required this.bundle,
     required this.imageLoader,
+    this.onRetired,
     this.initialSection = WorkManualEditSection.metadata,
     this.initialMappingEpisodeId,
   });
@@ -46,6 +47,9 @@ class WorkManualEditDialog extends StatefulWidget {
 
   /// 受管图片加载器。
   final ManagedImageLoader imageLoader;
+
+  /// 原作品全部移出时，由所属详情页在当前路由展示目标。
+  final ValueChanged<WorkId>? onRetired;
 
   /// 初始展示分区。
   final WorkManualEditSection initialSection;
@@ -86,7 +90,8 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
     _mappingRows =
         [
           for (final variant in widget.bundle.variants)
-            if (variant.assetKind == AssetKind.video)
+            if (variant.workId == work.id &&
+                variant.assetKind == AssetKind.video)
               () {
                 final ep = variant.episodeId != null
                     ? epById[variant.episodeId]
@@ -97,13 +102,14 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
                     (category == EpisodeCategory.extra
                         ? 0
                         : (work.matchedSeason ?? 1));
-                final episodeNumber = ep?.episodeNumber ?? 1;
+                final episodeNumber = ep?.episodeNumber ?? 0;
                 final extraType = ep?.extraType ?? ExtraKind.sp;
                 return EditableFileMappingRow(
                   variant: variant,
                   category: category,
                   seasonNumber: seasonNumber,
                   episodeNumber: episodeNumber,
+                  episodeNumberEnd: ep?.episodeNumberEnd,
                   extraType: extraType,
                   recognizedExtraLabel: category == EpisodeCategory.extra
                       ? (ep?.title ?? '')
@@ -177,18 +183,15 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
           parsedYear != work.year ||
           _overviewCtrl.text.trim() != (work.overview ?? '').trim();
 
-      if (metaChanged) {
-        await widget.controller.updateWorkManualMetadata(
-          title: title,
-          originalTitle: _originalTitleCtrl.text.trim().isEmpty
-              ? null
-              : _originalTitleCtrl.text.trim(),
-          year: parsedYear,
-          overview: _overviewCtrl.text.trim().isEmpty
-              ? null
-              : _overviewCtrl.text.trim(),
-        );
-      }
+      final WorkMetadataEdit? metadata = metaChanged
+          ? (
+              title: title,
+              originalTitle: _originalTitleCtrl.text.trim(),
+              year: parsedYear,
+              overview: _overviewCtrl.text.trim(),
+              lockMetadata: true,
+            )
+          : null;
 
       final mappingEdits = <EpisodeFileMappingEdit>[
         for (final row in _mappingRows)
@@ -198,12 +201,10 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
               category: row.category,
               seasonNumber: row.seasonNumber,
               episodeNumber: row.episodeNumber,
+              target: (id: row.targetEpisodeId, end: row.episodeNumberEnd),
               extraType: row.extraType,
             ),
       ];
-      if (mappingEdits.isNotEmpty) {
-        await widget.controller.saveEpisodeMappings(mappingEdits);
-      }
 
       final scopeEdits = <SupplementaryScopeEdit>[
         for (final draft in _suppDrafts)
@@ -214,12 +215,15 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
               targetWorkId: draft.ownerWorkId,
             ),
       ];
-      if (scopeEdits.isNotEmpty) {
-        await widget.controller.updateSupplementaryScopes(scopeEdits);
-      }
+      await widget.controller.saveManualEdits(
+        expected: widget.bundle,
+        metadata: metadata,
+        mappings: mappingEdits,
+        scopes: scopeEdits,
+      );
 
       if (mounted) {
-        Navigator.of(context).pop(true);
+        completeKonataDialog(context, true);
       }
     } catch (error) {
       if (mounted) {
@@ -235,7 +239,7 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
     try {
       await widget.controller.resetMetadataLockToAuto();
       if (mounted) {
-        Navigator.of(context).pop(true);
+        completeKonataDialog(context, true);
       }
     } catch (error) {
       if (mounted) {
@@ -251,7 +255,7 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
     try {
       await widget.controller.resetFileMappingsToAuto();
       if (mounted) {
-        Navigator.of(context).pop(true);
+        completeKonataDialog(context, true);
       }
     } catch (error) {
       if (mounted) {
@@ -261,9 +265,8 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
     }
   }
 
-  Future<void> _openSplitToNewWork() async {
-    if (_selectedVariantIds.isEmpty || _saving) return;
-    final selectedIds = _selectedVariantIds.toList(growable: false);
+  Future<void> _openSplitToNewWork(List<String> selectedIds) async {
+    if (selectedIds.isEmpty || _saving) return;
     final split = await showKonataGlassDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -271,17 +274,17 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
         controller: widget.controller,
         bundle: widget.bundle,
         imageLoader: widget.imageLoader,
+        onRetired: widget.onRetired,
         splitVariantIds: selectedIds,
       ),
     );
     if (split == true && mounted) {
-      Navigator.of(context).pop(true);
+      completeKonataDialog(context, true);
     }
   }
 
-  Future<void> _openMoveToExistingWork() async {
-    if (_selectedVariantIds.isEmpty || _saving) return;
-    final selectedIds = _selectedVariantIds.toList(growable: false);
+  Future<void> _openMoveToExistingWork(List<String> selectedIds) async {
+    if (selectedIds.isEmpty || _saving) return;
     final outcome = await showKonataGlassDialog<WorkMergeOutcome>(
       context: context,
       barrierDismissible: false,
@@ -294,11 +297,15 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
       ),
     );
     if (outcome != null && mounted) {
-      Navigator.of(context).pop(true);
+      final active = ModalRoute.of(context)?.isCurrent ?? true;
+      completeKonataDialog(context, true);
       if (outcome.sourceWorkDeleted) {
-        await widget.controller.switchSeriesMember(
-          WorkId.trusted(outcome.targetWork.id),
-        );
+        final target = WorkId.trusted(outcome.targetWork.id);
+        if (widget.onRetired != null) {
+          widget.onRetired!(target);
+        } else if (active) {
+          await widget.controller.switchSeriesMember(target);
+        }
       }
     }
   }
@@ -322,7 +329,7 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
     final p = context.palette;
     final work = widget.bundle.work;
     final hasLockedMappings = widget.bundle.variants.any(
-      (v) => v.mappingLocked,
+      (v) => v.workId == work.id && v.mappingLocked,
     );
 
     return KonataGlassDialog(
@@ -380,7 +387,10 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
               WorkManualEditSection.mappings => FileMappingPanel(
                 rows: _mappingRows,
                 selectedVariantIds: _selectedVariantIds,
-                referenceEpisodes: widget.bundle.episodes,
+                referenceEpisodes: [
+                  for (final ep in widget.bundle.episodes)
+                    if (ep.workId == work.id) ep,
+                ],
                 defaultMainSeason: work.matchedSeason ?? 1,
                 saving: _saving,
                 hasLockedMappings: hasLockedMappings,

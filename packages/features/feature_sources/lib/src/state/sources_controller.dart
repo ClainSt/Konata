@@ -47,6 +47,16 @@ List<MediaSource> friendlySourceLabels(List<MediaSource> sources) {
   ];
 }
 
+final class _DuplicateSource implements Exception {
+  const _DuplicateSource(this.message);
+  final String message;
+}
+
+/// 打开窗口后，其他操作已经修改或移除了同一来源。
+final class SourceEditConflict extends StateError {
+  SourceEditConflict() : super('媒体源已变化，请重新打开后再试');
+}
+
 /// 媒体源保存或编辑操作结果。
 @immutable
 class SourceActionResult {
@@ -60,7 +70,7 @@ class SourceActionResult {
   /// 操作是否成功完成。
   final bool success;
 
-  /// 成功保存后的媒体源实体快照。
+  /// 已提交的来源快照。后续凭据写入失败时仍返回它，供原窗口安全重试。
   final MediaSource? source;
 
   /// 失败时展示给用户的中文错误原因。
@@ -126,7 +136,7 @@ class SourceLibraryStats {
   /// 该媒体源下全部已索引物理文件数（含音频与扫图）。
   final int totalFileCount;
 
-  /// 该媒体源下当前待复核作品数。
+  /// 该媒体源下待复核及未人工确认的未识别作品数。
   final int reviewCount;
 
   /// 是否已有任何入库记录。
@@ -224,7 +234,7 @@ class SourcesController extends ChangeNotifier {
     return engine.watchQuery<Map<String, SourceLibraryStats>>(
       tables: const <String>{MediaVariantsSchema.table, WorksSchema.table},
       query: (_) {
-        // 多次提交排队时保留每次通知，同一稳定快照只统计一次。事务内始终重新查询。
+        // 多次提交排队时保留每次通知，同一稳定快照只统计一次。事务中的通知等提交或回滚后再查询。
         final before = engine.readSnapshotToken;
         final cached = previous;
         if (before != null && cached != null && before == snapshot) {
@@ -236,13 +246,14 @@ class SourcesController extends ChangeNotifier {
         final rs = engine.selectRepeated(
           '''
 SELECT source_id, COUNT(DISTINCT work_row) AS work_count,
-       COUNT(DISTINCT work_row) FILTER (WHERE status = ?) AS review_count,
+       COUNT(DISTINCT work_row) FILTER (WHERE status = ? OR (status = ? AND manual = 0 AND kind = ?)) AS review_count,
        COUNT(DISTINCT path) FILTER (WHERE kind = ?) AS video_count,
        COUNT(DISTINCT path) AS total_file_count
 FROM (
   SELECT mv.${MediaVariantsSchema.colSourceId} AS source_id,
          w.rowid AS work_row,
          w.${WorksSchema.colScrapeStatus} AS status,
+         w.${WorksSchema.colIsManualLocked} AS manual,
          mv.${MediaVariantsSchema.colRelativePath} AS path,
          mv.${MediaVariantsSchema.colAssetKind} AS kind
   FROM ${MediaVariantsSchema.table} mv
@@ -253,7 +264,12 @@ FROM (
 )
 GROUP BY source_id;
 ''',
-          <Object?>[ScrapeStatus.needsReview.name, AssetKind.video.name],
+          <Object?>[
+            ScrapeStatus.needsReview.name,
+            ScrapeStatus.unmatched.name,
+            AssetKind.video.name,
+            AssetKind.video.name,
+          ],
         );
         final map = <String, SourceLibraryStats>{};
         for (final row in rs) {
@@ -387,9 +403,19 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
     return SourceLocationValidator.validate(kind, rawLocation);
   }
 
+  // 旧云盘来源的自动展示名与数据库不同。真实连接和版本仍必须一致。
+  static bool _unchanged(MediaSource? current, MediaSource? expected) {
+    if (current == null || expected == null) return current == expected;
+    return current.hasSameConnection(expected) &&
+        current.updatedAtMs == expected.updatedAtMs &&
+        current.createdAt == expected.createdAt &&
+        (current.label == expected.label || isLegacyCloudSourceLabel(current));
+  }
+
   /// 新建或编辑保存一条媒体源记录，并同步维护安全凭据与领域事件。
   Future<SourceActionResult> saveSource({
     String? existingId,
+    MediaSource? expectedSource,
     required MediaSourceKind kind,
     required String label,
     required String location,
@@ -411,29 +437,38 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
       kind,
       validated.normalizedLocation,
     );
-    final existingSources = await _repository.getMediaSources();
-    if (trimmedLabel.isEmpty) {
-      final friendly = friendlySourceLabels(existingSources);
-      trimmedLabel = nextSourceLabel(kind, {
-        for (final item in friendly)
-          if (item.id != existingId) item.label,
-      });
-    }
-    for (final item in existingSources) {
-      if (item.id == existingId) continue;
-      if (item.kind == kind &&
-          _normalizeComparableLocation(item.kind, item.location) ==
-              normalizedLoc) {
-        return SourceActionResult(
-          success: false,
-          errorMessage: '已存在相同地址的媒体源「${item.label}」',
-        );
+    String? duplicate(List<MediaSource> sources) {
+      for (final item in sources) {
+        if (item.id != existingId &&
+            item.kind == kind &&
+            _normalizeComparableLocation(item.kind, item.location) ==
+                normalizedLoc) {
+          return '已存在相同地址的媒体源「${item.label}」';
+        }
       }
+      return null;
     }
 
-    final existing = existingId == null
-        ? null
-        : await _repository.findSourceById(existingId);
+    final existingSources = await _repository.getMediaSources();
+    final existing = existingSources
+        .where((s) => s.id == existingId)
+        .firstOrNull;
+    if (expectedSource != null && !_unchanged(existing, expectedSource)) {
+      return SourceActionResult(
+        success: false,
+        errorMessage: SourceEditConflict().message,
+      );
+    }
+    final conflict = duplicate(existingSources);
+    if (conflict != null) {
+      return SourceActionResult(success: false, errorMessage: conflict);
+    }
+    final automatic = trimmedLabel.isEmpty;
+    String chooseLabel(List<MediaSource> sources) => nextSourceLabel(kind, {
+      for (final item in friendlySourceLabels(sources))
+        if (item.id != existingId) item.label,
+    });
+    if (automatic) trimmedLabel = chooseLabel(existingSources);
     final previousView = existing == null
         ? null
         : MediaSourceView(
@@ -493,6 +528,8 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
           existing?.createdAt ?? DateTime.fromMillisecondsSinceEpoch(_nowMs()),
     );
 
+    MediaSource? saved;
+    String? failure;
     try {
       await credentialStore.publishSource(
         next: MediaSourceView(
@@ -504,10 +541,47 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
         ),
         previous: previousView,
         currentSource: _currentSource,
-        publish: () => _repository.upsertMediaSource(entity),
+        publish: () async {
+          saved = await _repository.runInTransaction(() async {
+            // 连通性校验与安全存储等待期间，其他来源也可能完成了保存。
+            final sources = await _repository.getMediaSources();
+            final current = sources.where((s) => s.id == id).firstOrNull;
+            if (!_unchanged(current, existing)) throw SourceEditConflict();
+            final duplicateMessage = duplicate(sources);
+            if (duplicateMessage != null) {
+              throw _DuplicateSource(duplicateMessage);
+            }
+            final target = automatic
+                ? entity.copyWith(label: chooseLabel(sources))
+                : entity;
+            await _repository.upsertMediaSource(target);
+            return (await _repository.findSourceById(id))!;
+          });
+        },
         password: password,
         clearPassword: clearPassword,
       );
+    } on SourceEditConflict catch (error) {
+      return SourceActionResult(success: false, errorMessage: error.message);
+    } on _DuplicateSource catch (error) {
+      return SourceActionResult(success: false, errorMessage: error.message);
+    } catch (error) {
+      final published = saved != null;
+      failure = published
+          ? '来源设置已保存，登录凭据未能确认，请重试'
+          : error is SourceAccessException
+          ? DiagnosticTextSanitizer.redactSecrets(error.message)
+          : '保存媒体源失败，请稍后重试';
+      diagnosticLog?.logEvent(
+        subsystem: DiagnosticSubsystem.source,
+        severity: DiagnosticSeverity.error,
+        code: published ? 'source_credentials_pending' : 'source_save_failed',
+        message: published ? '来源已保存，凭据写入未确认' : '保存媒体源失败',
+        source: 'SourcesController.saveSource',
+        context: {'errorType': error.runtimeType.toString()},
+      );
+    }
+    if (saved != null) {
       eventBus.publish(
         MediaSourceChangedEvent(
           sourceId: SourceId.trusted(id),
@@ -516,21 +590,12 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
         ),
       );
       notifyListeners();
-      return SourceActionResult(success: true, source: entity);
-    } catch (error) {
-      final safeError = DiagnosticTextSanitizer.redactSecrets('$error');
-      diagnosticLog?.logError(
-        subsystem: DiagnosticSubsystem.source,
-        code: 'source_save_failed',
-        message: '保存媒体源失败: $safeError',
-        error: error,
-        source: 'SourcesController.saveSource',
-      );
-      return SourceActionResult(
-        success: false,
-        errorMessage: '保存媒体源失败：$safeError',
-      );
     }
+    return SourceActionResult(
+      success: failure == null,
+      source: saved,
+      errorMessage: failure,
+    );
   }
 
   /// 添加一个在后续扫库中跳过的相对目录路径。
@@ -735,12 +800,27 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
   }
 
   /// 软删除媒体源及其关联索引与安全凭据（绝不触碰或删除物理媒体文件）。
-  Future<SourceDeletionResult> deleteSource(String sourceId) => credentialStore
-      .withSourceLock(sourceId, () => _deleteSourceLocked(sourceId));
+  Future<SourceDeletionResult> deleteSource(
+    String sourceId, {
+    MediaSource? expectedSource,
+  }) => credentialStore.withSourceLock(
+    sourceId,
+    () => _deleteSourceLocked(sourceId, expectedSource),
+  );
 
-  Future<SourceDeletionResult> _deleteSourceLocked(String sourceId) async {
+  Future<SourceDeletionResult> _deleteSourceLocked(
+    String sourceId,
+    MediaSource? expectedSource,
+  ) async {
     final now = _nowMs();
-    final deletedWorkIds = _repository.deleteSourceRelations(sourceId);
+    final deletedWorkIds = _repository.deleteSourceRelations(
+      sourceId,
+      validate: (current) {
+        if (expectedSource != null && !_unchanged(current, expectedSource)) {
+          throw SourceEditConflict();
+        }
+      },
+    );
     final failedSteps = <SourceDeletionCleanupStep>{};
 
     // 关系提交后各存储独立清理，一个失败不得阻断其他步骤及变更通知。

@@ -8,6 +8,89 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:test/test.dart';
 
 void main() {
+  for (final method in ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) {
+    for (final headersReceived in [false, true]) {
+      test('$method 超时主动释放连接，已收到响应头=$headersReceived', () async {
+        final release = Completer<void>();
+        final calls = <String>[];
+        var aborted = false;
+        final client = KonataHttpClient(
+          config: const KonataNetworkConfig(),
+          maxTransientTransportRetries: 2,
+          httpClient: MockClient.streaming((req, body) async {
+            calls.add(req.method);
+            expect(await body.toBytes(), method == 'GET' ? isEmpty : [0, 255]);
+            if (req case http.Abortable(:final abortTrigger?)) {
+              unawaited(
+                abortTrigger.then((_) {
+                  aborted = true;
+                  if (!release.isCompleted) release.complete();
+                }),
+              );
+            }
+            if (!headersReceived) await release.future;
+            return http.StreamedResponse(
+              Stream.fromFuture(release.future.then((_) => [1])),
+              200,
+            );
+          }),
+        );
+        addTearDown(() {
+          if (!release.isCompleted) release.complete();
+          client.close();
+        });
+        await expectLater(
+          client.sendWithFallback(
+            method: method,
+            primaryUri: Uri.parse('https://slow.example/metadata'),
+            body: method == 'GET' ? null : [0, 255],
+            timeoutOverride: const Duration(milliseconds: 20),
+          ),
+          throwsA(isA<TimeoutException>()),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(calls, [method]);
+        expect(aborted, isTrue);
+      });
+    }
+  }
+
+  test('主站超时仅取消主站请求，备用站继续接收完整的中文检索词', () async {
+    final cancelled = <String>[];
+    final hosts = <String>[];
+    final release = Completer<void>();
+    final client = KonataHttpClient(
+      config: const KonataNetworkConfig(),
+      primaryTimeout: const Duration(milliseconds: 20),
+      httpClient: MockClient.streaming((req, body) async {
+        hosts.add(req.url.host);
+        expect(await body.bytesToString(), '第十二集');
+        if (req case http.Abortable(:final abortTrigger?)) {
+          unawaited(
+            abortTrigger.then((_) {
+              cancelled.add(req.url.host);
+              if (!release.isCompleted) release.complete();
+            }),
+          );
+        }
+        if (req.url.host == 'slow.example') await release.future;
+        return http.StreamedResponse(Stream.value([42]), 200);
+      }),
+    );
+    addTearDown(() {
+      if (!release.isCompleted) release.complete();
+      client.close();
+    });
+    final result = await client.postWithFallback(
+      Uri.parse('https://slow.example/search'),
+      backupUri: Uri.parse('https://ok.example/search'),
+      body: '第十二集',
+    );
+    expect(result.bodyBytes, [42]);
+    expect(hosts, ['slow.example', 'ok.example']);
+    expect(cancelled, ['slow.example']);
+  });
+
   for (final hasBackup in [false, true]) {
     test('已明确取消的请求不重试或标记域名阻断，备用链路=$hasBackup', () async {
       final primary = Uri.parse(

@@ -19,6 +19,30 @@ void main() {
 
   setUp(() {
     db = KonataDatabaseBundle.openInMemory();
+    final source = makeTestSource();
+    db.library.mediaSources.upsert(
+      MediaSourceRecord(
+        id: source.id,
+        kind: source.kind,
+        label: source.label,
+        location: source.location,
+      ),
+    );
+    db.library.works.upsert(makeTestWork());
+    db.library.works.upsert(makeTestWork(id: 'other'));
+    db.library.mediaVariants.upsert(
+      makeTestCdVariant(id: 'v1', relativePath: 'CD/01. Track A.flac'),
+    );
+    db.library.mediaVariants.upsert(
+      makeTestCdVariant(id: 'v2', relativePath: 'CD/02. Track B.flac'),
+    );
+    db.library.mediaVariants.upsert(
+      makeTestCdVariant(
+        id: 'v3',
+        workId: 'other',
+        relativePath: 'CD/02. Track B.flac',
+      ),
+    );
     store = ScopedPrefsStore(db.userState);
     prefsRepo = AudioPlaybackPreferences(store: store);
     engine = UnifiedPlaybackEngine();
@@ -59,6 +83,99 @@ void main() {
       },
     );
   }
+
+  Future<AudioPlaybackController> startTwoTracks() async {
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.playCdCollection(
+      work: makeTestWork(),
+      variants: [
+        makeTestCdVariant(id: 'v1', relativePath: 'CD/01. Track A.flac'),
+        makeTestCdVariant(id: 'v2', relativePath: 'CD/02. Track B.flac'),
+      ],
+      sources: [makeTestSource()],
+    );
+    final mpv = spawnedClients.single;
+    mpv.emitDuration(200);
+    mpv.emitTimePos(12);
+    await pumpEventQueue();
+    mpv.emitTimePos(18);
+    await pumpEventQueue();
+    expect(controller.currentTrackPositionSeconds, 18);
+    return controller;
+  }
+
+  for (final replaceAlbum in [false, true]) {
+    test('手动切换曲目或专辑在定时器间隔内保留上一曲的最新位置，更换专辑 $replaceAlbum', () async {
+      final controller = await startTwoTracks();
+      final dao = db.userState.playbackRecords;
+      expect(dao.listRecent().single.positionSeconds, 12);
+      if (replaceAlbum) {
+        await controller.playCdCollection(
+          work: makeTestWork(id: 'other'),
+          variants: [
+            makeTestCdVariant(
+              id: 'v3',
+              workId: 'other',
+              relativePath: 'CD/02. Track B.flac',
+            ),
+          ],
+          sources: [makeTestSource()],
+        );
+      } else {
+        await controller.next();
+      }
+      final previous = dao.listRecent().single;
+      expect(previous.variantId, VariantId('v1'));
+      expect(previous.positionSeconds, 18);
+      expect(previous.isCompleted, isFalse);
+      expect(
+        controller.snapshot.currentItem!.variantId,
+        VariantId(replaceAlbum ? 'v3' : 'v2'),
+      );
+    });
+  }
+
+  test('同步导入的音频断点继续播放后保留原主键和规范键，不额外产生一条历史', () async {
+    final dao = db.userState.playbackRecords;
+    dao.upsert(
+      PlaybackRecordEntity(
+        id: 'imported',
+        canonicalKey: 'playback::music::audio::tracka::t1',
+        workId: makeTestWork().id,
+        episodeId: EpisodeId('cd::v1'),
+        variantId: VariantId('v1'),
+        playedAtMs: 200,
+        durationSeconds: 200,
+        positionSeconds: 10,
+      ),
+    );
+    final controller = await startTwoTracks();
+    await controller.setPlaying(false);
+    final record = dao.listRecent().single;
+    expect(record.id, 'imported');
+    expect(record.canonicalKey, 'playback::music::audio::tracka::t1');
+    expect(record.positionSeconds, 18);
+  });
+
+  test('空专辑不能让旧曲在播放器已消失后继续出声', () async {
+    final controller = await startTwoTracks();
+    final mpv = spawnedClients.single;
+    await controller.playCdCollection(
+      work: makeTestWork(id: 'other'),
+      variants: const [],
+      sources: [makeTestSource()],
+    );
+    expect(controller.activeListenable.value, isTrue);
+    expect(controller.snapshot.errorMessage, contains('保留当前曲目'));
+    expect(controller.snapshot.currentItem!.variantId, VariantId('v1'));
+    await controller.setPlaying(false);
+    expect(mpv.getPropertyFlag('pause'), isTrue);
+    expect(
+      db.userState.playbackRecords.listRecent().single.positionSeconds,
+      18,
+    );
+  });
 
   test('系统闪避不写入音量偏好、不解除静音，恢复采用最新用户音量', () async {
     final controller = createController();
@@ -326,6 +443,12 @@ void main() {
       'CD/01. 65535.flac': out.takeBytes(),
       'CD/02. Other.m4a': Uint8List.fromList([0, 0, 0, 8]),
     };
+    db.library.mediaVariants.upsert(
+      makeTestCdVariant(id: 'v1', relativePath: 'CD/01. 65535.flac'),
+    );
+    db.library.mediaVariants.upsert(
+      makeTestCdVariant(id: 'v2', relativePath: 'CD/02. Other.m4a'),
+    );
     final controller = AudioPlaybackController(
       preferences: prefsRepo,
       assets: AudioPlaybackAssets(),

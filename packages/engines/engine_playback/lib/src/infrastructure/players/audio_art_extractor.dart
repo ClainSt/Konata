@@ -8,7 +8,6 @@ import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
 
 import '../../domain/playback/cue_and_lrc_parser.dart';
-import '../../domain/playback/lyric_version_matcher.dart';
 import '../../domain/text/legacy_codepage_tables.dart';
 
 /// 从音频容器头部字节中内存解析出的内嵌专辑封面数据（零全量落盘）。
@@ -1083,9 +1082,7 @@ class AudioAssetExtractor {
     ({
       Uint8List? embeddedCover,
       Uint8List? folderCover,
-      LrcDocument? lrc,
-      List<ActiveSpanLyricLine> activeSpanLines,
-      String? embeddedPlainLyrics,
+      String? lyricsText,
       String? metadataTitle,
       String? metadataArtist,
       String? metadataAlbum,
@@ -1110,14 +1107,12 @@ class AudioAssetExtractor {
     try {
       Uint8List? embeddedCover;
       String? embeddedRawLyrics;
-      String? embeddedPlainLyrics;
+      String? sidecarLyrics;
       String? metadataTitle;
       String? metadataArtist;
       String? metadataAlbum;
       double? metadataDurationSeconds;
       Uint8List? folderCover;
-      LrcDocument? lrc;
-      var activeSpanLines = const <ActiveSpanLyricLine>[];
       List<RemoteEntry>? siblings = cachedSiblings;
 
       if (gateway is ByteRangeReadableGateway) {
@@ -1150,6 +1145,7 @@ class AudioAssetExtractor {
           siblings ??= await gateway.listDirectory(dirRel);
           String? bestCoverPath;
           String? fallbackImagePath;
+          String? exactTitleLrcPath;
           String? trackTitleLrcPath;
           String? audioStemLrcPath;
 
@@ -1164,7 +1160,10 @@ class AudioAssetExtractor {
             final ext = p.extension(nameLower);
             if (ext == '.lrc') {
               final stem = p.basenameWithoutExtension(nameLower);
-              if (normTrackTitle.isNotEmpty && stem.contains(normTrackTitle)) {
+              if (normTrackTitle.isNotEmpty && stem == normTrackTitle) {
+                exactTitleLrcPath ??= entry.relativePath;
+              } else if (normTrackTitle.isNotEmpty &&
+                  stem.contains(normTrackTitle)) {
                 trackTitleLrcPath ??= entry.relativePath;
               } else if (stem == audioStem) {
                 audioStemLrcPath ??= entry.relativePath;
@@ -1186,7 +1185,9 @@ class AudioAssetExtractor {
             }
           }
 
-          final matchedLrcPath = trackTitleLrcPath ?? audioStemLrcPath;
+          // 网关返回顺序不稳定，精确曲名优先于包含同名片段的改编版。
+          final matchedLrcPath =
+              exactTitleLrcPath ?? trackTitleLrcPath ?? audioStemLrcPath;
           if (probeEmbeddedLyrics && matchedLrcPath != null) {
             final lrcBytes = await readBoundedBytes(
               byteGateway,
@@ -1198,12 +1199,9 @@ class AudioAssetExtractor {
                 lrcBytes,
                 legacyDecoder: legacyDecoder,
               );
-              final lrcText = decoded.text;
-              lrc = LrcParser.parseText(lrcText);
-              if (LyricVersionMatcher.hasExplicitEnhancedTags(lrcText)) {
-                activeSpanLines = LyricVersionMatcher.parseActiveSpanLines(
-                  lrcText,
-                );
+              // 只核验外挂歌词可解析，完整标签交给显示层统一处理偏移、译文和逐字时序。
+              if (LrcParser.parseText(decoded.text).lines.isNotEmpty) {
+                sidecarLyrics = decoded.text;
               }
             }
           }
@@ -1227,29 +1225,13 @@ class AudioAssetExtractor {
         }
       }
 
-      // 若未找到同目录外挂 `.lrc` 且音轨自带内嵌歌词，按本地优先级回填同步歌词或保留纯文本。
-      if ((lrc == null || lrc.lines.isEmpty) &&
-          embeddedRawLyrics != null &&
-          embeddedRawLyrics.trim().isNotEmpty) {
-        final parsed = LrcParser.parseText(embeddedRawLyrics);
-        if (parsed.lines.isNotEmpty) {
-          lrc = parsed;
-          if (LyricVersionMatcher.hasExplicitEnhancedTags(embeddedRawLyrics)) {
-            activeSpanLines = LyricVersionMatcher.parseActiveSpanLines(
-              embeddedRawLyrics,
-            );
-          }
-        } else {
-          embeddedPlainLyrics = embeddedRawLyrics.trim();
-        }
-      }
-
+      final lyricsText = (sidecarLyrics ?? embeddedRawLyrics)?.trim();
       return (
         embeddedCover: embeddedCover,
         folderCover: folderCover,
-        lrc: lrc,
-        activeSpanLines: activeSpanLines,
-        embeddedPlainLyrics: embeddedPlainLyrics,
+        lyricsText: lyricsText == null || lyricsText.isEmpty
+            ? null
+            : lyricsText,
         metadataTitle: metadataTitle,
         metadataArtist: metadataArtist,
         metadataAlbum: metadataAlbum,
@@ -1286,7 +1268,7 @@ class AudioAssetExtractor {
   }
 
   /// 优先读取音频所属专辑目录封面（Folder/Cover/Front/Booklet/图片），其次读取内嵌封面；无专属图时返回 `null`。
-  static Future<Uint8List?> resolveAlbumCoverBytes({
+  static Future<({Uint8List bytes, bool fromFolder})?> resolveAlbumCover({
     required MediaSourceView source,
     required MediaVariantRecord variant,
     required MediaSourceGatewayFactoryPort gatewayFactory,
@@ -1304,9 +1286,8 @@ class AudioAssetExtractor {
         siblings = await gateway.listDirectory(dirRel);
       } catch (error) {
         developer.log(
-          '可恢复异常已记录',
+          '专辑目录读取失败（${error.runtimeType}）',
           name: 'konata.audio_art_extractor',
-          error: error,
         );
       }
 
@@ -1318,7 +1299,7 @@ class AudioAssetExtractor {
           maxBytes: 8 * 1024 * 1024,
         );
         if (bytes != null && bytes.isNotEmpty) {
-          return bytes;
+          return (bytes: bytes, fromFolder: true);
         }
       }
 
@@ -1346,7 +1327,7 @@ class AudioAssetExtractor {
         probeAudioPath,
       );
       if (embedded != null && embedded.isNotEmpty) {
-        return embedded;
+        return (bytes: embedded, fromFolder: false);
       }
       return null;
     } catch (_) {

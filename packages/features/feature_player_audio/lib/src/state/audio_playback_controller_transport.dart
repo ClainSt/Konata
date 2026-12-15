@@ -8,24 +8,48 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
     double? initialTrackSeconds,
     required bool manualSelection,
   }) async {
-    if (_disposed) return;
+    if (_disposed || _closeOperation != null) return;
     var snap = _snapshotNotifier.value;
     if (index < 0 || index >= snap.queue.length) return;
+    // 选曲从点击时开始计序。读取清单期间的另一次点击、换专辑或关闭优先。
+    final openSeq = ++_mediaOpenSeq;
 
+    final current = snap.currentItem;
+    if (manualSelection &&
+        current != null &&
+        current.itemId != snap.queue[index].itemId &&
+        current.workId == _loadedPhysicalItem?.workId &&
+        current.itemId == _loadedPhysicalItem?.itemId) {
+      unawaited(_persistPlaybackHistory(force: false));
+    }
     if (manualSelection) {
       _engine.recordManualSelection();
     }
 
     // 若目标条目属于尚未展开的 `.cue` 清单头或伴随 `.cue` 索引，先解析扩展后再装载真实物理流。
     var targetItem = snap.queue[index];
-    if (targetItem.cueSheetPath != null && !targetItem.isCueTrack) {
-      final expandedCount = await expandCueAtQueueIndex(index);
-      snap = _snapshotNotifier.value;
-      if (index >= snap.queue.length) return;
-      if (expandedCount > 0) {
-        targetItem = snap.queue[index];
-      }
+    if (_binding?.accepts(targetItem) == false) {
+      _updateSnapshot(snap.copyWith(errorMessage: '音频文件或媒体源已更改，请重新选择'));
+      return;
     }
+    if (targetItem.cueSheetPath != null && !targetItem.isCueTrack) {
+      await expandCueAtQueueIndex(index, playbackRequest: openSeq);
+      if (_disposed || openSeq != _mediaOpenSeq || _closeOperation != null) {
+        return;
+      }
+      snap = _snapshotNotifier.value;
+      // 其他分组可能已展开或折叠，原下标不再指向点击的条目。
+      final original = targetItem;
+      index = snap.queue.indexWhere(
+        (item) =>
+            item.sourceId == original.sourceId &&
+            item.entryVariantId == original.entryVariantId &&
+            item.cueSheetPath == original.cueSheetPath,
+      );
+      if (index < 0) return;
+      targetItem = snap.queue[index];
+    }
+    if (_binding?.accepts(targetItem) == false) return;
 
     if (AudioPlaybackQueueBuilder.isCueManifestPath(targetItem.relativePath) &&
         targetItem.isUnexpandedCueManifest) {
@@ -116,7 +140,6 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
     final prefs = _preferences.read();
     final effectiveAudiophile = _effectiveAudiophilePrefs(prefs);
     final upstreamDsp = _buildUpstreamDspFilters(prefs);
-    final openSeq = ++_mediaOpenSeq;
     _PreparedAudioTarget? prepared;
     Object? prepareError;
     StackTrace? prepareStack;
@@ -145,6 +168,16 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
         prefs: prefs,
       );
       if (!openingCurrent() || activeClient == null) return;
+      if (_binding?.accepts(targetItem) == false) {
+        _updateSnapshot(
+          snapshot.copyWith(
+            isBuffering: false,
+            status: AudioPlaybackStatus.error,
+            errorMessage: '音频文件或媒体源已更改，请重新选择',
+          ),
+        );
+        return;
+      }
 
       // 原生端已经开始旧曲时，换曲命令返回后仍可能收到属于旧曲的无编号报告。
       _awaitingReplacementStart |=
@@ -197,6 +230,16 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
       try {
         await prepareTask;
         if (!isCurrent()) return;
+        if (_binding?.accepts(targetItem) == false) {
+          _updateSnapshot(
+            snapshot.copyWith(
+              status: AudioPlaybackStatus.error,
+              isBuffering: false,
+              errorMessage: '音频文件或媒体源已更改，请重新选择',
+            ),
+          );
+          return;
+        }
         final failure = prepareError;
         if (failure != null) Error.throwWithStackTrace(failure, prepareStack!);
         final target = prepared;
@@ -319,21 +362,45 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
   }
 
   /// 解析并展开指定下标处的 `.cue` 分轨清单，返回新增后的子轨数量。
-  Future<int> expandCueAtQueueIndex(int index) async {
+  Future<int> expandCueAtQueueIndex(int index, {int? playbackRequest}) async {
+    if (_disposed || _closeOperation != null) return 0;
+    final collection = _collectionEpoch;
+    bool isCurrent() =>
+        !_disposed &&
+        _closeOperation == null &&
+        collection == _collectionEpoch &&
+        (playbackRequest == null || playbackRequest == _mediaOpenSeq);
     final snap = _snapshotNotifier.value;
     if (index < 0 || index >= snap.queue.length) return 0;
     final item = snap.queue[index];
     final cuePath = item.cueSheetPath;
     final work = _activeWork;
     if (cuePath == null || work == null || item.isCueTrack) return 0;
+    if (_binding?.accepts(item) == false) return 0;
 
-    final sheet = await _assets.loadCueSheet(
-      source: item.source,
-      cueRelativePath: cuePath,
-      gatewayFactory: _gatewayFactory,
-      knownFileSize: item.knownFileSize,
-    );
-    if (_disposed || sheet == null || sheet.tracks.isEmpty) return 0;
+    CueSheet? sheet;
+    try {
+      sheet = await _assets.loadCueSheet(
+        source: item.source,
+        cueRelativePath: cuePath,
+        gatewayFactory: _gatewayFactory,
+        knownFileSize:
+            AudioPlaybackQueueBuilder.isCueManifestPath(item.relativePath)
+            ? item.knownFileSize
+            : null,
+      );
+    } catch (error, stackTrace) {
+      if (isCurrent()) {
+        _recordError(
+          code: 'AUDIO_CUE_LOAD_FAIL',
+          message: '读取 .cue 分轨清单失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+      return 0;
+    }
+    if (!isCurrent() || sheet == null || sheet.tracks.isEmpty) return 0;
 
     final currentSnap = _snapshotNotifier.value;
     final resolvedIndex =
@@ -348,43 +415,7 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
           );
     if (resolvedIndex < 0) return 0;
 
-    AudioQueueItem hostItem = currentSnap.queue[resolvedIndex];
-    if (AudioPlaybackQueueBuilder.isCueManifestPath(hostItem.relativePath)) {
-      final candidatePaths =
-          AudioPlaybackQueueBuilder.extractDirectCueSiblingPaths(
-            sheet,
-            cuePath,
-          );
-      if (candidatePaths.isEmpty) return 0;
-      hostItem = AudioQueueItem(
-        itemId: hostItem.itemId,
-        workId: hostItem.workId,
-        sourceId: hostItem.sourceId,
-        variantId: hostItem.variantId,
-        title: hostItem.title,
-        artist: hostItem.artist,
-        album: hostItem.album,
-        albumKey: hostItem.albumKey,
-        fileName: p.posix.basename(candidatePaths.first),
-        relativePath: candidatePaths.first,
-        source: hostItem.source,
-        variant: MediaVariantRecord(
-          id: hostItem.variant.id,
-          workId: hostItem.variant.workId,
-          sourceId: hostItem.variant.sourceId,
-          relativePath: candidatePaths.first,
-          fileName: p.posix.basename(candidatePaths.first),
-          fileSize: hostItem.variant.fileSize,
-          assetKind: AssetKind.cdAlbum,
-        ),
-        cueSheetPath: cuePath,
-        knownFileSize: hostItem.knownFileSize,
-        posterRef: hostItem.posterRef,
-        posterFallback: hostItem.posterFallback,
-        bangumiSubjectId: hostItem.bangumiSubjectId,
-      );
-    }
-
+    final hostItem = currentSnap.queue[resolvedIndex];
     final expanded = AudioPlaybackQueueBuilder.expandCueTracksInQueue(
       queue: currentSnap.queue,
       targetIndex: resolvedIndex,
@@ -558,7 +589,12 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
           (nextItem.startSeconds - (currentItem.endSeconds ?? 0.0)).abs() <=
               0.6;
 
+      if (_binding?.accepts(nextItem) == false) {
+        _rejectStaleTrack();
+        return;
+      }
       if (isContiguousCueStep) {
+        _loadedPhysicalItem = nextItem;
         _engine.advanceLogicalTrack(resetLyricsDomain: true);
         _positionNotifier.value = Duration.zero;
         _applyLogicalTrackDuration(
@@ -748,7 +784,9 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
     final nextItem = snap.queue[nextIdx];
     final currentItem = snap.currentItem;
     if (currentItem == null ||
+        _binding?.accepts(nextItem) == false ||
         nextItem.isUnexpandedCueManifest ||
+        nextItem.startSeconds > 0 ||
         AudioPlaybackQueueBuilder.isSamePhysicalStream(currentItem, nextItem)) {
       return;
     }
@@ -773,12 +811,23 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
 
     final generation = _prefetchGeneration;
     final epoch = _engine.physicalMediaEpoch;
-    bool isCurrent() =>
+    bool ownsPrefetch() =>
         !_disposed &&
         generation == _prefetchGeneration &&
         identical(_client, client) &&
         !client.isDisposed &&
         _engine.matchesPhysicalEvent(physicalMediaEpoch: epoch);
+    final binding = _binding;
+    bool isCurrent() => ownsPrefetch() && binding?.accepts(nextItem) != false;
+    // 已追加的下一曲可由原生端直接播放，移除文件时必须一并撤回原生队列和流租约。
+    _prefetchChanges = binding?.library.engine.changeBus.stream.listen((_) {
+      if (!ownsPrefetch() || binding.accepts(nextItem)) return;
+      if (_expectedAppendPlaylistEntryId != null) {
+        _removedAppendPlaylistEntryId = _expectedAppendPlaylistEntryId;
+        client.command(<String>['playlist-clear']);
+      }
+      _clearPrefetchTracking(releaseBridge: true);
+    });
     try {
       final targetUri = await _resolveMediaTargetAndBindLease(
         item: nextItem,
@@ -824,12 +873,36 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
     }
   }
 
+  /// 媒体库移除的曲目已开始进入原生播放时，先阻断后续时钟与旧曲历史的关联。
+  void _rejectStaleTrack() {
+    _loadedPhysicalItem = null;
+    _playOnLoad = null;
+    _clearPrefetchTracking(releaseBridge: true);
+    _client?.setPropertyFlag('pause', true);
+    _client?.command(<String>['playlist-clear']);
+    _client?.command(<String>['stop']);
+    _playingNotifier.value = false;
+    _reconcileClockObservation();
+    _updateSnapshot(
+      snapshot.copyWith(
+        status: AudioPlaybackStatus.error,
+        isBuffering: false,
+        audioTrackEndActionPending: false,
+        errorMessage: '音频文件或媒体源已更改，请重新选择',
+      ),
+    );
+    _syncAndroidMediaSession(forcePosition: true);
+  }
+
   void _promotePrefetchedTrack({required int playlistEntryId}) {
     final snap = _snapshotNotifier.value;
     final prefetchedId = _prefetchedItemId;
     if (prefetchedId == null) return;
     final targetIdx = snap.queue.indexWhere((q) => q.itemId == prefetchedId);
-    if (targetIdx < 0) return;
+    if (targetIdx < 0 || _binding?.accepts(snap.queue[targetIdx]) == false) {
+      _rejectStaleTrack();
+      return;
+    }
 
     _engine.promotePrefetchLeaseToMain(playlistEntryId: playlistEntryId);
     _replaceMainStreamToken(_prefetchedStreamToken);
@@ -872,6 +945,7 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
 
   void _clearPrefetchTracking({required bool releaseBridge}) {
     _prefetchGeneration++;
+    _detachPrefetchObserver();
     final token = _prefetchedStreamToken;
     if (releaseBridge && token != null) {
       // 仅释放自身持有的租约，切换舞台后不触碰其他播放器的预取流。

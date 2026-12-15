@@ -19,12 +19,17 @@ class DirectoryScanSnapshotStore {
   static final GZipCodec _snapshotCompression = GZipCodec(level: 1);
 
   /// 源地址或账号变化时作废旧快照，且不在快照中保存连接信息。
-  static String keyFor(MediaSourceView source, List<String> normalizedRoots) {
+  static String keyFor(
+    MediaSourceView source,
+    List<String> normalizedRoots, {
+    List<String> ignoredPaths = const [],
+  }) {
     final identity = jsonEncode(<Object?>[
       source.id.value,
       source.location,
       source.username,
       normalizedRoots,
+      if (ignoredPaths.isNotEmpty) ignoredPaths,
     ]);
     return sha256.convert(utf8.encode(identity)).toString();
   }

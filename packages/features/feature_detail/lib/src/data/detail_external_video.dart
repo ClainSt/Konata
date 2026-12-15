@@ -55,6 +55,13 @@ final class DetailExternalVideoService {
       if (source == null) {
         return const LaunchPlaybackResult(launched: false, message: '媒体源已不存在');
       }
+      final binding = VideoPlaybackBinding(
+        library: library,
+        work: work,
+        episode: episode,
+        variant: variant,
+        source: source,
+      );
       final configured = (await gateway.listVideoTargets())
           .where((t) => t.configured)
           .toList();
@@ -67,8 +74,14 @@ final class DetailExternalVideoService {
       final target =
           configured.where((t) => t.isDefault).firstOrNull ?? configured.first;
       await prepare?.call();
+      if (!binding.isCurrent || databases.userState.engine.isClosed) {
+        return const LaunchPlaybackResult(
+          launched: false,
+          message: '播放目标已变更，请刷新后重试',
+        );
+      }
       final dao = databases.userState.playbackRecords;
-      final previous = dao.findLatestByEpisode(episodeId);
+      final previous = dao.findLatestByEpisode(episodeId, workId: workId);
       final start =
           initialPositionSeconds ??
           (previous != null &&
@@ -76,12 +89,71 @@ final class DetailExternalVideoService {
                   previous.positionSeconds >= 6
               ? previous.positionSeconds
               : 0);
-      final generation = ++_generation;
+      final generation = _generation + 1;
       final mainCount = library.episodes
           .listByWork(workId)
           .where((ep) => !ep.isDeleted && ep.category == EpisodeCategory.main)
           .length;
-      return await gateway.launchVideo(
+      final progress = VideoRelayProgress((
+        position,
+        duration, {
+        required isFinal,
+      }) async {
+        if (generation != _generation ||
+            !binding.isCurrent ||
+            databases.userState.engine.isClosed) {
+          return;
+        }
+        final current = dao.findLatestByEpisode(episodeId, workId: workId);
+        final completed =
+            (current?.isCompleted ?? false) ||
+            PlaybackRecordHelper.computeCompleted(
+              positionSeconds: position,
+              durationSeconds: duration,
+            );
+        final now = DateTime.now().millisecondsSinceEpoch;
+        dao.upsert(
+          PlaybackRecordEntity(
+            id:
+                current?.id ??
+                dao.availableRecordId(
+                  '${workId.value}::${episodeId.value}',
+                  workId: workId,
+                  episodeId: episodeId,
+                ),
+            canonicalKey: current?.canonicalKey,
+            workId: workId,
+            episodeId: episodeId,
+            variantId: variantId,
+            seasonNumber: episode.seasonNumber,
+            episodeNumber: episode.episodeNumber,
+            episodeTitle: EpisodeTitleFormatter.formatCardTitle(
+              episode: episode.toSummaryView(),
+              workTitle: work.title,
+              workMediaType: work.tmdbMediaType,
+              mainEpisodeCount: mainCount,
+            ),
+            sourceKind: source.kind,
+            playedAtMs: now,
+            positionSeconds: position.clamp(0, duration),
+            durationSeconds: duration,
+            isCompleted: completed,
+            updatedAtMs: now,
+            sourceDeviceId: sourceDeviceId,
+          ),
+        );
+        if (completed && current?.isCompleted != true) {
+          events.publish(
+            EpisodeCompletionChangedEvent(
+              workId: workId,
+              episodeId: episodeId,
+              completed: true,
+              occurredAtMs: now,
+            ),
+          );
+        }
+      });
+      final result = await gateway.launchVideo(
         work: work,
         episode: episode.toSummaryView(),
         variant: variant,
@@ -89,54 +161,11 @@ final class DetailExternalVideoService {
         targetId: target.id,
         startSeconds: start < 0 ? 0 : start,
         mainEpisodeCount: mainCount,
-        onProgressUpdate: (position, duration, {required isFinal}) async {
-          if (generation != _generation || position < 0 || duration <= 0) {
-            return;
-          }
-          final current = dao.findLatestByEpisode(episodeId);
-          final completed =
-              (current?.isCompleted ?? false) ||
-              PlaybackRecordHelper.computeCompleted(
-                positionSeconds: position,
-                durationSeconds: duration,
-              );
-          final now = DateTime.now().millisecondsSinceEpoch;
-          dao.upsert(
-            PlaybackRecordEntity(
-              id: current?.id ?? '${workId.value}::${episodeId.value}',
-              canonicalKey: current?.canonicalKey,
-              workId: workId,
-              episodeId: episodeId,
-              variantId: variantId,
-              seasonNumber: episode.seasonNumber,
-              episodeNumber: episode.episodeNumber,
-              episodeTitle: EpisodeTitleFormatter.formatCardTitle(
-                episode: episode.toSummaryView(),
-                workTitle: work.title,
-                workMediaType: work.tmdbMediaType,
-                mainEpisodeCount: mainCount,
-              ),
-              sourceKind: source.kind,
-              playedAtMs: now,
-              positionSeconds: position.clamp(0, duration),
-              durationSeconds: duration,
-              isCompleted: completed,
-              updatedAtMs: now,
-              sourceDeviceId: sourceDeviceId,
-            ),
-          );
-          if (completed && current?.isCompleted != true) {
-            events.publish(
-              EpisodeCompletionChangedEvent(
-                workId: workId,
-                episodeId: episodeId,
-                completed: true,
-                occurredAtMs: now,
-              ),
-            );
-          }
-        },
+        onProgressUpdate: progress.receive,
       );
+      if (result.launched) _generation = generation;
+      await progress.confirm(result.launched);
+      return result;
     } finally {
       _launching = false;
     }

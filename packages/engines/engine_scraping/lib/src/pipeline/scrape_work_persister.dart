@@ -4,6 +4,7 @@ import 'dart:developer' as developer;
 import 'package:crypto/crypto.dart';
 import 'package:konata_contracts/konata_contracts.dart'
     show EpisodeTitleFormatter;
+import 'package:path/path.dart' as p;
 
 import '../formatting/video_frame_selector.dart';
 import '../matching/directory_grouper.dart';
@@ -21,6 +22,7 @@ import '../scraping/bangumi_models.dart';
 import '../scraping/directory_analyzer.dart';
 import '../scraping/scrape_rules.dart' as rules;
 import 'library_repository.dart';
+import 'scrape_transfer.dart';
 import 'work_artwork_storage.dart';
 
 /// 单次批量扫描中随成功写入更新的文件索引。扫描开始时的归属快照仍由管线独立保存。
@@ -252,10 +254,46 @@ class ScrapeWorkPersister {
     required Work candidate,
     bool resetManualLocks = false,
     bool preserveScanArtwork = false,
+    bool preserveBangumiBinding = false,
   }) {
     if (existing == null || resetManualLocks) {
       return candidate;
     }
+    final changedTmdb = existing.conflictsWithTmdb(
+      candidate.tmdbId,
+      candidate.tmdbMediaType,
+    );
+    final changedSeason =
+        existing.tmdbId != null &&
+        existing.tmdbId == candidate.tmdbId &&
+        candidate.tmdbMediaType == TmdbMediaType.tv &&
+        existing.matchedSeason != null &&
+        candidate.matchedSeason != null &&
+        existing.matchedSeason != candidate.matchedSeason;
+    final changedBangumi =
+        existing.bangumiId != null &&
+        candidate.bangumiId != null &&
+        existing.bangumiId != candidate.bangumiId;
+    // 改绑或改季后不能把旧番组编号作为缺省值，否则完播会被上报到另一条目。
+    final canKeepBinding =
+        preserveBangumiBinding || (!changedTmdb && !changedSeason);
+    final lockedBinding =
+        canKeepBinding && existing.metadataLocked && existing.bangumiId != null;
+    final bangumiId = lockedBinding
+        ? existing.bangumiId
+        : candidate.bangumiId ?? (canKeepBinding ? existing.bangumiId : null);
+    final oldBangumi =
+        existing.bangumiId != null && existing.bangumiId == bangumiId
+        ? existing
+        : null;
+    final fallback = !changedTmdb && !changedSeason && !changedBangumi
+        ? existing
+        : null;
+    final previousSeries =
+        existing.seriesLocked ||
+            (!changedTmdb && (!changedBangumi || existing.tmdbId != null))
+        ? existing
+        : null;
     // 普通扫描只在同一作品、同一季沿用已选图；主动重刮仍可重新择优。
     final sameArtworkIdentity =
         preserveScanArtwork &&
@@ -269,7 +307,7 @@ class ScrapeWorkPersister {
         (sameArtworkIdentity && _nonEmpty(existing.posterPath) != null);
     final nextLogoPath = existing.logoLocked
         ? existing.logoPath
-        : (candidate.logoPath ?? existing.logoPath);
+        : (candidate.logoPath ?? fallback?.logoPath);
     final hasResolvedLogo =
         nextLogoPath != null && nextLogoPath.trim().isNotEmpty;
     final nextLogoNegativeMask = hasResolvedLogo
@@ -278,10 +316,14 @@ class ScrapeWorkPersister {
               : (nextLogoPath == existing.logoPath
                     ? existing.logoNegativeMask
                     : 0))
-        : existing.logoNegativeMask;
+        : (fallback?.logoNegativeMask ?? candidate.logoNegativeMask);
     return candidate.copyWith(
-      tvdbId: candidate.tvdbId ?? existing.tvdbId,
-      matchedSeason: existing.metadataLocked
+      tvdbId:
+          candidate.tvdbId ??
+          (changedTmdb || (changedBangumi && candidate.tmdbId == null)
+              ? null
+              : existing.tvdbId),
+      matchedSeason: existing.metadataLocked && !changedTmdb
           ? (existing.matchedSeason ?? candidate.matchedSeason)
           : candidate.matchedSeason,
       title: existing.metadataLocked ? existing.title : candidate.title,
@@ -294,52 +336,56 @@ class ScrapeWorkPersister {
           : candidate.overview,
       posterPath: keepPoster
           ? existing.posterPath
-          : (candidate.posterPath ?? existing.posterPath),
+          : (candidate.posterPath ?? fallback?.posterPath),
       posterFallback: keepPoster
           ? existing.posterFallback
-          : (candidate.posterFallback ?? existing.posterFallback),
+          : (candidate.posterFallback ?? fallback?.posterFallback),
       backdropPath:
           existing.backdropLocked ||
               (sameArtworkIdentity && _nonEmpty(existing.backdropPath) != null)
           ? existing.backdropPath
-          : (candidate.backdropPath ?? existing.backdropPath),
+          : (candidate.backdropPath ?? fallback?.backdropPath),
       portraitBackdropPath:
           existing.portraitBackdropLocked ||
               (sameArtworkIdentity &&
                   _nonEmpty(existing.portraitBackdropPath) != null)
           ? existing.portraitBackdropPath
-          : (candidate.portraitBackdropPath ?? existing.portraitBackdropPath),
+          : (candidate.portraitBackdropPath ?? fallback?.portraitBackdropPath),
       logoPath: nextLogoPath,
       clearLogoPath: !hasResolvedLogo,
       clearLogoNegative: hasResolvedLogo && nextLogoNegativeMask == 0,
-      logoNegativeUntil: hasResolvedLogo ? null : existing.logoNegativeUntil,
+      logoNegativeUntil: hasResolvedLogo ? null : fallback?.logoNegativeUntil,
       logoNegativeMask: nextLogoNegativeMask,
-      bangumiId: (existing.metadataLocked && existing.bangumiId != null)
-          ? existing.bangumiId
-          : (candidate.bangumiId ?? existing.bangumiId),
+      clearBangumiPosterPath:
+          lockedBinding &&
+          changedBangumi &&
+          oldBangumi?.bangumiPosterPath == null,
+      clearBangumiScore:
+          lockedBinding && changedBangumi && oldBangumi?.bangumiScore == null,
+      bangumiId: bangumiId,
       bangumiPosterPath:
-          (existing.posterLocked && existing.bangumiPosterPath != null)
-          ? existing.bangumiPosterPath
-          : (candidate.bangumiPosterPath ?? existing.bangumiPosterPath),
-      bangumiScore: candidate.bangumiScore ?? existing.bangumiScore,
+          (lockedBinding && changedBangumi) ||
+              (existing.posterLocked && oldBangumi?.bangumiPosterPath != null)
+          ? oldBangumi?.bangumiPosterPath
+          : (candidate.bangumiPosterPath ?? oldBangumi?.bangumiPosterPath),
+      bangumiScore: lockedBinding && changedBangumi
+          ? oldBangumi?.bangumiScore
+          : (candidate.bangumiScore ?? oldBangumi?.bangumiScore),
+      clearSeries: existing.seriesLocked && existing.seriesId == null,
       seriesId: existing.seriesLocked
           ? existing.seriesId
-          : (candidate.seriesId ?? existing.seriesId),
+          : (candidate.seriesId ?? previousSeries?.seriesId),
       seriesOrder: existing.seriesLocked
           ? existing.seriesOrder
-          : (candidate.seriesOrder ?? existing.seriesOrder),
+          : (candidate.seriesOrder ?? previousSeries?.seriesOrder),
       seriesLabel: existing.seriesLocked
           ? existing.seriesLabel
-          : (candidate.seriesLabel ?? existing.seriesLabel),
+          : (candidate.seriesLabel ?? previousSeries?.seriesLabel),
       seriesLocked: existing.seriesLocked,
       isManualLocked:
           candidate.isManualLocked ||
           existing.isManualLocked ||
-          existing.metadataLocked ||
-          existing.posterLocked ||
-          existing.backdropLocked ||
-          existing.portraitBackdropLocked ||
-          existing.logoLocked,
+          existing.hasFieldLock,
       metadataLocked: existing.metadataLocked,
       posterLocked: existing.posterLocked,
       backdropLocked: existing.backdropLocked,
@@ -458,6 +504,15 @@ class ScrapeWorkPersister {
       }
     }
     return sourceVariantByPath;
+  }
+
+  /// 手动改号后原编号派生的标识可能仍在使用，分配新分集时不得覆盖或重复分配。
+  static String reserveEpisodeId(Set<String> reserved, String seed) {
+    var id = deterministicId(seed);
+    for (var suffix = 1; !reserved.add(id); suffix++) {
+      id = deterministicId('$seed::$suffix');
+    }
+    return id;
   }
 
   /// 计算稳定的确定性 UUID 风格标识，避免重复扫描生成重复记录。
@@ -611,6 +666,42 @@ class ScrapeWorkPersister {
     return hasIdentity ? candidate : null;
   }
 
+  // 自动校正只让同季、同分类且跨度相同的进度跟随文件，防止将合并集的完播记到单集。
+  static bool _canFollowFile(Episode? previous, Episode? next) {
+    if (previous == null ||
+        next == null ||
+        previous.workId != next.workId ||
+        previous.seasonNumber != next.seasonNumber ||
+        previous.category != next.category ||
+        previous.extraType != next.extraType) {
+      return false;
+    }
+    final start = previous.episodeNumber;
+    final target = next.episodeNumber;
+    if (start == null ||
+        target == null ||
+        previous.category == EpisodeCategory.extra) {
+      return start == target &&
+          previous.episodeNumberEnd == next.episodeNumberEnd;
+    }
+    return (previous.lastEpisodeNumber! - start) ==
+        (next.lastEpisodeNumber! - target);
+  }
+
+  static bool _sameEpisodeSource(Work? before, Work work) {
+    if (before == null) return true;
+    if (before.id != work.id) return false;
+    if (before.tmdbId != null && work.tmdbId != null) {
+      return before.tmdbId == work.tmdbId &&
+          before.tmdbMediaType == work.tmdbMediaType &&
+          before.matchedSeason == work.matchedSeason;
+    }
+    if (before.bangumiId != null) return before.bangumiId == work.bangumiId;
+    return before.tmdbId == null &&
+        work.tmdbId == null &&
+        work.bangumiId == null;
+  }
+
   /// 同步一个作品文件夹下的所有逻辑剧集、特典（Season 0 对齐）与多版本物理文件。
   ///
   /// 全部剧集与物理文件写入收口至单一 SQLite 事务批量提交；当提供 [preloadedSourceVariantsById]
@@ -619,6 +710,7 @@ class ScrapeWorkPersister {
   /// 跨作品连续写入时直接传入 [scanIndex]，避免逐作品重建整源路径表。
   Future<void> syncEpisodesAndVariants({
     required Work work,
+    Work? previousWork,
     required GroupedWorkFolder folder,
     required List<TmdbEpisodeDetail> tmdbEpisodes,
     List<BangumiEpisodeEntry> bangumiEpisodes = const [],
@@ -627,14 +719,15 @@ class ScrapeWorkPersister {
     bool resetManualLocks = false,
     Map<String, MediaVariant>? preloadedSourceVariantsById,
     ScanVariantIndex? scanIndex,
+    ScrapeTransfer? transfer,
     List<String>? deferredStillCleanup,
   }) async {
     assert(scanIndex == null || preloadedSourceVariantsById == null);
+    final keepMetadata = _sameEpisodeSource(previousWork, work);
     final tmdbByKey = <String, TmdbEpisodeDetail>{
       for (final ep in tmdbEpisodes)
         '${ep.seasonNumber}:${ep.episodeNumber}': ep,
     };
-    final bgmByEp = <int, BangumiEpisodeEntry>{};
     var bgmSourceList = bangumiEpisodes
         .where((e) => e.type == 0)
         .toList(growable: false);
@@ -644,16 +737,7 @@ class ScrapeWorkPersister {
           .where((e) => e.type == 1)
           .toList(growable: false);
     }
-    for (final be in bgmSourceList) {
-      final epNum = be.ep?.round();
-      final sortNum = be.sort?.round();
-      if (epNum != null && epNum > 0) {
-        bgmByEp.putIfAbsent(epNum, () => be);
-      }
-      if (sortNum != null && sortNum > 0 && sortNum != epNum) {
-        bgmByEp.putIfAbsent(sortNum, () => be);
-      }
-    }
+    final bgmByEp = BangumiEpisodeEntry.indexByNumber(bgmSourceList);
     final seasonZeroEpisodes = tmdbEpisodes
         .where((e) => e.seasonNumber == 0)
         .toList(growable: false);
@@ -661,6 +745,25 @@ class ScrapeWorkPersister {
     final existingVariantById = <String, MediaVariant>{
       for (final v in existingVariants) v.id: v,
     };
+    // 自动归组使用扫描时的路径索引。若期间移动、移除或锁定文件，
+    // 旧扫描结果不能重新创建文件记录，也不能覆盖新的归属。
+    if (scanIndex != null) {
+      final currentPaths = indexVariantsByPath(existingVariants);
+      for (final file in folder.variants) {
+        final original = scanIndex.findByPath(file.sourceId, file.relativePath);
+        final current = currentPaths['${file.sourceId}::${file.relativePath}'];
+        if (original == null) {
+          if (current != null) throw ScrapeWorkConflict(work.id);
+          continue;
+        }
+        final actual = original.workId == work.id
+            ? existingVariantById[original.id]
+            : await _repository.findVariantById(original.id);
+        if (!original.hasSameScanIdentity(actual)) {
+          throw ScrapeWorkConflict(work.id);
+        }
+      }
+    }
     final Map<String, MediaVariant> sourceVariantById;
     if (scanIndex != null) {
       sourceVariantById = scanIndex._byId;
@@ -680,20 +783,30 @@ class ScrapeWorkPersister {
         scanIndex?._paths ?? indexVariantsByPath(sourceVariantById.values);
     String resolveVariantId(MediaVariant variant) {
       final key = '${variant.sourceId}::${variant.relativePath}';
-      return sourceVariantByPath[key]?.id ?? deterministicId(key);
+      final id = sourceVariantByPath[key]?.id ?? deterministicId(key);
+      final old = sourceVariantById[id];
+      if (old != null &&
+          (old.sourceId != variant.sourceId ||
+              old.relativePath != variant.relativePath)) {
+        throw ScrapeWorkConflict(work.id);
+      }
+      return id;
     }
 
     final existingEpisodes = await _repository.getEpisodesByWork(work.id);
     final episodeById = <String, Episode>{
       for (final ep in existingEpisodes) ep.id: ep,
     };
-    // 导入和跨设备同步的分集主键可能与本机计算值不同。仅在同季正片集号及范围唯一时复用。
+    final newEpisodeIds = <String>{};
+    final newVariantIds = <String>{};
+    // 导入和跨设备同步的分集主键可能与本机计算值不同。第 0 季的独立正片也要保留原编号。
+    // 只复用同季、集号和范围均唯一的正片，存在歧义或附带区分标记时仍用原有拆槽规则。
     final mainIds = <(int, int, int?), String?>{};
     for (final ep in existingEpisodes) {
       final number = ep.episodeNumber;
       if (ep.category != EpisodeCategory.main ||
           ep.extraType != null ||
-          ep.seasonNumber <= 0 ||
+          ep.seasonNumber < 0 ||
           number == null) {
         continue;
       }
@@ -721,13 +834,18 @@ class ScrapeWorkPersister {
         if (preSlot.category == EpisodeCategory.main &&
             preSlot.episodeNumber != null) {
           final lastCovered = preSlot.episodeEnd ?? preSlot.episodeNumber!;
-          for (var e = preSlot.episodeNumber!; e <= lastCovered; e++) {
-            strongMainEpisodes.add(e);
+          final first = preSlot.episodeNumber!;
+          for (var offset = 0; offset <= lastCovered - first; offset++) {
+            strongMainEpisodes.add(first + offset);
           }
         }
       } else if (parsed.category == EpisodeCategory.main &&
           parsed.episode != null) {
-        strongMainEpisodes.add(parsed.episode!);
+        final first = parsed.episode!;
+        final last = parsed.episodeEnd ?? first;
+        for (var offset = 0; offset <= last - first; offset++) {
+          strongMainEpisodes.add(first + offset);
+        }
       }
 
       final vId = resolveVariantId(rawVariant);
@@ -774,6 +892,7 @@ class ScrapeWorkPersister {
 
     final episodesToUpsert = <String, Episode>{};
     final variantsToUpsert = <MediaVariant>[];
+    final movedBySource = <String, Map<String, Episode?>>{};
     final supersededLocalStills = <String>[];
 
     // 统计无集号正片数量：仅单部电影/单正片特征才折叠为同一 `'feature'` 槽位，
@@ -841,9 +960,15 @@ class ScrapeWorkPersister {
           : null;
       final keptExistingEp =
           lockedExistingEp ?? preservedMatchedEpWhenTmdbEmpty;
-      final preserveVariantLock = lockedExistingEp != null;
+      // 用户明确锁定的空位即使更换文件也不参与自动分集，保留锁本身和文件属性更新。
+      final preserveEmptyLock =
+          !resetManualLocks &&
+          existingVariant != null &&
+          existingVariant.mappingLocked &&
+          existingVariant.episodeId == null;
+      final preserveVariantLock = lockedExistingEp != null || preserveEmptyLock;
 
-      if (rawVariant.assetKind == AssetKind.video) {
+      if (rawVariant.assetKind == AssetKind.video && !preserveEmptyLock) {
         parsed = parsedByVariantId[rawVariant.id]!;
         var resolved = _ResolvedEpisodeSlot(
           seasonNumber: keptExistingEp?.seasonNumber ?? 1,
@@ -1051,12 +1176,6 @@ class ScrapeWorkPersister {
                 stemKey.isEmpty
             ? mainIds[(resolved.seasonNumber, number, resolved.episodeEnd)]
             : null;
-        final epId =
-            keptExistingEp?.id ??
-            knownId ??
-            deterministicId('${work.id}::$key');
-
-        var episode = episodeById[epId];
         final metaOverride =
             (resolved.category == EpisodeCategory.main &&
                 resolved.episodeNumber != null &&
@@ -1096,10 +1215,13 @@ class ScrapeWorkPersister {
                           resolved.episodeNumber != null)
                       ? (bgmByEp[localEpBeforeSeasonZeroMap ??
                                 resolved.episodeNumber!] ??
-                            (mappedSeasonZeroMain != null && bgmByEp.length == 1
-                                ? bgmByEp.values.single
+                            (mappedSeasonZeroMain != null &&
+                                    bgmSourceList.length == 1
+                                ? bgmSourceList.single
                                 : null))
-                      : (bgmByEp.length == 1 ? bgmByEp.values.single : null))
+                      : (bgmSourceList.length == 1
+                            ? bgmSourceList.single
+                            : null))
                 : null);
 
         final defaultTitle = _buildDefaultEpisodeTitle(
@@ -1118,6 +1240,26 @@ class ScrapeWorkPersister {
                 specialMapping == null)
             ? resolved.episodeEnd
             : null;
+        // 手动改号、跨季和合并集可能保留了原主键。寻找与当前槽位相符或尚未使用的标识。
+        final seed = '${work.id}::$key';
+        var epId = keptExistingEp?.id ?? knownId ?? deterministicId(seed);
+        var episode = episodeById[epId];
+        if (keptExistingEp == null && knownId == null) {
+          for (
+            var suffix = 1;
+            episode != null &&
+                (episode.seasonNumber != resolved.seasonNumber ||
+                    episode.episodeNumber != resolvedEpNumber ||
+                    episode.episodeNumberEnd != rangeEnd ||
+                    episode.category != resolved.category ||
+                    episode.extraType != resolved.extraType);
+            suffix++
+          ) {
+            epId = deterministicId('$seed::$suffix');
+            episode = episodeById[epId];
+          }
+        }
+        if (episode == null) newEpisodeIds.add(epId);
         final rangeInfo = (rangeEnd == null)
             ? null
             : _composeRangeMetadata(
@@ -1159,67 +1301,76 @@ class ScrapeWorkPersister {
         } else {
           desiredTitle = (bgmTitle != null && bgmTitle.isNotEmpty)
               ? bgmTitle
-              : (keptExistingEp?.title?.trim().isNotEmpty == true
-                    ? keptExistingEp!.title!.trim()
-                    : defaultTitle);
+              : defaultTitle;
         }
 
-        final desiredStillPath = metaOverride != null
-            ? tmdbEp?.stillPath
-            : (tmdbEp?.stillPath ?? episode?.stillPath);
-        if (tmdbEp?.stillPath != null &&
-            tmdbEp!.stillPath!.trim().isNotEmpty &&
+        // 轻量增量、缺集和占位名不能覆盖已获得的资料。跨作品、跨季或重新映射时不借用旧资料。
+        final prior =
+            keepMetadata &&
+                metaOverride == null &&
+                episode != null &&
+                episode.seasonNumber == resolved.seasonNumber &&
+                episode.episodeNumber == resolvedEpNumber &&
+                episode.episodeNumberEnd == rangeEnd &&
+                episode.category == resolved.category &&
+                episode.extraType == resolved.extraType
+            ? episode
+            : null;
+        final oldTitle = _nonEmpty(prior?.title);
+        final keepTitle =
+            oldTitle != null &&
+            !EpisodeTitleFormatter.isGenericEpisodePlaceholder(oldTitle) &&
+            (desiredTitle == defaultTitle ||
+                EpisodeTitleFormatter.isGenericEpisodePlaceholder(
+                  desiredTitle,
+                ) ||
+                (rangeEnd != null && rangeInfo?.title == null));
+        final still = _nonEmpty(tmdbEp?.stillPath);
+        if (still != null &&
             episode?.stillPath != null &&
-            episode!.stillPath != tmdbEp.stillPath &&
+            episode!.stillPath != still &&
             isAutoExtractedLocalStillPath(episode.stillPath!)) {
           supersededLocalStills.add(episode.stillPath!);
         }
-        if (episode == null) {
-          episode = Episode(
-            id: epId,
-            workId: work.id,
-            seasonNumber: resolved.seasonNumber,
-            episodeNumber: resolvedEpNumber,
-            episodeNumberEnd: rangeEnd,
-            category: resolved.category,
-            extraType: resolved.extraType,
-            title: desiredTitle,
-            overview: rangeInfo?.overview ?? tmdbEp?.overview,
-            stillPath: tmdbEp?.stillPath,
-          );
-          episodesToUpsert[epId] = episode;
-          episodeById[epId] = episode;
-        } else if ((tmdbEp != null &&
-                (episode.title != tmdbEp.title ||
-                    episode.stillPath != tmdbEp.stillPath)) ||
-            episode.stillPath != desiredStillPath ||
-            episode.episodeNumber != resolvedEpNumber ||
-            episode.episodeNumberEnd != rangeEnd ||
-            episode.extraType != resolved.extraType ||
-            episode.title != desiredTitle) {
-          episode = Episode(
-            id: episode.id,
-            workId: episode.workId,
-            seasonNumber: resolved.seasonNumber,
-            episodeNumber: resolvedEpNumber,
-            episodeNumberEnd: rangeEnd,
-            category: resolved.category,
-            extraType: resolved.extraType,
-            title: desiredTitle,
-            overview:
-                rangeInfo?.overview ?? tmdbEp?.overview ?? episode.overview,
-            stillPath: desiredStillPath,
-          );
-          episodesToUpsert[epId] = episode;
-          episodeById[epId] = episode;
+        final overview =
+            rangeInfo != null &&
+                !rangeInfo.completeOverview &&
+                _nonEmpty(prior?.overview) != null
+            ? prior!.overview
+            : _nonEmpty(rangeInfo?.overview) ??
+                  _nonEmpty(tmdbEp?.overview) ??
+                  prior?.overview;
+        final updated = Episode(
+          id: epId,
+          workId: work.id,
+          seasonNumber: resolved.seasonNumber,
+          episodeNumber: resolvedEpNumber,
+          episodeNumberEnd: rangeEnd,
+          category: resolved.category,
+          extraType: resolved.extraType,
+          title: keepTitle ? oldTitle : desiredTitle,
+          overview: overview,
+          stillPath: still ?? prior?.stillPath,
+        );
+        if (!updated.hasSameScrapeState(episode)) {
+          episodesToUpsert[epId] = updated;
+          episodeById[epId] = updated;
         }
-        episodeId = episode.id;
+        episodeId = epId;
       }
 
+      // 同一来源的同一文件可能在匹配期间补齐了编码信息，文件被替换后不得沿用。
+      final prior = existingVariant ?? globalExisting;
+      final sameFile = prior != null && prior.hasSamePhysicalFile(rawVariant)
+          ? prior
+          : null;
       final subtitleGroup =
           rawVariant.subtitleGroup ??
           parsed?.subtitleGroup ??
-          _extractSubtitleGroupFromPaths(rawVariant.externalSubtitles);
+          _extractSubtitleGroupFromPaths(rawVariant.externalSubtitles) ??
+          (sameFile != null && sameFile.hasSameSubtitles(rawVariant)
+              ? sameFile.subtitleGroup
+              : null);
       final variant = MediaVariant(
         id: variantId,
         workId: work.id,
@@ -1230,12 +1381,18 @@ class ScrapeWorkPersister {
         fileSize: rawVariant.fileSize,
         remoteFileId: rawVariant.remoteFileId,
         assetKind: rawVariant.assetKind,
-        releaseGroup: rawVariant.releaseGroup ?? parsed?.releaseGroup,
+        releaseGroup:
+            rawVariant.releaseGroup ??
+            parsed?.releaseGroup ??
+            sameFile?.releaseGroup,
         subtitleGroup: subtitleGroup,
-        videoCodec: rawVariant.videoCodec ?? parsed?.videoCodec,
-        bitDepth: rawVariant.bitDepth ?? parsed?.bitDepth,
-        resolution: rawVariant.resolution ?? parsed?.resolution,
-        audioCodec: rawVariant.audioCodec ?? parsed?.audioCodec,
+        videoCodec:
+            rawVariant.videoCodec ?? parsed?.videoCodec ?? sameFile?.videoCodec,
+        bitDepth: rawVariant.bitDepth ?? parsed?.bitDepth ?? sameFile?.bitDepth,
+        resolution:
+            rawVariant.resolution ?? parsed?.resolution ?? sameFile?.resolution,
+        audioCodec:
+            rawVariant.audioCodec ?? parsed?.audioCodec ?? sameFile?.audioCodec,
         externalSubtitles: rawVariant.externalSubtitles,
         mappingLocked: preserveVariantLock,
         workLocked: existingVariant?.workLocked ?? rawVariant.workLocked,
@@ -1244,10 +1401,60 @@ class ScrapeWorkPersister {
             : rawVariant.assetScope,
         scopeLocked: existingVariant?.scopeLocked ?? rawVariant.scopeLocked,
       );
+      if (globalExisting == null) newVariantIds.add(variant.id);
       variantsToUpsert.add(variant);
+      if (transfer != null &&
+          sameFile != null &&
+          sameFile.workId == work.id &&
+          variant.assetKind == AssetKind.video &&
+          sameFile.episodeId != null &&
+          sameFile.episodeId != variant.episodeId &&
+          _canFollowFile(existingAssignedEp, episodeById[variant.episodeId])) {
+        transfer.reassignments[variant.id] = (
+          original: sameFile,
+          next: variant,
+        );
+      }
+      if (globalExisting != null &&
+          globalExisting.workId != work.id &&
+          globalExisting.sourceId == variant.sourceId &&
+          globalExisting.relativePath == variant.relativePath) {
+        movedBySource.putIfAbsent(globalExisting.workId, () => {})[variant.id] =
+            episodeById[variant.episodeId];
+      }
+    }
+
+    // 派生标识可能已被其他作品或来源沿用。只按新增主键批量核对，避免重新读取整个来源。
+    Future<void> verifyNewIds() async {
+      if ((newEpisodeIds.isNotEmpty &&
+              (await _repository.getEpisodesByIds(
+                newEpisodeIds.toList(growable: false),
+              )).isNotEmpty) ||
+          (newVariantIds.isNotEmpty &&
+              (await _repository.getVariantsByIds(
+                newVariantIds.toList(growable: false),
+              )).isNotEmpty)) {
+        throw ScrapeWorkConflict(work.id);
+      }
+    }
+
+    if (transfer != null) {
+      await verifyNewIds();
+      transfer.episodes.addAll(episodesToUpsert.values);
+      transfer.variants.addAll(variantsToUpsert);
+      transfer.cleanupWorkIds.add(work.id);
+      transfer.recordMoves(work.id, movedBySource);
+      deferredStillCleanup!.addAll(supersededLocalStills);
+      if (scanIndex != null) {
+        transfer.afterCommit.add(
+          () => scanIndex.recordPersisted(variantsToUpsert),
+        );
+      }
+      return;
     }
 
     await _repository.runInTransaction(() async {
+      await verifyNewIds();
       if (episodesToUpsert.isNotEmpty) {
         await _repository.upsertEpisodesBatch(
           episodesToUpsert.values.toList(growable: false),
@@ -1258,6 +1465,25 @@ class ScrapeWorkPersister {
       }
       await _repository.deleteOrphanEpisodes(work.id);
     });
+
+    // 播放记录独立存放，等待最外层资料库提交后再按文件迁移，拆分回滚时保留原进度。
+    if (movedBySource.isNotEmpty) {
+      void moveHistory() {
+        for (final entry in movedBySource.entries) {
+          _repository.migrateWorkPlaybackHistory(
+            sourceWorkId: entry.key,
+            movedVariantEpisodesByTarget: {work.id: entry.value},
+            sourceRetired: false,
+          );
+        }
+      }
+
+      if (_repository case final LibraryCommitHooks hooks) {
+        hooks.afterCommit(moveHistory);
+      } else {
+        moveHistory();
+      }
+    }
 
     if (deferredStillCleanup != null) {
       deferredStillCleanup.addAll(supersededLocalStills);
@@ -1288,9 +1514,17 @@ class ScrapeWorkPersister {
     String workId,
     Iterable<String> paths,
   ) async {
+    if (_photosStorage == null) return;
+    // 合集或多集文件可共用抽帧。保留仍被引用的图片，同一文件最多清理一次。
+    final protectedPaths = {
+      for (final episode in await _repository.getEpisodesByWork(workId))
+        if (isAutoExtractedLocalStillPath(episode.stillPath?.trim()))
+          p.canonicalize(episode.stillPath!.trim()),
+    };
     for (final staleStill in paths) {
+      if (!protectedPaths.add(p.canonicalize(staleStill.trim()))) continue;
       try {
-        await _photosStorage?.deleteManagedStill(workId, staleStill);
+        await _photosStorage.deleteManagedStill(workId, staleStill);
       } catch (error) {
         developer.log(
           '清理已被官方剧照替换的本地抽帧文件失败已忽略',
@@ -1301,11 +1535,11 @@ class ScrapeWorkPersister {
     }
   }
 
-  /// 保存待人工复核的 Top-5 候选列表。
-  Future<void> saveTopCandidates(
+  /// 生成待人工复核的前五名摘要，交由作品写入流程在提交后发布。
+  static List<ScrapeCandidateSummary> topCandidates(
     String workId,
     List<ScoredTmdbCandidate> candidates,
-  ) async {
+  ) {
     final top = candidates.take(5).toList();
     final summaries = <ScrapeCandidateSummary>[];
     for (var i = 0; i < top.length; i++) {
@@ -1335,7 +1569,7 @@ class ScrapeWorkPersister {
         ),
       );
     }
-    await _repository.saveScrapeCandidates(workId, summaries);
+    return summaries;
   }
 
   String _extraCollisionKey(String fileName) {
@@ -1440,6 +1674,9 @@ class ScrapeWorkPersister {
                 ? fallbackSeason
                 : parsed.season),
       episodeNumber: isSingleMovieWork ? null : parsed.episode,
+      episodeEnd: isSingleMovieWork || parsed.episode == null
+          ? null
+          : parsed.episodeEnd,
       category: EpisodeCategory.main,
       extraType: null,
       unnumberedStemKey: parsed.episode == null && fileNameForKey != null
@@ -1489,7 +1726,8 @@ class ScrapeWorkPersister {
   /// 标题：优先 TMDB 各集标题、缺失回退 Bangumi 标题；跨度 2–3 集用 ` / ` 连接，
   /// 更大跨度用 `{首集标题} ～ {末集标题}`；任一所需标题缺失则返回 `null`（由调用方回退默认标题）。
   /// 简介：跨度不超过 3 集时用空行连接各集简介，否则 `null`（沿用首集简介）。
-  static ({String? title, String? overview}) _composeRangeMetadata({
+  static ({String? title, String? overview, bool completeOverview})
+  _composeRangeMetadata({
     required int season,
     required int start,
     required int end,
@@ -1505,9 +1743,12 @@ class ScrapeWorkPersister {
     }
 
     final span = end - start + 1;
+    var completeOverview = false;
     String? title;
     if (span <= 3) {
-      final titles = [for (var e = start; e <= end; e++) titleOf(e)];
+      final titles = [
+        for (var delta = 0; delta < span; delta++) titleOf(start + delta),
+      ];
       if (titles.every((t) => t != null)) title = titles.join(' / ');
     } else {
       final first = titleOf(start);
@@ -1517,13 +1758,17 @@ class ScrapeWorkPersister {
     String? overview;
     if (span <= 3) {
       final parts = [
-        for (var e = start; e <= end; e++)
-          if (tmdbByKey['$season:$e']?.overview?.trim().isNotEmpty ?? false)
-            tmdbByKey['$season:$e']!.overview!.trim(),
+        for (var offset = 0; offset < span; offset++)
+          ?_nonEmpty(tmdbByKey['$season:${start + offset}']?.overview),
       ];
+      completeOverview = parts.length == span;
       if (parts.isNotEmpty) overview = parts.join('\n\n');
     }
-    return (title: title, overview: overview);
+    return (
+      title: title,
+      overview: overview,
+      completeOverview: completeOverview,
+    );
   }
 
   String? _extractSubtitleGroupFromPaths(List<String> paths) {

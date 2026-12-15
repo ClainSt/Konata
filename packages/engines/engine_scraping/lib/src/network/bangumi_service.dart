@@ -6,12 +6,25 @@ import '../models/bangumi_music_track.dart';
 import '../pipeline/scrape_performance.dart';
 import '../scraping/bangumi_models.dart';
 import '../scraping/search_query_sanitizer.dart';
+import 'metadata_response.dart';
+
+// 进行中的查询接受并发复用，已完成的后台结果按有效期复用。
+final class _BangumiMemoEntry {
+  late final Future<Object?> result;
+  DateTime? expiresAt;
+}
 
 /// Bangumi 官方在线 API 服务（官方地址优先 + 社区镜像自动回退；严格只拉取条目/单集/关联元数据，不请求角色与声优接口）。
 class BangumiService {
   /// 创建 Bangumi 在线服务实例。
-  BangumiService({required KonataHttpClientPort httpClient})
-    : _http = httpClient;
+  BangumiService({
+    required KonataHttpClientPort httpClient,
+    DateTime Function()? nowProvider,
+  }) : _http = httpClient,
+       _now = nowProvider ?? DateTime.now;
+  final DateTime Function() _now;
+  static const _emptyLifetime = Duration(minutes: 1);
+  static const _positiveLifetime = Duration(minutes: 30);
 
   static const Map<String, String> _bgmHeaders = {
     'User-Agent': 'ClainSt/Konata (+https://github.com/ClainSt/Konata)',
@@ -32,7 +45,16 @@ class BangumiService {
       : null;
 
   final KonataHttpClientPort _http;
-  final Map<String, Future<Object?>> _memo = {};
+
+  final _sharedMemo = <String, _BangumiMemoEntry>{};
+  final _scopedMemos = Expando<Map<String, _BangumiMemoEntry>>();
+
+  // 按扫描会话隔离，保留同轮请求合并，下一轮重新查询已恢复的线路和更新的分集。
+  Map<String, _BangumiMemoEntry> get _memo {
+    final scope = ScrapeRequestScope.current;
+    if (scope == null) return _sharedMemo;
+    return _scopedMemos[scope] ??= <String, _BangumiMemoEntry>{};
+  }
 
   (Uri, Uri?) _endpoints(String subPath, [Map<String, String>? query]) {
     final primaryBase = Uri.parse(
@@ -65,7 +87,7 @@ class BangumiService {
     if (trimmed.isEmpty) return const [];
 
     final key = 'search:${trimmed.toLowerCase()}';
-    final rawList = await _memoized(key, () async {
+    final rawList = await _memoized(key, priority, () async {
       final (primaryUri, backupUri) = _endpoints('/search/subjects');
       final response = await _http.postWithFallback(
         primaryUri,
@@ -82,29 +104,14 @@ class BangumiService {
         bucketKey: _bangumiBucketKey,
         timeoutOverride: _scanTimeout(priority, primaryUri, backupUri),
       );
-      if (response.statusCode != 200) {
-        // 重定向（镜像迁址时 POST 不会被自动跟随）与服务端错误均视为检索失败而非“无结果”，
-        // 交由调用方重试，避免整批作品静默丢失 Bangumi 匹配。
-        if (response.statusCode >= 500 ||
-            response.statusCode == 429 ||
-            (response.statusCode >= 300 && response.statusCode < 400)) {
-          throw StateError('Bangumi 搜索失败: HTTP ${response.statusCode}');
-        }
-        return const <Map<String, Object?>>[];
-      }
-      final decoded = _tryDecodeJson(response.bodyBytes);
-      if (decoded is! Map) return const <Map<String, Object?>>[];
-      final data = decoded['data'];
-      if (data is! List) return const <Map<String, Object?>>[];
-      return data
-          .whereType<Map<Object?, Object?>>()
-          .take(10)
-          .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-          .toList(growable: false);
+      if (response.statusCode == 404) return const <BangumiSubjectCandidate>[];
+      const operation = 'Bangumi 搜索';
+      final body = readMetadataJson<Map<String, Object?>>(response, operation);
+      final rows = metadataRows(body['data'], operation);
+      return [for (final row in rows.take(10)) _readSubject(row, operation)];
     });
 
-    if (rawList is! List<Map<String, Object?>>) return const [];
-    return [for (final row in rawList) _parseSubject(row)];
+    return List.of(rawList as List<BangumiSubjectCandidate>);
   }
 
   /// 多级渐进回退搜索 Bangumi（净化原词 -> 剥离第X部分/季后缀 -> 核心主词/副标题），按 `id` 去重合并。
@@ -156,7 +163,7 @@ class BangumiService {
   }) async {
     if (subjectId <= 0) return null;
     final key = 'subject:$subjectId';
-    final raw = await _memoized(key, () async {
+    final raw = await _memoized(key, priority, () async {
       final (primaryUri, backupUri) = _endpoints('/subjects/$subjectId');
       final response = await _http.getWithFallback(
         primaryUri,
@@ -168,34 +175,77 @@ class BangumiService {
         timeoutOverride: _scanTimeout(priority, primaryUri, backupUri),
       );
       if (response.statusCode == 404) return null;
-      if (response.statusCode != 200) {
-        throw StateError('Bangumi 条目拉取失败: HTTP ${response.statusCode}');
+      const operation = 'Bangumi 条目详情';
+      final row = readMetadataJson<Map<String, Object?>>(response, operation);
+      if (row['id'] != subjectId) {
+        throw MetadataResponseError('Bangumi 条目详情的编号与请求不符');
       }
-      final decoded = _tryDecodeJson(response.bodyBytes);
-      if (decoded is! Map) return null;
-      return decoded.map((k, v) => MapEntry(k.toString(), v));
+      return _readSubject(row, operation);
     });
 
-    if (raw is! Map<String, Object?> || raw['id'] == null) return null;
-    return _parseSubject(raw);
+    return raw as BangumiSubjectCandidate?;
   }
 
-  /// 拉取指定 Bangumi 条目的分集标题与集号映射（`type=0` 正片，`type=1` SP，`null` 全部）。
+  /// 拉取指定条目的分集。季序判断、音乐取样可指定数量，未指定时按实际返回数取完整列表。
   Future<List<BangumiEpisodeEntry>> getSubjectEpisodes(
     int subjectId, {
     int? type = 0,
-    int limit = 100,
+    int? limit,
     RequestPriority priority = RequestPriority.background,
   }) async {
-    if (subjectId <= 0) return const [];
+    if (subjectId <= 0 || (limit != null && limit <= 0)) return const [];
     final prefix = 'episodes:$subjectId:${type ?? 'all'}:';
-    final reuseFull =
-        limit > 0 && limit < 100 && _memo.containsKey('${prefix}100');
-    final key = '$prefix${reuseFull ? 100 : limit}';
-    final raw = await _memoized(key, () async {
+    final fullKey = '${prefix}full';
+    if (ScrapeMeter.current == null &&
+        priority == RequestPriority.interactive) {
+      // 手动取样不能把旧整季键误用为样本的存放位置。仍在请求中的整季可以安全截取。
+      _sharedMemo.removeWhere(
+        (key, entry) => key.startsWith(prefix) && entry.expiresAt != null,
+      );
+    }
+    final full = _memo[fullKey];
+    final key =
+        limit == null ||
+            (full != null && (full.expiresAt?.isAfter(_now()) ?? true))
+        ? fullKey
+        : '$prefix$limit';
+    final raw = await _memoized(
+      key,
+      priority,
+      () => _loadEpisodes(
+        subjectId,
+        type,
+        key == fullKey ? null : limit,
+        priority,
+        prefix,
+      ),
+    );
+    final episodes = raw as List<BangumiEpisodeEntry>;
+    return List.of(limit == null ? episodes : episodes.take(limit));
+  }
+
+  Future<List<BangumiEpisodeEntry>> _loadEpisodes(
+    int subjectId,
+    int? type,
+    int? limit,
+    RequestPriority priority,
+    String prefix,
+  ) async {
+    const operation = 'Bangumi 分集';
+    const pageSize = 100;
+    const maxPages = 100;
+    final episodes = <BangumiEpisodeEntry>[];
+    final seen = <int>{};
+    int? expected;
+    for (var page = 0; page < maxPages; page++) {
+      final offset = episodes.length;
+      final take = limit == null
+          ? pageSize
+          : (limit - offset).clamp(1, pageSize);
       final query = <String, String>{
         'subject_id': subjectId.toString(),
-        'limit': limit.toString(),
+        'limit': take.toString(),
+        if (offset > 0) 'offset': offset.toString(),
         if (type != null) 'type': type.toString(),
       };
       final (primaryUri, backupUri) = _endpoints('/episodes', query);
@@ -204,39 +254,60 @@ class BangumiService {
         backupUri: backupUri,
         headers: _bgmHeaders,
         priority: priority,
-        dedupeKey: 'bgm:$key',
+        dedupeKey: 'bgm:$prefix$take:$offset',
         bucketKey: _bangumiBucketKey,
         timeoutOverride: _scanTimeout(priority, primaryUri, backupUri),
       );
-      if (response.statusCode != 200) return const <Map<String, Object?>>[];
-      final decoded = _tryDecodeJson(response.bodyBytes);
-      if (decoded is! Map) return const <Map<String, Object?>>[];
-      final data = decoded['data'];
-      if (data is! List) return const <Map<String, Object?>>[];
-      return data
-          .whereType<Map<Object?, Object?>>()
-          .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-          .toList(growable: false);
-    });
-
-    if (raw is! List<Map<String, Object?>>) return const [];
-    final out = <BangumiEpisodeEntry>[];
-    for (final row in reuseFull ? raw.take(limit) : raw) {
-      final id = (row['id'] as num?)?.toInt();
-      if (id == null) continue;
-      out.add(
-        BangumiEpisodeEntry(
-          id: id,
-          ep: (row['ep'] as num?)?.toDouble(),
-          sort: (row['sort'] as num?)?.toDouble(),
-          type: (row['type'] as num?)?.toInt() ?? 0,
-          name: (row['name'] ?? '').toString().trim(),
-          nameCn: (row['name_cn'] ?? '').toString().trim(),
-          airDate: _parseFullDate(row['airdate']),
-        ),
-      );
+      if (response.statusCode == 404 && offset == 0) return const [];
+      final body = readMetadataJson<Map<String, Object?>>(response, operation);
+      final total = body['total'];
+      final size = body['limit'];
+      if ((body.containsKey('offset') &&
+              (body['offset'] is! int || body['offset'] != offset)) ||
+          (size != null && (size is! int || size <= 0)) ||
+          (body.containsKey('total') && (total is! int || total < 0)) ||
+          (expected != null && total != expected)) {
+        throw MetadataResponseError('Bangumi 分集分页信息无效或已变更');
+      }
+      expected ??= total as int?;
+      for (final row in metadataRows(body['data'], operation)) {
+        final id = metadataId(row['id'], operation);
+        if (!seen.add(id)) throw MetadataResponseError('Bangumi 分集包含重复编号');
+        if (row['subject_id'] != null && row['subject_id'] != subjectId) {
+          throw MetadataResponseError('Bangumi 分集所属条目与请求不符');
+        }
+        final ep = row['ep'];
+        final sort = row['sort'];
+        if ((ep != null && (ep is! num || !ep.isFinite)) ||
+            (sort != null && (sort is! num || !sort.isFinite)) ||
+            (row['type'] != null && row['type'] is! int)) {
+          throw MetadataResponseError('Bangumi 分集的集号或类型无效');
+        }
+        episodes.add(
+          BangumiEpisodeEntry(
+            id: id,
+            ep: (ep as num?)?.toDouble(),
+            sort: (sort as num?)?.toDouble(),
+            type: row['type'] as int? ?? 0,
+            name: (row['name'] ?? '').toString().trim(),
+            nameCn: (row['name_cn'] ?? '').toString().trim(),
+            airDate: _parseFullDate(row['airdate']),
+          ),
+        );
+      }
+      // 后续页缺失时抛错，让缓存移除本次请求，不能将前半部当作整季。
+      final count = episodes.length - offset;
+      if (expected != null) {
+        if (episodes.length == expected) return episodes;
+        if (count == 0 || episodes.length > expected) {
+          throw MetadataResponseError('Bangumi 分集列表不完整或已变更');
+        }
+      } else if (count < (size is int && size < take ? size : take)) {
+        return episodes;
+      }
+      if (limit != null && episodes.length >= limit) return episodes;
     }
-    return out;
+    throw MetadataResponseError('Bangumi 分集页数超出范围');
   }
 
   /// 查询关联条目列表（前传 / 续集 / 剧场版 / 番外篇等，用于分期分割识别与系列编组）。
@@ -246,7 +317,7 @@ class BangumiService {
   }) async {
     if (subjectId <= 0) return const [];
     final key = 'related:$subjectId';
-    final raw = await _memoized(key, () async {
+    final raw = await _memoized(key, priority, () async {
       final (primaryUri, backupUri) = _endpoints(
         '/subjects/$subjectId/subjects',
       );
@@ -259,14 +330,14 @@ class BangumiService {
         bucketKey: _bangumiBucketKey,
         timeoutOverride: _scanTimeout(priority, primaryUri, backupUri),
       );
-      if (response.statusCode != 200) return const <BangumiRelatedSubject>[];
-      final decoded = _tryDecodeJson(response.bodyBytes);
-      if (decoded is! List) return const <BangumiRelatedSubject>[];
+      if (response.statusCode == 404) return const <BangumiRelatedSubject>[];
+      const operation = 'Bangumi 关联条目';
+      final decoded = readMetadataJson<List<Object?>>(response, operation);
       final items = <BangumiRelatedSubject>[];
-      for (final item in decoded.whereType<Map<Object?, Object?>>()) {
+      for (final item in metadataRows(decoded, operation)) {
         final relation = (item['relation'] ?? '').toString().trim();
-        final id = (item['id'] as num?)?.toInt();
-        if (id != null && id > 0 && relation.isNotEmpty) {
+        final id = metadataId(item['id'], operation);
+        if (relation.isNotEmpty) {
           items.add(
             BangumiRelatedSubject(
               id: id,
@@ -300,7 +371,7 @@ class BangumiService {
   }) async {
     if (animeSubjectId <= 0) return const [];
     final key = 'music_tracks:$animeSubjectId:$maxMusicSubjects';
-    final raw = await _memoized(key, () async {
+    final raw = await _memoized(key, priority, () async {
       final related = await getRelatedSubjects(
         animeSubjectId,
         priority: priority,
@@ -479,11 +550,15 @@ class BangumiService {
     return m == null ? null : int.tryParse(m.group(0)!);
   }
 
-  static Object? _tryDecodeJson(List<int> bodyBytes) {
+  static BangumiSubjectCandidate _readSubject(
+    Map<String, Object?> row,
+    String operation,
+  ) {
+    metadataId(row['id'], operation);
     try {
-      return jsonDecode(utf8.decode(bodyBytes, allowMalformed: true));
-    } on FormatException {
-      return null;
+      return _parseSubject(row);
+    } on TypeError {
+      throw MetadataResponseError('$operation返回了无效的条目信息');
     }
   }
 
@@ -492,22 +567,47 @@ class BangumiService {
     return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
   }
 
-  Future<Object?> _memoized(String key, Future<Object?> Function() load) {
-    final cached = _memo.remove(key);
-    if (cached != null) {
-      ScrapeMeter.current?.cache(true);
-      return _memo[key] = cached;
+  Future<Object?> _memoized(
+    String key,
+    RequestPriority priority,
+    Future<Object?> Function() load,
+  ) {
+    final scan = ScrapeMeter.current;
+    final memo = _memo;
+    final shared = identical(memo, _sharedMemo);
+    if (!shared && scan == null) _sharedMemo.remove(key);
+    final cached = memo.remove(key);
+    // 同一轮任务只请求一次。前台点击重新读取，后台短时复用已确认的空结果。
+    if (cached != null &&
+        (cached.expiresAt == null ||
+            (priority == RequestPriority.background &&
+                cached.expiresAt!.isAfter(_now())))) {
+      scan?.cache(true);
+      memo[key] = cached;
+      return cached.result;
     }
-    ScrapeMeter.current?.cache(false);
-    if (_memo.length >= _maxMemoEntries) {
-      _memo.remove(_memo.keys.first);
+    scan?.cache(false);
+    if (memo.length >= _maxMemoEntries) memo.remove(memo.keys.first);
+    final entry = _BangumiMemoEntry();
+    Future<Object?> fetch() async {
+      try {
+        final result = await Future.sync(load);
+        if (shared) {
+          final empty =
+              result == null || (result is List<Object?> && result.isEmpty);
+          entry.expiresAt = _now().add(
+            empty ? _emptyLifetime : _positiveLifetime,
+          );
+        }
+        return result;
+      } catch (_) {
+        if (identical(memo[key], entry)) memo.remove(key);
+        rethrow;
+      }
     }
-    late final Future<Object?> future;
-    future = load().catchError((Object e) {
-      if (identical(_memo[key], future)) _memo.remove(key);
-      throw e;
-    });
-    _memo[key] = future;
-    return future;
+
+    entry.result = fetch();
+    memo[key] = entry;
+    return entry.result;
   }
 }

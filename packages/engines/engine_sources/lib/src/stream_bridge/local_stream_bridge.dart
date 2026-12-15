@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
@@ -114,6 +115,7 @@ class LocalStreamBridge implements LocalStreamBridgePort {
        _reaperInterval = reaperInterval ?? StreamBridgeConfig.reaperInterval;
 
   final StorageRootPort _storageRoot;
+  final _subtitleTransfers = _SubtitleTransfers();
   final Duration _idleTimeout;
   final Duration _reaperInterval;
 

@@ -103,10 +103,12 @@ final class SettingsController extends ChangeNotifier {
 
   late SettingsAppearancePrefs _appearance;
   late KonataNetworkConfig _networkConfig;
+  KonataNetworkConfig? _networkEditDraft;
   bool _isLoadingNetwork = true;
   bool _isSavingNetwork = false;
   bool _networkConfigAvailable = false;
   String? _networkConfigError;
+  bool _invalidNetworkDraft = false;
   final _unreadableNetworkKeys = <String>{};
   Future<void>? _networkLoadFuture;
   Future<bool> _networkSaveTail = Future<bool>.value(true);
@@ -116,7 +118,7 @@ final class SettingsController extends ChangeNotifier {
     SettingsNetworkRepository.fanartClientKeyStorageKey: 'Fanart 个人客户端密钥',
     SettingsNetworkRepository.fanartApiKeyOverrideStorageKey: 'Fanart 自定义项目密钥',
   };
-  bool _isScanningPhotos = false;
+  Future<PhotosCleanupSnapshot>? _photoScan;
   bool _isExportingDiagnostics = false;
   bool _isUpdatingMapping = false;
   String? _photosRootPath;
@@ -146,6 +148,10 @@ final class SettingsController extends ChangeNotifier {
   /// 当前加载的网络与元数据配置。
   KonataNetworkConfig get networkConfig => _networkConfig;
 
+  /// 面板重建时恢复最后一次提交的草稿。网络请求只使用已保存的配置。
+  KonataNetworkConfig get networkEditorConfig =>
+      _networkEditDraft ?? _networkConfig;
+
   /// 是否正在读取安全凭据存储中的网络配置。
   bool get isLoadingNetwork => _isLoadingNetwork;
 
@@ -165,7 +171,7 @@ final class SettingsController extends ChangeNotifier {
   ];
 
   /// 是否正在扫描图片缓存目录。
-  bool get isScanningPhotos => _isScanningPhotos;
+  bool get isScanningPhotos => _photoScan != null;
 
   /// 是否正在生成并导出脱敏诊断日志。
   bool get isExportingDiagnostics => _isExportingDiagnostics;
@@ -205,8 +211,9 @@ final class SettingsController extends ChangeNotifier {
   /// 初始化异步状态：载入安全凭据区、映射表快照与本地图片统计。
   Future<void> initialize() async {
     await loadNetworkConfig();
+    if (_disposed) return;
     await loadMappingSnapshot();
-    await refreshPhotosStorage();
+    if (!_disposed) await refreshPhotosStorage();
   }
 
   /// 切换并持久化主题模式，同时通知宿主壳层更新。
@@ -267,7 +274,11 @@ final class SettingsController extends ChangeNotifier {
       await _networkSaveTail;
       if (_disposed) return;
       final failures = <String, ({Object error, StackTrace stack})>{};
+      String? addressWarning;
       final loaded = await _networkRepo.load(
+        onInvalidAddresses: (labels) {
+          addressWarning = '已忽略旧设置中的无效地址（${labels.join('、')}），请确认后重新填写';
+        },
         onCredentialReadFailure: (key, error, stack) {
           failures[key] = (error: error, stack: stack);
         },
@@ -276,10 +287,12 @@ final class SettingsController extends ChangeNotifier {
       _unreadableNetworkKeys
         ..clear()
         ..addAll(failures.keys);
+      _networkEditDraft = null;
       _networkConfig = loaded;
       _httpClient.updateConfig(loaded);
       _networkConfigAvailable = true;
-      _networkConfigError = null;
+      _networkConfigError = addressWarning;
+      _invalidNetworkDraft = false;
       for (final failure in failures.entries) {
         _recordNetworkFault(
           code: 'SETTINGS_NETWORK_CREDENTIAL_READ_FAILED',
@@ -363,6 +376,8 @@ final class SettingsController extends ChangeNotifier {
     if (_isLoadingNetwork || !_networkConfigAvailable) {
       return Future<bool>.value(false);
     }
+    // 返回面板时，前一轮写入可能尚未开始，先同步记录编辑意图。
+    _networkEditDraft = next;
     final result = _networkSaveTail.then((_) => _saveLoadedNetworkConfig(next));
     _networkSaveTail = result;
     return result;
@@ -375,7 +390,10 @@ final class SettingsController extends ChangeNotifier {
       last = _networkSaveTail;
       await last;
     } while (!_disposed && !identical(last, _networkSaveTail));
-    return !_disposed && !_isLoadingNetwork && _networkConfigAvailable;
+    return !_disposed &&
+        !_isLoadingNetwork &&
+        _networkConfigAvailable &&
+        !_invalidNetworkDraft;
   }
 
   // 新配置开始读取或写入时，旧测速就已不能代表当前编辑内容。
@@ -411,6 +429,15 @@ final class SettingsController extends ChangeNotifier {
     Set<String> clearUnreadable = const {},
   }) async {
     if (!_networkConfigAvailable) return false;
+    // 用户可能尚在输入。无效草稿不写任何槽位，也不能拿上次的有效地址测速。
+    final addressError = SettingsNetworkRepository.addressValidationError(next);
+    if (addressError != null) {
+      _invalidateNetworkProbes();
+      _invalidNetworkDraft = true;
+      _networkConfigError = addressError;
+      _safeNotify();
+      return false;
+    }
     _isSavingNetwork = true;
     _invalidateNetworkProbes();
     _safeNotify();
@@ -429,6 +456,9 @@ final class SettingsController extends ChangeNotifier {
       await _networkRepo.save(next, credentialKeys: changed);
       _unreadableNetworkKeys.removeAll(changed);
       if (_disposed) return true;
+      _networkConfigError = null;
+      _invalidNetworkDraft = false;
+      if (identical(_networkEditDraft, next)) _networkEditDraft = null;
       _networkConfig = next;
       _httpClient.updateConfig(next);
       _onNetworkConfigChanged?.call(next);
@@ -513,22 +543,31 @@ final class SettingsController extends ChangeNotifier {
     }
   }
 
-  /// 扫描刷新全站 `photos/` 图片占用统计。
-  Future<PhotosCleanupSnapshot> refreshPhotosStorage() async {
-    _isScanningPhotos = true;
+  /// 同一轮刷新复用后台统计，清理后的扫描独立于先前仍在读取的旧目录。
+  Future<PhotosCleanupSnapshot> refreshPhotosStorage({
+    bool afterCleanup = false,
+  }) {
+    final active = _photoScan;
+    if (active != null && !afterCleanup) return active;
+    late final Future<PhotosCleanupSnapshot> request;
+    request = _photosScanner
+        .scanSnapshot()
+        .then((snapshot) {
+          if (!_disposed && identical(_photoScan, request)) {
+            _photosSnapshot = snapshot;
+            _photosRootPath = snapshot.globalStats.rootPath;
+          }
+          return snapshot;
+        })
+        .whenComplete(() {
+          if (identical(_photoScan, request)) {
+            _photoScan = null;
+            _safeNotify();
+          }
+        });
+    _photoScan = request;
     _safeNotify();
-    try {
-      _photosRootPath ??= await _photosScanner.resolveRootPath();
-      final snapshot = await _photosScanner.scanSnapshot();
-      if (!_disposed) {
-        _photosSnapshot = snapshot;
-        _photosRootPath = snapshot.globalStats.rootPath;
-      }
-      return snapshot;
-    } finally {
-      _isScanningPhotos = false;
-      _safeNotify();
-    }
+    return request;
   }
 
   /// 清理选中的图片类别（可选限定单个作品），完成后自动重算统计。
@@ -540,7 +579,7 @@ final class SettingsController extends ChangeNotifier {
       categories,
       workId: workId,
     );
-    await refreshPhotosStorage();
+    await refreshPhotosStorage(afterCleanup: true);
     _diagnosticLog.logEvent(
       subsystem: DiagnosticSubsystem.storage,
       code: 'PHOTOS_CUSTOM_CLEANUP',
@@ -564,7 +603,7 @@ final class SettingsController extends ChangeNotifier {
       workDirKeys: workDirKeys,
       categories: categories,
     );
-    await refreshPhotosStorage();
+    await refreshPhotosStorage(afterCleanup: true);
     _diagnosticLog.logEvent(
       subsystem: DiagnosticSubsystem.storage,
       code: 'PHOTOS_CUSTOM_CLEANUP',
@@ -583,7 +622,7 @@ final class SettingsController extends ChangeNotifier {
   /// 一键清理所有可再生缓存图片（剧照与扫图微缩图）。
   Future<int> clearRegenerableCaches() async {
     final removed = await _photosScanner.clearRegenerableCaches();
-    await refreshPhotosStorage();
+    await refreshPhotosStorage(afterCleanup: true);
     return removed;
   }
 
@@ -641,7 +680,9 @@ final class SettingsController extends ChangeNotifier {
           ? await _diagnosticLog.buildJsonBundle()
           : await _diagnosticLog.buildTextReport();
       final secrets = await _networkRepo.readCurrentSecretsForRedaction();
-      final sanitized = _redactDiagnosticText(rawReport, secrets);
+      final sanitized = asJson
+          ? _redactDiagnosticJson(rawReport, secrets)
+          : _redactDiagnosticText(rawReport, secrets);
 
       final now = DateTime.now();
       final stamp =
@@ -668,19 +709,33 @@ final class SettingsController extends ChangeNotifier {
   /// 通过宿主注入的外链端口在浏览器或文件管理器中打开目标链接。
   Future<bool> openExternalUrl(Uri uri) => _urlOpener.openExternalUrl(uri);
 
-  String _redactDiagnosticText(String raw, List<String> secrets) {
-    var sanitized = DiagnosticTextSanitizer.redactForExport(raw);
-    // 同步兼容 JSON 转义双反斜杠形式的本地用户目录路径脱敏。
-    sanitized = sanitized.replaceAll(
-      RegExp(r'[A-Za-z]:\\\\Users\\\\[^\\/\s"\x27]+'),
-      '<USER_HOME>',
-    );
-    for (final secret in secrets) {
-      if (secret.isNotEmpty) {
-        sanitized = sanitized.replaceAll(secret, '[REDACTED]');
-      }
+  // 先解析字段再清洗，避免抹掉相邻结构符号或遗漏被 JSON 转义的凭据。
+  String _redactDiagnosticJson(String raw, List<String> secrets) {
+    try {
+      final safe = jsonDecode(
+        raw,
+        reviver: (key, value) {
+          if (key is String && DiagnosticTextSanitizer.isSensitiveKey(key)) {
+            return '***';
+          }
+          return value is String
+              ? _redactDiagnosticText(value, secrets)
+              : value;
+        },
+      );
+      return const JsonEncoder.withIndent('  ').convert(safe);
+    } on FormatException {
+      // 默认的解析异常会引用原文片段，不能传递给界面或日志。
+      throw const FormatException('诊断报告格式无效，已中止导出');
     }
-    return sanitized;
+  }
+
+  String _redactDiagnosticText(String raw, List<String> secrets) {
+    var sanitized = raw;
+    for (final secret in secrets) {
+      sanitized = sanitized.replaceAll(secret, '[REDACTED]');
+    }
+    return DiagnosticTextSanitizer.redactForExport(sanitized);
   }
 
   Future<ConnectivityReport> _probeWithGenericPort(String targetId) async {
@@ -732,6 +787,7 @@ final class SettingsController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _networkEditDraft = null;
     _appearanceSub?.cancel();
     super.dispose();
   }

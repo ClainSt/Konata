@@ -300,6 +300,74 @@ void main() {
     await db.close();
   });
 
+  test('迁移到其他作品的剧集不参与原作品的检索与配图，即使两部都在当前窗口', () {
+    const migrated = EpisodeId.trusted('ep_moved');
+    db.library.episodes.upsert(
+      const EpisodeRecord(
+        id: migrated,
+        workId: WorkId.trusted('w_bocchi'),
+        seasonNumber: 1,
+        title: '新归属下的分集标题',
+        stillPath: 'new-still.jpg',
+      ),
+    );
+    db.userState.playbackRecords.upsert(
+      PlaybackRecordEntity(
+        id: 'old-entry',
+        workId: const WorkId.trusted('w_frieren'),
+        episodeId: migrated,
+        variantId: const VariantId.trusted('v_f1'),
+        episodeTitle: '迁移前的播放快照',
+        playedAtMs: fixedNow.millisecondsSinceEpoch,
+      ),
+    );
+    final controller = HistoryController(
+      databases: db,
+      navigator: navigator,
+      diagnosticLog: _StubLog(),
+      clock: () => fixedNow,
+      recentLimit: 1,
+    );
+    addTearDown(controller.dispose);
+    HistoryEntryView first() =>
+        controller.dayGroups.first.works.first.items.first;
+    expect(first().stillPath, isNull);
+    controller.loadOlderRecords();
+    expect(controller.audioCount, 1);
+    expect(first().record.id, 'old-entry');
+    expect(first().stillPath, isNull);
+    controller.setSearchQuery('新归属下的分集标题');
+    expect(controller.dayGroups, isEmpty);
+    controller.setSearchQuery('迁移前的播放快照');
+    expect(first().record.id, 'old-entry');
+  });
+
+  test('由物理版本识别的旧音轨在折叠摘要和展开标题都使用音频格式', () {
+    db.userState.playbackRecords.upsert(
+      PlaybackRecordEntity(
+        id: 'legacy-audio',
+        workId: const WorkId.trusted('w_bocchi'),
+        episodeId: const EpisodeId.trusted('legacy-episode'),
+        variantId: const VariantId.trusted('v_b_ost'),
+        seasonNumber: 0,
+        episodeNumber: 7,
+        playedAtMs: fixedNow.millisecondsSinceEpoch,
+      ),
+    );
+    final controller = HistoryController(
+      databases: db,
+      navigator: navigator,
+      diagnosticLog: _StubLog(),
+      clock: () => fixedNow,
+      initialFilter: HistoryMediaFilter.audio,
+    );
+    addTearDown(controller.dispose);
+    final group = controller.dayGroups.first.works.first;
+    expect(group.isAudioGroup, isTrue);
+    expect(group.latestItem.episodeSubtitle, 'CD 音轨');
+    expect(group.collapsedSummary, startsWith('CD 音轨 - '));
+  });
+
   test('只更新分集、物理版本时，现有时间轴也应刷新', () async {
     final ctrl = HistoryController(
       databases: db,

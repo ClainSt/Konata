@@ -14,24 +14,41 @@ class LocalSourceGateway
         FileValidatorProbeGateway {
   /// 创建本地磁盘网关，[rootPath] 为媒体源根目录。
   LocalSourceGateway({required String rootPath})
-    : _rootDir = Directory(p.normalize(rootPath));
+    : _rootDir = Directory(
+        rootPath.trim().isEmpty
+            ? throw ArgumentError('本地媒体源目录不能为空')
+            : p.normalize(rootPath),
+      );
 
   final Directory _rootDir;
 
-  /// 解析并校验相对路径是否仍在根目录之内，防止路径穿越。
+  static final _drivePrefix = RegExp(r'^[A-Za-z]:');
+
+  /// 原图、缩略图和播放器共用相同的目录边界，不把错误路径改成另一份文件。
+  static String? resolveWithinRoot(String root, String relativePath) {
+    if (root.trim().isEmpty || relativePath.contains('\x00')) return null;
+    final rel = relativePath.replaceAll('\\', '/');
+    if (rel.startsWith('/') && rel != '/') return null;
+    final parts = <String>[];
+    for (final part in rel.split('/')) {
+      if (part.isEmpty || part == '.') continue;
+      if (part == '..' ||
+          ((Platform.isWindows || part.length == 2) &&
+              _drivePrefix.hasMatch(part))) {
+        return null;
+      }
+      parts.add(part);
+    }
+    final base = p.normalize(p.absolute(root));
+    if (parts.isEmpty) return base;
+    final result = p.normalize(p.joinAll([base, ...parts]));
+    return p.isWithin(base, result) ? result : null;
+  }
+
+  /// 解析媒体源内的相对路径，空路径表示根目录。
   String resolveAbsolutePath(String relativePath) {
-    final normalizedRel = relativePath
-        .replaceAll('\\', '/')
-        .split('/')
-        .where((s) => s.isNotEmpty && s != '.')
-        .toList();
-    if (normalizedRel.any((s) => s == '..')) {
-      throw ArgumentError('非法相对路径: $relativePath');
-    }
-    if (normalizedRel.isEmpty) {
-      return _rootDir.path;
-    }
-    return p.joinAll([_rootDir.path, ...normalizedRel]);
+    return resolveWithinRoot(_rootDir.path, relativePath) ??
+        (throw ArgumentError('非法的本地媒体相对路径'));
   }
 
   String _toRelativePosix(String fullPath) {

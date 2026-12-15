@@ -154,17 +154,30 @@ class SeriesAutoLinker {
     bool Function()? isCancelled,
     void Function(int completed, int total)? onRelationProgress,
   }) async {
+    if (isCancelled?.call() ?? false) return false;
+    final snapshotGuard =
+        preloadedWorks == null &&
+            preloadedVariants == null &&
+            repository is SeriesLibraryReader
+        ? (repository as SeriesLibraryReader).captureSnapshotGuard()
+        : null;
     final allWorks = preloadedWorks ?? await repository.getAllWorks();
     final existingGroups = await repository.getAllSeriesGroups();
     final existingGroupById = {for (final g in existingGroups) g.id: g};
-    var mutated = false;
+    final pendingWorks = <Work>[];
+    final pendingGroups = <SeriesGroup>[];
+    final removedGroupIds = <String>[];
 
     // 保留已有 SeriesGroup 上沉淀的 tmdbCollectionId。
     final effectiveCollectionByTmdbId = <int, int>{...tmdbCollectionIdByTmdbId};
     for (final w in allWorks) {
       final sid = w.seriesId;
       final tid = w.tmdbId;
-      if (sid == null || tid == null) continue;
+      if (sid == null ||
+          tid == null ||
+          w.tmdbMediaType != TmdbMediaType.movie) {
+        continue;
+      }
       final cid = existingGroupById[sid]?.tmdbCollectionId;
       if (cid != null && cid > 0) {
         effectiveCollectionByTmdbId.putIfAbsent(tid, () => cid);
@@ -172,6 +185,10 @@ class SeriesAutoLinker {
     }
 
     final eligibleWorks = allWorks.where((w) {
+      // 手动从系列移出的成员保留空归属锁，不参与连通分量或系列徽标共享。
+      if (w.seriesLocked && (w.seriesId == null || w.seriesId!.isEmpty)) {
+        return false;
+      }
       return w.scrapeStatus == ScrapeStatus.matched ||
           w.isManualLocked ||
           w.seriesLocked;
@@ -200,7 +217,9 @@ class SeriesAutoLinker {
       if (w.tmdbId != null && w.tmdbId! > 0) {
         final key = '${w.tmdbMediaType?.name ?? 'tv'}::${w.tmdbId}';
         byTmdbKey.putIfAbsent(key, () => []).add(i);
-        final cid = effectiveCollectionByTmdbId[w.tmdbId!];
+        final cid = w.tmdbMediaType == TmdbMediaType.movie
+            ? effectiveCollectionByTmdbId[w.tmdbId!]
+            : null;
         if (cid != null && cid > 0) {
           byCollectionId.putIfAbsent(cid, () => []).add(i);
         }
@@ -224,35 +243,32 @@ class SeriesAutoLinker {
     }
 
     // 5. 物理合集根目录分组（优先复用预载全库变体，消除逐作品 N+1 与重复全表查询）。
-    final allVariants = preloadedVariants ?? await repository.getAllVariants();
-    final variantsByWorkId = <String, List<MediaVariant>>{};
-    for (final v in allVariants) {
-      variantsByWorkId.putIfAbsent(v.workId, () => <MediaVariant>[]).add(v);
+    final videos = await _videoPaths(repository, preloadedVariants);
+    // 按来源分别选代表目录，避免把甲来源的路径挂到乙来源，画册和唱片不参与判断。
+    final videoPaths = <(int, String), List<String>>{};
+    for (final variant in videos) {
+      final index = indexByWorkId[variant.workId];
+      if (index == null) continue;
+      videoPaths
+          .putIfAbsent((index, variant.sourceId), () => [])
+          .add(variant.relativePath);
     }
-    final rootEntries = <_WorkFolderDescriptor>[];
-    for (var i = 0; i < eligibleWorks.length; i++) {
-      final w = eligibleWorks[i];
-      final variants = variantsByWorkId[w.id];
-      if (variants == null || variants.isEmpty) continue;
-      final descriptor = _describeWorkFolder(
-        workIndex: i,
-        sourceId: variants.first.sourceId,
-        relativePaths: variants.map((v) => v.relativePath).toList(),
+    final byRootKey = <(String, String), List<_WorkFolderDescriptor>>{};
+    final bySameWorkDir = <(String, String), List<int>>{};
+    for (final entry in videoPaths.entries) {
+      final desc = _describeWorkFolder(
+        workIndex: entry.key.$1,
+        sourceId: entry.key.$2,
+        relativePaths: entry.value,
       );
-      if (descriptor != null) {
-        rootEntries.add(descriptor);
-      }
-    }
-    final byRootKey = <String, List<_WorkFolderDescriptor>>{};
-    final bySameWorkDir = <String, List<int>>{};
-    for (final desc in rootEntries) {
+      if (desc == null) continue;
       if (desc.collectionRoot != null) {
-        final key = '${desc.sourceId}::${desc.collectionRoot}';
+        final key = (desc.sourceId, desc.collectionRoot!);
         byRootKey.putIfAbsent(key, () => []).add(desc);
       }
       final workDirLeaf = desc.workDir.split('/').last;
       if (!_isGenericFolder(workDirLeaf)) {
-        final sameDirKey = '${desc.sourceId}::${desc.workDir.toLowerCase()}';
+        final sameDirKey = (desc.sourceId, desc.workDir);
         bySameWorkDir.putIfAbsent(sameDirKey, () => []).add(desc.workIndex);
       }
     }
@@ -331,6 +347,7 @@ class SeriesAutoLinker {
         await Future.wait([for (var i = 0; i < workerCount; i++) worker()]);
       }
 
+      if (isCancelled?.call() ?? false) return false;
       for (final bgmId in candidateIds) {
         final relations = relationsByBgmId[bgmId];
         if (relations == null) continue;
@@ -426,9 +443,9 @@ class SeriesAutoLinker {
     }
 
     final referencedGroupIds = <String>{};
-    final updatedWorkIds = <String>{};
 
     for (final rawMembers in components.values) {
+      if (isCancelled?.call() ?? false) return false;
       final componentTouched = _shouldRunOnlineLogoReconcile(
         rawMembers,
         focusWorkIds: focusWorkIds,
@@ -438,6 +455,7 @@ class SeriesAutoLinker {
         tmdbService: componentTouched ? tmdbService : null,
         isCancelled: isCancelled,
       );
+      if (isCancelled?.call() ?? false) return false;
       final members = logoHealResult.healedMembers;
       final healedWorkIds = logoHealResult.healedWorkIds;
 
@@ -449,11 +467,9 @@ class SeriesAutoLinker {
           final logoChanged = healedWorkIds.contains(w.id);
           final needClearSeries = !w.seriesLocked && w.seriesId != null;
           if (needClearSeries || logoChanged) {
-            await repository.upsertWork(
+            pendingWorks.add(
               needClearSeries ? w.copyWith(clearSeries: true) : w,
             );
-            updatedWorkIds.add(w.id);
-            mutated = true;
           }
         }
         continue;
@@ -468,7 +484,7 @@ class SeriesAutoLinker {
       int? groupCollectionId = existingGroup?.tmdbCollectionId;
       if (groupCollectionId == null) {
         for (final m in members) {
-          if (m.tmdbId != null) {
+          if (m.tmdbMediaType == TmdbMediaType.movie && m.tmdbId != null) {
             final cid = effectiveCollectionByTmdbId[m.tmdbId!];
             if (cid != null && cid > 0) {
               groupCollectionId = cid;
@@ -492,16 +508,16 @@ class SeriesAutoLinker {
       if (existingGroup == null ||
           existingGroup.title != groupTitle ||
           existingGroup.tmdbCollectionId != groupCollectionId) {
-        await repository.upsertSeriesGroup(
+        pendingGroups.add(
           SeriesGroup(
             id: targetSeriesId,
             title: groupTitle,
             tmdbCollectionId: groupCollectionId,
+            rootFolderHint: existingGroup?.rootFolderHint,
             createdAt: existingGroup?.createdAt ?? now,
             updatedAt: now,
           ),
         );
-        mutated = true;
       }
 
       final usedOrders = <int>{};
@@ -520,9 +536,7 @@ class SeriesAutoLinker {
             referencedGroupIds.add(w.seriesId!);
           }
           if (logoChanged) {
-            await repository.upsertWork(w);
-            updatedWorkIds.add(w.id);
-            mutated = true;
+            pendingWorks.add(w);
           }
           continue;
         }
@@ -547,22 +561,20 @@ class SeriesAutoLinker {
             w.seriesId != targetSeriesId ||
             w.seriesOrder != assignedOrder ||
             w.seriesLabel != assignedLabel) {
-          await repository.upsertWork(
+          pendingWorks.add(
             w.copyWith(
               seriesId: targetSeriesId,
               seriesOrder: assignedOrder,
               seriesLabel: assignedLabel,
             ),
           );
-          updatedWorkIds.add(w.id);
-          mutated = true;
         }
       }
     }
 
     // 清理未被引用的残留单成员非锁定 seriesId 与空 SeriesGroup。
     for (final w in allWorks) {
-      if (updatedWorkIds.contains(w.id) || indexByWorkId.containsKey(w.id)) {
+      if (indexByWorkId.containsKey(w.id)) {
         if (w.seriesId != null && w.seriesLocked) {
           referencedGroupIds.add(w.seriesId!);
         }
@@ -572,20 +584,110 @@ class SeriesAutoLinker {
         if (w.seriesLocked) {
           referencedGroupIds.add(w.seriesId!);
         } else {
-          await repository.upsertWork(w.copyWith(clearSeries: true));
-          mutated = true;
+          pendingWorks.add(w.copyWith(clearSeries: true));
         }
       }
     }
 
     for (final group in existingGroups) {
       if (!referencedGroupIds.contains(group.id)) {
-        await repository.deleteSeriesGroup(group.id);
-        mutated = true;
+        removedGroupIds.add(group.id);
       }
     }
 
-    return mutated;
+    if (pendingWorks.isEmpty &&
+        pendingGroups.isEmpty &&
+        removedGroupIds.isEmpty) {
+      return false;
+    }
+    // 关联查询与图片探测都在事务外完成。只有成员和系列仍对应同一份快照时，
+    // 才能一并提交归属、顺序和清理结果，避免沿用已过期的分组关系。
+    if (isCancelled?.call() ?? false) return false;
+    try {
+      return await repository.runInTransaction(() async {
+        if (snapshotGuard?.call() != true &&
+            !await _matchesSnapshot(
+              repository,
+              allWorks,
+              existingGroupById,
+              videos,
+            )) {
+          return false;
+        }
+        void checkCancelled() {
+          if (isCancelled?.call() ?? false) throw const _ReconcileCancelled();
+        }
+
+        checkCancelled();
+        for (final group in pendingGroups) {
+          await repository.upsertSeriesGroup(group);
+          checkCancelled();
+        }
+        for (final work in pendingWorks) {
+          await repository.upsertWork(work);
+          checkCancelled();
+        }
+        for (final id in removedGroupIds) {
+          await repository.deleteSeriesGroup(id);
+          checkCancelled();
+        }
+        return true;
+      });
+    } on _ReconcileCancelled {
+      return false;
+    }
+  }
+
+  static Future<List<SeriesVideoPath>> _videoPaths(
+    LibraryRepository repository, [
+    List<MediaVariant>? preloaded,
+  ]) async {
+    if (preloaded == null && repository is SeriesLibraryReader) {
+      return (repository as SeriesLibraryReader).getSeriesVideoPaths();
+    }
+    final variants = preloaded ?? await repository.getAllVariants();
+    return [
+      for (final v in variants)
+        if (v.assetKind == AssetKind.video)
+          (
+            id: v.id,
+            workId: v.workId,
+            sourceId: v.sourceId,
+            relativePath: v.relativePath,
+          ),
+    ];
+  }
+
+  static Future<bool> _matchesSnapshot(
+    LibraryRepository repository,
+    List<Work> works,
+    Map<String, SeriesGroup> groups,
+    List<SeriesVideoPath> videos,
+  ) async {
+    final latest = await repository.getAllWorks();
+    if (latest.length != works.length) return false;
+    final byId = {for (final work in works) work.id: work};
+    for (final current in latest) {
+      if (byId[current.id]?.hasSameScrapeState(current) != true) return false;
+    }
+    final latestGroups = await repository.getAllSeriesGroups();
+    if (latestGroups.length != groups.length) return false;
+    for (final current in latestGroups) {
+      final previous = groups[current.id];
+      if (previous == null ||
+          previous.title != current.title ||
+          previous.tmdbCollectionId != current.tmdbCollectionId ||
+          previous.rootFolderHint != current.rootFolderHint ||
+          previous.createdAt != current.createdAt ||
+          previous.updatedAt != current.updatedAt) {
+        return false;
+      }
+    }
+    final videoPaths = {for (final video in videos) video.id: video};
+    for (final current in await _videoPaths(repository)) {
+      if (videoPaths.remove(current.id) != current) return false;
+    }
+    return videoPaths.isEmpty;
   }
 
   static bool _isTvLikeWork(Work w) {
@@ -1266,4 +1368,8 @@ class _UnionFind {
       union(first, items[i]);
     }
   }
+}
+
+final class _ReconcileCancelled implements Exception {
+  const _ReconcileCancelled();
 }

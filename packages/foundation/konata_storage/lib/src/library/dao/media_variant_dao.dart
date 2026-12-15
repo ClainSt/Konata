@@ -284,8 +284,8 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
     return _decodeRows(rs).toList();
   }
 
-  /// 仅查询指定资产类别的主键，供播放历史等无需完整媒体元数据的场景使用。
-  Set<VariantId> listIdsByAssetKind(
+  /// 仅查询指定类别的标识与相对路径，不解析字幕和编码信息。
+  Map<VariantId, String> listPathsByAssetKind(
     AssetKind kind, {
     bool includeDeleted = false,
   }) {
@@ -293,13 +293,14 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
         ? ''
         : ' AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL';
     final rows = _engine.select(
-      'SELECT ${MediaVariantsSchema.colId} FROM ${MediaVariantsSchema.table} '
+      'SELECT ${MediaVariantsSchema.colId}, ${MediaVariantsSchema.colRelativePath} '
+      'FROM ${MediaVariantsSchema.table} '
       'WHERE ${MediaVariantsSchema.colAssetKind} = ?$deletedClause;',
       [kind.name],
     );
     return {
-      for (final row in rows)
-        VariantId.trusted(row[MediaVariantsSchema.colId] as String),
+      for (final row in rows.rows)
+        VariantId.trusted(row[0] as String): row[1] as String,
     };
   }
 

@@ -13,8 +13,8 @@ import '../data/detail_edit_models.dart';
 import '../data/detail_work_actions.dart';
 import '../data/local_artwork_cropper.dart';
 import '../data/main_episode_frame_backfill_service.dart';
-import '../data/main_episode_frame_extractor.dart';
 import '../data/work_artwork_options.dart';
+import 'detail_background_tasks.dart';
 import 'detail_bundle_loader.dart';
 import 'detail_supplementary_view_data.dart';
 import 'work_rescrape_state.dart';
@@ -69,6 +69,7 @@ final class WorkDetailController extends ChangeNotifier {
     _prefsSub = _displayPreferencesStore.watch().listen((prefs) {
       if (_disposed || prefs == _displayPreferences) return;
       _displayPreferences = prefs;
+      _refreshBackground();
       notifyListeners();
     });
   }
@@ -129,10 +130,12 @@ final class WorkDetailController extends ChangeNotifier {
   bool _disposed = false;
   bool _reloadPending = false;
   bool _isLoadingNow = false;
-  bool _warmupStarted = false;
-  bool _scoreCheckStarted = false;
-  bool _stillBackfillStarted = false;
-  bool _isExtractingFrames = false;
+  int _frameSelections = 0;
+  late final _background = DetailBackgroundTasks(
+    _warmupService,
+    _actionsService,
+    _backfill,
+  );
 
   /// 当前详情页聚合数据包。
   WorkDetailBundle? get bundle => _bundle;
@@ -157,6 +160,12 @@ final class WorkDetailController extends ChangeNotifier {
 
   /// 加载或强制刷新作品详情聚合数据，并同步解析动态挂载标签与动作。
   Future<WorkDetailBundle?> load() {
+    if (_disposed) return Future.value();
+    // 事务内要能预览自己的编辑，不能等待自己提交，也不能据此启动后台写入。
+    if (_repository case final StorageScrapeRepository repo
+        when repo.inCurrentWriteTransaction) {
+      return _readDetail();
+    }
     _reloadDebounceTimer?.cancel();
     _invalidateCatalog();
     _manualRequested = true;
@@ -168,6 +177,17 @@ final class WorkDetailController extends ChangeNotifier {
     _catalogGeneration++;
   }
 
+  Future<WorkDetailBundle?> _readDetail([WorkDetailBundle? reuse]) =>
+      DetailBundleLoader.loadBundle(
+        workId: workId,
+        repository: _repository,
+        platform: _platform,
+        detailTabs: _detailTabs,
+        detailActions: _detailActions,
+        isCancelled: () => _disposed,
+        unchangedCatalog: reuse,
+      );
+
   Future<WorkDetailBundle?> _load() async {
     if (_disposed) return null;
     if (_isLoadingNow) {
@@ -178,42 +198,48 @@ final class WorkDetailController extends ChangeNotifier {
     final manual = _manualRequested;
     _manualRequested = false;
     try {
-      final generation = _catalogGeneration;
-      final token = _catalogEngine?.readSnapshotToken;
-      // 自动刷新不能发布未提交的临时状态。回滚不会发通知，必须主动等到事务结束再读。
-      if (!manual && _catalogEngine != null && token == null) {
-        _scheduleReload(playbackOnly: true);
-        return _bundle;
-      }
-      final reuse = token != null && token == _catalogToken ? _bundle : null;
-      final nextBundle = await DetailBundleLoader.loadBundle(
-        workId: workId,
-        repository: _repository,
-        platform: _platform,
-        detailTabs: _detailTabs,
-        detailActions: _detailActions,
-        isCancelled: () => _disposed,
-        unchangedCatalog: reuse,
-      );
-      if (_disposed) return null;
-      final stable =
-          generation == _catalogGeneration &&
-          token != null &&
-          token == _catalogEngine?.readSnapshotToken;
-      _catalogToken = stable && nextBundle != null ? token : null;
-      if (!manual && _catalogEngine != null && !stable) {
-        // 等待扩展期间发生了写入。已有排队请求时由它重读，否则沿用防抖间隔重试。
-        if (!_reloadPending) _scheduleReload(playbackOnly: true);
-        return _bundle;
+      final engine = _catalogEngine;
+      WorkDetailBundle? nextBundle;
+      var canRetry = manual;
+      while (true) {
+        var token = engine?.readSnapshotToken;
+        if (manual && engine != null && token == null) {
+          token = await engine.readCommittedSnapshot(
+            () => engine.readSnapshotToken,
+          );
+          if (_disposed) return null;
+        }
+        if (engine != null && token == null) {
+          _scheduleReload(playbackOnly: true);
+          return _bundle;
+        }
+        final generation = _catalogGeneration;
+        final reuse = token != null && token == _catalogToken ? _bundle : null;
+        nextBundle = await _readDetail(reuse);
+        if (_disposed) return null;
+        if (engine == null ||
+            (generation == _catalogGeneration &&
+                token == engine.readSnapshotToken)) {
+          _catalogToken = nextBundle == null ? null : token;
+          break;
+        }
+
+        // 手动刷新遇到并发改名或删除时立即重读一次。连续写入则等到防抖结束。
+        _catalogToken = null;
+        if (_reloadPending) return _bundle;
+        if (!canRetry) {
+          _scheduleReload(playbackOnly: true);
+          return _bundle;
+        }
+        canRetry = false;
+        _reloadDebounceTimer?.cancel();
       }
       _bundle = nextBundle;
       _isLoading = false;
       _loadError = null;
       notifyListeners();
 
-      if (nextBundle != null && autoStartWarmupAndBackfill) {
-        unawaited(_triggerEnterBackgroundTasks(nextBundle));
-      }
+      _refreshBackground();
       return nextBundle;
     } catch (error, stackTrace) {
       developer.log(
@@ -239,41 +265,13 @@ final class WorkDetailController extends ChangeNotifier {
     }
   }
 
-  Future<void> _triggerEnterBackgroundTasks(WorkDetailBundle bundle) async {
-    if (_disposed) return;
-    if (!_warmupStarted && _displayPreferences.autoSilentWarmup) {
-      _warmupStarted = true;
-      final targets = [
-        for (final v in bundle.variants)
-          WarmupVariantTarget(
-            sourceId: v.sourceId,
-            relativePath: v.relativePath,
-            assetKind: v.assetKind,
-          ),
-      ];
-      final sourceViews = <String, MediaSourceView>{
-        for (final entry in bundle.sourcesById.entries)
-          entry.key: projectMediaSourceView(entry.value),
-      };
-      unawaited(
-        _warmupService.warmupForTargets(
-          targets: targets,
-          sourcesById: sourceViews,
-        ),
-      );
-    }
-
-    if (!_scoreCheckStarted) {
-      _scoreCheckStarted = true;
-      if (bundle.work.bangumiScore == null) {
-        unawaited(_actionsService.ensureWorkBangumiScore(bundle.work.id));
-      }
-    }
-
-    if (!_stillBackfillStarted) {
-      _stillBackfillStarted = true;
-      unawaited(triggerMainStillBackfillIfNeeded(bundle));
-    }
+  void _refreshBackground() {
+    if (_disposed || !autoStartWarmupAndBackfill) return;
+    _background.refresh(
+      _bundle,
+      _displayPreferences,
+      selectingFrames: _frameSelections > 0,
+    );
   }
 
   /// 在需要时触发正片单集自动剧照补图（仅对 `EpisodeCategory.main` 正片执行，绝不抽特典）。
@@ -282,10 +280,24 @@ final class WorkDetailController extends ChangeNotifier {
   ]) async {
     final current = targetBundle ?? _bundle;
     if (_disposed || current == null) return false;
-    if (!_displayPreferences.showEpisodeStillThumbnails) return false;
+    return _backfill(current, () => false);
+  }
+
+  Future<bool> _backfill(
+    WorkDetailBundle current,
+    bool Function() obsolete,
+  ) async {
+    if (_disposed ||
+        _frameSelections > 0 ||
+        !_displayPreferences.showEpisodeStillThumbnails ||
+        obsolete()) {
+      return false;
+    }
     if (!MainEpisodeFrameBackfillService.shouldBackfillMainEpisodeFrames(
       work: current.work,
       episodes: current.episodes,
+      variants: current.variants,
+      sourcesById: current.sourcesById,
     )) {
       return false;
     }
@@ -294,7 +306,11 @@ final class WorkDetailController extends ChangeNotifier {
       episodes: current.episodes,
       variants: current.variants,
       sourcesById: current.sourcesById,
-      isCancelled: () => _disposed || _isExtractingFrames,
+      isCancelled: () =>
+          _disposed ||
+          _frameSelections > 0 ||
+          !_displayPreferences.showEpisodeStillThumbnails ||
+          obsolete(),
     );
   }
 
@@ -335,6 +351,8 @@ final class WorkDetailController extends ChangeNotifier {
 
       var surviving = updated ?? await _repository.findWorkById(workId.value);
       var autoMerged = false;
+      final retired = <String>{};
+      final warnings = <String>{};
       WorkId? redirectedId;
 
       if (surviving != null) {
@@ -348,32 +366,50 @@ final class WorkDetailController extends ChangeNotifier {
                 focusWorkIds: <String>{workId.value},
                 photosStorage: PhotosStorageArtworkPortAdapter(_photosStorage),
               );
-          if (merged.absorbedIds.contains(workId.value)) {
+          if (merged.warning case final warning?) warnings.add(warning);
+          retired.addAll(merged.absorbedIds);
+          autoMerged =
+              autoMerged || merged.survivingTargetIds.contains(workId.value);
+          final target = merged.targets[workId.value];
+          if (target != null) {
             autoMerged = true;
-            if (merged.survivingTargetIds.isNotEmpty) {
-              redirectedId = WorkId.trusted(merged.survivingTargetIds.first);
-            }
+            redirectedId = WorkId.trusted(target);
             break;
           }
         }
-        if (redirectedId != null) {
-          surviving = await _repository.findWorkById(redirectedId.value);
+        if (autoMerged) {
+          surviving = await _repository.findWorkById(
+            redirectedId?.value ?? workId.value,
+          );
         }
       }
 
+      final occurredAt = DateTime.now().millisecondsSinceEpoch;
+      for (final id in retired) {
+        _domainEventBus.publish(
+          LibraryWorkChangedEvent(
+            workId: WorkId.trusted(id),
+            reason: 'deleted',
+            occurredAtMs: occurredAt,
+          ),
+        );
+      }
       final targetEventId = redirectedId?.value ?? workId.value;
       _domainEventBus.publish(
         LibraryWorkChangedEvent(
           workId: WorkId.trusted(targetEventId),
           reason: autoMerged ? 'merged' : 'scraped',
-          occurredAtMs: DateTime.now().millisecondsSinceEpoch,
+          occurredAtMs: occurredAt,
         ),
       );
-      await load();
+      if (redirectedId == null) await load();
 
       final result = WorkRescrapeSucceeded(
         workId: workId,
-        message: autoMerged
+        hasWarning: warnings.isNotEmpty,
+        message: warnings.isNotEmpty
+            ? warnings.join('。')
+            : autoMerged
             ? '已更新元数据并自动合并同源版本'
             : (surviving != null && before?.title != surviving.title
                   ? '已刷新为「${surviving.title}」最新元数据'
@@ -410,6 +446,7 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   void _scheduleRescrapeAutoDismiss() {
+    if (_disposed) return;
     _rescrapeDismissTimer?.cancel();
     _rescrapeDismissTimer = Timer(const Duration(seconds: 4), () {
       if (!_disposed &&
@@ -443,8 +480,11 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   /// 重新自动匹配待复核或未匹配作品。
-  Future<RematchWorkResult> rematchReviewWork() async {
-    final res = await _scrapePipeline.rematchReviewWork(workId.value);
+  Future<RematchWorkResult> rematchReviewWork({Work? expectedWork}) async {
+    final res = await _scrapePipeline.rematchReviewWork(
+      workId.value,
+      expectedWork: expectedWork ?? _bundle?.work,
+    );
     _domainEventBus.publish(
       LibraryWorkChangedEvent(
         workId: WorkId.trusted(res.work?.id ?? workId.value),
@@ -516,7 +556,8 @@ final class WorkDetailController extends ChangeNotifier {
     double phaseOffset = 0.0,
     bool Function()? isCancelled,
   }) async {
-    _isExtractingFrames = true;
+    _frameSelections++;
+    _refreshBackground();
     try {
       return await _frameBackfillService.extractBackdropCandidatesForWork(
         workId.value,
@@ -525,14 +566,24 @@ final class WorkDetailController extends ChangeNotifier {
         isCancelled: () => _disposed || (isCancelled?.call() ?? false),
       );
     } finally {
-      _isExtractingFrames = false;
+      _frameSelections--;
+      _refreshBackground();
     }
   }
 
-  /// 将用户在弹窗中选中的正片抽帧保存为作品锁定背景原画。
-  Future<String> applyExtractedBackdropFrame(Uint8List pngBytes) async {
-    final work = _bundle?.work;
+  Work _artworkTarget(Work? expected) {
+    final work = expected ?? _bundle?.work;
     if (work == null) throw StateError('作品信息尚未加载');
+    if (work.id != workId.value) throw ScrapeWorkConflict(workId.value);
+    return work;
+  }
+
+  /// 将用户在弹窗中选中的正片抽帧保存为作品锁定背景原画。
+  Future<String> applyExtractedBackdropFrame(
+    Uint8List pngBytes, {
+    Work? expected,
+  }) async {
+    final work = _artworkTarget(expected);
     final savedPath = await _frameBackfillService.applyExtractedBackdropFrame(
       work: work,
       pngBytes: pngBytes,
@@ -554,13 +605,13 @@ final class WorkDetailController extends ChangeNotifier {
 
   /// 裁切本地自定义图片并持久化锁定为封面、背景图或竖版原画。
   Future<String> cropAndSaveLocalArtwork({
+    Work? expected,
     required bool isPoster,
     bool isPortraitBackdrop = false,
     required LoadedLocalArtwork source,
     required ArtworkNormalizedCropRect cropRect,
   }) async {
-    final work = _bundle?.work;
-    if (work == null) throw StateError('作品信息尚未加载');
+    final work = _artworkTarget(expected);
     final saved = await _actionsService.cropAndSaveLocalArtwork(
       work: work,
       isPoster: isPoster,
@@ -573,9 +624,11 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   /// 导入本地透明标题徽标并持久化锁定。
-  Future<String> saveLocalLogoArtwork(String sourceFilePath) async {
-    final work = _bundle?.work;
-    if (work == null) throw StateError('作品信息尚未加载');
+  Future<String> saveLocalLogoArtwork(
+    String sourceFilePath, {
+    Work? expected,
+  }) async {
+    final work = _artworkTarget(expected);
     final saved = await _actionsService.saveLocalLogoArtwork(
       work: work,
       sourceFilePath: sourceFilePath,
@@ -586,12 +639,14 @@ final class WorkDetailController extends ChangeNotifier {
 
   /// 持久化更新作品海报、背景、竖版原画或透明徽标路径。
   Future<void> updateWorkArtwork({
+    Work? expected,
     String? posterPath,
     String? backdropPath,
     String? portraitBackdropPath,
     String? logoPath,
   }) async {
     await _actionsService.updateWorkArtwork(
+      expected: expected ?? _bundle?.work,
       workId: workId.value,
       posterPath: posterPath,
       backdropPath: backdropPath,
@@ -603,12 +658,14 @@ final class WorkDetailController extends ChangeNotifier {
 
   /// 解除图像人工锁定并恢复自动抓取默认。
   Future<Work?> resetArtworkLockToAuto({
+    Work? expected,
     bool resetPoster = false,
     bool resetBackdrop = false,
     bool resetPortraitBackdrop = false,
     bool resetLogo = false,
   }) async {
     final result = await _actionsService.resetArtworkLockToAuto(
+      expected: expected ?? _bundle?.work,
       workId: workId.value,
       resetPoster: resetPoster,
       resetBackdrop: resetBackdrop,
@@ -619,6 +676,47 @@ final class WorkDetailController extends ChangeNotifier {
     return result;
   }
 
+  /// 一次提交弹窗中的全部编辑。使用打开时的详情快照，避免后台刷新替换校验依据。
+  Future<void> saveManualEdits({
+    WorkDetailBundle? expected,
+    WorkMetadataEdit? metadata,
+    List<EpisodeFileMappingEdit> mappings = const [],
+    List<SupplementaryScopeEdit> scopes = const [],
+  }) async {
+    if (metadata == null && mappings.isEmpty && scopes.isEmpty) return;
+    final base = expected ?? _bundle;
+    final WorkEditSnapshot? before = base == null
+        ? null
+        : (
+            work: base.work,
+            members: {
+              for (final member in base.seriesMembers) member.id: member,
+              base.work.id: base.work,
+            },
+            variants: {
+              for (final v in base.variants) v.id: v,
+              for (final item in base.editableSupplementaryItems)
+                item.variant.id: item.variant,
+            },
+            episodes: {
+              for (final ep in base.episodes) ep.id: ep,
+              for (final ep
+                  in base.editableSupplementaryItems
+                      .map((item) => item.episode)
+                      .whereType<Episode>())
+                ep.id: ep,
+            },
+          );
+    await _actionsService.saveManualEdits(
+      workId: workId.value,
+      expected: before,
+      metadata: metadata,
+      mappings: mappings,
+      scopes: scopes,
+    );
+    await load();
+  }
+
   /// 更新基础元数据并锁定。
   Future<void> updateWorkManualMetadata({
     required String title,
@@ -626,17 +724,15 @@ final class WorkDetailController extends ChangeNotifier {
     int? year,
     String? overview,
     bool lockMetadata = true,
-  }) async {
-    await _actionsService.updateWorkManualMetadata(
-      workId: workId.value,
+  }) => saveManualEdits(
+    metadata: (
       title: title,
       originalTitle: originalTitle,
       year: year,
       overview: overview,
       lockMetadata: lockMetadata,
-    );
-    await load();
-  }
+    ),
+  );
 
   /// 解除基础元数据锁定并恢复自动抓取。
   Future<Work?> resetMetadataLockToAuto() async {
@@ -646,15 +742,8 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   /// 保存单文件手动剧集/特典重映射并持久化锁定。
-  Future<void> saveEpisodeMappings(
-    List<EpisodeFileMappingEdit> mappings,
-  ) async {
-    await _actionsService.saveEpisodeMappings(
-      workId: workId.value,
-      mappings: mappings,
-    );
-    await load();
-  }
+  Future<void> saveEpisodeMappings(List<EpisodeFileMappingEdit> mappings) =>
+      saveManualEdits(mappings: mappings);
 
   /// 解除全部文件映射锁定并按自动规则重映射。
   Future<Work?> resetFileMappingsToAuto() async {
@@ -664,12 +753,8 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   /// 保存附属资源作用域。
-  Future<void> updateSupplementaryScopes(
-    List<SupplementaryScopeEdit> edits,
-  ) async {
-    await _actionsService.updateSupplementaryScopes(edits);
-    await load();
-  }
+  Future<void> updateSupplementaryScopes(List<SupplementaryScopeEdit> edits) =>
+      saveManualEdits(scopes: edits);
 
   /// 保存系列编组配置。
   Future<void> saveSeriesGroupConfig({
@@ -677,8 +762,10 @@ final class WorkDetailController extends ChangeNotifier {
     required String title,
     required List<SeriesMemberEdit> members,
     int? tmdbCollectionId,
+    SeriesEditSnapshot? expected,
   }) async {
     await _actionsService.saveSeriesGroupConfig(
+      expected: expected,
       seriesId: seriesId,
       title: title,
       members: members,
@@ -690,16 +777,40 @@ final class WorkDetailController extends ChangeNotifier {
   /// 从媒体库移除当前作品记录（不删除源文件）。
   Future<WorkRemovalResult> deleteWorkFromLibrary({
     bool addToIgnoreList = false,
-  }) => _actionsService.deleteWorkFromLibrary(
-    workId.value,
-    addToIgnoreList: addToIgnoreList,
-  );
+    WorkDetailBundle? displayed,
+  }) {
+    final seen = displayed ?? _bundle;
+    return _actionsService.deleteWorkFromLibrary(
+      workId.value,
+      addToIgnoreList: addToIgnoreList,
+      expected: seen == null
+          ? null
+          : (
+              work: seen.work,
+              variants: seen.variants,
+              sources: seen.sourcesById,
+            ),
+    );
+  }
 
   /// 单集标记使用实际归属作品，兼容跨季共享特典。
-  Future<PlaybackRecord> markEpisodeWatched(Episode episode) async {
+  Future<PlaybackRecord> markEpisodeWatched(
+    Episode episode, {
+    WorkDetailBundle? displayed,
+  }) async {
+    final seen = displayed ?? _bundle;
+    final work = seen?.work.id == episode.workId
+        ? seen?.work
+        : seen?.seriesMembers.where((w) => w.id == episode.workId).firstOrNull;
     final record = await _actionsService.markEpisodeWatched(
       episode.workId,
       episode.id,
+      expected: (
+        episode: episode,
+        work: work,
+        variants: seen?.variantsForEpisode(episode.id),
+        sources: seen?.sourcesById,
+      ),
     );
     await load();
     return record;
@@ -718,8 +829,11 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   /// 忽略人工复核并按当前名称加锁入库。
-  Future<void> dismissWorkReview() async {
-    await _actionsService.dismissWorkReview(workId.value);
+  Future<void> dismissWorkReview({Work? expectedWork}) async {
+    await _actionsService.dismissWorkReview(
+      workId.value,
+      expectedWork: expectedWork ?? _bundle?.work,
+    );
     await load();
   }
 
@@ -773,10 +887,14 @@ final class WorkDetailController extends ChangeNotifier {
 
   /// 手动重绑当前作品到指定 `TMDB` 条目。
   Future<Work> rebindWorkToTmdb({
+    Work? expectedWork,
+    bool requireReviewCandidate = false,
     required int tmdbId,
     required TmdbMediaType mediaType,
   }) async {
     final updated = await _actionsService.rebindWorkToTmdb(
+      expectedWork: expectedWork,
+      requireReviewCandidate: requireReviewCandidate,
       workId: workId.value,
       tmdbId: tmdbId,
       mediaType: mediaType,
@@ -891,7 +1009,7 @@ final class WorkDetailController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _warmupService.cancelPending();
+    if (autoStartWarmupAndBackfill) _background.cancel();
     _reloadDebounceTimer?.cancel();
     _rescrapeDismissTimer?.cancel();
     unawaited(_librarySub?.cancel() ?? Future<void>.value());

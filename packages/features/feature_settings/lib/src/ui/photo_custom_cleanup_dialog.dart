@@ -105,36 +105,37 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
         .toList(growable: false);
   }
 
-  Future<void> _executeCleanup(int estimatedFiles) async {
-    if (_cleaning || estimatedFiles <= 0) return;
+  Future<void> _executeCleanup(List<WorkPhotoStorageEntry> selected) async {
+    if (_cleaning) return;
+    final targets = selected
+        .where(
+          (entry) => entry.statForCategories(_selectedCategories).files > 0,
+        )
+        .toList(growable: false);
+    if (targets.isEmpty) return;
     final selection = PhotoCustomCleanupSelection(
       categories: Set<PhotoStorageCategory>.unmodifiable(_selectedCategories),
-      workId: _selectedWorkDirKeys.length == 1
-          ? widget.snapshot.workEntries
-                .where((e) => e.workDirKey == _selectedWorkDirKeys.first)
-                .firstOrNull
-                ?.workId
-          : null,
-      workDirKeys: Set<String>.unmodifiable(_selectedWorkDirKeys),
+      workId: targets.length == 1 ? targets.single.workId : null,
+      workDirKeys: Set<String>.unmodifiable(targets.map((e) => e.workDirKey)),
     );
 
     final executor = widget.onExecuteCleanup;
     if (executor == null) {
-      Navigator.of(context).pop(selection);
+      completeKonataDialog(context, selection);
       return;
     }
 
     setState(() => _cleaning = true);
     try {
       final res = await executor(selection);
-      if (!mounted) return;
+      if (!mounted || ModalRoute.of(context)?.isActive != true) return;
       final formatted = PhotosCleanupScanner.formatBytes(res.freedBytes);
       showKonataToast(context, '已清理 ${res.removedFiles} 张图片，释放 $formatted');
-      Navigator.of(context).pop(selection);
-    } catch (err) {
+      completeKonataDialog(context, selection);
+    } catch (_) {
       if (!mounted) return;
       setState(() => _cleaning = false);
-      showKonataToast(context, '自定义清理失败: $err', isError: true);
+      showKonataToast(context, '清理未完成，请刷新统计后重试', isError: true);
     }
   }
 
@@ -162,7 +163,8 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
         _selectedCategories.contains(PhotoStorageCategory.backdrops) ||
         _selectedCategories.contains(PhotoStorageCategory.logos);
 
-    final selectedEntries = entries
+    // 搜索隐藏的作品保留勾选状态，但不参与本次预估及清理。
+    final selectedEntries = filtered
         .where((e) => _selectedWorkDirKeys.contains(e.workDirKey))
         .toList(growable: false);
     final perCategoryStats = <PhotoStorageCategory, PhotoCategoryStat>{
@@ -187,346 +189,372 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
       estimatedFiles += hit.files;
     }
 
-    return KonataGlassDialog(
-      title: '自定义图片清理',
-      width: dialogWidth,
-      height: dialogHeight,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              Text(
-                '1. 选择要清理的图片类别',
-                style: TextStyle(
-                  color: p.textPrimary,
-                  fontSize: KonataTheme.fontSizeBody,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Wrap(
-                spacing: 4,
-                runSpacing: 4,
-                children: [
-                  KonataPillButton.ghost(
-                    label: '仅微缩图',
-                    compact: true,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    onPressed: _cleaning
-                        ? null
-                        : () => setState(() {
-                            _selectedCategories
-                              ..clear()
-                              ..addAll(_defaultRegenerable);
-                          }),
-                  ),
-                  KonataPillButton.ghost(
-                    label: '全选类别',
-                    compact: true,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    onPressed: _cleaning
-                        ? null
-                        : () => setState(() {
-                            _selectedCategories.addAll(
-                              PhotoStorageCategory.values,
-                            );
-                          }),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          LayoutBuilder(
-            builder: (context, chipBox) {
-              if (chipBox.maxWidth >= 520) {
-                return Row(
-                  children: [
-                    for (
-                      var i = 0;
-                      i < PhotoStorageCategory.values.length;
-                      i++
-                    ) ...[
-                      if (i > 0) const SizedBox(width: 8),
-                      Expanded(
-                        child: _CleanupCategoryChip(
-                          category: PhotoStorageCategory.values[i],
-                          stat:
-                              perCategoryStats[PhotoStorageCategory
-                                  .values[i]] ??
-                              PhotoCategoryStat.zero,
-                          selected: _selectedCategories.contains(
-                            PhotoStorageCategory.values[i],
-                          ),
-                          onTap: _cleaning
-                              ? null
-                              : () {
-                                  final cat = PhotoStorageCategory.values[i];
-                                  setState(() {
-                                    if (!_selectedCategories.remove(cat)) {
-                                      _selectedCategories.add(cat);
-                                    }
-                                  });
-                                },
-                        ),
-                      ),
-                    ],
-                  ],
-                );
-              }
-              return Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final cat in PhotoStorageCategory.values)
-                    SizedBox(
-                      width: math.max(112.0, (chipBox.maxWidth - 8) / 2),
-                      child: _CleanupCategoryChip(
-                        category: cat,
-                        stat: perCategoryStats[cat] ?? PhotoCategoryStat.zero,
-                        selected: _selectedCategories.contains(cat),
-                        onTap: _cleaning
-                            ? null
-                            : () => setState(() {
-                                if (!_selectedCategories.remove(cat)) {
-                                  _selectedCategories.add(cat);
-                                }
-                              }),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
-          if (includesMetadataArt) ...[
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-              decoration: BoxDecoration(
-                color: p.warningBadge.bg,
-                borderRadius: KonataTheme.borderRadiusControl,
-                border: Border.all(color: p.warningBadge.border, width: 1),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.info_outline_rounded,
-                    size: 15,
-                    color: p.warningBadge.fg,
-                  ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      '已包含海报/背景/徽标：清理后对应作品需刷新元数据或重新刮削方可恢复本地缓存',
-                      style: TextStyle(
-                        color: p.warningBadge.fg,
-                        fontSize: KonataTheme.fontSizeCaption,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 14),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 10,
-                runSpacing: 4,
-                children: [
-                  Text(
-                    '2. 选择目标作品',
-                    style: TextStyle(
-                      color: p.textPrimary,
-                      fontSize: KonataTheme.fontSizeBody,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Text(
-                    '已选 ${_selectedWorkDirKeys.length} / ${entries.length} 部作品',
-                    style: TextStyle(
-                      color: p.textSecondary,
-                      fontSize: KonataTheme.fontSizeBodyXs,
-                      fontFeatures: KonataPlaybackTokens.tabularNumbers,
-                    ),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 4,
-                runSpacing: 4,
-                children: [
-                  KonataPillButton.ghost(
-                    label: '全选',
-                    compact: true,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    onPressed: _cleaning || filtered.isEmpty
-                        ? null
-                        : () => setState(() {
-                            _selectedWorkDirKeys.addAll(
-                              filtered.map((e) => e.workDirKey),
-                            );
-                          }),
-                  ),
-                  KonataPillButton.ghost(
-                    label: '取消全选',
-                    compact: true,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    onPressed: _cleaning || _selectedWorkDirKeys.isEmpty
-                        ? null
-                        : () => setState(() {
-                            if (_query.trim().isEmpty) {
-                              _selectedWorkDirKeys.clear();
-                            } else {
-                              _selectedWorkDirKeys.removeAll(
-                                filtered.map((e) => e.workDirKey),
-                              );
-                            }
-                          }),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          KonataSoftTextField(
-            controller: _filterCtrl,
-            dense: true,
-            prefixIcon: Icons.search_rounded,
-            hintText: '按作品名称或目录筛选...',
-            suffix: _query.isEmpty
-                ? null
-                : IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 16),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 24,
-                      minHeight: 24,
-                    ),
-                    onPressed: () {
-                      _filterCtrl.clear();
-                      setState(() => _query = '');
-                    },
-                  ),
-            onChanged: (v) => setState(() => _query = v),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: filtered.isEmpty
-                ? Center(
-                    child: Text(
-                      entries.isEmpty ? '当前媒体库与磁盘目录均暂无记录' : '没有匹配的作品',
-                      style: TextStyle(
-                        color: p.textMuted,
-                        fontSize: KonataTheme.fontSizeBodySm,
-                      ),
-                    ),
-                  )
-                : Container(
-                    decoration: BoxDecoration(
-                      color: p.surface,
-                      borderRadius: KonataTheme.borderRadiusCard,
-                      border: Border.all(color: p.hairline, width: 1),
-                    ),
-                    child: KonataDraggableScrollbar(
-                      controller: _workListCtrl,
-                      builder: (_, ctrl) => ListView.separated(
-                        controller: ctrl,
-                        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 6),
-                        itemBuilder: (_, idx) {
-                          final entry = filtered[idx];
-                          final checked = _selectedWorkDirKeys.contains(
-                            entry.workDirKey,
-                          );
-                          final hit = entry.statForCategories(
-                            _selectedCategories,
-                          );
-                          return _WorkPhotoCleanupRow(
-                            entry: entry,
-                            checked: checked,
-                            hitStat: hit,
-                            onToggle: _cleaning
-                                ? null
-                                : () => setState(() {
-                                    if (!_selectedWorkDirKeys.remove(
-                                      entry.workDirKey,
-                                    )) {
-                                      _selectedWorkDirKeys.add(
-                                        entry.workDirKey,
-                                      );
-                                    }
-                                  }),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-          ),
-          const SizedBox(height: 16),
-          AdaptiveResponsiveRow(
-            minLeadingWidth: 160,
-            estimatedTrailingWidth: 170,
-            leading: Text(
-              '预计释放：'
-              '${PhotosCleanupScanner.formatBytes(estimatedBytes)}'
-              '（共 $estimatedFiles 张图片）',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+    final filters = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            Text(
+              '1. 选择要清理的图片类别',
               style: TextStyle(
-                color: estimatedFiles > 0 ? p.textPrimary : p.textSecondary,
-                fontSize: KonataTheme.fontSizeBodySm,
+                color: p.textPrimary,
+                fontSize: KonataTheme.fontSizeBody,
                 fontWeight: FontWeight.w600,
-                fontFeatures: KonataPlaybackTokens.tabularNumbers,
               ),
             ),
-            trailing: Wrap(
-              spacing: 10,
-              runSpacing: 8,
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
               children: [
-                KonataPillButton.secondary(
-                  label: '取消',
+                KonataPillButton.ghost(
+                  label: '仅微缩图',
                   compact: true,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
                   onPressed: _cleaning
                       ? null
-                      : () => Navigator.of(context).maybePop(),
+                      : () => setState(() {
+                          _selectedCategories
+                            ..clear()
+                            ..addAll(_defaultRegenerable);
+                        }),
                 ),
-                KonataPillButton.danger(
-                  label: _cleaning ? '清理中...' : '清理所选',
-                  icon: Icons.delete_sweep_outlined,
+                KonataPillButton.ghost(
+                  label: '全选类别',
                   compact: true,
-                  onPressed: (!_cleaning && estimatedFiles > 0)
-                      ? () => _executeCleanup(estimatedFiles)
-                      : null,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  onPressed: _cleaning
+                      ? null
+                      : () => setState(() {
+                          _selectedCategories.addAll(
+                            PhotoStorageCategory.values,
+                          );
+                        }),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        LayoutBuilder(
+          builder: (context, chipBox) {
+            if (chipBox.maxWidth >= 520) {
+              return Row(
+                children: [
+                  for (
+                    var i = 0;
+                    i < PhotoStorageCategory.values.length;
+                    i++
+                  ) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    Expanded(
+                      child: _CleanupCategoryChip(
+                        category: PhotoStorageCategory.values[i],
+                        stat:
+                            perCategoryStats[PhotoStorageCategory.values[i]] ??
+                            PhotoCategoryStat.zero,
+                        selected: _selectedCategories.contains(
+                          PhotoStorageCategory.values[i],
+                        ),
+                        onTap: _cleaning
+                            ? null
+                            : () {
+                                final cat = PhotoStorageCategory.values[i];
+                                setState(() {
+                                  if (!_selectedCategories.remove(cat)) {
+                                    _selectedCategories.add(cat);
+                                  }
+                                });
+                              },
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            }
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final cat in PhotoStorageCategory.values)
+                  SizedBox(
+                    width: math.max(112.0, (chipBox.maxWidth - 8) / 2),
+                    child: _CleanupCategoryChip(
+                      category: cat,
+                      stat: perCategoryStats[cat] ?? PhotoCategoryStat.zero,
+                      selected: _selectedCategories.contains(cat),
+                      onTap: _cleaning
+                          ? null
+                          : () => setState(() {
+                              if (!_selectedCategories.remove(cat)) {
+                                _selectedCategories.add(cat);
+                              }
+                            }),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        if (includesMetadataArt) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+            decoration: BoxDecoration(
+              color: p.warningBadge.bg,
+              borderRadius: KonataTheme.borderRadiusControl,
+              border: Border.all(color: p.warningBadge.border, width: 1),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 15,
+                  color: p.warningBadge.fg,
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    '手动选择的图片会保留。清理的海报、背景和徽标缓存可通过刷新元数据恢复。',
+                    style: TextStyle(
+                      color: p.warningBadge.fg,
+                      fontSize: KonataTheme.fontSizeCaption,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
         ],
+        const SizedBox(height: 14),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 4,
+              children: [
+                Text(
+                  '2. 选择目标作品',
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontSize: KonataTheme.fontSizeBody,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  '已选 ${selectedEntries.length} / ${filtered.length} 部作品',
+                  style: TextStyle(
+                    color: p.textSecondary,
+                    fontSize: KonataTheme.fontSizeBodyXs,
+                    fontFeatures: KonataPlaybackTokens.tabularNumbers,
+                  ),
+                ),
+              ],
+            ),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                KonataPillButton.ghost(
+                  label: '全选',
+                  compact: true,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  onPressed: _cleaning || filtered.isEmpty
+                      ? null
+                      : () => setState(() {
+                          _selectedWorkDirKeys.addAll(
+                            filtered.map((e) => e.workDirKey),
+                          );
+                        }),
+                ),
+                KonataPillButton.ghost(
+                  label: '取消全选',
+                  compact: true,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  onPressed: _cleaning || selectedEntries.isEmpty
+                      ? null
+                      : () => setState(() {
+                          if (_query.trim().isEmpty) {
+                            _selectedWorkDirKeys.clear();
+                          } else {
+                            _selectedWorkDirKeys.removeAll(
+                              filtered.map((e) => e.workDirKey),
+                            );
+                          }
+                        }),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        KonataSoftTextField(
+          controller: _filterCtrl,
+          dense: true,
+          prefixIcon: Icons.search_rounded,
+          hintText: '按作品名称或目录筛选...',
+          suffix: _query.isEmpty
+              ? null
+              : IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 16),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 24,
+                    minHeight: 24,
+                  ),
+                  onPressed: () {
+                    _filterCtrl.clear();
+                    setState(() => _query = '');
+                  },
+                ),
+          onChanged: (v) => setState(() => _query = v),
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
+    final footer = AdaptiveResponsiveRow(
+      minLeadingWidth: 160,
+      estimatedTrailingWidth: 170,
+      leading: Text(
+        '预计释放：'
+        '${PhotosCleanupScanner.formatBytes(estimatedBytes)}'
+        '（共 $estimatedFiles 张图片）',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: estimatedFiles > 0 ? p.textPrimary : p.textSecondary,
+          fontSize: KonataTheme.fontSizeBodySm,
+          fontWeight: FontWeight.w600,
+          fontFeatures: KonataPlaybackTokens.tabularNumbers,
+        ),
+      ),
+      trailing: Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        children: [
+          KonataPillButton.secondary(
+            label: '取消',
+            compact: true,
+            onPressed: _cleaning
+                ? null
+                : () => Navigator.of(context).maybePop(),
+          ),
+          KonataPillButton.danger(
+            label: _cleaning ? '清理中...' : '清理所选',
+            icon: Icons.delete_sweep_outlined,
+            compact: true,
+            onPressed: (!_cleaning && estimatedFiles > 0)
+                ? () => _executeCleanup(selectedEntries)
+                : null,
+          ),
+        ],
+      ),
+    );
+
+    return KonataGlassDialog(
+      title: '自定义图片清理',
+      width: dialogWidth,
+      height: dialogHeight,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // 键盘压缩横向视口时，操作区随内容一起滚动，给输入框保留可视空间。
+          final compact = box.maxHeight < 220;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: KonataDraggableScrollbar(
+                  controller: _workListCtrl,
+                  builder: (_, ctrl) => CustomScrollView(
+                    controller: ctrl,
+                    slivers: [
+                      SliverToBoxAdapter(child: filters),
+                      if (filtered.isEmpty)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 18),
+                            child: Center(
+                              child: Text(
+                                entries.isEmpty ? '当前媒体库与磁盘目录均暂无记录' : '没有匹配的作品',
+                                style: TextStyle(
+                                  color: p.textMuted,
+                                  fontSize: KonataTheme.fontSizeBodySm,
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        DecoratedSliver(
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: KonataTheme.borderRadiusCard,
+                            border: Border.all(color: p.hairline, width: 1),
+                          ),
+                          sliver: SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                            sliver: SliverList.separated(
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 6),
+                              itemBuilder: (_, idx) {
+                                final entry = filtered[idx];
+                                final checked = _selectedWorkDirKeys.contains(
+                                  entry.workDirKey,
+                                );
+                                final hit = entry.statForCategories(
+                                  _selectedCategories,
+                                );
+                                return _WorkPhotoCleanupRow(
+                                  entry: entry,
+                                  checked: checked,
+                                  hitStat: hit,
+                                  onToggle: _cleaning
+                                      ? null
+                                      : () => setState(() {
+                                          if (!_selectedWorkDirKeys.remove(
+                                            entry.workDirKey,
+                                          )) {
+                                            _selectedWorkDirKeys.add(
+                                              entry.workDirKey,
+                                            );
+                                          }
+                                        }),
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                      if (compact) SliverToBoxAdapter(child: footer),
+                    ],
+                  ),
+                ),
+              ),
+              if (!compact) ...[const SizedBox(height: 12), footer],
+            ],
+          );
+        },
       ),
     );
   }

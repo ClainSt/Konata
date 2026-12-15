@@ -45,8 +45,7 @@ class PriorityHttpScheduler {
 
   final Map<String, _BackgroundBucket> _backgroundBuckets =
       <String, _BackgroundBucket>{};
-  final Map<String, Future<Object?>> _inflightBackground =
-      <String, Future<Object?>>{};
+  final _inflightBackground = <(String, String, Type, bool), Future<Object?>>{};
 
   /// 当前处于执行中的后台任务总数（供测试观测）。
   int get backgroundActiveCount {
@@ -76,7 +75,7 @@ class PriorityHttpScheduler {
   /// 在指定优先级通道与可选上游域桶中调度请求。
   ///
   /// 当 [priority] 为 [RequestPriority.background] 且提供了 [dedupeKey] 时，
-  /// 在途相同的 [dedupeKey] 会自动合并为一次真实网络请求；
+  /// 仅在相同域桶、结果类型与退避策略内合并相同键的在途请求；
   /// [retryOnRateLimit] 为 `false` 时遇到 HTTP 429 立即向调用方上抛（供外层自有熔断器快速降级）。
   Future<T> schedule<T>(
     RequestPriority priority,
@@ -88,19 +87,24 @@ class PriorityHttpScheduler {
     if (priority == RequestPriority.interactive) {
       return _runInChannel(
         queue: _interactiveQueue,
-        isFull: () => _interactiveActive >= interactiveConcurrency,
+        isFull: () =>
+            _interactiveActive >=
+            (interactiveConcurrency < 1 ? 1 : interactiveConcurrency),
         increment: () => _interactiveActive++,
         decrement: () => _interactiveActive--,
         action: task,
       );
     }
 
-    if (dedupeKey != null && _inflightBackground.containsKey(dedupeKey)) {
-      final shared = await _inflightBackground[dedupeKey]!;
-      return shared as T;
+    final bucketName = _normalizeBucketKey(bucketKey);
+    final key = dedupeKey == null
+        ? null
+        : (bucketName, dedupeKey, T, retryOnRateLimit);
+    if (key != null) {
+      final shared = _inflightBackground[key];
+      if (shared != null) return (await shared) as T;
     }
 
-    final bucketName = _normalizeBucketKey(bucketKey);
     final bucket = _backgroundBuckets.putIfAbsent(
       bucketName,
       () => _BackgroundBucket(limit: concurrencyLimitForBucket(bucketName)),
@@ -111,15 +115,12 @@ class PriorityHttpScheduler {
       task,
       retryOnRateLimit: retryOnRateLimit,
     );
-    if (dedupeKey != null) {
-      _inflightBackground[dedupeKey] = future;
-    }
+    if (key == null) return future;
+    _inflightBackground[key] = future;
     try {
       return await future;
     } finally {
-      if (dedupeKey != null) {
-        unawaited(_inflightBackground.remove(dedupeKey));
-      }
+      unawaited(_inflightBackground.remove(key));
     }
   }
 

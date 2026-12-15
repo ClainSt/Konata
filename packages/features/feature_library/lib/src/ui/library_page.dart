@@ -196,6 +196,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final libraryController = ref.read(libraryControllerProvider);
     final mgmt = ref.read(workManagementControllerProvider);
     final work = item.work;
+    final sources = libraryController.sources;
     final dialogs = ref.read(workManageDialogPortProvider);
 
     final action = await showKonataGlassMenu<String>(
@@ -244,7 +245,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         await deps.navigator.openWorkDetail(WorkId.trusted(work.id));
       case 'rematch':
         try {
-          final result = await mgmt.rematchReviewWork(work.id);
+          final result = await mgmt.rematchReviewWork(
+            work.id,
+            expectedWork: work,
+          );
           await libraryController.reload();
           if (!mounted) return;
           switch (result.outcome) {
@@ -254,7 +258,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
             case RematchWorkOutcome.needsReview:
               showKonataToast(context, '已更新候选列表，建议前往待复核中心确认');
             case RematchWorkOutcome.unmatched:
-              showKonataToast(context, '未检索到更高置信候选，可使用手动匹配');
+              showKonataToast(
+                context,
+                result.errorMessage ?? '未检索到更高置信候选，可使用手动匹配',
+              );
             case RematchWorkOutcome.networkError:
               showKonataToast(
                 context,
@@ -262,9 +269,19 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 isError: true,
               );
           }
-        } catch (err) {
+        } on ScrapeWorkConflict {
           if (!mounted) return;
-          showKonataToast(context, '重新匹配失败：$err', isError: true);
+          showKonataToast(context, '作品已变化，请刷新后重新核对', isError: true);
+        } catch (error, stack) {
+          if (!mounted) return;
+          deps.diagnosticLog.logError(
+            subsystem: DiagnosticSubsystem.ui,
+            code: 'library_rematch_failed',
+            message: '海报墙重新匹配失败',
+            error: error,
+            stackTrace: stack,
+          );
+          showKonataToast(context, '重新匹配失败，请稍后重试', isError: true);
         }
       case 'files':
         final changed = await dialogs?.showSourceFilesReviewDialog(
@@ -291,8 +308,18 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         try {
           outcome = await mgmt.deleteWork(
             work.id,
+            expected: (
+              work: work,
+              variants: item.variants,
+              sources: {for (final source in sources) source.id: source},
+            ),
             ignoreFolderOnRescan: confirm.ignoreFolderOnRescan,
           );
+        } on ScrapeWorkConflict {
+          if (mounted) {
+            showKonataToast(context, '作品或文件已变化，请重新核对后再移除', isError: true);
+          }
+          return;
         } catch (_) {
           if (mounted) {
             showKonataToast(context, '移除失败，作品索引未变更。', isError: true);

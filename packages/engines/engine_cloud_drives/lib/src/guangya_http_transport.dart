@@ -23,9 +23,11 @@ final class GuangYaHttpTransport {
   GuangYaHttpTransport({
     required this._config,
     HttpClient Function()? clientFactory,
+    this._configureProxy,
   }) : _clientFactory = clientFactory ?? HttpClient.new;
   final KonataNetworkConfig Function() _config;
   final HttpClient Function() _clientFactory;
+  final void Function(HttpClient, Uri, Duration)? _configureProxy;
   static const _timeout = Duration(seconds: 15);
   HttpClient? _apiClient;
   (ProxyMode, String)? _proxyKey;
@@ -52,33 +54,37 @@ final class GuangYaHttpTransport {
   HttpClient createClient() => _createClient(_config());
 
   HttpClient _createClient(KonataNetworkConfig config) {
-    return _clientFactory()
+    final proxy = config.proxyMode == ProxyMode.custom
+        ? config.customProxyEndpoint
+        : null;
+    if (config.proxyMode == ProxyMode.custom &&
+        (proxy == null ||
+            (_configureProxy == null && proxy.scheme != 'http'))) {
+      throw const SourceAccessException(
+        SourceAccessProblemKind.network,
+        '云盘自定义代理配置无效',
+      );
+    }
+    final client = _clientFactory()
       ..autoUncompress = false
-      ..connectionTimeout = _timeout
-      ..findProxy = ((uri) {
-        switch (config.proxyMode) {
-          case ProxyMode.none:
-            return 'DIRECT';
-          case ProxyMode.system:
-            return HttpClient.findProxyFromEnvironment(uri);
-          case ProxyMode.custom:
-            final raw = config.proxyUrl.trim();
-            final proxy = Uri.tryParse(
-              raw.contains('://') ? raw : 'http://$raw',
-            );
-            if (proxy == null ||
-                proxy.host.isEmpty ||
-                !proxy.hasPort ||
-                proxy.userInfo.isNotEmpty ||
-                !{'http', 'https'}.contains(proxy.scheme)) {
-              throw const SourceAccessException(
-                SourceAccessProblemKind.network,
-                '云盘自定义代理配置无效',
-              );
-            }
-            return 'PROXY ${proxy.host}:${proxy.port}';
-        }
-      });
+      ..connectionTimeout = _timeout;
+    if (proxy == null) {
+      client.findProxy = config.proxyMode == ProxyMode.none
+          ? (_) => 'DIRECT'
+          : (uri) => HttpClient.findProxyFromEnvironment(uri);
+    } else if (_configureProxy case final configure?) {
+      // 经由宿主复用网络引擎的代理适配器，不在云盘引擎引入横向依赖。
+      try {
+        configure(client, proxy, _timeout);
+      } catch (_) {
+        client.close(force: true);
+        rethrow;
+      }
+    } else {
+      final host = proxy.host.contains(':') ? '[${proxy.host}]' : proxy.host;
+      client.findProxy = (_) => 'PROXY $host:${proxy.port}';
+    }
+    return client;
   }
 
   Future<KonataHttpResponse> request(

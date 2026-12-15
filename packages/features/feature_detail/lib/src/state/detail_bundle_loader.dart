@@ -43,7 +43,18 @@ abstract final class DetailBundleLoader {
     if (isCancelled()) return null;
 
     final allPlaybacks = coreResults[0]! as List<PlaybackRecord>;
-    final candidates = coreResults[1]! as List<ScrapeCandidateSummary>;
+    final cached = coreResults[1]! as List<ScrapeCandidateSummary>;
+    // 进程中断可能留下另一条目的推荐，已绑定作品仅保留相同类型与编号的候选。
+    final candidates =
+        work.scrapeStatus == ScrapeStatus.matched && (work.tmdbId ?? 0) > 0
+        ? cached
+              .where(
+                (c) =>
+                    c.tmdbId == work.tmdbId &&
+                    c.mediaType == work.tmdbMediaType,
+              )
+              .toList(growable: false)
+        : cached;
     final seriesGroup = hasSeries ? coreResults[2] as SeriesGroup? : null;
     final seriesMembers = hasSeries
         ? SeriesSeasonFormatter.sortSeriesMembers(coreResults[3]! as List<Work>)
@@ -162,9 +173,11 @@ abstract final class DetailBundleLoader {
     final mergedEpisodes = List<Episode>.of(episodes);
     late final mergedEpisodeIds = mergedEpisodes.map((e) => e.id).toSet();
     final mergedVariants = List<MediaVariant>.of(variants);
-    late final seenVariantPaths = <String>{
-      for (final v in variants)
-        '${v.sourceId}::${v.relativePath.toLowerCase()}',
+    late final keys = MediaSourcePathKeys(
+      sources.map((s) => (s.id, s.kind, s.location)),
+    );
+    late final seenVariantPaths = {
+      for (final v in variants) keys.key(v.sourceId, v.relativePath),
     };
     final cdList = <MediaVariant>[
       for (final v in variants)
@@ -239,7 +252,7 @@ abstract final class DetailBundleLoader {
           if (mv.assetScope != SupplementaryAssetScope.seriesShared) {
             continue;
           }
-          final pathKey = '${mv.sourceId}::${mv.relativePath.toLowerCase()}';
+          final pathKey = keys.key(mv.sourceId, mv.relativePath);
           if (!seenVariantPaths.add(pathKey)) continue;
           if (mv.assetKind == AssetKind.cdAlbum) {
             cdList.add(mv);

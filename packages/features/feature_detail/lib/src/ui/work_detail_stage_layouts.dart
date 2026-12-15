@@ -385,11 +385,13 @@ final class _WideOwnedDrawerPlanState
 
   @override
   void forEachTween(TweenVisitor<dynamic> visitor) {
-    _drawer = visitor(
-      _drawer,
-      widget.target,
-      (value) => DecorationTween(begin: value as Decoration),
-    ) as DecorationTween?;
+    _drawer =
+        visitor(
+              _drawer,
+              widget.target,
+              (value) => DecorationTween(begin: value as Decoration),
+            )
+            as DecorationTween?;
   }
 
   @override
@@ -1052,7 +1054,7 @@ Future<({bool confirmed, bool addToIgnore})?> showConfirmDeleteWorkDialog(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '此操作仅移除媒体库索引记录与本地海报缓存，绝不会删除网盘或磁盘上的任何原始视频文件。',
+                '将移除作品索引并清理图片缓存。媒体源文件、播放记录和本机手选图片都会保留。',
                 style: KonataTheme.bodyLabelStyle(
                   p,
                   color: p.textSecondary,
@@ -1069,7 +1071,7 @@ Future<({bool confirmed, bool addToIgnore})?> showConfirmDeleteWorkDialog(
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '同时将该目录加入忽略扫描名单',
+                      '后续扫描时忽略所在目录。共享目录或源根目录只忽略本作品的文件。',
                       style: KonataTheme.captionStyle(
                         p,
                       ).copyWith(color: p.textPrimary),

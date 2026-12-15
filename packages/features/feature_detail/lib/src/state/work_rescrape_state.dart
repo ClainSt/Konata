@@ -57,6 +57,7 @@ final class WorkRescrapeSucceeded extends WorkRescrapeState {
     required this.message,
     this.updatedWork,
     this.autoMerged = false,
+    this.hasWarning = false,
     this.redirectedWorkId,
   });
 
@@ -72,6 +73,9 @@ final class WorkRescrapeSucceeded extends WorkRescrapeState {
   /// 是否触发同源强身份多版本自动归并。
   final bool autoMerged;
 
+  /// 归属变动或独立迁移故障需要用户留意。
+  final bool hasWarning;
+
   /// 当原条目被并入已有作品时，提供跳转目标作品标识。
   final WorkId? redirectedWorkId;
 }
@@ -79,10 +83,7 @@ final class WorkRescrapeSucceeded extends WorkRescrapeState {
 /// 重刮异常失败态：记录已脱敏的中文失败原因。
 final class WorkRescrapeFailed extends WorkRescrapeState {
   /// 创建重刮失败态。
-  const WorkRescrapeFailed({
-    required this.workId,
-    required this.errorMessage,
-  });
+  const WorkRescrapeFailed({required this.workId, required this.errorMessage});
 
   /// 触发重刮的作品标识。
   final WorkId workId;

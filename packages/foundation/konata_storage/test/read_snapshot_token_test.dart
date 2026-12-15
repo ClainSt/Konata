@@ -7,6 +7,27 @@ KonataSqliteEngine _memory() =>
     KonataSqliteEngine.openInMemory(databaseName: 'test', migrations: const []);
 
 void main() {
+  test('写事务只能核对先前的快照，事务内写入后不能沿用旧快照', () async {
+    final db = _memory();
+    final other = _memory();
+    addTearDown(db.close);
+    addTearDown(other.close);
+    db.execute('CREATE TABLE items(id INTEGER PRIMARY KEY)');
+    final initial = db.readSnapshotToken!;
+    expect(db.matchesSnapshotBeforeWrite(initial), isFalse);
+    db.runTransaction((tx) {
+      expect(db.readSnapshotToken, isNull);
+      expect(db.matchesSnapshotBeforeWrite(initial), isTrue);
+      expect(db.matchesSnapshotBeforeWrite(other.readSnapshotToken!), isFalse);
+      tx.execute('INSERT INTO items VALUES(1)');
+      expect(db.matchesSnapshotBeforeWrite(initial), isFalse);
+    });
+    db.runTransaction((tx) {
+      expect(db.matchesSnapshotBeforeWrite(initial), isFalse);
+      expect(db.readSnapshotToken, isNull);
+    });
+  });
+
   test('同一连接只读时可复用，未登记的写入与主库和临时表结构变化均可识别', () async {
     final db = _memory();
     final other = _memory();

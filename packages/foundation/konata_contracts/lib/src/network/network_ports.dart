@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../ports/diagnostic_log_port.dart' show DiagnosticTextSanitizer;
+
 /// 轻量代理接入模式（官方优先与备用自动回退架构下的外层通道选择）。
 enum ProxyMode {
   /// 跟随操作系统代理设置（默认）。
@@ -36,6 +38,15 @@ enum RequestPriority {
 
 /// 系统代理查询回调签名（供宿主组装根与离线测试按需注入）。
 typedef SystemProxyResolver = Future<String?> Function(Uri uri);
+
+/// 元数据上游未提供可用响应，不能等同于检索无结果或条目不存在。
+final class MetadataResponseError extends StateError {
+  /// 保留接口状态码以区分暂时故障与凭证或参数错误。
+  MetadataResponseError(super.message, {this.statusCode});
+
+  /// 正文无效时留空，错误信息不得包含原始响应或凭证。
+  final int? statusCode;
+}
 
 /// HTTP 429 限流异常（携带服务端建议等待时长与响应摘要，区分频率限流与日额度耗尽）。
 class RateLimitedHttpException implements Exception {
@@ -277,6 +288,53 @@ class KonataNetworkConfig {
   /// 自定义本地代理地址。
   final String proxyUrl;
 
+  /// 只接受无认证、查询或片段的网络地址，不把本机路径解释为代理。
+  static String? normalizeEndpoint(String raw, {required bool proxy}) {
+    final value = raw.trim();
+    if (value.isEmpty) return '';
+    if (RegExp(r'[\x00-\x20\x7f\\]').hasMatch(value) ||
+        RegExp(r'^[A-Za-z]:/').hasMatch(value) ||
+        value.startsWith('/')) {
+      return null;
+    }
+    final candidate = proxy && !value.contains('://') ? 'http://$value' : value;
+    if (DiagnosticTextSanitizer.redactSecrets(candidate) != candidate) {
+      return null;
+    }
+    final uri = Uri.tryParse(candidate);
+    if (uri == null ||
+        !uri.hasAuthority ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.authority.contains('@') ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      return null;
+    }
+    final schemes = proxy
+        ? {'http', 'https', 'socks', 'socks5'}
+        : {'http', 'https'};
+    if (!schemes.contains(uri.scheme.toLowerCase())) return null;
+    if (uri.hasPort && (uri.port <= 0 || uri.port > 65535)) return null;
+    // Uri 会省略显式默认端口；代理要求用户写明端口，不能仅依赖 hasPort。
+    if (proxy &&
+        (!RegExp(r':\d+/?$').hasMatch(candidate) ||
+            uri.port <= 0 ||
+            uri.port > 65535 ||
+            (uri.path.isNotEmpty && uri.path != '/'))) {
+      return null;
+    }
+    return candidate;
+  }
+
+  /// 解析已配置的手动代理地址。无效输入必须由调用方报告，不能回退到直连。
+  Uri? get customProxyEndpoint {
+    final normalized = normalizeEndpoint(proxyUrl, proxy: true);
+    return normalized == null || normalized.isEmpty
+        ? null
+        : Uri.tryParse(normalized);
+  }
+
   /// 自动识别当前凭证属于 v3 密钥还是 v4 令牌。
   TmdbCredentialKind get credentialKind {
     final trimmed = credential.trim();
@@ -394,69 +452,31 @@ typedef TmdbNetworkConfig = KonataNetworkConfig;
 /// 统一清洗日志、异常堆栈及界面报错中的敏感凭据，
 /// 并将底层套接字、域名解析、握手与超时异常转换为面向用户的中文提示。
 abstract final class NetworkErrorSanitizer {
-  static final RegExp _apiKeyQueryPattern = RegExp(
-    r'((?:api_key|client_key|api-key|client-key|access_token|token|pat|password|passwd|secret)\s*[=:]\s*)([^&\s)\x27",;}\]]+)',
-    caseSensitive: false,
-  );
-  static final RegExp _encodedApiKeyPattern = RegExp(
-    r'((?:api_key|client_key|access_token|token|password)%3d)([^&\s)\x27",;%]+)',
-    caseSensitive: false,
-  );
-  static final RegExp _jsonSecretPattern = RegExp(
-    r'("(?:api_key|client_key|access_token|token|pat|password|passwd|secret|credential|authorization)"\s*:\s*")([^"]*)(")',
-    caseSensitive: false,
-  );
-  static final RegExp _bearerTokenPattern = RegExp(
-    r'(Bearer\s+)([A-Za-z0-9\-._~+/]+=*)',
-    caseSensitive: false,
-  );
-  static final RegExp _basicAuthPattern = RegExp(
-    r'(Basic\s+)([A-Za-z0-9+/]+=*)',
-    caseSensitive: false,
-  );
-  static final RegExp _digestResponsePattern = RegExp(
-    r'(response\s*=\s*")([^"]+)(")',
-    caseSensitive: false,
-  );
-  static final RegExp _urlUserInfoPattern = RegExp(
-    r'(https?://[^/\s:@]+:)([^/\s@]+)(@)',
-    caseSensitive: false,
-  );
-  static final RegExp _windowsUserHomePattern = RegExp(
-    r'[A-Za-z]:\\Users\\[^\\/\s"\x27]+',
-  );
-  static final RegExp _unixUserHomePattern = RegExp(
-    r'/(?:Users|home)/[^/\s"\x27]+',
-  );
   static final RegExp _hostLookupPattern = RegExp(
     r"Failed host lookup:\s*'([^']+)'",
     caseSensitive: false,
   );
 
   /// 将文本中所有明文或编码态凭据、授权请求头与地址内嵌密码替换为脱敏占位符。
-  static String redactSecrets(String input) {
-    if (input.isEmpty) return input;
-    return input
-        .replaceAllMapped(_urlUserInfoPattern, (m) => '${m[1]}***${m[3]}')
-        .replaceAllMapped(_jsonSecretPattern, (m) => '${m[1]}***${m[3]}')
-        .replaceAllMapped(_apiKeyQueryPattern, (m) => '${m[1]}***')
-        .replaceAllMapped(_encodedApiKeyPattern, (m) => '${m[1]}***')
-        .replaceAllMapped(_bearerTokenPattern, (m) => '${m[1]}***')
-        .replaceAllMapped(_basicAuthPattern, (m) => '${m[1]}***')
-        .replaceAllMapped(_digestResponsePattern, (m) => '${m[1]}***${m[3]}');
-  }
+  static String redactSecrets(String input) =>
+      DiagnosticTextSanitizer.redactSecrets(input);
 
   /// 对导出的诊断文本进一步隐藏本机操作系统用户名目录前缀。
-  static String redactForDiagnosticsExport(String input) {
-    final secretSafe = redactSecrets(input);
-    if (secretSafe.isEmpty) return secretSafe;
-    return secretSafe
-        .replaceAll(_windowsUserHomePattern, r'<USER_HOME>')
-        .replaceAll(_unixUserHomePattern, '<USER_HOME>');
-  }
+  static String redactForDiagnosticsExport(String input) =>
+      DiagnosticTextSanitizer.redactForExport(input);
+
+  /// 限流由网络调度器统一处理，业务层不可再用其他检索词叠加重试。
+  static bool isRateLimited(Object error) =>
+      error is RateLimitedHttpException ||
+      (error is MetadataResponseError && error.statusCode == 429);
 
   /// 判断异常是否属于可降级容错的外部网络瞬态异常。
   static bool isTransientNetworkError(Object error) {
+    if (error is RateLimitedHttpException) return true;
+    if (error is MetadataResponseError) {
+      final status = error.statusCode;
+      return status == null || status >= 500 || status == 408 || status == 429;
+    }
     final text = error.toString().toLowerCase();
     if (text.contains('http 401') ||
         text.contains('http 403') ||
@@ -487,6 +507,11 @@ abstract final class NetworkErrorSanitizer {
         ? '${prefix.trim()}：'
         : '';
 
+    if (isRateLimited(error)) {
+      return error is RateLimitedHttpException && error.isQuotaExhausted
+          ? '$head服务额度已用完，请稍后再试'
+          : '$head请求过于频繁，请稍后再试';
+    }
     if (lower.contains('failed host lookup') ||
         lower.contains('no address associated with hostname')) {
       final hostMatch = _hostLookupPattern.firstMatch(raw);
@@ -516,7 +541,10 @@ abstract final class NetworkErrorSanitizer {
     }
 
     final cleaned = raw
-        .replaceFirst(RegExp(r'^(StateError|Exception|FormatException):\s*'), '')
+        .replaceFirst(
+          RegExp(r'^(StateError|Exception|FormatException):\s*'),
+          '',
+        )
         .replaceFirst(RegExp(r'^Bad state:\s*'), '')
         .trim();
     if (cleaned.isEmpty) {

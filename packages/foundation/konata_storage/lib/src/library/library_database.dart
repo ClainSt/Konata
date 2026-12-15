@@ -8,6 +8,8 @@ import 'dao/media_variant_dao.dart';
 import 'dao/series_group_dao.dart';
 import 'dao/work_dao.dart';
 import 'library_migrations.dart';
+import 'schema/media_sources_schema.dart';
+import 'schema/works_schema.dart';
 
 /// `library.db` 核心媒体资产库门面（聚合 6 张核心资产表 DAO）。
 final class LibraryDatabase {
@@ -20,10 +22,7 @@ final class LibraryDatabase {
       ignoredFolders = IgnoredFolderDao(engine);
 
   /// 打开物理文件型 `library.db`（默认分配 8 MiB 页缓存）。
-  factory LibraryDatabase.openFile(
-    String filePath, {
-    int cacheSizeKib = 8192,
-  }) {
+  factory LibraryDatabase.openFile(String filePath, {int cacheSizeKib = 8192}) {
     final engine = KonataSqliteEngine.openFile(
       filePath: filePath,
       databaseName: 'library',
@@ -64,6 +63,28 @@ final class LibraryDatabase {
 
   /// 忽略目录表 DAO。
   final IgnoredFolderDao ignoredFolders;
+
+  /// 同一已提交快照内统计有效来源与作品，避免为诊断报告解码全库资料。
+  Future<({int sources, int total, int matched, int needsReview})>
+  readLibraryCounts() {
+    return engine.readCommittedSnapshot(() {
+      final row = engine.select(
+        'SELECT (SELECT COUNT(*) FROM ${MediaSourcesSchema.table} '
+        'WHERE ${MediaSourcesSchema.colDeletedAtMs} IS NULL) AS sources, '
+        'COUNT(*) AS total, '
+        'COUNT(CASE WHEN ${WorksSchema.colScrapeStatus} = ? THEN 1 END) AS matched, '
+        'COUNT(CASE WHEN ${WorksSchema.colScrapeStatus} = ? THEN 1 END) AS needs_review '
+        'FROM ${WorksSchema.table} WHERE ${WorksSchema.colDeletedAtMs} IS NULL;',
+        [ScrapeStatus.matched.name, ScrapeStatus.needsReview.name],
+      ).single;
+      return (
+        sources: row['sources'] as int,
+        total: row['total'] as int,
+        matched: row['matched'] as int,
+        needsReview: row['needs_review'] as int,
+      );
+    });
+  }
 
   /// 构造跨包只读媒体库查询端口适配器。
   LibraryReadPort createReadPort() => StorageLibraryReadAdapter(this);

@@ -1,9 +1,10 @@
-import 'dart:collection';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:konata_contracts/konata_contracts.dart';
+import 'package:konata_design_system/konata_design_system.dart'
+    show KonataThumbnailByteLru;
 import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
 
@@ -65,14 +66,21 @@ class AudioPlaybackAssets {
   final LegacyCodePageDecoder? legacyDecoder;
   final Map<String, Future<Uint8List?>> _posterCropsInFlight = {};
 
-  /// 内存 LRU 上限，单张图片控制在千字节级缩略/原始封面内。
+  /// 图片同时按张数和底层缓冲区大小计费，目录清单另设总条目预算。
   static const int maxMemoryCacheEntries = 48;
-
-  final LinkedHashMap<String, Uint8List> _coverMemoryCache = LinkedHashMap();
-  final Map<String, List<RemoteEntry>> _dirSiblingsCache = {};
+  final _coverMemoryCache = KonataThumbnailByteLru(
+    maxEntries: maxMemoryCacheEntries,
+    maxBytesPerEntry: 8 * 1024 * 1024,
+  );
+  final _directories = _AlbumDirectories();
+  final _tracksUsingFolder = <String>{};
+  MediaSourceGatewayFactoryPort? _activeFactory;
+  Object? _session;
+  int _generation = 0;
   ({Object session, CueAudioHeaderBuffer header})? _cueBuffer;
   final Map<
     ({
+      int generation,
       String coverKey,
       CueAudioHeaderBuffer? header,
       bool probeLyrics,
@@ -94,6 +102,16 @@ class AudioPlaybackAssets {
     Object? physicalSession,
   }) {
     final memKey = _buildCoverMemoryKey(item);
+    // 工厂切换可能刷新账户授权，不能把旧实例正在读取的清单当作当前结果。
+    if (!identical(_activeFactory, gatewayFactory)) {
+      if (_activeFactory != null) clearCaches();
+      _activeFactory = gatewayFactory;
+    }
+    if (physicalSession != null && physicalSession != _session) {
+      _generation++;
+      _session = physicalSession;
+      _cueBuffer = null;
+    }
     CueAudioHeaderBuffer? header;
     if (item.isCueTrack && physicalSession != null) {
       final current = _cueBuffer;
@@ -110,11 +128,12 @@ class AudioPlaybackAssets {
         _cueBuffer = (session: physicalSession, header: header);
       }
     } else if (physicalSession != null) {
-      releaseCueHeader();
+      _cueBuffer = null;
     }
     // 封面按物理文件共享，但歌词提取依赖逻辑曲目及 CUE 曲名。
     // 不同分轨不得共用含歌词的在途结果，同轨重复请求仍可去重。
     final inflightKey = (
+      generation: _generation,
       coverKey: memKey,
       header: header,
       probeLyrics: probeLyrics,
@@ -126,6 +145,7 @@ class AudioPlaybackAssets {
 
     final future =
         _resolveInternal(
+          generation: _generation,
           item: item,
           memKey: memKey,
           cueHeader: header,
@@ -239,16 +259,20 @@ class AudioPlaybackAssets {
   /// 清空内存图片与目录项缓存。
   void clearCaches() {
     _coverMemoryCache.clear();
-    _dirSiblingsCache.clear();
+    _directories.clear();
+    _tracksUsingFolder.clear();
     releaseCueHeader();
   }
 
   /// 停止播放或切换到普通音轨时立即释放当前母轨的首段。
   void releaseCueHeader() {
+    _generation++;
+    _session = null;
     _cueBuffer = null;
   }
 
   Future<ResolvedTrackAuxiliaryResult> _resolveInternal({
+    required int generation,
     required AudioQueueItem item,
     required String memKey,
     required CueAudioHeaderBuffer? cueHeader,
@@ -259,22 +283,44 @@ class AudioPlaybackAssets {
   }) async {
     // 允许旧请求返回给原调用方，但切换母轨或清缓存后不能把旧目录和封面写回。
     bool canPublish() =>
-        cueHeader == null || identical(cueHeader, _cueBuffer?.header);
-    var cachedCover = _peekMemory(memKey);
-    if (cachedCover == null && photosStorage != null) {
+        generation == _generation &&
+        (cueHeader == null || identical(cueHeader, _cueBuffer?.header));
+
+    Future<Uint8List?> readCover(Object key, String diskKey) async {
+      final hit = _coverMemoryCache.get(key);
+      if (hit != null || photosStorage == null) return hit;
       try {
-        cachedCover = await photosStorage.readArtwork(
+        final bytes = await photosStorage.readArtwork(
           workId: item.workId.value,
           subfolder: PhotoSubfolder.thumbnails,
-          cacheKey: memKey,
+          cacheKey: diskKey,
           title: item.album,
         );
-        if (cachedCover != null && cachedCover.isNotEmpty && canPublish()) {
-          _putMemory(memKey, cachedCover);
+        if (bytes != null && bytes.isNotEmpty) {
+          if (canPublish()) _coverMemoryCache.put(key, bytes);
+          return bytes;
         }
-      } catch (_) {}
+      } catch (_) {
+        // 读取本地缓存失败时继续按来源探测。
+      }
+      return null;
     }
 
+    var cachedCover = await readCover(memKey, memKey);
+    var resolvedKey = memKey;
+    final albumKey = CdArtworkCacheKeys.album(
+      source: item.source,
+      relativePath: item.variant.relativePath,
+    );
+    final albumSlot = (item.workId.value, albumKey);
+    final folder = cachedCover == null
+        ? await readCover(albumSlot, albumKey)
+        : null;
+    // 只跳过已经探测过的物理曲目，新曲目仍须独立读取内嵌封面与歌词。
+    if (folder != null && _tracksUsingFolder.contains(memKey)) {
+      cachedCover = folder;
+      resolvedKey = albumKey;
+    }
     final needNetworkProbe = cachedCover == null || probeLyrics;
     String? extractedLyrics;
     String? metadataTitle;
@@ -286,7 +332,7 @@ class AudioPlaybackAssets {
     if (needNetworkProbe &&
         p.extension(item.relativePath).toLowerCase() != '.cue') {
       final dirKey = _buildDirCacheKey(item);
-      final cachedSiblings = _dirSiblingsCache[dirKey];
+      final cachedSiblings = _directories.get(dirKey);
       try {
         final aux = await AudioAssetExtractor.loadTrackAuxiliaryAssets(
           source: item.source,
@@ -297,7 +343,7 @@ class AudioPlaybackAssets {
           probeEmbeddedCover: cachedCover == null,
           probeEmbeddedLyrics: probeLyrics,
           probeEmbeddedTags: true,
-          probeFolderCover: cachedCover == null,
+          probeFolderCover: cachedCover == null && folder == null,
           cachedSiblings: cachedSiblings,
           legacyDecoder: legacyDecoder,
         );
@@ -305,36 +351,56 @@ class AudioPlaybackAssets {
         metadataArtist = aux.metadataArtist;
         metadataAlbum = aux.metadataAlbum;
         metadataDurationSeconds = aux.metadataDurationSeconds;
-        siblings = aux.siblings ?? const [];
-        if (siblings.isNotEmpty && canPublish()) {
-          _dirSiblingsCache[dirKey] = siblings;
+        siblings =
+            cachedSiblings ??
+            List<RemoteEntry>.unmodifiable(aux.siblings ?? const []);
+        if (cachedSiblings == null && siblings.isNotEmpty && canPublish()) {
+          _directories.put(dirKey, siblings);
         }
-        final resolvedBytes = aux.embeddedCover ?? aux.folderCover;
+        final resolvedBytes = aux.embeddedCover ?? folder ?? aux.folderCover;
         if (cachedCover == null &&
             resolvedBytes != null &&
             resolvedBytes.isNotEmpty) {
           cachedCover = resolvedBytes;
-          if (canPublish()) _putMemory(memKey, resolvedBytes);
-          if (photosStorage != null && canPublish()) {
+          final embedded = aux.embeddedCover != null;
+          if (!embedded) resolvedKey = albumKey;
+          if (canPublish()) {
+            _coverMemoryCache.put(embedded ? memKey : albumSlot, resolvedBytes);
+            _tracksUsingFolder.remove(memKey);
+            if (!embedded) {
+              _tracksUsingFolder.add(memKey);
+              if (_tracksUsingFolder.length > maxMemoryCacheEntries) {
+                _tracksUsingFolder.remove(_tracksUsingFolder.first);
+              }
+            }
+          }
+          if (photosStorage != null &&
+              canPublish() &&
+              (embedded || folder == null)) {
             try {
               await photosStorage.writeArtwork(
                 workId: item.workId.value,
                 subfolder: PhotoSubfolder.thumbnails,
-                cacheKey: memKey,
+                cacheKey: resolvedKey,
                 bytes: resolvedBytes,
                 extension: _guessImageExtension(resolvedBytes),
                 title: item.album,
               );
-            } catch (_) {}
+            } catch (_) {
+              // 不阻断当前歌曲的封面显示。
+            }
           }
         }
         if (probeLyrics) {
-          extractedLyrics = _formatLyricsForPort(
-            aux.lrc,
-            aux.embeddedPlainLyrics,
-          );
+          extractedLyrics = aux.lyricsText;
         }
-      } catch (_) {}
+      } catch (_) {
+        // 单轨探测失败时保留已读取的目录图。
+      }
+    }
+    if (cachedCover == null && folder != null) {
+      cachedCover = folder;
+      resolvedKey = albumKey;
     }
 
     ResolvedTrackAuxiliaryResult buildResult(
@@ -359,7 +425,7 @@ class AudioPlaybackAssets {
       return buildResult(
         MemoryAudioCover(cachedCover),
         coverBytes: cachedCover,
-        coverCacheKey: memKey,
+        coverCacheKey: resolvedKey,
       );
     }
 
@@ -373,7 +439,7 @@ class AudioPlaybackAssets {
       final key =
           'poster-square::${item.workId.value}::${fallbackPosterBytes.length}::${Object.hashAll(fallbackPosterBytes)}';
       final square =
-          _peekMemory(key) ??
+          _coverMemoryCache.get(key) ??
           await (_posterCropsInFlight[key] ??=
               SmartCoverFraming.cropPosterToSquare(
                 fallbackPosterBytes,
@@ -381,7 +447,7 @@ class AudioPlaybackAssets {
                 _posterCropsInFlight.remove(key);
               }));
       if (square != null && square.isNotEmpty) {
-        if (canPublish()) _putMemory(key, square);
+        if (canPublish()) _coverMemoryCache.put(key, square);
         return buildResult(
           MemoryAudioCover(square),
           coverBytes: square,
@@ -404,22 +470,6 @@ class AudioPlaybackAssets {
     return buildResult(const EmptyAudioCover());
   }
 
-  Uint8List? _peekMemory(String key) {
-    final bytes = _coverMemoryCache.remove(key);
-    if (bytes != null) {
-      _coverMemoryCache[key] = bytes;
-    }
-    return bytes;
-  }
-
-  void _putMemory(String key, Uint8List bytes) {
-    _coverMemoryCache.remove(key);
-    if (_coverMemoryCache.length >= maxMemoryCacheEntries) {
-      _coverMemoryCache.remove(_coverMemoryCache.keys.first);
-    }
-    _coverMemoryCache[key] = bytes;
-  }
-
   static String _buildCoverMemoryKey(AudioQueueItem item) =>
       CdArtworkCacheKeys.track(source: item.source, variant: item.variant);
 
@@ -428,22 +478,6 @@ class AudioPlaybackAssets {
         source: item.source,
         relativePath: item.variant.relativePath,
       );
-
-  static String? _formatLyricsForPort(LrcDocument? lrc, String? plainText) {
-    if (lrc != null && lrc.lines.isNotEmpty) {
-      final buf = StringBuffer();
-      for (final line in lrc.lines) {
-        final totalMs = (line.startSeconds * 1000.0).round();
-        final mm = (totalMs ~/ 60000).toString().padLeft(2, '0');
-        final ss = ((totalMs % 60000) ~/ 1000).toString().padLeft(2, '0');
-        final cc = ((totalMs % 1000) ~/ 10).toString().padLeft(2, '0');
-        buf.writeln('[$mm:$ss.$cc]${line.primaryText}');
-      }
-      return buf.toString();
-    }
-    final clean = plainText?.trim() ?? '';
-    return clean.isEmpty ? null : clean;
-  }
 
   static String _guessImageExtension(Uint8List bytes) {
     if (bytes.length >= 4 &&
@@ -461,5 +495,42 @@ class AudioPlaybackAssets {
       return '.webp';
     }
     return '.jpg';
+  }
+}
+
+/// 仅复用近期访问的专辑目录，频繁切歌不延长清单本身的有效期。
+final class _AlbumDirectories {
+  static const _maxEntries = 8192;
+  static const _maxAlbums = 48;
+  static const _ttl = Duration(minutes: 3);
+  final _entries = <String, ({List<RemoteEntry> files, Duration expires})>{};
+  final _clock = Stopwatch()..start();
+  int _count = 0;
+
+  List<RemoteEntry>? get(String key) {
+    final hit = _entries.remove(key);
+    if (hit == null) return null;
+    if (hit.expires <= _clock.elapsed) {
+      _count -= hit.files.length;
+      return null;
+    }
+    _entries[key] = hit;
+    return hit.files;
+  }
+
+  void put(String key, List<RemoteEntry> files) {
+    _count -= _entries.remove(key)?.files.length ?? 0;
+    if (files.length > _maxEntries) return;
+    while (_count + files.length > _maxEntries ||
+        _entries.length >= _maxAlbums) {
+      _count -= _entries.remove(_entries.keys.first)!.files.length;
+    }
+    _entries[key] = (files: files, expires: _clock.elapsed + _ttl);
+    _count += files.length;
+  }
+
+  void clear() {
+    _entries.clear();
+    _count = 0;
   }
 }

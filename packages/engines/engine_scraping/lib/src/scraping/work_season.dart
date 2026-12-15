@@ -81,11 +81,20 @@ abstract final class WorkSeason {
     }
     final bracketed = bracketYears(work);
     if (bracketed.isNotEmpty) return bracketed.length == 1 ? bracketed.single : null;
-    return int.tryParse(
-      RegExp(r'(?<![\dx])((?:19|20)\d{2})(?![\dx])').firstMatch(
-        directoryTitle(work).replaceAll(RegExp(r'\{[^}]*\}|\[[^\]]*\]'), ''),
-      )?.group(1) ?? '',
-    ) ?? (work['year'] as num?)?.toInt();
+    // 忽略按年份归档的上级路径、孤立数字片名与片名中的未来年份。
+    // 明确标在括号里的年份仍由上面的规则优先处理。
+    final title = directoryTitle(work)
+        .replaceAll('\\', '/')
+        .split('/')
+        .last
+        .replaceAll(RegExp(r'\{[^}]*\}|\[[^\]]*\]'), '')
+        .trim();
+    final match = RegExp(r'(?<![\dx])((?:19\d|20[0-2])\d)(?![\dx])')
+        .firstMatch(title);
+    if (match != null && match.group(1) != title) {
+      return int.parse(match.group(1)!);
+    }
+    return (work['year'] as num?)?.toInt();
   }
   static int? resolve(Map<String, Object?> work, List<Map<Object?, Object?>> seasons) {
     if (multiple(work)) return null;

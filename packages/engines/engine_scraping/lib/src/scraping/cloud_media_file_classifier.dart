@@ -614,7 +614,7 @@ abstract final class CloudMediaFileClassifier {
 
   static int? _validRangeEnd(int start, int? end) {
     if (end == null || end <= start) return null;
-    if (end - start + 1 > maxEpisodeRangeSpan) return null;
+    if (end - start >= maxEpisodeRangeSpan) return null;
     if (_technicalNumber(end)) return null;
     return end;
   }

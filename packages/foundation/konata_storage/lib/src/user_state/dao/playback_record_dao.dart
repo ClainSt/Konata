@@ -226,25 +226,62 @@ WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
     return _mapRow(rs.first);
   }
 
-  /// 查询指定剧集最近一次有效播放记录。
-  PlaybackRecordEntity? findLatestByEpisode(EpisodeId episodeId) {
+  /// 在写入事务中为新记录选择主键，不得覆盖其他作品、剧集的记录或删除标记。
+  String availableRecordId(
+    String preferredId, {
+    required WorkId workId,
+    required EpisodeId episodeId,
+  }) {
+    const table = PlaybackRecordsSchema.table;
+    const id = PlaybackRecordsSchema.colId;
+    const work = PlaybackRecordsSchema.colWorkId;
+    const episode = PlaybackRecordsSchema.colEpisodeId;
+    var candidate = preferredId;
+    var suffix = 0;
+    while (true) {
+      final rows = _engine.selectRepeated(
+        'SELECT $work, $episode FROM $table WHERE $id = ?;',
+        [candidate],
+      );
+      if (rows.isEmpty ||
+          (rows.first[work] == workId.value &&
+              rows.first[episode] == episodeId.value)) {
+        return candidate;
+      }
+      candidate = '$preferredId~${++suffix}';
+    }
+  }
+
+  /// 查询指定剧集最近一次有效播放记录。跨库同步的音轨可限定作品，防止串用主键。
+  PlaybackRecordEntity? findLatestByEpisode(
+    EpisodeId episodeId, {
+    WorkId? workId,
+  }) {
+    final owner = workId == null
+        ? ''
+        : ' AND ${PlaybackRecordsSchema.colWorkId} = ?';
     final rs = _engine.select(
       'SELECT * FROM ${PlaybackRecordsSchema.table} '
-      'WHERE ${PlaybackRecordsSchema.colEpisodeId} = ? '
+      'WHERE ${PlaybackRecordsSchema.colEpisodeId} = ?$owner '
       'AND ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL '
       'ORDER BY ${PlaybackRecordsSchema.colPlayedAtMs} DESC LIMIT 1;',
-      <Object?>[episodeId.value],
+      <Object?>[episodeId.value, if (workId != null) workId.value],
     );
     if (rs.isEmpty) return null;
     return _mapRow(rs.first);
   }
 
-  /// 按剧集取最近的有效记录。作品重新归属后仍可找回原有断点。
+  /// 回写和追番限定作品归属，读取迁移前的断点时可跨作品查找。
   Map<EpisodeId, PlaybackRecordEntity> findLatestByEpisodes(
-    Iterable<EpisodeId> ids,
-  ) {
+    Iterable<EpisodeId> ids, {
+    WorkId? workId,
+  }) {
     final result = <EpisodeId, PlaybackRecordEntity>{};
-    for (final row in _latestEpisodeRows(ids, completionOnly: false)) {
+    for (final row in _latestEpisodeRows(
+      ids,
+      completionOnly: false,
+      workId: workId,
+    )) {
       final record = _mapRow(row);
       result[record.episodeId] = record;
     }
@@ -252,8 +289,15 @@ WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
   }
 
   /// 仅取最新有效记录已完播的剧集，避免追番统计解码整行断点。
-  Set<EpisodeId> completedEpisodeIds(Iterable<EpisodeId> ids) => {
-    for (final row in _latestEpisodeRows(ids, completionOnly: true))
+  Set<EpisodeId> completedEpisodeIds(
+    Iterable<EpisodeId> ids, {
+    WorkId? workId,
+  }) => {
+    for (final row in _latestEpisodeRows(
+      ids,
+      completionOnly: true,
+      workId: workId,
+    ))
       if (SqliteRowCodec.decodeBool(row[PlaybackRecordsSchema.colIsCompleted]))
         EpisodeId.trusted(row[PlaybackRecordsSchema.colEpisodeId] as String),
   };
@@ -261,9 +305,13 @@ WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
   Iterable<Row> _latestEpisodeRows(
     Iterable<EpisodeId> ids, {
     required bool completionOnly,
+    required WorkId? workId,
   }) sync* {
     const table = PlaybackRecordsSchema.table;
     const episode = PlaybackRecordsSchema.colEpisodeId;
+    final owner = workId == null
+        ? ''
+        : ' AND h.${PlaybackRecordsSchema.colWorkId} = ?';
     final columns = completionOnly
         ? 'p.$episode, p.${PlaybackRecordsSchema.colIsCompleted}'
         : 'p.*';
@@ -273,10 +321,10 @@ WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
       yield* _engine.select(
         'WITH wanted(ep) AS (VALUES $values) '
         'SELECT $columns FROM wanted w JOIN $table p ON p.rowid = ('
-        'SELECT h.rowid FROM $table h WHERE h.$episode = w.ep '
+        'SELECT h.rowid FROM $table h WHERE h.$episode = w.ep$owner '
         'AND h.${PlaybackRecordsSchema.colDeletedAtMs} IS NULL '
         'ORDER BY h.${PlaybackRecordsSchema.colPlayedAtMs} DESC LIMIT 1);',
-        batch.values,
+        workId == null ? batch.values : [...batch.values, workId.value],
       );
     }
   }

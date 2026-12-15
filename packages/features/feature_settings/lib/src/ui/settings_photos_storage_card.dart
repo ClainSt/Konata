@@ -101,8 +101,7 @@ class SettingsPhotosStorageCard extends ConsumerWidget {
         final regenerableBytes = stats?.regenerableBytes ?? 0;
         final regenerableFiles = stats?.regenerableFiles ?? 0;
         final canCustomizeClean =
-            snapshot != null &&
-            (snapshot.workEntries.isNotEmpty || (stats?.totalFiles ?? 0) > 0);
+            !loading && snapshot != null && snapshot.workEntries.isNotEmpty;
 
         final summaryText = stats == null
             ? '--'
@@ -124,10 +123,11 @@ class SettingsPhotosStorageCard extends ConsumerWidget {
                         '本地图片存储',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: p.textPrimary,
-                        ),
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
                       ),
                     ),
                     const SizedBox(width: 8),

@@ -52,18 +52,30 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
   Timer? _autoSaveTimer;
   SettingsController? _observedController;
 
-  SettingsController get _controller =>
-      widget.controller ?? ref.read(settingsControllerProvider);
+  SettingsController get _controller => _observedController!;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final ctrl = _controller;
-    if (!identical(_observedController, ctrl)) {
-      _observedController?.removeListener(_onControllerUpdated);
-      _observedController = ctrl;
-      ctrl.addListener(_onControllerUpdated);
-      _syncFieldsFromConfig(ctrl.networkConfig, force: true);
+  // 同一个页面状态被复用时，先将防抖期间的修改交还原控制器，再绑定新配置。
+  void _observe(SettingsController controller) {
+    if (identical(controller, _observedController)) return;
+    _detachController();
+    _observedController = controller;
+    controller.addListener(_onControllerUpdated);
+    _hydratedOnce = false;
+    _obscureTmdb = true;
+    _obscureFanart = true;
+    _fanartAdvancedExpanded = false;
+    _syncFieldsFromConfig(controller.networkEditorConfig);
+  }
+
+  void _detachController() {
+    _autoSaveTimer?.cancel();
+    _autoSaveTimer = null;
+    final previous = _observedController;
+    _observedController = null;
+    previous?.removeListener(_onControllerUpdated);
+    if (_hasPendingSave && previous != null) {
+      _hasPendingSave = false;
+      unawaited(previous.saveNetworkConfig(_buildNetworkConfig()));
     }
   }
 
@@ -75,14 +87,11 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
         !ctrl.isLoadingNetwork &&
         ctrl.networkConfigAvailable &&
         !_hasPendingSave) {
-      _syncFieldsFromConfig(ctrl.networkConfig, force: true);
+      _syncFieldsFromConfig(ctrl.networkEditorConfig);
     }
   }
 
-  void _syncFieldsFromConfig(KonataNetworkConfig cfg, {required bool force}) {
-    if (!force && _hydratedOnce) {
-      return;
-    }
+  void _syncFieldsFromConfig(KonataNetworkConfig cfg) {
     _credentialController.text = cfg.credential;
     _tmdbApiBackupController.text = cfg.tmdbBackupApiBase;
     _tmdbImageBackupController.text = cfg.tmdbBackupImageBase;
@@ -101,14 +110,7 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
 
   @override
   void dispose() {
-    _autoSaveTimer?.cancel();
-    _autoSaveTimer = null;
-    final pendingController = _observedController;
-    pendingController?.removeListener(_onControllerUpdated);
-    if (_hasPendingSave && pendingController != null) {
-      _hasPendingSave = false;
-      unawaited(pendingController.saveNetworkConfig(_buildNetworkConfig()));
-    }
+    _detachController();
     _credentialController.dispose();
     _tmdbApiBackupController.dispose();
     _tmdbImageBackupController.dispose();
@@ -157,7 +159,8 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
         return false;
       }
     }
-    return controller.waitForNetworkSaves();
+    final saved = await controller.waitForNetworkSaves();
+    return saved && mounted && identical(controller, _observedController);
   }
 
   Future<void> _restoreTmdbDefaults() async {
@@ -202,6 +205,7 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
     if (_hasPendingSave || controller.isProbingTarget(targetId)) return;
     final report = await controller.runConnectivityProbe(targetId);
     if (!mounted ||
+        !identical(controller, _observedController) ||
         _hasPendingSave ||
         !identical(controller.probeReports[targetId], report)) {
       return;
@@ -216,8 +220,9 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
   Future<void> _checkMappingUpdate() async {
     if (!await _flushAutoSave() || !mounted) return;
     if (_hasPendingSave || _controller.isUpdatingMapping) return;
-    final result = await _controller.checkBangumiTmdbMappingUpdate();
-    if (!mounted) return;
+    final controller = _controller;
+    final result = await controller.checkBangumiTmdbMappingUpdate();
+    if (!mounted || !identical(controller, _observedController)) return;
     showKonataToast(
       context,
       result.message,
@@ -226,10 +231,11 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
   }
 
   Future<void> _retryNetworkRead() async {
+    final controller = _controller;
     await _flushAutoSave();
-    if (!mounted) return;
+    if (!mounted || !identical(controller, _observedController)) return;
     _hydratedOnce = false;
-    await _controller.loadNetworkConfig();
+    await controller.loadNetworkConfig();
   }
 
   Future<void> _confirmClearUnreadableCredentials() async {
@@ -258,9 +264,13 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
         ),
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true ||
+        !mounted ||
+        !identical(controller, _observedController)) {
+      return;
+    }
     final success = await controller.clearUnreadableNetworkCredentials(labels);
-    if (!mounted) return;
+    if (!mounted || !identical(controller, _observedController)) return;
     showKonataToast(
       context,
       success ? '已清除无法读取的密钥' : '密钥状态已变化或清除失败，请重新读取',
@@ -309,7 +319,9 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final controller = _controller;
+    final SettingsController controller =
+        widget.controller ?? ref.watch(settingsControllerProvider);
+    _observe(controller);
 
     return AnimatedBuilder(
       animation: controller,
@@ -327,7 +339,8 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (controller.unreadableNetworkCredentialLabels.isNotEmpty) ...[
+            if (controller.unreadableNetworkCredentialLabels.isNotEmpty ||
+                controller.networkConfigError != null) ...[
               _buildReadStatus(p, controller),
               const SizedBox(height: 16),
             ],
@@ -720,6 +733,15 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
             ],
             onChanged: (v) {
               if (_proxyMode == v) return;
+              if (v != ProxyMode.custom &&
+                  KonataNetworkConfig.normalizeEndpoint(
+                        _proxyUrlController.text,
+                        proxy: true,
+                      ) ==
+                      null) {
+                // 切回系统代理后隐藏的无效草稿不能阻挡其他配置保存。
+                _proxyUrlController.text = _controller.networkConfig.proxyUrl;
+              }
               setState(() => _proxyMode = v);
               _hasPendingSave = true;
               unawaited(_flushAutoSave());

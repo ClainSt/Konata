@@ -175,6 +175,7 @@ class ScrapeCandidateFetcher {
   Future<List<BangumiSubjectCandidate>> fetchBangumiCandidates(
     GroupedWorkFolder folder, {
     List<String> extraQueries = const [],
+    void Function(Object error)? onNetworkError,
   }) async {
     final bgm = bangumiService;
     if (bgm == null) return const [];
@@ -190,6 +191,10 @@ class ScrapeCandidateFetcher {
           return [direct];
         }
       } catch (error) {
+        if (NetworkErrorSanitizer.isRateLimited(error)) {
+          onNetworkError?.call(error);
+          return const [];
+        }
         developer.log(
           '显式 Bangumi ID 直连拉取失败，回退关键词检索',
           name: 'konata.scrape_candidate_fetcher',
@@ -205,6 +210,8 @@ class ScrapeCandidateFetcher {
     if (queries.isEmpty) return const [];
 
     final rawById = <int, BangumiSubjectCandidate>{};
+    Object? blocked;
+    Object? lastFailure;
 
     // 同一波次内各检索词互不牵连：单条失败只丢弃该条结果（Bangumi 临时异常不阻断主 TMDB 管线），返回失败条数。
     Future<int> runWave(List<String> terms) async {
@@ -215,6 +222,10 @@ class ScrapeCandidateFetcher {
             return await bgm.searchSubjects(q, priority: requestPriority);
           } catch (error) {
             failures++;
+            if (NetworkErrorSanitizer.isRateLimited(error)) blocked ??= error;
+            if (NetworkErrorSanitizer.isTransientNetworkError(error)) {
+              lastFailure = error;
+            }
             developer.log(
               'Bangumi 检索失败已跳过',
               name: 'konata.scrape_candidate_fetcher',
@@ -235,11 +246,17 @@ class ScrapeCandidateFetcher {
     final waveClock = Stopwatch()..start();
     final firstWave = queries.take(3).toList(growable: false);
     // 首波全部失败多为瞬时网络抖动：短暂等待后整体重试一次，避免整部作品静默降级为仅 TMDB 匹配。
-    if (await runWave(firstWave) == firstWave.length) {
+    var allFailed = await runWave(firstWave) == firstWave.length;
+    if (allFailed && blocked == null) {
       ScrapeMeter.current?.retry();
       final pause = _bangumiWaveRetryDelay - waveClock.elapsed;
       if (pause > Duration.zero) await Future<void>.delayed(pause);
-      await runWave(firstWave);
+      allFailed = await runWave(firstWave) == firstWave.length;
+    }
+    // 限流已由调度器处理。两轮均遇网络故障时，换别名也无法修复同一服务的连通性。
+    if (blocked != null || (allFailed && lastFailure != null)) {
+      onNetworkError?.call(blocked ?? lastFailure!);
+      return rawById.values.toList(growable: false);
     }
     final wave1Eval = rawById.isEmpty
         ? null
@@ -253,6 +270,10 @@ class ScrapeCandidateFetcher {
     final beforeWave2Count = rawById.length;
     if (needWave2) {
       await runWave(queries.skip(3).take(4).toList(growable: false));
+      if (blocked != null) {
+        onNetworkError?.call(blocked!);
+        return rawById.values.toList(growable: false);
+      }
     }
 
     if (rawById.isEmpty) return const [];
@@ -648,6 +669,7 @@ class ScrapeCandidateFetcher {
       } catch (error) {
         // 图集请求异常时仍用轻量详情参与匹配，避免扩大故障范围。
         if (!includeImages ||
+            NetworkErrorSanitizer.isRateLimited(error) ||
             !NetworkErrorSanitizer.isTransientNetworkError(error)) {
           rethrow;
         }
@@ -849,6 +871,7 @@ class ScrapeCandidateFetcher {
   fetchHardRescueSupplements(
     GroupedWorkFolder rescuedFolder, {
     required List<String> newQueries,
+    bool skipBangumi = false,
     required List<BangumiSubjectCandidate> existingBangumi,
     required List<TmdbWorkDetail> existingTmdb,
     void Function(Object error)? onNetworkError,
@@ -864,7 +887,7 @@ class ScrapeCandidateFetcher {
     final existingBgmIds = <int>{for (final b in existingBangumi) b.id};
     final addedBgm = <int, BangumiSubjectCandidate>{};
 
-    final bgm = bangumiService;
+    final bgm = skipBangumi ? null : bangumiService;
     if (bgm != null) {
       final bgmLists = await Future.wait(
         limitedQueries.map((q) async {
@@ -1128,13 +1151,13 @@ class ScrapeCandidateFetcher {
           return (season: season, detail: detail, error: null);
         } catch (error) {
           if (NetworkErrorSanitizer.isTransientNetworkError(error)) {
-            if (attempt == 0) {
+            if (attempt == 0 && !NetworkErrorSanitizer.isRateLimited(error)) {
               ScrapeMeter.current?.retry();
               await Future<void>.delayed(_seasonRetryDelay);
               continue;
             }
             developer.log(
-              '单季 TMDB 详情拉取重试后仍超时，跳过该季（tv:$tmdbId S$season）',
+              '单季 TMDB 详情暂不可用，跳过该季（tv:$tmdbId S$season）',
               name: 'konata.scrape_candidate_fetcher',
               error: error,
             );

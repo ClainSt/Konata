@@ -686,6 +686,7 @@ void main() {
           for (final variant in variants) {
             expect(
               await scheduler.readCachedThumbnailOnly(
+                source: dataset.sourceViewsById[variant.sourceId],
                 workId: redWork.value,
                 workTitle: dataset.work!.title,
                 variant: variant,

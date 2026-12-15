@@ -161,6 +161,10 @@ void main() {
       '占用第三方分集主键',
       '占用第三方墓碑主键',
       '重复计划分集',
+      '重复退役分集',
+      if (!split) '改写目标分集',
+      '改写资产类型',
+      '改写外挂字幕',
       '改写物理路径',
     ]) {
       test('关系事务拒绝$invalid（拆包：$split）并完整回滚', () async {
@@ -216,6 +220,21 @@ void main() {
           seasonNumber: 1,
           episodeNumber: 1,
         );
+        if (invalid == '重复退役分集') {
+          await repo.upsertEpisode(
+            const Episode(
+              id: 'extra',
+              workId: 'source-work',
+              seasonNumber: 1,
+              episodeNumber: 2,
+            ),
+          );
+        }
+        if (invalid == '改写目标分集') {
+          await repo.upsertEpisode(
+            targetEpisode.copyWith(episodeNumber: 5, title: '人工标题'),
+          );
+        }
         final episodes = switch (invalid) {
           '跨作品引用' => <Episode>[],
           '占用第三方分集主键' || '占用第三方墓碑主键' => [
@@ -241,11 +260,16 @@ void main() {
                       invalid == '占用第三方墓碑主键'
                   ? otherEpisode.id
                   : targetEpisode.id,
+              assetKind: invalid == '改写资产类型' ? AssetKind.cdAlbum : null,
+              externalSubtitles: invalid == '改写外挂字幕' ? ['B/02.ass'] : null,
               relativePath: invalid == '改写物理路径' ? 'B/02.mkv' : null,
               workLocked: true,
             ),
           ],
-          retiredEpisodeIds: [sourceEpisode.id],
+          retiredEpisodeIds: [
+            sourceEpisode.id,
+            if (invalid == '重复退役分集') sourceEpisode.id,
+          ],
           retireSource: true,
         );
         final library = db.bundle.library;

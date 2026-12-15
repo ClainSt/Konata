@@ -336,6 +336,8 @@ extension _ScanLightboxDialogViews on _ScanLightboxDialogState {
 
   Widget _buildViewportBody(KonataPalette p, int safeIdx) {
     final displayProvider = _activeImageProvider ?? _placeholderProvider;
+    final epoch = _loadEpoch;
+    final variant = _scopedScans[safeIdx];
 
     if (displayProvider == null && _loadingFull) {
       return const Center(child: CircularProgressIndicator());
@@ -429,13 +431,53 @@ extension _ScanLightboxDialogViews on _ScanLightboxDialogState {
               child: Center(
                 child: Image(
                   image: displayProvider,
+                  key: ObjectKey(displayProvider),
+                  frameBuilder: (_, child, frame, _) {
+                    // 完整字节不代表能够解码，原图首帧显示之前保留可用缩略图。
+                    final placeholder = _placeholderProvider;
+                    if (placeholder == null ||
+                        identical(placeholder, displayProvider)) {
+                      return child;
+                    }
+                    if (frame == null) {
+                      return Image(
+                        image: placeholder,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, error, trace) {
+                          _reportImageDecodeFailure(
+                            placeholder,
+                            variant,
+                            epoch,
+                            error,
+                            trace,
+                          );
+                          return const SizedBox.shrink();
+                        },
+                      );
+                    }
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted &&
+                          epoch == _loadEpoch &&
+                          identical(_activeImageProvider, displayProvider) &&
+                          identical(_placeholderProvider, placeholder)) {
+                        _evictPlaceholderSync();
+                      }
+                    });
+                    return child;
+                  },
                   fit: BoxFit.contain,
                   filterQuality: FilterQuality.medium,
                   gaplessPlayback: true,
-                  errorBuilder: (_, _, _) => const Text(
-                    '图像解码失败或格式不受支持',
-                    style: TextStyle(color: KonataTheme.overlayWhiteTextDim),
-                  ),
+                  errorBuilder: (_, error, trace) {
+                    _reportImageDecodeFailure(
+                      displayProvider,
+                      variant,
+                      epoch,
+                      error,
+                      trace,
+                    );
+                    return const SizedBox.shrink();
+                  },
                 ),
               ),
             ),
@@ -494,7 +536,12 @@ extension _ScanLightboxDialogViews on _ScanLightboxDialogState {
                   children: [
                     if (cachedThumb != null)
                       Image(
+                        key: ObjectKey(cachedThumb),
                         image: cachedThumb,
+                        errorBuilder: (_, _, _) {
+                          _rejectFilmstripImage(v, cachedThumb);
+                          return const SizedBox.shrink();
+                        },
                         fit: BoxFit.contain,
                         gaplessPlayback: true,
                       )

@@ -8,7 +8,9 @@ Future<ConnectionTask<Socket>> startMetadataTunnel(
   Uri proxy,
   Duration timeout,
 ) async {
-  final task = await Socket.startConnect(proxy.host, proxy.port);
+  final task = proxy.scheme == 'https'
+      ? await SecureSocket.startConnect(proxy.host, proxy.port)
+      : await Socket.startConnect(proxy.host, proxy.port);
   Socket? active;
   var cancelled = false;
   void cancel() {
@@ -22,7 +24,8 @@ Future<ConnectionTask<Socket>> startMetadataTunnel(
     active = socket;
     try {
       if (cancelled) throw const SocketException('代理连接已取消');
-      final authority = '${target.host}:${target.port}';
+      final host = target.host.contains(':') ? '[${target.host}]' : target.host;
+      final authority = '$host:${target.port}';
       socket.write('CONNECT $authority HTTP/1.1\r\nHost: $authority\r\n\r\n');
       await _readConnectResponse(socket);
       final secure = await SecureSocket.secure(socket, host: target.host);

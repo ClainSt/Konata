@@ -85,8 +85,13 @@ abstract final class SyncSanitizer {
     if (work.bangumiId != null) {
       addUnique('bgm:${work.bangumiId}');
     }
-    if (work.canonicalKey != null) {
-      addUnique(work.canonicalKey!);
+    // 旧版本可能在改绑后残留自动生成的身份键。当前来源编号已在上方加入，
+    // 只保留独立的自定义键；仅有旧键的作品仍由主身份键兜底。
+    final canonical = work.canonicalKey?.trim();
+    if (canonical != null &&
+        !canonical.startsWith('tmdb:') &&
+        !canonical.startsWith('bgm:')) {
+      addUnique(canonical);
     }
     final titleKey = normalizeTitleKey(work.title);
     if (titleKey.isNotEmpty) {
@@ -193,7 +198,7 @@ abstract final class SyncSanitizer {
     if (isLocalFilesystemPath(trimmed)) return true;
     if (_urlUserInfoPasswordPattern.hasMatch(trimmed)) return true;
     if (_authHeaderPattern.hasMatch(trimmed)) return true;
-    return false;
+    return DiagnosticTextSanitizer.redactSecrets(trimmed) != trimmed;
   }
 
   /// 归一化相对路径为不含首尾斜杠的正斜杠格式。

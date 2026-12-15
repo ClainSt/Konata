@@ -584,9 +584,11 @@ class _CountingSeriesRepo implements LibraryRepository {
   @override
   Set<String>? deleteWorkRelations(
     String workId, {
+    WorkRemovalTarget? expected,
     required bool ignoreFolderOnRescan,
   }) => _inner.deleteWorkRelations(
     workId,
+    expected: expected,
     ignoreFolderOnRescan: ignoreFolderOnRescan,
   );
 
@@ -594,8 +596,10 @@ class _CountingSeriesRepo implements LibraryRepository {
   WorkRelationMergePlan applyWorkMerge({
     required String sourceWorkId,
     required String targetWorkId,
+    MediaSource? automaticSource,
     required WorkRelationMergePlan Function(WorkMergeSnapshot) plan,
   }) => _inner.applyWorkMerge(
+    automaticSource: automaticSource,
     sourceWorkId: sourceWorkId,
     targetWorkId: targetWorkId,
     plan: plan,
@@ -624,6 +628,10 @@ class _CountingSeriesRepo implements LibraryRepository {
   );
 
   @override
+  Future<Set<String>> getUnmappedVideoIds(String sourceId) =>
+      _inner.getUnmappedVideoIds(sourceId);
+
+  @override
   Future<List<SeriesGroup>> getAllSeriesGroups() {
     getAllSeriesGroupsCalls++;
     return _inner.getAllSeriesGroups();
@@ -634,7 +642,19 @@ class _CountingSeriesRepo implements LibraryRepository {
       _inner.addIgnoredFolder(sourceId, relativePath);
 
   @override
-  Future<void> clearPlaybackHistory() => _inner.clearPlaybackHistory();
+  Future<void> clearPlaybackHistory({String? workId}) =>
+      _inner.clearPlaybackHistory(workId: workId);
+
+  @override
+  Future<List<EpisodeWatchResult>> markEpisodesWatched(
+    String workId, {
+    String? episodeId,
+    EpisodeWatchTarget? expected,
+  }) => _inner.markEpisodesWatched(
+    workId,
+    episodeId: episodeId,
+    expected: expected,
+  );
 
   @override
   Future<void> clearScrapeCandidates(String workId) =>
@@ -692,6 +712,10 @@ class _CountingSeriesRepo implements LibraryRepository {
       _inner.getEpisodesByWorkIds(workIds);
 
   @override
+  Future<List<Episode>> getEpisodesByIds(List<String> ids) =>
+      _inner.getEpisodesByIds(ids);
+
+  @override
   Future<List<String>> getIgnoredFolders(String sourceId) =>
       _inner.getIgnoredFolders(sourceId);
 
@@ -722,6 +746,10 @@ class _CountingSeriesRepo implements LibraryRepository {
   @override
   Future<MediaVariant?> findVariantById(String id) =>
       _inner.findVariantById(id);
+
+  @override
+  Future<List<MediaVariant>> getVariantsByIds(List<String> ids) =>
+      _inner.getVariantsByIds(ids);
 
   @override
   Future<Set<String>> mergeCandidateIds(Set<String>? focus) =>
@@ -777,6 +805,12 @@ class _CountingSeriesRepo implements LibraryRepository {
       _inner.removeIgnoredFolder(sourceId, relativePath);
 
   @override
+  Future<void> applyManualEdit(
+    String workId,
+    Future<void> Function(ManualLibraryEdit edit) prepare,
+  ) => _inner.applyManualEdit(workId, prepare);
+
+  @override
   Future<T> runInTransaction<T>(Future<T> Function() action) =>
       _inner.runInTransaction(action);
 
@@ -810,5 +844,6 @@ class _CountingSeriesRepo implements LibraryRepository {
       _inner.upsertSeriesGroup(group);
 
   @override
-  Future<void> upsertWork(Work work) => _inner.upsertWork(work);
+  Future<void> upsertWork(Work work, {Work? expected}) =>
+      _inner.upsertWork(work, expected: expected);
 }

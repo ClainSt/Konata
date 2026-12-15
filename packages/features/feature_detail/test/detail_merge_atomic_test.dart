@@ -8,6 +8,303 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'support/detail_test_fixtures.dart';
 
 void main() {
+  for (final duplicate in [false, true]) {
+    test(duplicate ? '局部合并拒绝重复选择且原归属不变' : '跨季同集号合并不能把两季放入同一分集', () async {
+      final h = await DetailTestHarness.create();
+      final repo = h.repository;
+      await repo.upsertMediaSource(
+        MediaSource(
+          id: 's',
+          kind: MediaSourceKind.local,
+          label: '测试盘',
+          location: h.tempRoot.path,
+        ),
+      );
+      await repo.upsertWork(const Work(id: 'from', title: '源作品'));
+      await repo.upsertWork(
+        const Work(id: 'to', title: '目标作品', matchedSeason: 1),
+      );
+      for (final season in [1, 2]) {
+        await repo.upsertEpisode(
+          Episode(
+            id: 'a$season',
+            workId: 'from',
+            seasonNumber: season,
+            episodeNumber: 1,
+          ),
+        );
+        await repo.upsertMediaVariant(
+          MediaVariant(
+            id: 'v$season',
+            workId: 'from',
+            episodeId: 'a$season',
+            sourceId: 's',
+            relativePath: '$season.mkv',
+            fileName: '$season.mkv',
+            fileSize: 10,
+          ),
+        );
+      }
+      final ctrl = h.createController(const WorkId.trusted('from'));
+      if (duplicate) {
+        await expectLater(
+          ctrl.moveVariantsToExistingWork(
+            variantIds: ['v1', 'v1'],
+            targetWorkId: 'to',
+            targetCategory: EpisodeCategory.main,
+          ),
+          throwsStateError,
+        );
+        expect(await repo.getVariantsByWork('from'), hasLength(2));
+        expect(await repo.getVariantsByWork('to'), isEmpty);
+      } else {
+        final result = await ctrl.mergeWorkIntoExisting(targetWorkId: 'to');
+        expect(result.followUpComplete, isTrue);
+        final eps = await repo.getEpisodesByWork('to');
+        expect(
+          eps.map((e) => (e.seasonNumber, e.episodeNumber)),
+          unorderedEquals([(1, 1), (2, 1)]),
+        );
+      }
+    });
+  }
+  for (final mode in [
+    '优先预留合并集',
+    '目标季零',
+    '同一合并集',
+    '两个电影版本',
+    '旧编号已被改用',
+    '特典已占位',
+  ]) {
+    test('作品合并按现有映射和区间确定最终分集 $mode', () async {
+      final h = await DetailTestHarness.create();
+      final repo = h.repository;
+      await repo.upsertMediaSource(
+        MediaSource(
+          id: 's',
+          kind: MediaSourceKind.local,
+          label: '测试盘',
+          location: h.tempRoot.path,
+        ),
+      );
+      await repo.upsertWork(const Work(id: 'from', title: '源作品'));
+      final season = mode == '目标季零' ? 0 : 1;
+      final movie = mode == '两个电影版本';
+      final reserve = mode == '优先预留合并集';
+      final same = mode == '同一合并集';
+      final oldId = mode == '旧编号已被改用';
+      final extra = mode == '特典已占位';
+      final destId = oldId
+          ? ScrapeWorkPersister.deterministicId('to::main:1:1:')
+          : 'b';
+      await repo.upsertWork(
+        Work(
+          id: 'to',
+          title: '目标作品',
+          matchedSeason: movie ? null : season,
+          tmdbMediaType: movie ? TmdbMediaType.movie : TmdbMediaType.tv,
+        ),
+      );
+      Future<void> insert(Episode ep, String vid) async {
+        await repo.upsertEpisode(ep);
+        await repo.upsertMediaVariant(
+          MediaVariant(
+            id: vid,
+            workId: ep.workId,
+            episodeId: ep.id,
+            sourceId: 's',
+            relativePath: '$vid.mkv',
+            fileName: '$vid.mkv',
+            fileSize: 10,
+          ),
+        );
+      }
+
+      await insert(
+        Episode(
+          id: 'a',
+          workId: 'from',
+          seasonNumber: extra ? 0 : 1,
+          episodeNumber: movie || reserve ? null : 1,
+          episodeNumberEnd: same ? 3 : null,
+          category: extra ? EpisodeCategory.extra : EpisodeCategory.main,
+          extraType: extra ? ExtraKind.sp : null,
+        ),
+        'v1',
+      );
+      if (reserve) {
+        await insert(
+          const Episode(
+            id: 'a2',
+            workId: 'from',
+            seasonNumber: 1,
+            episodeNumber: 2,
+            episodeNumberEnd: 4,
+          ),
+          'v2',
+        );
+      }
+      await insert(
+        Episode(
+          id: destId,
+          workId: 'to',
+          seasonNumber: extra ? 0 : season,
+          episodeNumber: movie
+              ? null
+              : oldId
+              ? 7
+              : 1,
+          episodeNumberEnd: same ? 3 : null,
+          category: extra ? EpisodeCategory.extra : EpisodeCategory.main,
+          title: '保留标题',
+        ),
+        'v3',
+      );
+      final ctrl = h.createController(const WorkId.trusted('from'));
+      final result = await ctrl.mergeWorkIntoExisting(targetWorkId: 'to');
+      expect(result.followUpComplete, isTrue);
+      final eps = await repo.getEpisodesByWork('to');
+      final target = eps.singleWhere((e) => e.id == destId);
+      expect(target.title, '保留标题');
+      final vids = {
+        for (final v in await repo.getVariantsByWork('to')) v.id: v.episodeId,
+      };
+      expect(vids['v3'], destId);
+      expect(
+        eps,
+        hasLength(
+          reserve
+              ? 3
+              : oldId || extra
+              ? 2
+              : 1,
+        ),
+      );
+      final incoming = eps.singleWhere((e) => e.id == vids['v1']);
+      if (reserve) {
+        expect(incoming.episodeNumber, 5);
+        final range = eps.singleWhere((e) => e.id == vids['v2']);
+        expect((range.episodeNumber, range.episodeNumberEnd), (2, 4));
+      } else if (oldId || extra) {
+        expect(incoming.episodeNumber, extra ? 2 : 1);
+        expect(target.episodeNumber, extra ? 1 : 7);
+      } else {
+        expect(incoming.id, destId);
+        expect(incoming.seasonNumber, season);
+        expect(incoming.episodeNumberEnd, same ? 3 : null);
+      }
+    });
+  }
+  for (final mode in ['合并集', '特典多版本', '跨集顺延', '正片多版本', '特典转正片']) {
+    test('手动合并保留逻辑分集与各自断点 $mode', () async {
+      final h = await DetailTestHarness.create();
+      final repo = h.repository;
+      await repo.upsertMediaSource(
+        MediaSource(
+          id: 's',
+          kind: MediaSourceKind.local,
+          label: '测试盘',
+          location: h.tempRoot.path,
+        ),
+      );
+      await repo.upsertWork(const Work(id: 'from', title: '源作品'));
+      await repo.upsertWork(
+        const Work(id: 'to', title: '目标作品', matchedSeason: 1),
+      );
+      final extra = mode == '特典多版本';
+      final convert = mode == '特典转正片';
+      final feature = mode == '正片多版本';
+      final range = mode == '跨集顺延';
+      final oldExtra = extra || convert;
+      await repo.upsertEpisode(
+        Episode(
+          id: 'a',
+          workId: 'from',
+          category: oldExtra ? EpisodeCategory.extra : EpisodeCategory.main,
+          extraType: oldExtra ? ExtraKind.sp : null,
+          seasonNumber: oldExtra ? 0 : 1,
+          episodeNumber: feature || range ? null : 1,
+          episodeNumberEnd: mode == '合并集' ? 2 : null,
+        ),
+      );
+      await repo.upsertEpisode(
+        Episode(
+          id: 'b',
+          workId: 'to',
+          category: extra ? EpisodeCategory.extra : EpisodeCategory.main,
+          extraType: extra ? ExtraKind.sp : null,
+          seasonNumber: extra ? 0 : 1,
+          episodeNumber: 1,
+          episodeNumberEnd: range ? 4 : null,
+        ),
+      );
+      for (final (id, w, ep) in [
+        ('v1', 'from', 'a'),
+        ('v2', 'from', 'a'),
+        ('v3', 'to', 'b'),
+      ]) {
+        await repo.upsertMediaVariant(
+          MediaVariant(
+            id: id,
+            workId: w,
+            episodeId: ep,
+            sourceId: 's',
+            relativePath: '$w/$id.mkv',
+            fileName: '$id.mkv',
+            fileSize: 10,
+          ),
+        );
+      }
+      for (final (vid, w, ep, played) in [
+        ('v1', 'from', 'a', 67),
+        ('v3', 'to', 'b', 125),
+      ]) {
+        await repo.recordPlayback(
+          PlaybackRecord(
+            id: 'r_$vid',
+            workId: w,
+            episodeId: ep,
+            variantId: vid,
+            seasonNumber: oldExtra && w == 'from' || extra ? 0 : 1,
+            episodeNumber: 1,
+            episodeTitle: ep,
+            sourceType: MediaSourceKind.local,
+            playedAt: DateTime.utc(2024, 1, w == 'from' ? 2 : 3),
+            positionSeconds: played,
+            durationSeconds: 999,
+          ),
+        );
+      }
+      final ctrl = h.createController(const WorkId.trusted('from'));
+      final result = await ctrl.mergeWorkIntoExisting(
+        targetWorkId: 'to',
+        forceCategory: convert ? EpisodeCategory.main : null,
+      );
+      expect(result.followUpComplete, isTrue);
+      final eps = await repo.getEpisodesByWork('to');
+      expect(eps, hasLength(2));
+      final moved = eps.firstWhere((e) => e.id != 'b');
+      if (mode == '合并集') {
+        expect((moved.episodeNumber, moved.episodeNumberEnd), (1, 2));
+      } else {
+        expect(moved.episodeNumber, range ? 5 : 2);
+      }
+      final variants = await repo.getVariantsByWork('to');
+      expect(
+        variants.where((v) => v.id != 'v3').map((v) => v.episodeId).toSet(),
+        {moved.id},
+      );
+      expect(variants.firstWhere((v) => v.id == 'v3').episodeId, 'b');
+      final records = await repo.getPlaybacksByWork('to');
+      expect(
+        {
+          for (final record in records)
+            record.episodeId: record.positionSeconds,
+        },
+        {'b': 125, moved.id: 67},
+      );
+    });
+  }
   for (final whole in [true, false]) {
     for (final historyFailure in [false, true]) {
       test('详情并入原子迁移与独立历史失败：全量=$whole，历史故障=$historyFailure', () async {

@@ -11,14 +11,17 @@ export 'src/data/scan_gallery_prefs.dart'
         scanGalleryPrefsSlice;
 export 'src/data/scan_gallery_repository.dart'
     show ScanGalleryRepository, ScanWorkDataset;
+export 'src/data/scan_image_identity.dart'
+    show ScanImageIdentity, scanImageIdentity;
 export 'src/data/scan_lightbox_loader.dart'
     show
         ScanImageLoadHandle,
         ScanLightboxLoader,
         ScanLightboxMemoryWindow,
         ScanMemoryWindowEntry;
+export 'src/data/scan_stream_resources.dart' show ScanSourceStreamOpener;
 export 'src/data/scan_thumbnail_scheduler.dart'
-    show ScanSourceStreamOpener, ScanThumbnailScheduler, ScanThumbnailTicket;
+    show ScanThumbnailScheduler, ScanThumbnailTicket;
 export 'src/manifest.dart'
     show
         ScanViewerAvailability,

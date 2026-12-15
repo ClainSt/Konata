@@ -1,15 +1,18 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:konata_contracts/konata_contracts.dart';
+import 'package:konata_design_system/konata_design_system.dart'
+    show KonataThumbnailByteLru;
 import 'package:konata_storage/konata_storage.dart';
 
 /// 详情轨道与完整列表共享的封面读取接口。
 typedef DetailCdCoverLoader =
     Future<Uint8List?> Function(MediaVariant variant, MediaSource source);
 
-/// 缓存优先、按媒体身份去重且全局串行的只读封面加载。
+/// 按物理曲目去重，优先读取播放器缓存，远程探测按来源限流。
 class DetailCdArtworkService {
   DetailCdArtworkService({
     required this.databases,
@@ -21,27 +24,13 @@ class DetailCdArtworkService {
   final PhotosStorage photosStorage;
   final MediaSourceGatewayFactoryPort gatewayFactory;
   final _pending = <String, Future<Uint8List?>>{};
-  final _memoryBytes = <String, Uint8List>{};
+
+  final _memory = KonataThumbnailByteLru(
+    maxEntries: 48,
+    maxBytesPerEntry: 8 * 1024 * 1024,
+  );
   final _missedUntil = <String, DateTime>{};
-  static const int _maxMemoryEntries = 48;
-  Future<void> _tail = Future<void>.value();
-
-  Uint8List? _peekMemory(String key) {
-    final hit = _memoryBytes.remove(key);
-    if (hit != null) {
-      _memoryBytes[key] = hit;
-    }
-    return hit;
-  }
-
-  void _rememberBytes(String key, Uint8List bytes) {
-    if (bytes.isEmpty) return;
-    _memoryBytes.remove(key);
-    if (_memoryBytes.length >= _maxMemoryEntries) {
-      _memoryBytes.remove(_memoryBytes.keys.first);
-    }
-    _memoryBytes[key] = bytes;
-  }
+  final _reads = _CoverReads();
 
   /// 不允许过期页面快照读取已变更来源的缓存或发起新网关请求。
   ({MediaVariantRecord variant, MediaSourceView source})? _current(
@@ -65,7 +54,8 @@ class DetailCdArtworkService {
         record.assetKind != AssetKind.cdAlbum ||
         sourceRecord.kind != source.kind ||
         sourceRecord.location != source.location ||
-        sourceRecord.username != source.username) {
+        sourceRecord.username != source.username ||
+        sourceRecord.updatedAtMs != source.updatedAtMs) {
       return null;
     }
     return (variant: record, source: sourceRecord.toReadView());
@@ -82,88 +72,159 @@ class DetailCdArtworkService {
       source: current.source,
       relativePath: current.variant.relativePath,
     );
-    // 不让另一物理轨道的在途请求遮蔽本轨专属缓存。
-    final identity = trackKey;
-    final memTrackKey = '${variant.workId}::$trackKey';
-    final memAlbumKey = '${variant.workId}::$albumKey';
-    final cachedMem = _peekMemory(memTrackKey) ?? _peekMemory(memAlbumKey);
-    if (cachedMem != null && cachedMem.isNotEmpty) {
-      return Future<Uint8List?>.value(cachedMem);
-    }
-    final missedUntil = _missedUntil[identity];
-    if (missedUntil != null && DateTime.now().isAfter(missedUntil)) {
-      _pending.remove(identity);
-      _missedUntil.remove(identity);
-    }
-    final existing = _pending[identity];
-    if (existing != null) {
-      return existing.then(
-        (bytes) => _current(variant, source) == null ? null : bytes,
-      );
-    }
-    final future = _tail
-        .then((_) => _load(variant, source, trackKey, albumKey))
-        .then((bytes) {
-          if (bytes == null || bytes.isEmpty) {
-            // 短期去重失败结果，允许后续页面重访时重新检测。
-            _missedUntil[identity] = DateTime.now().add(
-              const Duration(seconds: 30),
-            );
-            if (_missedUntil.length > 64) {
-              _missedUntil.remove(_missedUntil.keys.first);
-            }
-          } else {
-            _rememberBytes(memTrackKey, bytes);
-            _rememberBytes(memAlbumKey, bytes);
-          }
-          return bytes;
-        });
-    _tail = future.then<void>((_) {}, onError: (Object _) {});
-    _pending[identity] = future;
-    if (_pending.length > 64) _pending.remove(_pending.keys.first);
-    return future.then(
+
+    final albumId = (variant.workId, albumKey);
+    final cached = _memory.get(trackKey);
+    if (cached != null) return Future.value(cached);
+    final pending = _pending.putIfAbsent(
+      trackKey,
+      () => _load(variant, source, trackKey, albumId).whenComplete(() {
+        _pending.remove(trackKey);
+      }),
+    );
+    return pending.then(
       (bytes) => _current(variant, source) == null ? null : bytes,
     );
+  }
+
+  Future<Uint8List?> _readDisk(String workId, String cacheKey) async {
+    try {
+      final bytes = await photosStorage.readArtwork(
+        workId: workId,
+        subfolder: PhotoSubfolder.thumbnails,
+        cacheKey: cacheKey,
+      );
+      if (bytes != null && bytes.isNotEmpty) return bytes;
+    } catch (_) {
+      // 缓存目录不可用时仍允许直接读取媒体源。
+    }
+    return null;
   }
 
   Future<Uint8List?> _load(
     MediaVariant variant,
     MediaSource source,
     String trackKey,
-    String albumKey,
+    (String, String) albumId,
   ) async {
-    try {
-      if (_current(variant, source) == null) return null;
-      for (final cacheKey in [trackKey, albumKey]) {
-        final cached = await photosStorage.readArtwork(
-          workId: variant.workId,
-          subfolder: PhotoSubfolder.thumbnails,
-          cacheKey: cacheKey,
-        );
-        if (_current(variant, source) == null) return null;
-        if (cached != null && cached.isNotEmpty) return cached;
-      }
+    // 同目录不同曲目可能各有内嵌封面，目录命中不能抢在曲目专属缓存前面。
+    final track = await _readDisk(variant.workId, trackKey);
+    if (_current(variant, source) == null) return null;
+    if (track != null) {
+      _memory.put(trackKey, track);
+      return track;
+    }
+    final folder =
+        _memory.get(albumId) ?? await _readDisk(variant.workId, albumId.$2);
+    if (_current(variant, source) == null) return null;
+    if (folder != null) {
+      _memory.put(albumId, folder);
+      return folder;
+    }
+    final until = _missedUntil[trackKey];
+    if (until != null && DateTime.now().isBefore(until)) return null;
+    _missedUntil.remove(trackKey);
+
+    return _reads.run(source, albumId, () async {
       final current = _current(variant, source);
       if (current == null) return null;
-      final bytes = await AudioAssetExtractor.resolveAlbumCoverBytes(
-        source: current.source,
-        variant: current.variant,
-        gatewayFactory: gatewayFactory,
-      );
-      if (_current(variant, source) == null) return null;
-      if (bytes != null && bytes.isNotEmpty) {
-        try {
-          await photosStorage.writeArtwork(
-            workId: variant.workId,
-            subfolder: PhotoSubfolder.thumbnails,
-            cacheKey: albumKey,
-            bytes: bytes,
-          );
-        } catch (_) {}
+      // 排队时同专辑的另一曲目可能已经取回目录封面。
+      final shared = _memory.get(albumId);
+      if (shared != null) return shared;
+      ({Uint8List bytes, bool fromFolder})? result;
+      try {
+        result = await AudioAssetExtractor.resolveAlbumCover(
+          source: current.source,
+          variant: current.variant,
+          gatewayFactory: gatewayFactory,
+        );
+      } catch (_) {
+        // 连接或释放失败只影响本次探测。
       }
-      return _current(variant, source) == null ? null : bytes;
-    } catch (_) {
-      return null;
+      if (_current(variant, source) == null) return null;
+      if (result == null || result.bytes.isEmpty) {
+        _missedUntil[trackKey] = DateTime.now().add(
+          const Duration(seconds: 30),
+        );
+        if (_missedUntil.length > 64) {
+          _missedUntil.remove(_missedUntil.keys.first);
+        }
+        return null;
+      }
+      final bytes = result.bytes;
+      _memory.put(result.fromFolder ? albumId : trackKey, bytes);
+      try {
+        await photosStorage.writeArtwork(
+          workId: variant.workId,
+          subfolder: PhotoSubfolder.thumbnails,
+          cacheKey: result.fromFolder ? albumId.$2 : trackKey,
+          bytes: bytes,
+        );
+      } catch (_) {
+        // 无法写入缓存时本次显示不受影响。
+      }
+      return bytes;
+    });
+  }
+}
+
+/// 远程读取不能堵住磁盘命中。一个目录同一时间只探测一次，优先处理新进入视口的专辑。
+final class _CoverReads {
+  final _queue =
+      <
+        ({
+          MediaSource source,
+          (String, String) album,
+          Future<void> Function() start,
+        })
+      >[];
+  final _albums = <(String, String)>{};
+  final _active = <String, int>{};
+
+  Future<Uint8List?> run(
+    MediaSource source,
+    (String, String) album,
+    Future<Uint8List?> Function() read,
+  ) {
+    final result = Completer<Uint8List?>();
+    _queue.add((
+      source: source,
+      album: album,
+      start: () async {
+        try {
+          result.complete(await read());
+        } catch (error, stack) {
+          result.completeError(error, stack);
+        } finally {
+          _albums.remove(album);
+          final remaining = _active[source.id]! - 1;
+          if (remaining == 0) {
+            _active.remove(source.id);
+          } else {
+            _active[source.id] = remaining;
+          }
+          _drain();
+        }
+      },
+    ));
+    _drain();
+    return result.future;
+  }
+
+  void _drain() {
+    for (var i = _queue.length - 1; i >= 0 && _albums.length < 6; i--) {
+      final job = _queue[i];
+      final limit = switch (job.source.kind) {
+        MediaSourceKind.local => 4,
+        MediaSourceKind.smb => 2,
+        MediaSourceKind.webdav || MediaSourceKind.cloudDrive => 1,
+      };
+      final count = _active[job.source.id] ?? 0;
+      if (count >= limit || _albums.contains(job.album)) continue;
+      _queue.removeAt(i);
+      _albums.add(job.album);
+      _active[job.source.id] = count + 1;
+      unawaited(job.start());
     }
   }
 }

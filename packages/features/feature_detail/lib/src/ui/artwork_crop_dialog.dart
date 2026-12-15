@@ -78,7 +78,7 @@ class _ArtworkCropDialogState extends State<ArtworkCropDialog> {
     try {
       await widget.onSaveCrop(_cropRect);
       if (mounted) {
-        Navigator.of(context).pop(true);
+        completeKonataDialog(context, true);
       }
     } catch (error) {
       if (mounted) {

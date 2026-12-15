@@ -9,6 +9,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 import '../data/scan_display_formatter.dart';
+import '../data/scan_image_identity.dart';
 import '../data/scan_lightbox_loader.dart';
 import '../data/scan_thumbnail_scheduler.dart';
 import '../providers.dart';
@@ -443,7 +444,6 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     required String pinnedVariantId,
   }) {
     final provider = MemoryImage(bytes);
-    _providersByVariantId[variant.id] = provider;
     final stored = _memoryWindow.put(
       ScanMemoryWindowEntry(
         variantId: variant.id,
@@ -452,19 +452,18 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
         pixelWidth: dims?.width,
         pixelHeight: dims?.height,
         onEvict: () {
-          final removed = _providersByVariantId.remove(variant.id);
-          if (removed != null) {
-            unawaited(removed.evict().catchError((_) => false));
+          if (identical(_providersByVariantId[variant.id], provider)) {
+            _providersByVariantId.remove(variant.id);
           }
+          unawaited(provider.evict().catchError((_) => false));
         },
       ),
       currentIndex: _index,
       pinnedVariantId: pinnedVariantId,
     );
-    if (!stored) {
-      _providersByVariantId.remove(variant.id);
-      unawaited(provider.evict().catchError((_) => false));
-    } else {
+    if (stored) {
+      _providersByVariantId[variant.id] = provider;
+      _filmstripPreviewFailures.remove(variant.id);
       _queueFilmstripPreview(variant.id);
     }
   }
@@ -524,6 +523,39 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     );
   }
 
+  // 解码可能在翻页后才失败。只移除出错帧，避免在构建期间改状态或误清新图。
+  void _reportImageDecodeFailure(
+    MemoryImage image,
+    MediaVariant variant,
+    int epoch,
+    Object error,
+    StackTrace? trace,
+  ) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || epoch != _loadEpoch) return;
+      if (identical(image, _placeholderProvider)) {
+        _scanScheduler.rejectThumbnail(
+          variant: variant,
+          source: widget.sourcesById[variant.sourceId],
+          bytes: image.bytes,
+        );
+        setState(_evictPlaceholderSync);
+        return;
+      }
+      if (!identical(image, _activeImageProvider)) return;
+      final id = variant.id;
+      if (identical(_memoryWindow.peek(id)?.bytes, image.bytes)) {
+        _memoryWindow.remove(id);
+      }
+      if (identical(_providersByVariantId[id], image)) {
+        _providersByVariantId.remove(id);
+      }
+      unawaited(image.evict().catchError((_) => false));
+      _logError('高清画集解码失败', error: error, stackTrace: trace);
+      _showLoadFailure('图像解码失败或格式不受支持');
+    });
+  }
+
   void _showLoadFailure(String message) {
     // 无图时无法点按画布恢复工具栏。保留可用的缩略图，并恢复翻页、关闭与重试入口。
     setState(() {
@@ -541,13 +573,27 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     if (_scopedScans.isEmpty) return;
 
     final epoch = ++_loadEpoch;
-    await _cancelActiveLoad();
-    await _cancelPrefetch();
-    if (!mounted || epoch != _loadEpoch) return;
-
     final safeIdx = _index.clamp(0, _scopedScans.length - 1);
     final current = _scopedScans[safeIdx];
     final source = widget.sourcesById[current.sourceId];
+
+    // 先同步交接句柄，再等待旧页退出。旧任务结束后不能误取消新页刚启动的预读。
+    final retiring = _cancelActiveLoad();
+    final promoted =
+        _prefetchVariantId == current.id &&
+            source != null &&
+            !_memoryWindow.contains(current.id)
+        ? _prefetchHandle
+        : null;
+    if (promoted != null) {
+      _prefetchHandle = null;
+      _prefetchVariantId = null;
+      _activeLoadHandle = promoted;
+    } else {
+      await _cancelPrefetch();
+    }
+    await retiring;
+    if (!mounted || epoch != _loadEpoch) return;
 
     // 1. 优先 0ms 命中内存滑窗缓存。
     final windowHit = _memoryWindow.get(current.id);
@@ -581,6 +627,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
         workId: widget.workId.value,
         workTitle: widget.workTitle,
         variant: current,
+        source: source,
       );
     } catch (error, stackTrace) {
       _logError('读取灯箱本地微缩图占位失败', error: error, stackTrace: stackTrace);
@@ -609,12 +656,14 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
 
     // 3. 单次流式拉取完整原图并无缝锐化替换（严格保留当前缩放与平移变换矩阵，零落盘）。
     try {
-      final handle = _loader.startLoad(variant: current, source: source);
+      final handle =
+          promoted ?? _loader.startLoad(variant: current, source: source);
       _activeLoadHandle = handle;
-      final bytes = await handle.future;
-      if (identical(_activeLoadHandle, handle)) {
-        _activeLoadHandle = null;
-      }
+      final bytes = await handle.future.whenComplete(() {
+        if (identical(_activeLoadHandle, handle)) {
+          _activeLoadHandle = null;
+        }
+      });
 
       if (!mounted || epoch != _loadEpoch) return;
 
@@ -625,7 +674,11 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
 
       final dims = ImageHeaderParser.parseDimensions(bytes);
       if (dims != null) {
-        _scanScheduler.recordAspectRatio(current.id, dims.width / dims.height);
+        _scanScheduler.recordAspectRatio(
+          current.id,
+          dims.width / dims.height,
+          image: scanImageIdentity(current, source),
+        );
       }
 
       _putIntoMemoryWindow(
@@ -646,7 +699,6 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
         _loadingFull = false;
         _errorText = null;
       });
-      _evictPlaceholderSync();
 
       // 4. 当前张原图就绪且远端通道空闲后，顺序静默预读邻近页。
       _scheduleIdlePrefetchAdjacent(safeIdx, epoch);
@@ -669,6 +721,14 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
       for (final targetIdx in candidateIndices) {
         if (!mounted || epoch != _loadEpoch) return;
         final targetVariant = _scopedScans[targetIdx];
+        final pinned = _scopedScans[currentIndex].id;
+        if (!_memoryWindow.canStore(
+          targetVariant.id,
+          targetVariant.fileSize,
+          pinnedVariantId: pinned,
+        )) {
+          continue;
+        }
         if (_memoryWindow.contains(targetVariant.id) ||
             _prefetchVariantId == targetVariant.id) {
           continue;
@@ -700,16 +760,15 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
             _scanScheduler.recordAspectRatio(
               targetVariant.id,
               dims.width / dims.height,
+              image: scanImageIdentity(targetVariant, source),
             );
           }
-          final currentId =
-              _scopedScans[_index.clamp(0, _scopedScans.length - 1)].id;
           _putIntoMemoryWindow(
             variant: targetVariant,
             pageIndex: targetIdx,
             bytes: bytes,
             dims: dims,
-            pinnedVariantId: currentId,
+            pinnedVariantId: pinned,
           );
         } catch (_) {
           if (identical(_prefetchHandle, handle)) {
@@ -719,6 +778,27 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
         }
       }
     }());
+  }
+
+  // 胶片只使用本地缓存或已经在内存中的原图。坏缩略图不会另开远程请求。
+  void _rejectFilmstripImage(MediaVariant variant, MemoryImage image) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final id = variant.id;
+      if (!mounted || !identical(_filmstripCache[id], image)) return;
+      _scanScheduler.rejectThumbnail(
+        variant: variant,
+        source: widget.sourcesById[variant.sourceId],
+        bytes: image.bytes,
+      );
+      unawaited(image.evict().catchError((_) => false));
+      setState(() {
+        _filmstripCache.remove(id);
+        if (!_filmstripCacheMisses.add(id)) {
+          _filmstripPreviewFailures.add(id);
+        }
+      });
+      _queueFilmstripPreview(id);
+    });
   }
 
   void _rememberFilmstripThumbnail(String id, Uint8List bytes) {
@@ -742,6 +822,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     unawaited(() async {
       try {
         final cached = await _scanScheduler.readCachedThumbnailOnly(
+          source: widget.sourcesById[variant.sourceId],
           workId: widget.workId.value,
           workTitle: widget.workTitle,
           variant: variant,
@@ -788,6 +869,12 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
           entry.bytes,
         );
         if (!mounted) return;
+        if (!identical(_memoryWindow.peek(id), entry)) {
+          // 旧解码任务迟到时，允许同编号的新帧重新生成胶片。
+          _activeFilmstripPreview = null;
+          _queueFilmstripPreview(id);
+          continue;
+        }
         if (preview != null) {
           setState(() => _rememberFilmstripThumbnail(id, preview));
         } else {
@@ -824,7 +911,14 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     final imgH = _activePixelHeight?.toDouble();
     final ratio = (imgW != null && imgH != null && imgH > 0)
         ? imgW / imgH
-        : (_scanScheduler.cachedAspectRatio(current.id) ?? (vw / vh));
+        : (_scanScheduler.cachedAspectRatio(
+                current.id,
+                image: scanImageIdentity(
+                  current,
+                  widget.sourcesById[current.sourceId],
+                ),
+              ) ??
+              (vw / vh));
 
     final viewportRatio = vw / vh;
     final double fittedW;
@@ -951,18 +1045,23 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
       return;
     }
 
+    final epoch = _loadEpoch;
     final existingPath = await _loader.resolveExistingLocalPath(
       variant: current,
       source: source,
     );
+    if (!mounted || epoch != _loadEpoch) return;
     if (existingPath == null) {
-      if (!mounted) return;
       showKonataToast(context, '本地原图文件不存在或不可访问', isError: true);
       return;
     }
 
-    final ok = await _urlOpener.openExternalUrl(Uri.file(existingPath));
-    if (!ok && mounted) {
+    try {
+      if (await _urlOpener.openExternalUrl(Uri.file(existingPath))) return;
+    } catch (error, stack) {
+      _logError('系统图片查看器调用失败', error: error, stackTrace: stack);
+    }
+    if (mounted && epoch == _loadEpoch) {
       showKonataToast(context, '无法拉起系统图片查看器', isError: true);
     }
   }

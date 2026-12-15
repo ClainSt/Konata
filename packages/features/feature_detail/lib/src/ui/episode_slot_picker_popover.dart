@@ -14,6 +14,8 @@ class _SlotOption {
     required this.seasonNumber,
     required this.episodeNumber,
     this.extraType,
+    this.episodeId,
+    this.end,
     required this.isTmdbSpecial,
     required this.groupHeader,
     required this.label,
@@ -23,22 +25,47 @@ class _SlotOption {
   final int seasonNumber;
   final int episodeNumber;
   final ExtraKind? extraType;
+  final String? episodeId;
+  final int? end;
   final bool isTmdbSpecial;
   final String groupHeader;
   final String label;
 
   bool matches(EditableFileMappingRow row) {
-    if (category != row.category) return false;
-    if (category == EpisodeCategory.main) {
-      return seasonNumber == row.seasonNumber &&
-          episodeNumber == row.episodeNumber;
+    if (category != row.category ||
+        seasonNumber != row.seasonNumber ||
+        episodeNumber != row.episodeNumber ||
+        end != row.episodeNumberEnd ||
+        isTmdbSpecial != row.isTmdbSpecial) {
+      return false;
     }
-    if (isTmdbSpecial != row.isTmdbSpecial) return false;
-    if (isTmdbSpecial) {
-      return episodeNumber == row.episodeNumber;
-    }
-    return true;
+    final id =
+        row.targetEpisodeId ?? (row.isModified ? null : row.variant.episodeId);
+    if (id != null && episodeId != id) return false;
+    return category != EpisodeCategory.extra || extraType == row.extraType;
   }
+}
+
+String _mainLabel(int season, int start, int? end) {
+  final label = EpisodeTitleFormatter.formatEpisodeNumberLabel(start, end);
+  if (season == 1) return '正片 · 第 $label 集';
+  final s = season.toString().padLeft(2, '0');
+  return '正片 · S${s}E$label';
+}
+
+_SlotOption _mainOption(int season, int number, [Episode? ep]) {
+  final title = ep?.title?.trim() ?? '';
+  final suffix = title.isEmpty ? '' : ' · $title';
+  return _SlotOption(
+    category: EpisodeCategory.main,
+    seasonNumber: season,
+    episodeNumber: number,
+    episodeId: ep?.id,
+    end: ep?.episodeNumberEnd,
+    isTmdbSpecial: false,
+    groupHeader: 'TMDB 正片分集',
+    label: '${_mainLabel(season, number, ep?.episodeNumberEnd)}$suffix',
+  );
 }
 
 /// 单行文件映射槽位选择器按钮（一键选定正片分集、保持原识别特典或 `TMDB Season 0` 特别篇）。
@@ -50,8 +77,10 @@ class EpisodeSlotPickerButton extends StatefulWidget {
     required this.referenceEpisodes,
     required this.defaultMainSeason,
     required this.enabled,
-    required this.onPicked,
-  });
+    this.rows = const [],
+    this.onPicked,
+    this.onMappingPicked,
+  }) : assert((onPicked == null) != (onMappingPicked == null));
 
   /// 当前文件映射行状态。
   final EditableFileMappingRow row;
@@ -65,6 +94,13 @@ class EpisodeSlotPickerButton extends StatefulWidget {
   /// 是否允许修改。
   final bool enabled;
 
+  /// 其他正在编辑的行，分配新特典时需要保留它们的编号。
+  final List<EditableFileMappingRow> rows;
+
+  /// 返回精确的目标身份和区间，保存时再次核对。
+  final void Function(EpisodeFileMappingEdit edit, bool special)?
+  onMappingPicked;
+
   /// 用户点选槽位后的回调。
   final void Function(
     EpisodeCategory category,
@@ -72,7 +108,7 @@ class EpisodeSlotPickerButton extends StatefulWidget {
     int episodeNumber,
     ExtraKind? extraType,
     bool isTmdbSpecial,
-  )
+  )?
   onPicked;
 
   @override
@@ -96,120 +132,110 @@ class _EpisodeSlotPickerButtonState extends State<EpisodeSlotPickerButton> {
   }
 
   List<_SlotOption> _buildOptions() {
-    final mainByKey = <int, Episode>{};
-    final tmdbSpecialByNum = <int, Episode>{};
-    var maxMainEp = 0;
-
+    final row = widget.row;
+    final season = widget.defaultMainSeason < 0 ? 1 : widget.defaultMainSeason;
+    final mains = <Episode>[];
+    final reserved = <int>{};
+    final specials = <Episode>[];
+    final seen = <String>{};
     for (final ep in widget.referenceEpisodes) {
-      final num = ep.episodeNumber ?? 0;
-      if (ep.category == EpisodeCategory.main && num > 0) {
-        mainByKey.putIfAbsent(num, () => ep);
-        if (num > maxMainEp) maxMainEp = num;
+      final num = ep.episodeNumber;
+      if (ep.workId != row.variant.workId ||
+          num == null ||
+          num < 1 ||
+          !seen.add(ep.id)) {
+        continue;
+      }
+      if (ep.category == EpisodeCategory.main) {
+        mains.add(ep);
+        if (ep.seasonNumber == season && !ep.isEpisodeRange) reserved.add(num);
       } else if (ep.category == EpisodeCategory.extra &&
-          num > 0 &&
+          ep.seasonNumber == 0 &&
           (ep.extraType == null || ep.extraType == ExtraKind.sp)) {
-        tmdbSpecialByNum.putIfAbsent(num, () => ep);
+        specials.add(ep);
       }
     }
-
-    final season = widget.defaultMainSeason <= 0 ? 1 : widget.defaultMainSeason;
-    final mainLimit = maxMainEp > 12 ? maxMainEp : 12;
-    final options = <_SlotOption>[];
-
-    final keepExtraLabel = widget.row.displayRecognizedExtra;
-    options.add(
+    final keep =
+        row.initialCategory == EpisodeCategory.extra &&
+        row.initialEpisodeNumber > 0;
+    final number = keep
+        ? row.initialEpisodeNumber
+        : row.category == EpisodeCategory.extra &&
+              !row.isTmdbSpecial &&
+              row.episodeNumber > 0
+        ? row.episodeNumber
+        : EditableFileMappingRow.nextSpecialNumber(
+            widget.referenceEpisodes,
+            widget.rows,
+          );
+    final kind = keep ? row.initialExtraType : ExtraKind.sp;
+    final recognized = row.recognizedExtraLabel.trim();
+    final label = keep && recognized.isNotEmpty
+        ? recognized
+        : '${kind.name.toUpperCase()}${number.toString().padLeft(2, '0')}';
+    final options = <_SlotOption>[
       _SlotOption(
         category: EpisodeCategory.extra,
         seasonNumber: 0,
-        episodeNumber: widget.row.initialCategory == EpisodeCategory.extra
-            ? widget.row.initialEpisodeNumber
-            : 0,
-        extraType: widget.row.initialCategory == EpisodeCategory.extra
-            ? widget.row.initialExtraType
-            : ExtraKind.sp,
-        isTmdbSpecial: false,
-        groupHeader: '特典（按原识别保留）',
-        label: '特典 · $keepExtraLabel',
+        episodeNumber: number,
+        episodeId: keep ? row.variant.episodeId : null,
+        extraType: kind,
+        isTmdbSpecial: keep && row.initialIsTmdbSpecial,
+        groupHeader: keep ? '特典（按原识别保留）' : '普通特典',
+        label: '特典 · $label',
       ),
-    );
-
-    for (var i = 1; i <= mainLimit; i++) {
-      final ep = mainByKey[i];
-      final eStr = EpisodeTitleFormatter.formatEpisodeNumberLabel(
-        i,
-        ep?.episodeNumberEnd,
-      );
-      final rawTitle = ep?.title?.trim() ?? '';
-      final suffix = rawTitle.isNotEmpty ? ' · $rawTitle' : '';
+    ];
+    // 只为常用集号补齐空位，稀疏的高集号始终保留，并允许搜索指定任意空位。
+    final mainLimit = reserved.fold<int>(12, math.max).clamp(12, 256);
+    final mainOptions =
+        [
+          for (final ep in mains)
+            _mainOption(ep.seasonNumber, ep.episodeNumber!, ep),
+          for (var i = 1; i <= mainLimit; i++)
+            if (!reserved.contains(i)) _mainOption(season, i),
+          if (row.category == EpisodeCategory.main &&
+              row.episodeNumber > mainLimit &&
+              row.seasonNumber == season &&
+              !reserved.contains(row.episodeNumber) &&
+              row.episodeNumberEnd == null)
+            _mainOption(season, row.episodeNumber),
+        ]..sort((a, b) {
+          final cmp = a.seasonNumber.compareTo(b.seasonNumber);
+          if (cmp != 0) return cmp;
+          final start = a.episodeNumber.compareTo(b.episodeNumber);
+          if (start != 0) return start;
+          final end = (a.end ?? 0).compareTo(b.end ?? 0);
+          if (end != 0) return end;
+          return (a.episodeId ?? '').compareTo(b.episodeId ?? '');
+        });
+    options.addAll(mainOptions);
+    specials.sort((a, b) => a.episodeNumber!.compareTo(b.episodeNumber!));
+    for (var i = 0; i < (specials.isEmpty ? 4 : specials.length); i++) {
+      final sp = specials.isEmpty ? null : specials[i];
+      final num = sp?.episodeNumber ?? i + 1;
+      final eStr = num.toString().padLeft(2, '0');
+      final title = sp?.title?.trim() ?? '';
+      final suffix = title.isEmpty ? '' : ' · $title';
       options.add(
         _SlotOption(
-          category: EpisodeCategory.main,
-          seasonNumber: ep?.seasonNumber ?? season,
-          episodeNumber: i,
-          isTmdbSpecial: false,
-          groupHeader: 'TMDB 正片分集',
-          label: '正片 · 第 $eStr 集$suffix',
+          category: EpisodeCategory.extra,
+          seasonNumber: 0,
+          episodeNumber: num,
+          episodeId: sp?.id,
+          extraType: ExtraKind.sp,
+          isTmdbSpecial: true,
+          groupHeader: 'TMDB 特别篇 (Season 0)',
+          label: '特别篇 · 第 $eStr 集$suffix',
         ),
       );
-    }
-
-    final specials = tmdbSpecialByNum.values.toList()
-      ..sort((a, b) => (a.episodeNumber ?? 0).compareTo(b.episodeNumber ?? 0));
-    if (specials.isNotEmpty) {
-      for (final sp in specials) {
-        final num = sp.episodeNumber ?? 1;
-        final eStr = num.toString().padLeft(2, '0');
-        final rawTitle = sp.title?.trim() ?? '';
-        final suffix = rawTitle.isNotEmpty ? ' · $rawTitle' : '';
-        options.add(
-          _SlotOption(
-            category: EpisodeCategory.extra,
-            seasonNumber: 0,
-            episodeNumber: num,
-            extraType: ExtraKind.sp,
-            isTmdbSpecial: true,
-            groupHeader: 'TMDB 特别篇 (Season 0)',
-            label: '特别篇 · 第 $eStr 集$suffix',
-          ),
-        );
-      }
-    } else {
-      for (var i = 1; i <= 4; i++) {
-        final eStr = i.toString().padLeft(2, '0');
-        options.add(
-          _SlotOption(
-            category: EpisodeCategory.extra,
-            seasonNumber: 0,
-            episodeNumber: i,
-            extraType: ExtraKind.sp,
-            isTmdbSpecial: true,
-            groupHeader: 'TMDB 特别篇 (Season 0)',
-            label: '特别篇 · 第 $eStr 集',
-          ),
-        );
-      }
     }
     return options;
   }
 
   String _formatClosedLabel(EditableFileMappingRow r) {
     if (r.category == EpisodeCategory.main) {
-      final epNum = r.episodeNumber > 0 ? r.episodeNumber : 1;
-      int? epEnd;
-      for (final ep in widget.referenceEpisodes) {
-        if (ep.category == EpisodeCategory.main &&
-            ep.seasonNumber == r.seasonNumber &&
-            ep.episodeNumber == epNum) {
-          epEnd = ep.episodeNumberEnd;
-          break;
-        }
-      }
-      final eStr = EpisodeTitleFormatter.formatEpisodeNumberLabel(epNum, epEnd);
-      if (r.seasonNumber > 1) {
-        final sStr = r.seasonNumber.toString().padLeft(2, '0');
-        return '正片 · S${sStr}E$eStr';
-      }
-      return '正片 · 第 $eStr 集';
+      if (r.episodeNumber < 1) return '正片 · 未编号';
+      return _mainLabel(r.seasonNumber, r.episodeNumber, r.episodeNumberEnd);
     }
     if (r.isTmdbSpecial && r.episodeNumber > 0) {
       final eStr = r.episodeNumber.toString().padLeft(2, '0');
@@ -254,11 +280,24 @@ class _EpisodeSlotPickerButtonState extends State<EpisodeSlotPickerButton> {
     maxHeight: _geometry.maxHeight,
     horizontalShift: _geometry.horizontalShift,
     options: _buildOptions(),
+    season: widget.defaultMainSeason < 0 ? 1 : widget.defaultMainSeason,
     currentRow: widget.row,
     onDismiss: _dismiss,
     onPick: (opt) {
       _dismiss();
-      widget.onPicked(
+      if (!widget.enabled) return;
+      widget.onMappingPicked?.call(
+        EpisodeFileMappingEdit(
+          variantId: widget.row.variant.id,
+          category: opt.category,
+          seasonNumber: opt.seasonNumber,
+          episodeNumber: opt.episodeNumber,
+          extraType: opt.extraType,
+          target: (id: opt.episodeId, end: opt.end),
+        ),
+        opt.isTmdbSpecial,
+      );
+      widget.onPicked?.call(
         opt.category,
         opt.seasonNumber,
         opt.episodeNumber,
@@ -340,6 +379,7 @@ class _SlotPopoverOverlay extends StatefulWidget {
     required this.maxHeight,
     required this.horizontalShift,
     required this.options,
+    required this.season,
     required this.currentRow,
     required this.onDismiss,
     required this.onPick,
@@ -349,6 +389,7 @@ class _SlotPopoverOverlay extends StatefulWidget {
   final bool openUpward;
   final double width, maxHeight, horizontalShift;
   final List<_SlotOption> options;
+  final int season;
   final EditableFileMappingRow currentRow;
   final VoidCallback onDismiss;
   final ValueChanged<_SlotOption> onPick;
@@ -360,8 +401,50 @@ class _SlotPopoverOverlay extends StatefulWidget {
 class _SlotPopoverOverlayState extends State<_SlotPopoverOverlay> {
   final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
-  String _query = '';
   int? _hoveredIndex;
+  List<_SlotOption>? _filtered;
+
+  List<_SlotOption> _filter() {
+    final query = _searchCtrl.text.trim().toLowerCase();
+    if (query.isEmpty) return widget.options;
+    final matches = widget.options
+        .where(
+          (o) =>
+              o.label.toLowerCase().contains(query) ||
+              o.groupHeader.toLowerCase().contains(query),
+        )
+        .toList();
+    final number = int.tryParse(query, radix: 10);
+    if (number != null &&
+        number > 0 &&
+        !widget.options.any(
+          (o) =>
+              o.category == EpisodeCategory.main &&
+              o.seasonNumber == widget.season &&
+              o.episodeNumber == number &&
+              o.end == null,
+        )) {
+      matches.insert(0, _mainOption(widget.season, number));
+    }
+    return matches;
+  }
+
+  @override
+  void didUpdateWidget(_SlotPopoverOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.options != widget.options ||
+        oldWidget.season != widget.season) {
+      _filtered = null;
+    }
+  }
+
+  void _search(String value) {
+    if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
+    setState(() {
+      _hoveredIndex = null;
+      _filtered = null;
+    });
+  }
 
   @override
   void dispose() {
@@ -373,15 +456,7 @@ class _SlotPopoverOverlayState extends State<_SlotPopoverOverlay> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final lowerQuery = _query.trim().toLowerCase();
-    final filtered = widget.options
-        .where(
-          (o) =>
-              lowerQuery.isEmpty ||
-              o.label.toLowerCase().contains(lowerQuery) ||
-              o.groupHeader.toLowerCase().contains(lowerQuery),
-        )
-        .toList(growable: false);
+    final filtered = _filtered ??= _filter();
 
     return Stack(
       children: [
@@ -416,7 +491,7 @@ class _SlotPopoverOverlayState extends State<_SlotPopoverOverlay> {
                     dense: true,
                     prefixIcon: Icons.search_rounded,
                     hintText: '搜索集数、标题或特典...',
-                    onChanged: (v) => setState(() => _query = v),
+                    onChanged: _search,
                   ),
                 ),
                 Flexible(

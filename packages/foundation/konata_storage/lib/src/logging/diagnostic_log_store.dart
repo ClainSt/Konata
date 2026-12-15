@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
@@ -17,6 +18,7 @@ final class DiagnosticLogStore implements DiagnosticLogPort {
     this.maxErrorEntries = 150,
     this.maxEntriesPerSubsystem = 80,
     this.maxBreadcrumbs = 80,
+    this.snapshotTimeout = const Duration(seconds: 3),
     this.appVersion = KonataAppVersion.release,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
@@ -35,6 +37,9 @@ final class DiagnosticLogStore implements DiagnosticLogPort {
 
   /// 操作与路由轨迹面包屑保留上限。
   final int maxBreadcrumbs;
+
+  /// 每个异步快照单独等待的上限，任一模块失去响应时仍能导出其余内容。
+  final Duration snapshotTimeout;
 
   /// 应用版本标识。
   final String appVersion;
@@ -116,7 +121,7 @@ final class DiagnosticLogStore implements DiagnosticLogPort {
         stackTrace ?? (error is Error ? error.stackTrace : null);
     final frames = _extractFrames(effectiveStack);
     final effectiveSource = (source != null && source.trim().isNotEmpty)
-        ? source.trim()
+        ? DiagnosticTextSanitizer.redactForExport(source.trim())
         : _extractPrimarySource(effectiveStack);
 
     final event = DiagnosticEvent(
@@ -124,7 +129,9 @@ final class DiagnosticLogStore implements DiagnosticLogPort {
       timestamp: _clock(),
       severity: severity,
       subsystem: subsystem,
-      code: code.trim().isEmpty ? '${subsystem.code}_EVENT' : code.trim(),
+      code: code.trim().isEmpty
+          ? '${subsystem.code}_EVENT'
+          : DiagnosticTextSanitizer.redactForExport(code.trim()),
       message: cleanMessage,
       source: effectiveSource,
       context: cleanContext,
@@ -132,27 +139,33 @@ final class DiagnosticLogStore implements DiagnosticLogPort {
       appStackFrames: frames,
     );
 
-    final globalCap = _verbose ? verboseMaxEntries : maxEntries;
-    while (_globalRing.length >= globalCap) {
-      _globalRing.removeFirst();
-    }
-    _globalRing.addLast(event);
-
-    final subRing = _subsystemRings.putIfAbsent(
-      subsystem,
-      () => ListQueue<DiagnosticEvent>(),
+    _appendBounded(
+      _globalRing,
+      event,
+      _verbose ? verboseMaxEntries : maxEntries,
     );
-    while (subRing.length >= maxEntriesPerSubsystem) {
-      subRing.removeFirst();
+    if (maxEntriesPerSubsystem > 0) {
+      final subRing = _subsystemRings.putIfAbsent(
+        subsystem,
+        () => ListQueue<DiagnosticEvent>(),
+      );
+      _appendBounded(subRing, event, maxEntriesPerSubsystem);
     }
-    subRing.addLast(event);
-
     if (severity.isIncident) {
-      while (_errorRing.length >= maxErrorEntries) {
-        _errorRing.removeFirst();
-      }
-      _errorRing.addLast(event);
+      _appendBounded(_errorRing, event, maxErrorEntries);
     }
+  }
+
+  // 每个环可独立关闭，清理空队列时不能影响诊断调用方。
+  static void _appendBounded<T>(ListQueue<T> ring, T event, int capacity) {
+    if (capacity <= 0) {
+      ring.clear();
+      return;
+    }
+    while (ring.length >= capacity) {
+      ring.removeFirst();
+    }
+    ring.addLast(event);
   }
 
   @override
@@ -166,10 +179,7 @@ final class DiagnosticLogStore implements DiagnosticLogPort {
     String? source,
     Map<String, Object?> context = const <String, Object?>{},
   }) {
-    final mergedContext = <String, Object?>{
-      ...context,
-      'errorDetail': DiagnosticTextSanitizer.redactForExport(error.toString()),
-    };
+    final mergedContext = <String, Object?>{...context, 'errorDetail': error};
     logEvent(
       subsystem: subsystem,
       severity: severity,
@@ -192,17 +202,18 @@ final class DiagnosticLogStore implements DiagnosticLogPort {
     final crumb = DiagnosticBreadcrumb(
       seq: _nextBreadcrumbSeq++,
       timestamp: _clock(),
-      category: category.trim().isEmpty ? 'action' : category.trim(),
+      category: category.trim().isEmpty
+          ? 'action'
+          : DiagnosticTextSanitizer.redactForExport(category.trim()),
       label: DiagnosticTextSanitizer.redactForExport(label.trim()),
-      source: source?.trim().isEmpty == true ? null : source?.trim(),
+      source: source == null || source.trim().isEmpty
+          ? null
+          : DiagnosticTextSanitizer.redactForExport(source.trim()),
       detail: detail == null || detail.trim().isEmpty
           ? null
           : DiagnosticTextSanitizer.redactForExport(detail.trim()),
     );
-    while (_breadcrumbs.length >= maxBreadcrumbs) {
-      _breadcrumbs.removeFirst();
-    }
-    _breadcrumbs.addLast(crumb);
+    _appendBounded(_breadcrumbs, crumb, maxBreadcrumbs);
   }
 
   @override
@@ -267,33 +278,36 @@ final class DiagnosticLogStore implements DiagnosticLogPort {
 
   /// 收集全部已注册模块提供的实时状态快照并做全量脱敏。
   Future<List<DiagnosticSnapshotSection>> collectRuntimeSnapshot() async {
-    final sections = <DiagnosticSnapshotSection>[];
-    for (final entry in _snapshotContributors.entries) {
-      try {
-        final raw = await entry.value();
-        if (raw == null) continue;
-        sections.add(
-          DiagnosticSnapshotSection(
-            id: raw.id,
-            title: raw.title,
-            entries: _sanitizeContext(raw.entries),
-          ),
-        );
-      } catch (error) {
-        sections.add(
-          DiagnosticSnapshotSection(
-            id: entry.key,
-            title: '${entry.key}（采集异常）',
-            entries: <String, String>{
-              'collectorError': DiagnosticTextSanitizer.redactForExport(
-                error.toString(),
-              ),
-            },
-          ),
-        );
-      }
+    // 页面在等待期间可能注销或注册回调，本轮只采集开始时存在的模块。
+    final contributors = _snapshotContributors.entries.toList(growable: false);
+    final sections = await Future.wait(contributors.map(_collectSection));
+    return sections.nonNulls.toList(growable: false);
+  }
+
+  Future<DiagnosticSnapshotSection?> _collectSection(
+    MapEntry<String, DiagnosticSnapshotContributor> entry,
+  ) async {
+    try {
+      final raw = await Future<DiagnosticSnapshotSection?>.sync(
+        entry.value,
+      ).timeout(snapshotTimeout);
+      if (raw == null) return null;
+      return DiagnosticSnapshotSection(
+        id: DiagnosticTextSanitizer.redactForExport(raw.id),
+        title: DiagnosticTextSanitizer.redactForExport(raw.title),
+        entries: _sanitizeContext(raw.entries),
+      );
+    } catch (error) {
+      final id = DiagnosticTextSanitizer.redactForExport(entry.key);
+      final timedOut = error is TimeoutException;
+      return DiagnosticSnapshotSection(
+        id: id,
+        title: '$id（${timedOut ? '采集超时' : '采集异常'}）',
+        entries: <String, String>{
+          'collectorError': timedOut ? '采集超时' : _contextSummary(error),
+        },
+      );
     }
-    return sections;
   }
 
   @override
@@ -458,17 +472,66 @@ final class DiagnosticLogStore implements DiagnosticLogPort {
     for (final entry in raw.entries) {
       final key = entry.key.trim();
       if (key.isEmpty || entry.value == null) continue;
-      if (DiagnosticTextSanitizer.isSensitiveKey(key)) {
-        out[key] = '***';
-        continue;
-      }
-      final rawText = entry.value.toString().replaceAll('\n', ' ').trim();
-      final clipped = rawText.length > 260
-          ? '${rawText.substring(0, 260)}...'
-          : rawText;
-      out[key] = DiagnosticTextSanitizer.redactForExport(clipped);
+      out[DiagnosticTextSanitizer.redactForExport(
+        key,
+      )] = DiagnosticTextSanitizer.isSensitiveKey(key)
+          ? '***'
+          : _contextSummary(entry.value);
     }
     return Map<String, String>.unmodifiable(out);
+  }
+
+  // 形如请求头的嵌套字段不能直接转字符串，否则带空格的凭据会丢失边界。
+  // 对循环引用和大列表只收集有限摘要，地址必须先整体清洗再截断。
+  static String _contextSummary(Object? input) {
+    const limit = 260;
+    final buffer = StringBuffer();
+    void append(Object? value, int depth) {
+      if (depth >= 5) {
+        buffer.write('...');
+      } else if (value is Map) {
+        buffer.write('{');
+        var first = true;
+        for (final entry in value.entries) {
+          if (buffer.length > limit) break;
+          if (!first) buffer.write(', ');
+          first = false;
+          final key = entry.key.toString();
+          buffer.write('${DiagnosticTextSanitizer.redactForExport(key)}: ');
+          if (DiagnosticTextSanitizer.isSensitiveKey(key)) {
+            buffer.write('***');
+          } else {
+            append(entry.value, depth + 1);
+          }
+        }
+        buffer.write('}');
+      } else if (value is List) {
+        buffer.write('[');
+        var first = true;
+        for (final item in value) {
+          if (buffer.length > limit) break;
+          if (!first) buffer.write(', ');
+          first = false;
+          append(item, depth + 1);
+        }
+        buffer.write(']');
+      } else {
+        buffer.write(DiagnosticTextSanitizer.redactForExport(value.toString()));
+      }
+    }
+
+    try {
+      append(input, 0);
+    } catch (_) {
+      // 第三方异常对象的文本转换失败时仍保留原事件和其他上下文。
+      return '（无法读取）';
+    }
+    final text = buffer
+        .toString()
+        .replaceAll('\n', ' ')
+        .replaceAll('\r', ' ')
+        .trim();
+    return text.length > limit ? '${text.substring(0, limit)}...' : text;
   }
 
   static List<String> _extractFrames(StackTrace? stackTrace) {

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:developer' as developer;
-import 'dart:math' as math;
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:flutter/widgets.dart';
@@ -23,6 +22,7 @@ class ManualMatchDialog extends StatefulWidget {
     required this.controller,
     required this.bundle,
     required this.imageLoader,
+    this.onRetired,
     this.splitVariantIds,
   });
 
@@ -34,6 +34,9 @@ class ManualMatchDialog extends StatefulWidget {
 
   /// 受管图片加载器。
   final ManagedImageLoader imageLoader;
+
+  /// 原作品全部移出时，由所属详情页在当前路由展示目标。
+  final ValueChanged<WorkId>? onRetired;
 
   /// 若非空则进入「拆分选中物理文件为独立新作品」模式。
   final List<String>? splitVariantIds;
@@ -185,7 +188,7 @@ class _ManualMatchDialogState extends State<ManualMatchDialog> {
         mediaType: mediaType,
       );
       if (mounted) {
-        Navigator.of(context).pop(true);
+        completeKonataDialog(context, true);
       }
     } catch (error) {
       if (mounted) {
@@ -220,7 +223,7 @@ class _ManualMatchDialogState extends State<ManualMatchDialog> {
 
       await widget.controller.bindWorkBangumiOnly(subject);
       if (mounted) {
-        Navigator.of(context).pop(true);
+        completeKonataDialog(context, true);
       }
     } catch (error) {
       if (mounted) {
@@ -234,7 +237,11 @@ class _ManualMatchDialogState extends State<ManualMatchDialog> {
     final bgm = _selectedBgm;
     final tmdb = _selectedHybridTmdbDetail;
     if (bgm == null || tmdb == null || _submitting) return;
-    final startEp = math.max(1, int.tryParse(_startEpCtrl.text.trim()) ?? 1);
+    final startEp = int.tryParse(_startEpCtrl.text.trim(), radix: 10);
+    if (startEp == null || startEp < 1) {
+      showKonataToast(context, '起始集号须为正整数', isError: true);
+      return;
+    }
     final req = HybridMatchRequest(
       bangumiSubject: bgm,
       tmdbDetail: tmdb,
@@ -256,7 +263,7 @@ class _ManualMatchDialogState extends State<ManualMatchDialog> {
 
       await widget.controller.bindWorkHybrid(req);
       if (mounted) {
-        Navigator.of(context).pop(true);
+        completeKonataDialog(context, true);
       }
     } catch (error) {
       if (mounted) {
@@ -277,11 +284,16 @@ class _ManualMatchDialogState extends State<ManualMatchDialog> {
   Future<void> _finishSplit(WorkSplitOutcome outcome) async {
     if (!mounted) return;
     final controller = widget.controller;
-    Navigator.of(context).pop(true);
+    final target = WorkId.trusted(outcome.targetWork.id);
+    final active = ModalRoute.of(context)?.isCurrent ?? true;
+    completeKonataDialog(context, true);
+    if (outcome.sourceWorkDeleted && widget.onRetired != null) {
+      widget.onRetired!(target);
+      return;
+    }
+    if (!active) return;
     try {
-      await controller.switchSeriesMember(
-        WorkId.trusted(outcome.targetWork.id),
-      );
+      await controller.switchSeriesMember(target);
     } catch (error) {
       developer.log(
         '独立拆包已提交，打开目标作品失败：${error.runtimeType}',

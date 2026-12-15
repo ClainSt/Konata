@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_scraping/engine_scraping.dart';
@@ -91,10 +90,8 @@ class CdDrawerCard extends StatefulWidget {
 }
 
 class _CdDrawerCardState extends State<CdDrawerCard> {
-  static final Map<Object, Uint8List> _localCoverCache = <Object, Uint8List>{};
-
   bool _hovered = false;
-  Uint8List? _coverBytes;
+  ImageProvider<Object>? _cover;
   int _loadEpoch = 0;
 
   // 物理条目 ID 可在文件映射或归属变化后保持不变，封面请求须按实际媒体身份隔离。
@@ -109,6 +106,7 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
     card.source?.kind,
     card.source?.location,
     card.source?.username,
+    card.source?.updatedAtMs,
   );
 
   @override
@@ -123,85 +121,72 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
     if (_coverIdentity(oldWidget) != _coverIdentity(widget) ||
         oldWidget.coverLoader != widget.coverLoader) {
       _loadEpoch++;
-      _coverBytes = null;
+      _cover = null;
       _loadLocalCoverIfSafe();
     }
   }
 
   void _loadLocalCoverIfSafe() {
     final src = widget.source;
-    if (src == null) return;
+
+    final variant = widget.variant;
+    if (src == null || src.id != variant.sourceId) return;
     final loader = widget.coverLoader;
-    if (loader != null) {
-      final epoch = ++_loadEpoch;
-      unawaited(
-        loader(widget.variant, src).then((bytes) {
-          if (mounted &&
-              epoch == _loadEpoch &&
-              bytes != null &&
-              bytes.isNotEmpty) {
-            setState(() => _coverBytes = bytes);
-          }
-        }, onError: (Object _) {}),
-      );
-      return;
-    }
-    if (!MediaSourceLocation.usesDirectPath(src.kind, src.location)) return;
-    final key = _coverIdentity(widget);
-    final cached = _localCoverCache[key];
-    if (cached != null) {
-      _coverBytes = cached.isEmpty ? null : cached;
-      return;
-    }
     final epoch = ++_loadEpoch;
     unawaited(
-      _probeLocalAudioCover(src, widget.variant).then((bytes) {
-        if (_localCoverCache.length > 96) {
-          _localCoverCache.remove(_localCoverCache.keys.first);
-        }
-        _localCoverCache[key] = bytes ?? Uint8List(0);
-        if (!mounted || epoch != _loadEpoch) return;
-        if (bytes != null && bytes.isNotEmpty) {
-          setState(() => _coverBytes = bytes);
+      _loadCover(src, variant, loader).then((cover) {
+        if (mounted && epoch == _loadEpoch && cover != null) {
+          setState(() => _cover = cover);
         }
       }),
     );
   }
 
-  static Future<Uint8List?> _probeLocalAudioCover(
+  static Future<ImageProvider<Object>?> _loadCover(
     MediaSource source,
     MediaVariant variant,
+    DetailCdCoverLoader? loader,
   ) async {
     try {
+      if (loader != null) {
+        final bytes = await loader(variant, source);
+        return bytes == null || bytes.isEmpty ? null : MemoryImage(bytes);
+      }
+      if (!MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
+        return null;
+      }
       final absPath = LocalSourceGateway(
         rootPath: source.location,
       ).resolveAbsolutePath(variant.relativePath);
       final audioFile = File(absPath);
-      if (!audioFile.existsSync()) return null;
-
-      final dir = audioFile.parent;
-      const coverNames = <String>[
-        'cover.jpg',
-        'cover.png',
-        'cover.webp',
-        'folder.jpg',
-        'folder.png',
-        'front.jpg',
-        'front.png',
-      ];
-      for (final name in coverNames) {
-        final candidate = File(p.join(dir.path, name));
-        if (candidate.existsSync()) {
-          final bytes = await candidate.readAsBytes();
-          if (bytes.isNotEmpty) return bytes;
-        }
-      }
-
       final raf = await audioFile.open();
       try {
+        final dir = audioFile.parent;
+        const coverNames = <String>[
+          'cover.jpg',
+          'cover.png',
+          'cover.webp',
+          'folder.jpg',
+          'folder.png',
+          'front.jpg',
+          'front.png',
+        ];
+        for (final name in coverNames) {
+          final candidate = File(p.join(dir.path, name));
+          // 目录原图按卡片宽度解码，避免额外保留整张文件字节或长期缓存缺图状态。
+          try {
+            if (await candidate.length() > 0) return FileImage(candidate);
+          } on FileSystemException {
+            continue;
+          }
+        }
+
         final header = await raf.read(1536 * 1024);
         if (header.isEmpty) return null;
-        return AudioAssetExtractor.extractEmbeddedCoverFromHeaderBytes(header);
+        final bytes = AudioAssetExtractor.extractEmbeddedCoverFromHeaderBytes(
+          header,
+        );
+        return bytes == null || bytes.isEmpty ? null : MemoryImage(bytes);
       } finally {
         await raf.close();
       }
@@ -266,20 +251,23 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          if (_coverBytes != null && _coverBytes!.isNotEmpty)
-                            Image.memory(
-                              _coverBytes!,
+                          if (_cover case final cover?)
+                            Image(
+                              image: ResizeImage.resizeIfNeeded(
+                                ((widget.resolvedMaxTextWidth ??
+                                            (widget.cardWidth.isFinite
+                                                ? widget.cardWidth
+                                                : 176.0)) *
+                                        (MediaQuery.maybeDevicePixelRatioOf(
+                                              context,
+                                            ) ??
+                                            2.0))
+                                    .round()
+                                    .clamp(160, 420),
+                                null,
+                                cover,
+                              ),
                               fit: BoxFit.cover,
-                              cacheWidth: ((widget.resolvedMaxTextWidth ??
-                                              (widget.cardWidth.isFinite
-                                                  ? widget.cardWidth
-                                                  : 176.0)) *
-                                          (MediaQuery.maybeDevicePixelRatioOf(
-                                                context,
-                                              ) ??
-                                              2.0))
-                                      .round()
-                                      .clamp(160, 420),
                               filterQuality: FilterQuality.medium,
                               gaplessPlayback: true,
                               errorBuilder: (_, _, _) =>

@@ -206,6 +206,7 @@ class WorkMergeOutcome {
     required this.movedEpisodeCount,
     required this.sourceDeleted,
     this.seriesReconciliationFailed = false,
+    this.followUpFailures = const {},
   });
 
   /// 合并接收方的目标作品。
@@ -222,6 +223,9 @@ class WorkMergeOutcome {
 
   /// 核心合并已完成但后置系列编组未成功。
   final bool seriesReconciliationFailed;
+
+  /// 已提交归属后仍未完成的独立步骤。
+  final Set<WorkMergeFollowUp> followUpFailures;
 }
 
 /// 待复核原因标识翻译、候选评分理由展示与网络异常判别工具。

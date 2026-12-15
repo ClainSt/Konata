@@ -221,6 +221,104 @@ final class _FakeAuthorizationFlow implements BangumiAuthorizationFlow {
 }
 
 void main() {
+  for (final (size, platform) in const [
+    (Size(1440, 900), KonataPlatform.windows),
+    (Size(1024, 700), KonataPlatform.androidTablet),
+    (Size(700, 1024), KonataPlatform.androidTablet),
+    (Size(390, 780), KonataPlatform.androidPhone),
+    (Size(780, 390), KonataPlatform.androidPhone),
+  ]) {
+    testWidgets('同一批补推部分失败时准确显示成功和暂停数，不能重复点击已暂停任务 $size', (tester) async {
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      final storage = InMemorySecureStorage();
+      await storage.write(BangumiSyncConfigStore.patStorageKey, 'fixture');
+      final bus = InMemoryDomainEventBus();
+      addTearDown(bus.dispose);
+      for (final n in [1, 2]) {
+        db.userState.trackerSyncQueue.enqueue(
+          TrackerSyncQueueItem(
+            queueKey: 'bangumi:400602:s1:e$n',
+            trackerId: 'bangumi',
+            externalSubjectId: '400602',
+            seasonNumber: 1,
+            episodeNumber: n,
+            targetStatus: 2,
+            enqueuedAtMs: n,
+          ),
+        );
+      }
+      final deps = FeatureTrackerSyncDependencies(
+        databases: db,
+        secureStorage: storage,
+        scopedPrefs: ScopedPrefsStore(db.userState),
+        domainEventBus: bus,
+        diagnosticLog: _FakeLog(),
+        httpClient: _FakeHttpClientPort(),
+        urlOpener: _FakeUrlOpener(),
+        platform: platform,
+        autoFlushOnEvent: false,
+        rawHttpClientOverride: MockClient((request) async {
+          if (request.url.path.endsWith('/episodes')) {
+            return http.Response(
+              jsonEncode({
+                'total': 1,
+                'data': [
+                  {
+                    'type': 2,
+                    'episode': {'id': 1001, 'type': 0, 'sort': 1, 'ep': 1},
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          return http.Response('{"type":3}', 200);
+        }),
+      );
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final toastController = KonataToastController();
+      addTearDown(toastController.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            featureTrackerSyncDependenciesProvider.overrideWithValue(deps),
+          ],
+          child: MaterialApp(
+            theme: KonataTheme.darkTheme(),
+            home: KonataToastScope(
+              controller: toastController,
+              child: Scaffold(
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child:
+                      featureTrackerSyncManifest.settingsSections.single
+                              .viewBuilder(const ViewSlotContext())
+                          as Widget,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final button = find.widgetWithText(KonataPillButton, '一键补推');
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('待重试推送队列：1 条'), findsOneWidget);
+      expect(find.text('本次补推成功 1 条，待重试 0 条，已暂停 1 条。'), findsOneWidget);
+      expect(tester.widget<KonataPillButton>(button).onPressed, isNull);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('Bangumi 同步卡片支持 PAT 绑定、队列计数显示与一键补推', (tester) async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);

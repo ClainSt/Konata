@@ -87,6 +87,26 @@ class _FakeHttpClient implements KonataHttpClientPort {
   }) => get(primaryUri);
 }
 
+final class _DuringBinding extends _FakeHttpClient {
+  _DuringBinding(this.onRequest, {this.movie});
+  final String? movie;
+  final Future<void> Function() onRequest;
+  @override
+  Future<KonataHttpResponse> get(
+    Uri uri, {
+    Map<String, String> headers = const {},
+    RequestPriority priority = RequestPriority.background,
+    String? dedupeKey,
+    String? bucketKey,
+  }) async {
+    await onRequest();
+    if (movie != null && uri.path.endsWith('/movie/84')) {
+      return KonataHttpResponse.text(movie!, statusCode: 200);
+    }
+    return KonataHttpResponse.text('{}', statusCode: 404);
+  }
+}
+
 void main() {
   late Directory tempRoot;
   late KonataDatabaseBundle db;
@@ -111,6 +131,478 @@ void main() {
       tempRoot.deleteSync(recursive: true);
     }
   });
+
+  for (final replaced in [false, true]) {
+    test('复核队列采纳保留手选海报且拒绝同编号异类型替换 · $replaced', () async {
+      final repo = StorageScrapeRepository(db);
+      const work = Work(
+        id: 'w',
+        title: '待复核',
+        scrapeStatus: ScrapeStatus.needsReview,
+        posterPath: '/selected.jpg',
+        posterLocked: true,
+      );
+      await repo.upsertWork(work);
+      final displayed = await repo.findWorkById('w');
+      await repo.saveScrapeCandidates('w', const [
+        ScrapeCandidateSummary(
+          workId: 'w',
+          tmdbId: 84,
+          mediaType: TmdbMediaType.movie,
+          title: '新作',
+          score: .91,
+          rank: 1,
+        ),
+      ]);
+
+      var triggered = false;
+      final client = _DuringBinding(
+        () async {
+          if (replaced && !triggered) {
+            triggered = true;
+            await repo.saveScrapeCandidates('w', const [
+              ScrapeCandidateSummary(
+                workId: 'w',
+                tmdbId: 84,
+                mediaType: TmdbMediaType.tv,
+                title: '另一部',
+                score: .93,
+                rank: 1,
+              ),
+            ]);
+          }
+        },
+        movie:
+            '{"id":84,"title":"新作","poster_path":"/remote.jpg","vote_count":85}',
+      );
+      client.updateConfig(const KonataNetworkConfig(credential: 'fixture'));
+      final ctrl = WorkManagementController(
+        databases: db,
+        storageRoot: storageRoot,
+        scopedPrefs: prefs,
+        eventBus: eventBus,
+        httpClient: client,
+        photosStorage: photos,
+      );
+      final action = ctrl.bindWorkToTmdb(
+        workId: 'w',
+        tmdbId: 84,
+        mediaType: TmdbMediaType.movie,
+        expectedWork: displayed,
+        requireReviewCandidate: true,
+      );
+      if (replaced) {
+        await expectLater(action, throwsA(isA<ScrapeWorkConflict>()));
+        expect(triggered, isTrue);
+        expect(
+          (await repo.getScrapeCandidates('w')).single.mediaType,
+          TmdbMediaType.tv,
+        );
+        expect((await repo.findWorkById('w'))!.tmdbId, isNull);
+        return;
+      }
+      await action;
+      final updated = (await repo.findWorkById('w'))!;
+      expect(updated.tmdbId, 84);
+      expect(updated.title, '新作');
+      expect(updated.posterPath, '/selected.jpg');
+      expect(updated.posterLocked, isTrue);
+      expect(await repo.getScrapeCandidates('w'), isEmpty);
+    });
+  }
+
+  for (final action in ['保留原名', '应用候选', '重新匹配']) {
+    test('复核队列对改绑后的条目拒绝$action', () async {
+      final repo = StorageScrapeRepository(db);
+      const work = Work(
+        id: 'review',
+        title: '我的原名',
+        scrapeStatus: ScrapeStatus.needsReview,
+      );
+      await repo.upsertWork(work);
+      var calls = 0;
+      final ctrl = WorkManagementController(
+        databases: db,
+        storageRoot: storageRoot,
+        scopedPrefs: prefs,
+        eventBus: eventBus,
+        httpClient: _DuringBinding(() async {
+          calls++;
+        }),
+        photosStorage: photos,
+      );
+      final displayed = (await repo.findWorkById(work.id))!;
+      await repo.upsertWork(
+        work.copyWith(tmdbId: 55, scrapeStatus: ScrapeStatus.matched),
+      );
+      final result = switch (action) {
+        '保留原名' => ctrl.dismissWorkReview(work.id, expectedWork: displayed),
+        '应用候选' => ctrl.bindWorkToTmdb(
+          workId: work.id,
+          expectedWork: displayed,
+          tmdbId: 66,
+          mediaType: TmdbMediaType.tv,
+        ),
+        _ => ctrl.rematchReviewWork(work.id, expectedWork: displayed),
+      };
+      await expectLater(result, throwsA(isA<ScrapeWorkConflict>()));
+      expect(calls, 0);
+      expect((await repo.findWorkById(work.id))!.tmdbId, 55);
+    });
+  }
+
+  test('无命中作品仍可从复核中心找回，确认后只在海报墙显示', () async {
+    final repo = StorageScrapeRepository(db);
+    const missed = Work(
+      id: 'missing',
+      title: '未识别文件',
+      scrapeStatus: ScrapeStatus.unmatched,
+    );
+    await repo.upsertWork(missed);
+    await repo.upsertMediaSource(
+      const MediaSource(
+        id: 's',
+        label: '测试源',
+        kind: MediaSourceKind.local,
+        location: 'D:/test',
+      ),
+    );
+    await repo.upsertWork(const Work(id: 'album', title: '仅有附册'));
+    await repo.upsertWork(const Work(id: 'none', title: '空记录'));
+    await repo.upsertMediaVariant(
+      const MediaVariant(
+        id: 'f',
+        workId: 'missing',
+        sourceId: 's',
+        relativePath: '测试/01.mkv',
+        fileName: '01.mkv',
+        fileSize: 42,
+      ),
+    );
+    await repo.upsertMediaVariant(
+      const MediaVariant(
+        id: 'a',
+        workId: 'album',
+        sourceId: 's',
+        relativePath: '附册',
+        fileName: '附册',
+        fileSize: 42,
+        assetKind: AssetKind.scanGallery,
+      ),
+    );
+
+    await repo.upsertWork(
+      const Work(
+        id: 'locked',
+        title: '人工确认',
+        scrapeStatus: ScrapeStatus.unmatched,
+        isManualLocked: true,
+      ),
+    );
+    await repo.upsertWork(const Work(id: 'deleted', title: '已移除'));
+    await repo.deleteWork('deleted');
+    final ctrl = LibraryController(
+      databases: db,
+      scopedPrefs: prefs,
+      eventBus: eventBus,
+      autoStart: false,
+    );
+    addTearDown(ctrl.dispose);
+    await ctrl.reload();
+    expect(ctrl.reviewWorks.map((w) => w.id), ['missing']);
+    expect(ctrl.allVisibleItems.map((x) => x.work.id), ['locked']);
+    final mgmt = WorkManagementController(
+      databases: db,
+      storageRoot: storageRoot,
+      scopedPrefs: prefs,
+      eventBus: eventBus,
+      httpClient: _FakeHttpClient(),
+      photosStorage: photos,
+    );
+    await mgmt.dismissWorkReview(
+      missed.id,
+      expectedWork: ctrl.reviewWorks.single,
+    );
+    await ctrl.reload();
+    expect(ctrl.reviewWorks, isEmpty);
+    expect(
+      ctrl.allVisibleItems.map((x) => x.work.id),
+      unorderedEquals(['locked', 'missing']),
+    );
+  });
+
+  test('媒体库人工保留原名后，后续元数据刷新也不能替换该标题', () async {
+    final repo = StorageScrapeRepository(db);
+    const work = Work(
+      id: 'review',
+      title: '我的原名',
+      scrapeStatus: ScrapeStatus.needsReview,
+      reviewReason: '需确认',
+    );
+    await repo.upsertWork(work);
+    final ctrl = WorkManagementController(
+      databases: db,
+      storageRoot: storageRoot,
+      scopedPrefs: prefs,
+      eventBus: eventBus,
+      httpClient: _FakeHttpClient(),
+      photosStorage: photos,
+    );
+    final accepted = await ctrl.dismissWorkReview('review');
+    final persisted = (await repo.findWorkById('review'))!;
+    final refreshed = ScrapeWorkPersister.mergeWorkWithLocks(
+      existing: persisted,
+      candidate: persisted.copyWith(title: '新刮削名'),
+    );
+    expect(refreshed.title, work.title);
+    expect(accepted.metadataLocked, isTrue);
+    expect(persisted.metadataLocked, isTrue);
+    expect(persisted.isManualLocked, isTrue);
+    expect(persisted.reviewReason, isNull);
+  });
+
+  for (final hybrid in [false, true]) {
+    test('手动绑定${hybrid ? "混合" : "纯番组"}保留原分集断点、缺集与片头分类', () async {
+      final repo = StorageScrapeRepository(db);
+      final ctrl = WorkManagementController(
+        databases: db,
+        storageRoot: storageRoot,
+        scopedPrefs: prefs,
+        eventBus: eventBus,
+        httpClient: _FakeHttpClient(),
+        photosStorage: photos,
+      );
+      await repo.upsertMediaSource(
+        const MediaSource(
+          id: 'src',
+          kind: MediaSourceKind.local,
+          label: '测试库',
+          location: 'D:/fixture',
+        ),
+      );
+      await repo.upsertWork(const Work(id: 'old', title: '原剧集', bangumiId: 28));
+      await repo.upsertEpisode(
+        const Episode(
+          id: 'imported',
+          workId: 'old',
+          seasonNumber: 1,
+          episodeNumber: 3,
+          title: '人工保留集名',
+          stillPath: '/old-03.jpg',
+        ),
+      );
+      for (final (id, name) in [
+        ('one', '作品 - 01.mkv'),
+        ('three', '作品 - 03.mkv'),
+        ('opening', 'NCOP 01.mkv'),
+      ]) {
+        await repo.upsertMediaVariant(
+          MediaVariant(
+            id: id,
+            workId: 'old',
+            sourceId: 'src',
+            episodeId: id == 'three' ? 'imported' : null,
+            relativePath: id == 'opening' ? '作品/SP/$name' : '作品/$name',
+            fileName: name,
+            fileSize: 100,
+          ),
+        );
+      }
+      db.userState.playbackRecords.upsert(
+        const PlaybackRecordEntity(
+          id: 'old::imported',
+          workId: WorkId.trusted('old'),
+          episodeId: EpisodeId.trusted('imported'),
+          variantId: VariantId.trusted('three'),
+          playedAtMs: 1000,
+          positionSeconds: 257,
+          durationSeconds: 1500,
+        ),
+      );
+      const subject = BangumiSubjectCandidate(
+        id: 28,
+        name: '作品',
+        score: 8.0,
+        summary: '简介',
+        posterUrl: 'https://fixture.invalid/poster.jpg',
+      );
+      const request = HybridMatchRequest(
+        bangumiSubject: subject,
+        tmdbDetail: TmdbWorkDetail(
+          tmdbId: 89,
+          mediaType: TmdbMediaType.tv,
+          title: '作品',
+        ),
+        tmdbSeasonNumber: 1,
+        startEpisodeNumber: 1,
+      );
+      await (hybrid
+          ? ctrl.bindWorkHybrid(workId: 'old', request: request)
+          : ctrl.bindWorkBangumiOnly(workId: 'old', bangumiSubject: subject));
+      final episodes = {
+        for (final e in await repo.getEpisodesByWork('old')) e.id: e,
+      };
+      final byFile = {
+        for (final v in await repo.getVariantsByWork('old'))
+          v.id: episodes[v.episodeId],
+      };
+      expect(byFile['opening']?.category, EpisodeCategory.extra);
+      expect(byFile['one']?.episodeNumber, 1);
+      final three = byFile['three']!;
+      expect(three.episodeNumber, 3);
+      expect(
+        db.userState.playbackRecords
+            .findLatestByEpisode(EpisodeId(three.id))
+            ?.positionSeconds,
+        257,
+      );
+      expect(three.title, '人工保留集名');
+      expect(three.stillPath, '/old-03.jpg');
+    });
+    for (final change in ['正常', '删作品', '改名称', '改文件归属锁', '写分集失败']) {
+      test('手动绑定${hybrid ? "混合" : "纯番组"} · $change', () async {
+        final repo = StorageScrapeRepository(db);
+        await repo.upsertMediaSource(
+          const MediaSource(
+            id: 'src',
+            kind: MediaSourceKind.local,
+            label: '测试库',
+            location: 'D:/fixture',
+          ),
+        );
+        const work = Work(
+          id: 'old',
+          title: '旧剧集',
+          tmdbId: 7,
+          tmdbMediaType: TmdbMediaType.tv,
+          matchedSeason: 3,
+          tvdbId: 888,
+          bangumiId: 999,
+          year: 1998,
+          bangumiScore: 9.8,
+          voteAverage: 8.2,
+          posterPath: '/old.jpg',
+          logoPath: '/old-logo.png',
+          backdropPath: '/old-back.jpg',
+          seriesLabel: '旧标签',
+          portraitBackdropPath: 'photos/locked.jpg',
+          portraitBackdropLocked: true,
+        );
+        await repo.upsertWork(work);
+        await repo.saveScrapeCandidates(work.id, const [
+          ScrapeCandidateSummary(
+            workId: 'old',
+            tmdbId: 7,
+            mediaType: TmdbMediaType.tv,
+            title: '候选',
+            score: 78,
+            rank: 1,
+          ),
+        ]);
+        const video = MediaVariant(
+          id: 'v',
+          sourceId: 'src',
+          workId: 'old',
+          relativePath: '作品/作品 - 01.mkv',
+          fileName: '作品 - 01.mkv',
+          fileSize: 100,
+        );
+        await repo.upsertMediaVariant(video);
+        if (change == '写分集失败') {
+          db.library.engine.execute(
+            "CREATE TEMP TRIGGER fail_episode BEFORE INSERT ON episodes BEGIN SELECT RAISE(ABORT,'分集写入失败'); END;",
+          );
+        }
+        var reached = false;
+        Future<void> onRequest() async {
+          if (reached) return;
+          reached = true;
+          switch (change) {
+            case '删作品':
+              await repo.deleteWork('old');
+            case '改名称':
+              await repo.upsertWork(
+                work.copyWith(title: '已人工编辑', metadataLocked: true),
+              );
+            case '改文件归属锁':
+              await repo.upsertMediaVariant(video.copyWith(workLocked: true));
+          }
+        }
+
+        const subject = BangumiSubjectCandidate(
+          id: 28,
+          name: 'New',
+          nameCn: '新作品',
+          summary: '新简介',
+          posterUrl: 'https://fixture.invalid/new.jpg',
+        );
+        const request = HybridMatchRequest(
+          bangumiSubject: subject,
+          tmdbDetail: TmdbWorkDetail(
+            tmdbId: 73,
+            mediaType: TmdbMediaType.movie,
+            title: '新电影',
+          ),
+          tmdbSeasonNumber: 1,
+          startEpisodeNumber: 1,
+        );
+        final ctrl = WorkManagementController(
+          databases: db,
+          storageRoot: storageRoot,
+          scopedPrefs: prefs,
+          eventBus: eventBus,
+          httpClient: _DuringBinding(onRequest),
+          photosStorage: photos,
+        );
+        final binding = hybrid
+            ? ctrl.bindWorkHybrid(workId: 'old', request: request)
+            : ctrl.bindWorkBangumiOnly(workId: 'old', bangumiSubject: subject);
+        Object? failure;
+        try {
+          await binding;
+        } catch (e) {
+          failure = e;
+        }
+        expect(reached, isTrue);
+        final actual = await repo.findWorkById('old');
+        if (change == '正常') {
+          expect(failure, isNull);
+          expect(actual?.bangumiId, 28);
+          expect(actual?.tmdbId, hybrid ? 73 : null);
+          expect(actual?.tmdbMediaType, hybrid ? TmdbMediaType.movie : null);
+          expect(actual?.matchedSeason, isNull);
+          expect(actual?.tvdbId, isNull);
+          expect(actual?.year, isNull);
+          expect(actual?.bangumiScore, isNull);
+          expect(actual?.voteAverage, isNull);
+          expect(actual?.logoPath, isNull);
+          expect(actual?.backdropPath, isNull);
+          expect(actual?.portraitBackdropPath, 'photos/locked.jpg');
+          expect((await repo.getScrapeCandidates('old')), isEmpty);
+          expect(
+            (await repo.getVariantsByWork('old')).single.episodeId,
+            isNotNull,
+          );
+        } else if (change == '删作品') {
+          expect(actual, isNull);
+          expect(failure, isA<ScrapeWorkConflict>());
+        } else {
+          expect(actual?.title, change == '改名称' ? '已人工编辑' : '旧剧集');
+          expect(actual?.bangumiId, 999);
+          expect(await repo.getScrapeCandidates('old'), hasLength(1));
+          expect(await repo.getEpisodesByWork('old'), isEmpty);
+          final current = (await repo.getVariantsByWork('old')).single;
+          expect(current.episodeId, isNull);
+          expect(current.workLocked, change == '改文件归属锁');
+          if (change == '写分集失败') {
+            expect(failure.toString(), contains('分集写入失败'));
+          } else {
+            expect(failure, isA<ScrapeWorkConflict>());
+          }
+        }
+      });
+    }
+  }
 
   test('KLG1 LibraryController 多维筛选、排序持久化与跨源角标识别', () async {
     final repo = StorageScrapeRepository(db);
@@ -1248,6 +1740,252 @@ void main() {
     }
   }
 
+  for (final mode in ['整部', '部分', '拆包', '合并集', '相同分集', '特典', '音轨', '评分']) {
+    test('媒体库归属变更保留正确的分集和播放记录 $mode', () async {
+      final repo = StorageScrapeRepository(db);
+      final ctrl = WorkManagementController(
+        databases: db,
+        storageRoot: storageRoot,
+        scopedPrefs: prefs,
+        eventBus: eventBus,
+        httpClient: _FakeHttpClient(),
+        photosStorage: photos,
+      );
+      final partial = mode == '部分' || mode == '拆包' || mode == '特典';
+      final extra = mode == '特典';
+      final range = mode == '合并集';
+      final same = mode == '相同分集';
+      final audio = mode == '音轨';
+      final rating = mode == '评分';
+      await repo.upsertMediaSource(
+        MediaSource(
+          id: 's',
+          kind: MediaSourceKind.local,
+          label: '测试盘',
+          location: tempRoot.path,
+        ),
+      );
+      await repo.upsertWork(
+        Work(
+          id: 'from',
+          title: '源作品',
+          bangumiId: rating ? 11 : null,
+          bangumiScore: rating ? 7.8 : null,
+        ),
+      );
+      await repo.upsertWork(
+        Work(
+          id: 'to',
+          title: '目标作品',
+          matchedSeason: 1,
+          bangumiId: rating ? 12 : null,
+        ),
+      );
+      Future<void> put(
+        String owner,
+        String vid,
+        int number,
+        int seconds, {
+        bool album = false,
+        bool sp = false,
+        int? end,
+      }) async {
+        final ep = album ? 'cd::$vid' : 'e_$vid';
+        if (!album) {
+          await repo.upsertEpisode(
+            Episode(
+              id: ep,
+              workId: owner,
+              seasonNumber: sp ? 0 : 1,
+              episodeNumber: number,
+              episodeNumberEnd: end,
+              category: sp ? EpisodeCategory.extra : EpisodeCategory.main,
+              extraType: sp ? ExtraKind.sp : null,
+            ),
+          );
+        }
+        final name = album ? '$vid.flac' : '$vid.mkv';
+        await repo.upsertMediaVariant(
+          MediaVariant(
+            id: vid,
+            workId: owner,
+            episodeId: album ? null : ep,
+            sourceId: 's',
+            assetKind: album ? AssetKind.cdAlbum : AssetKind.video,
+            relativePath: name,
+            fileName: name,
+            fileSize: 10,
+          ),
+        );
+        await repo.recordPlayback(
+          PlaybackRecord(
+            id: 'r_$vid',
+            workId: owner,
+            episodeId: ep,
+            variantId: vid,
+            seasonNumber: sp ? 0 : 1,
+            episodeNumber: number,
+            episodeTitle: ep,
+            sourceType: MediaSourceKind.local,
+            playedAt: DateTime.utc(2024, 1, vid == 'v1' ? 4 : 2),
+            positionSeconds: seconds,
+            durationSeconds: 999,
+          ),
+        );
+      }
+
+      await put(
+        'from',
+        'v1',
+        1,
+        67,
+        album: audio,
+        sp: extra,
+        end: range ? 2 : null,
+      );
+      if (partial) await put('from', 'v2', 3, 96);
+      await put('to', 'v3', range || same || extra ? 1 : 5, 137, sp: extra);
+      var dest = 'to';
+      if (mode == '拆包') {
+        dest = await ctrl.splitVariantsToIndependentWork(
+          sourceWorkId: 'from',
+          variantIds: ['v1'],
+        );
+      } else {
+        final result = await ctrl.mergeWorkIntoTarget(
+          sourceWorkId: 'from',
+          targetWorkId: dest,
+          onlyVariantIds: partial ? ['v1'] : null,
+          categoryMode: extra
+              ? MergeVideoCategoryMode.asExtra
+              : audio
+              ? MergeVideoCategoryMode.asMain
+              : MergeVideoCategoryMode.preserve,
+        );
+        if (rating) {
+          expect(result.targetWork.bangumiId, 12);
+          expect(result.targetWork.bangumiScore, isNull);
+        }
+        expect(result.sourceDeleted, !partial);
+      }
+      final variants = await repo.getVariantsByWork(dest);
+      final moved = variants.firstWhere((v) => v.id == 'v1');
+      if (audio) {
+        expect(moved.episodeId, isNull);
+      } else {
+        final eps = await repo.getEpisodesByWork(dest);
+        final resolved = eps.singleWhere((e) => e.id == moved.episodeId);
+        expect(resolved.episodeNumberEnd, range ? 2 : null);
+        expect(resolved.episodeNumber, extra ? 2 : 1);
+        if (same) expect(resolved.id, 'e_v3');
+      }
+      final records = await repo.getPlaybacksByWork(dest);
+      expect(
+        {for (final r in records) r.variantId: r.positionSeconds},
+        {'v1': 67, if (!same && mode != '拆包') 'v3': 137},
+      );
+      expect(
+        records.singleWhere((r) => r.variantId == 'v1').episodeId,
+        audio ? 'cd::v1' : moved.episodeId,
+      );
+      final remaining = await repo.getPlaybacksByWork('from');
+      expect(
+        {for (final r in remaining) r.variantId: r.positionSeconds},
+        {if (partial) 'v2': 96},
+      );
+    });
+  }
+  test('合并后历史库及图片冲突分别报告，保留两边原件并通知界面', () async {
+    final repo = StorageScrapeRepository(db);
+    final notes = DiagnosticLogStore();
+    final ctrl = WorkManagementController(
+      databases: db,
+      storageRoot: storageRoot,
+      scopedPrefs: prefs,
+      eventBus: eventBus,
+      httpClient: _FakeHttpClient(),
+      photosStorage: photos,
+      diagnosticLog: notes,
+    );
+    await repo.upsertMediaSource(
+      MediaSource(
+        id: 's',
+        kind: MediaSourceKind.local,
+        label: '测试盘',
+        location: tempRoot.path,
+      ),
+    );
+    final files = <File>[];
+    for (final owner in ['from', 'to']) {
+      await repo.upsertWork(Work(id: owner, title: owner));
+      final folder = await photos.resolveSubfolderDirectory(
+        owner,
+        PhotoSubfolder.posters,
+        title: owner,
+      );
+      folder.createSync(recursive: true);
+      final file = File('${folder.path}/custom_same.jpg')
+        ..writeAsStringSync(owner);
+      files.add(file);
+    }
+    await repo.upsertEpisode(
+      const Episode(id: 'a', workId: 'from', seasonNumber: 1, episodeNumber: 1),
+    );
+    await repo.upsertMediaVariant(
+      const MediaVariant(
+        id: 'v',
+        workId: 'from',
+        episodeId: 'a',
+        sourceId: 's',
+        relativePath: 'a.mkv',
+        fileName: 'a.mkv',
+        fileSize: 10,
+      ),
+    );
+    await repo.recordPlayback(
+      PlaybackRecord(
+        id: 'r',
+        workId: 'from',
+        episodeId: 'a',
+        variantId: 'v',
+        seasonNumber: 1,
+        episodeNumber: 1,
+        episodeTitle: '第一集',
+        sourceType: MediaSourceKind.local,
+        playedAt: DateTime.utc(2024),
+        positionSeconds: 67,
+        durationSeconds: 999,
+      ),
+    );
+    db.userState.engine.execute('''
+      CREATE TRIGGER reject_playback_move BEFORE INSERT ON playback_records
+      WHEN NEW.work_id = 'to' BEGIN SELECT RAISE(ABORT, '注入写入失败'); END;
+    ''');
+    final changes = <String>[];
+    final sub = eventBus.on<LibraryWorkChangedEvent>().listen(
+      (event) => changes.add(event.workId.value),
+    );
+    addTearDown(sub.cancel);
+    final result = await ctrl.mergeWorkIntoTarget(
+      sourceWorkId: 'from',
+      targetWorkId: 'to',
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(result.sourceDeleted, isTrue);
+    expect(result.followUpFailures, {
+      WorkMergeFollowUp.playbackHistory,
+      WorkMergeFollowUp.photos,
+    });
+    expect(changes, unorderedEquals(['from', 'to']));
+    expect((await repo.getVariantsByWork('to')).single.id, 'v');
+    expect((await repo.getPlaybacksByWork('from')).single.positionSeconds, 67);
+    expect(await repo.getPlaybacksByWork('to'), isEmpty);
+    expect(files.map((file) => file.readAsStringSync()), ['from', 'to']);
+    expect(
+      notes.snapshotEvents().map((e) => e.code),
+      containsAll(['work_merge_playback_failed', 'work_merge_photos_failed']),
+    );
+  });
   test('作品合并与手动 Bangumi 绑定写入锁定标记并清空复核状态', () async {
     final repo = StorageScrapeRepository(db);
     await repo.upsertMediaSource(

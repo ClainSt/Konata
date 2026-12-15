@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:konata_contracts/konata_contracts.dart' show ScrapeStatus;
 import 'package:konata_design_system/konata_design_system.dart';
 
 import '../state/scrape_task_phase.dart';
@@ -293,7 +294,9 @@ class ScanPendingReviewTab extends StatelessWidget {
                 final item = items[index];
                 final rawReason = item.work.reviewReason;
                 final reasonText =
-                    rawReason != null && rawReason.trim().isNotEmpty
+                    item.work.scrapeStatus == ScrapeStatus.unmatched
+                    ? '未识别，可手动匹配'
+                    : rawReason != null && rawReason.trim().isNotEmpty
                     ? _formatReason(rawReason)
                     : null;
 

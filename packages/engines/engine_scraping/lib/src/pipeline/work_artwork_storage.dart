@@ -1,5 +1,33 @@
+import 'dart:developer' as developer;
+
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
+
+/// 作品已经入库，图片写入中的临时文件或只读目录只影响目录改名。保留原目录供后续按作品编号查找。
+Future<void> renameCommittedWorkPhotos(
+  Future<void> Function(String, String)? rename,
+  String workId,
+  String title, {
+  DiagnosticLogPort? diagnosticLog,
+}) async {
+  if (rename == null) return;
+  try {
+    await rename(workId, title);
+  } catch (error) {
+    const message = '作品已保存，图片目录未能同步改名';
+    developer.log(
+      '$message（${error.runtimeType}）',
+      name: 'konata.work_artwork_storage',
+    );
+    diagnosticLog?.logEvent(
+      subsystem: DiagnosticSubsystem.scraper,
+      code: 'work_photo_rename_failed',
+      message: message,
+      severity: DiagnosticSeverity.warn,
+      context: {'reason': error.runtimeType.toString()},
+    );
+  }
+}
 
 /// 作品本机艺术图目录管理端口（用于在刮削改名、多版本归并与删作时同步整理 `photos/`）。
 abstract interface class WorkArtworkStoragePort {
@@ -13,7 +41,7 @@ abstract interface class WorkArtworkStoragePort {
     String? targetTitle,
   });
 
-  /// 删除作品名下全部本地图片缓存文件夹（绝不触碰物理媒体源目录）。
+  /// 清理作品名下可再生成的本地图片缓存并保留手选图片（绝不触碰物理媒体源目录）。
   Future<void> deleteWorkPhotos(String workId);
 
   /// 清理已被替代的受管剧照，拒绝外部路径和跨作品文件。

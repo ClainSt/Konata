@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_detail/feature_detail.dart';
 import 'package:flutter/foundation.dart';
@@ -17,86 +16,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 import 'support/detail_test_fixtures.dart';
-
-final class _FakeVideoRelay implements DesktopRelayGateway {
-  bool configured = false;
-  bool succeeds = true;
-  int calls = 0;
-  int? start;
-  String? target;
-  VariantId? variant;
-  PlaybackProgressCallback? progress;
-
-  @override
-  Future<List<RelayTargetDescriptor>> listVideoTargets() async => configured
-      ? [
-          const RelayTargetDescriptor(
-            id: 'other',
-            name: '其他',
-            kindKey: 'mpv',
-            isDefault: false,
-            configured: true,
-          ),
-          const RelayTargetDescriptor(
-            id: 'default',
-            name: '默认',
-            kindKey: 'mpv',
-            isDefault: true,
-            configured: true,
-          ),
-        ]
-      : [];
-
-  @override
-  Future<LaunchPlaybackResult> launchVideo({
-    required WorkRecord work,
-    required EpisodeSummaryView episode,
-    required MediaVariantRecord variant,
-    MediaSourceView? source,
-    String? targetId,
-    String? preferredKindKey,
-    int startSeconds = 0,
-    int? mainEpisodeCount,
-    PlaybackProgressCallback? onProgressUpdate,
-  }) async {
-    calls++;
-    start = startSeconds;
-    target = targetId;
-    this.variant = variant.id;
-    progress = onProgressUpdate;
-    return LaunchPlaybackResult(
-      launched: succeeds,
-      message: succeeds ? '已启动外部播放器' : '播放器启动失败',
-    );
-  }
-
-  @override
-  Future<LaunchPlaybackResult> launchAudio({
-    required WorkRecord work,
-    required EpisodeSummaryView episode,
-    required MediaVariantRecord variant,
-    MediaSourceView? source,
-    String? targetId,
-    int startSeconds = 0,
-    double? exactStartSeconds,
-    PlaybackProgressCallback? onProgressUpdate,
-  }) async => throw StateError('不应调用外部音频');
-
-  @override
-  Future<LaunchPlaybackResult> launchAudioAlbum(
-    ExternalAudioAlbumRelayRequest request, {
-    ExternalAudioProgressCallback? onTrackProgress,
-  }) async => throw StateError('不应调用外部音频专辑');
-
-  @override
-  Future<FoobarComponentStatusSnapshot> probeAudioPlayerStatus({
-    int beefwebPort = 8880,
-  }) async => throw StateError('不应探测音频组件');
-
-  @override
-  Future<void> stopActiveExternalAudioSession({int beefwebPort = 8880}) async =>
-      throw StateError('不应直接停止外部音频');
-}
+import 'support/fake_video_relay.dart';
 
 Future<void> _seedRichWork(
   DetailTestHarness harness, {
@@ -1529,7 +1449,7 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final relay = _FakeVideoRelay();
+      final relay = FakeVideoRelay();
       var prepares = 0;
       await harness.repository.recordPlayback(
         PlaybackRecord(

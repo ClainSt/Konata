@@ -289,6 +289,30 @@ class DirectoryScanSnapshot {
     return true;
   }
 
+  /// 复查结果互相矛盾时使相关目录及祖先重新列举，未受影响的同级目录仍可复用。
+  DirectoryScanSnapshot withoutListings(Set<String> directories) {
+    if (!isComplete || directories.isEmpty) return this;
+    final discard = <String>{};
+    for (final directory in directories) {
+      var dir = directory;
+      while (discard.add(dir) && dir.isNotEmpty) {
+        dir = SourcePathRules.parentDirOf(dir);
+      }
+    }
+    return DirectoryScanSnapshot(
+      sourceId: sourceId,
+      scanRoots: scanRoots,
+      detectLocalCovers: detectLocalCovers,
+      startedAt: startedAt,
+      lastFullScanAt: lastFullScanAt,
+      isComplete: true,
+      nodes: Map.unmodifiable({
+        for (final entry in nodes.entries)
+          if (!discard.contains(entry.key)) entry.key: entry.value,
+      }),
+    );
+  }
+
   /// 判断以 [dirPath] 为根的整棵子树是否可依据验证标识安全复用而免发网络列举请求。
   bool canReuseSubtree(
     String dirPath, {

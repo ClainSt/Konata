@@ -403,7 +403,12 @@ class DirectoryGrouper {
       for (final p in parsedVideos) {
         if (p.category == EpisodeCategory.main) {
           mainSeasons.add(p.season);
-          if (p.episode != null) strongMainEps.add(p.episode!);
+          if (p.episode case final start?) {
+            final end = p.episodeEnd ?? start;
+            for (var delta = 0; delta <= end - start; delta++) {
+              strongMainEps.add(start + delta);
+            }
+          }
         }
       }
 

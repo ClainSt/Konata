@@ -59,7 +59,8 @@ class BangumiSubjectCandidate {
   final double? firstEpisodeSort;
 
   /// 首选展示标题（优先简体中文名）。
-  String get displayTitle => nameCn.trim().isNotEmpty ? nameCn.trim() : name.trim();
+  String get displayTitle =>
+      nameCn.trim().isNotEmpty ? nameCn.trim() : name.trim();
 
   /// 复制并补充最小正片起始话数。
   BangumiSubjectCandidate copyWith({double? firstEpisodeSort}) {
@@ -109,8 +110,10 @@ class BangumiSubjectCandidate {
     final effectiveIsSpecialFormat =
         isSpecialFormat ||
         (platform != null &&
-            RegExp(r'^(?:ova|oad)$', caseSensitive: false)
-                .hasMatch(platform!.trim()));
+            RegExp(
+              r'^(?:ova|oad)$',
+              caseSensitive: false,
+            ).hasMatch(platform!.trim()));
 
     return MatchCandidate(
       provider: 'bangumi',
@@ -171,8 +174,33 @@ class BangumiEpisodeEntry {
   /// 播出日期。
   final String? airDate;
 
+  /// 先登记本季的整数集号，再用跨季总序号补空位。小数特别篇不应挤占相邻正片。
+  static Map<int, BangumiEpisodeEntry> indexByNumber(
+    List<BangumiEpisodeEntry> entries,
+  ) {
+    int? whole(double? number) =>
+        number != null &&
+            number.isFinite &&
+            number > 0 &&
+            number == number.truncateToDouble()
+        ? number.toInt()
+        : null;
+    final result = <int, BangumiEpisodeEntry>{};
+    for (final item in entries) {
+      final number = whole(item.ep);
+      if (number != null) result[number] ??= item;
+    }
+    for (final item in entries) {
+      if ((item.ep ?? 0) > 0 && whole(item.ep) == null) continue;
+      final number = whole(item.sort);
+      if (number != null) result[number] ??= item;
+    }
+    return result;
+  }
+
   /// 首选集标题（优先中文）。
-  String get displayName => nameCn.trim().isNotEmpty ? nameCn.trim() : name.trim();
+  String get displayName =>
+      nameCn.trim().isNotEmpty ? nameCn.trim() : name.trim();
 }
 
 /// Bangumi 条目打分命中明细。
@@ -221,5 +249,6 @@ class BangumiRelatedSubject {
   final String nameCn;
 
   /// 展示标题。
-  String get displayTitle => nameCn.trim().isNotEmpty ? nameCn.trim() : name.trim();
+  String get displayTitle =>
+      nameCn.trim().isNotEmpty ? nameCn.trim() : name.trim();
 }

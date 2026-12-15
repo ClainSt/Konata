@@ -7,4 +7,5 @@ export 'playback_probe_stats.dart';
 export 'subtitle_and_audio_choices.dart';
 export 'track_preferences.dart';
 export 'video_aspect_mode.dart';
+export 'video_playback_binding.dart';
 export 'watched_tracker.dart';

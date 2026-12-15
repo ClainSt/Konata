@@ -71,8 +71,65 @@ void main() {
     // 仅更改媒体源显示名不应触发无关的重新加载。
     await tester.pumpWidget(card(reassigned, source.copyWith(label: '重命名')));
     expect(requests, hasLength(3));
+
     pending[2].complete(null);
     await tester.pumpAndSettle();
+    expect(find.byType(KonataCdDiscPlaceholder), findsOneWidget);
+    await tester.pumpWidget(
+      card(
+        reassigned,
+        const MediaSource(
+          id: 'src-fixture',
+          kind: MediaSourceKind.local,
+          label: '测试',
+          location: 'D:/Fixture',
+          updatedAtMs: 2,
+        ),
+      ),
+    );
+    expect(requests, hasLength(4));
+    pending[3].complete(kMinimalValidPngBytes);
+    await tester.pumpAndSettle();
+    expect(find.byType(KonataCdDiscPlaceholder), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('来源与曲目不符或加载器同步报错时安全回退', (tester) async {
+    const source = MediaSource(
+      id: 'valid',
+      kind: MediaSourceKind.local,
+      label: '测试',
+      location: 'D:/Fixture',
+    );
+    var calls = 0;
+    Widget card(String sourceId) => MaterialApp(
+      theme: KonataTheme.darkTheme(),
+      home: Scaffold(
+        body: CdDrawerCard(
+          variant: MediaVariant(
+            id: 'fixture',
+            workId: 'work',
+            sourceId: sourceId,
+            relativePath: 'track.flac',
+            fileName: 'track.flac',
+            fileSize: 4096,
+            assetKind: AssetKind.cdAlbum,
+          ),
+          source: source,
+          coverLoader: (_, _) {
+            calls++;
+            throw StateError('模拟失效加载器');
+          },
+          showSeriesSharedBadge: false,
+          onTap: () {},
+        ),
+      ),
+    );
+    await tester.pumpWidget(card('stale'));
+    expect(calls, 0);
+    await tester.pumpWidget(card('valid'));
+    await tester.pumpAndSettle();
+    expect(calls, 1);
     expect(find.byType(KonataCdDiscPlaceholder), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

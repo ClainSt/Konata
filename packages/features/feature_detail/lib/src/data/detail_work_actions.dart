@@ -5,7 +5,9 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 import 'artwork_crop_math.dart';
+import 'detail_artwork_edits.dart';
 import 'detail_edit_models.dart';
+import 'detail_manual_edits.dart';
 import 'detail_work_merge_actions.dart';
 import 'detail_work_series_actions.dart';
 import 'local_artwork_cropper.dart';
@@ -80,105 +82,213 @@ final class DetailWorkActionsService {
     );
   }
 
-  /// 为缺少 `Bangumi` 评分的已绑定作品按需静默补充 `Bangumi` 评分与封面。
-  Future<void> ensureWorkBangumiScore(String workId) async {
+  /// 为缺少 Bangumi 评分的作品补充评分与封面，不能改变已经确认的条目。
+  Future<void> ensureWorkBangumiScore(
+    String workId, {
+    bool Function()? isCancelled,
+  }) async {
+    bool cancelled() => isCancelled?.call() ?? false;
+    if (cancelled()) return;
     final work = await _repository.findWorkById(workId);
-    if (work == null || work.bangumiScore != null) return;
-    if (work.bangumiId == null && work.tmdbId == null) return;
-
-    var resolvedBgmId = work.bangumiId;
-    if (resolvedBgmId == null &&
-        work.tmdbId != null &&
-        work.tmdbMediaType != null &&
-        mappingIndexProvider != null) {
+    if (cancelled() || work == null || work.bangumiScore != null) return;
+    var id = work.bangumiId;
+    if (id == null) {
+      if (work.tmdbId == null ||
+          work.tmdbMediaType == null ||
+          work.isManualLocked ||
+          work.metadataLocked) {
+        return;
+      }
       try {
-        final index = await mappingIndexProvider!();
+        final index = await mappingIndexProvider?.call();
         if (index != null) {
           final matches = index.lookupBangumiIdsByTmdb(
             mediaType: work.tmdbMediaType!,
             tmdbId: work.tmdbId!,
             season: work.matchedSeason,
           );
-          if (matches.isNotEmpty) {
-            resolvedBgmId = matches.first.bangumiId;
+          final ids = {for (final match in matches) match.bangumiId};
+          // 多部独立特别篇经常共用一个 TMDB 季，反查顺序不代表匹配程度。
+          if (ids.length > 1) return;
+          id = ids.singleOrNull;
+          if (id == null &&
+              index
+                  .lookupBangumiIdsByTmdb(
+                    mediaType: work.tmdbMediaType!,
+                    tmdbId: work.tmdbId!,
+                  )
+                  .isNotEmpty) {
+            return;
           }
         }
       } catch (error) {
         developer.log(
-          '离线索引反查 Bangumi ID 失败已忽略',
+          '反查 Bangumi 映射失败',
           name: 'konata.detail_work_actions',
           error: error,
         );
       }
     }
-
+    if (cancelled()) return;
     BangumiSubjectCandidate? subject;
-    if (resolvedBgmId != null) {
+    if (id != null) {
       try {
         subject = await _bangumiService.getSubjectDetail(
-          resolvedBgmId,
+          id,
           priority: RequestPriority.interactive,
         );
       } catch (error) {
         developer.log(
-          '按 ID 拉取 Bangumi 详情失败',
+          '读取 Bangumi 评分失败',
           name: 'konata.detail_work_actions',
           error: error,
         );
       }
     }
+    if (cancelled()) return;
     if (subject == null && work.title.trim().isNotEmpty) {
+      if (id == null &&
+          (work.year == null ||
+              (work.matchedSeason != null && work.matchedSeason != 1))) {
+        return;
+      }
       try {
-        final list = await _bangumiService.searchSubjectsProgressive(
+        final candidates = await _bangumiService.searchSubjectsProgressive(
           work.title,
           priority: RequestPriority.interactive,
         );
-        if (list.isNotEmpty) subject = list.first;
+        subject = candidates
+            .where(
+              (item) =>
+                  id != null ? item.id == id : _sameTitleAndYear(work, item),
+            )
+            .singleOrNull;
       } catch (error) {
         developer.log(
-          '按标题搜索 Bangumi 条目失败',
+          '按标题查找 Bangumi 评分失败',
           name: 'konata.detail_work_actions',
           error: error,
         );
       }
     }
-
-    if (subject == null) return;
-    final latest = await _repository.findWorkById(workId);
-    if (latest == null) return;
-    final nextBgmId = latest.bangumiId ?? subject.id;
-    final nextScore = latest.bangumiScore ?? subject.score;
-    final nextPoster = latest.bangumiPosterPath ?? subject.posterUrl;
-    if (nextBgmId == latest.bangumiId &&
-        nextScore == latest.bangumiScore &&
-        nextPoster == latest.bangumiPosterPath) {
+    if (cancelled() || subject == null || (id != null && subject.id != id)) {
       return;
     }
-    await _repository.upsertWork(
-      latest.copyWith(
-        bangumiId: nextBgmId,
-        bangumiScore: nextScore,
-        bangumiPosterPath: nextPoster,
-      ),
-    );
+    final poster =
+        work.bangumiPosterPath ??
+        (work.posterLocked ? null : subject.posterUrl);
+    if (subject.score == null &&
+        (id == null || poster == work.bangumiPosterPath)) {
+      return;
+    }
+    try {
+      // 详情可能在后台请求期间切季、解绑或被移除。校验与更新共用同一写事务。
+      await _repository.upsertWork(
+        work.copyWith(
+          bangumiId: subject.id,
+          bangumiScore: subject.score,
+          bangumiPosterPath: poster,
+        ),
+        expected: work,
+      );
+    } on ScrapeWorkConflict {
+      return;
+    }
     _publishWorkChanged(workId, 'edited');
   }
 
-  /// 手动更新作品基础元数据并锁定，防止后续重扫或重刮覆盖。
-  Future<void> updateWorkManualMetadata({
-    required String workId,
-    required String title,
-    String? originalTitle,
-    int? year,
-    String? overview,
-    bool lockMetadata = true,
-  }) async {
-    final existing = await _repository.findWorkById(workId);
-    if (existing == null) {
-      throw StateError('作品不存在: $workId');
+  // 无编号时只采用标题、发行年份和载体一致的唯一候选，保留季号和副标题用于区分。
+  static bool _sameTitleAndYear(Work work, BangumiSubjectCandidate candidate) {
+    if (candidate.year == null || candidate.year != work.year) return false;
+    final movie = const {
+      '剧场版',
+      '劇場版',
+      '电影',
+      '映画',
+      'movie',
+    }.contains(candidate.platform?.trim().toLowerCase());
+    if (movie != (work.tmdbMediaType == TmdbMediaType.movie) ||
+        candidate.isSpecialFormat) {
+      return false;
     }
+    String key(String? text) =>
+        (text ?? '').trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    final titles = {key(work.title), key(work.originalTitle)}..remove('');
+    return titles.contains(key(candidate.name)) ||
+        titles.contains(key(candidate.nameCn));
+  }
+
+  /// 详情页的三个编辑分区共用事务，仅在全部写入成功后刷新图片目录并通知受影响作品。
+  Future<void> saveManualEdits({
+    required String workId,
+    WorkEditSnapshot? expected,
+    WorkMetadataEdit? metadata,
+    List<EpisodeFileMappingEdit> mappings = const [],
+    List<SupplementaryScopeEdit> scopes = const [],
+  }) async {
+    if (metadata == null && mappings.isEmpty && scopes.isEmpty) return;
+    final files = List<EpisodeFileMappingEdit>.of(mappings);
+    final items = List<SupplementaryScopeEdit>.of(scopes);
+    final affected = <String>{};
+    String? rename;
+    await _repository.applyManualEdit(workId, (plan) async {
+      final existing = await _repository.findWorkById(workId);
+      if (existing == null) throw StateError('作品已移除，请关闭编辑窗口');
+      if (expected != null) {
+        DetailManualEdits.checkWork(
+          expected.work,
+          existing,
+          metadata: metadata != null,
+          series: items.isNotEmpty,
+        );
+      }
+      final lockFiles = await DetailManualEdits.planMappings(
+        plan: plan,
+        repository: _repository,
+        workId: workId,
+        mappings: files,
+        expected: expected,
+      );
+      var next = existing;
+      if (metadata != null) {
+        next = _applyMetadata(existing, metadata);
+        if (next.title != existing.title) rename = next.title;
+      }
+      if (lockFiles && !next.isManualLocked) {
+        next = next.copyWith(isManualLocked: true);
+      }
+      if (!identical(next, existing)) {
+        plan.work = (work: next, expected: existing);
+      }
+      if (metadata != null || files.isNotEmpty) affected.add(workId);
+      if (items.isNotEmpty) {
+        affected.addAll(
+          await DetailWorkSeriesActionsHelper.planSupplementaryScopes(
+            plan: plan,
+            repository: _repository,
+            edits: items,
+            expected: expected,
+            anchor: next,
+          ),
+        );
+      }
+    });
+    for (final id in affected) {
+      _publishWorkChanged(id, 'edited');
+    }
+    if (rename case final title?) {
+      await renameCommittedWorkPhotos(
+        _photosStorage.renameWorkFolderIfNeeded,
+        workId,
+        title,
+      );
+    }
+  }
+
+  static Work _applyMetadata(Work existing, WorkMetadataEdit edit) {
+    final (:title, :originalTitle, :year, :overview, :lockMetadata) = edit;
     final nextLocked = lockMetadata || existing.metadataLocked;
-    final next = Work(
+    return Work(
       id: existing.id,
       tmdbId: existing.tmdbId,
       tmdbMediaType: existing.tmdbMediaType,
@@ -215,84 +325,6 @@ final class DetailWorkActionsService {
       seriesLabel: existing.seriesLabel,
       seriesLocked: existing.seriesLocked,
     );
-    await _repository.upsertWork(next);
-    await _photosStorage.renameWorkFolderIfNeeded(workId, next.title);
-    _publishWorkChanged(workId, 'edited');
-  }
-
-  /// 批量重映射作品下物理视频文件的正片/特典归属、季号与集号，并持久化锁定。
-  Future<void> saveEpisodeMappings({
-    required String workId,
-    required List<EpisodeFileMappingEdit> mappings,
-  }) async {
-    if (mappings.isEmpty) return;
-    final existingEpisodes = await _repository.getEpisodesByWork(workId);
-    final existingVariants = await _repository.getVariantsByWork(workId);
-
-    final episodeByKey = <String, Episode>{
-      for (final ep in existingEpisodes)
-        '${ep.category.name}:${ep.seasonNumber}:${ep.episodeNumber}:${ep.extraType?.name ?? ''}':
-            ep,
-    };
-    final variantById = <String, MediaVariant>{
-      for (final v in existingVariants) v.id: v,
-    };
-    var anyLocked = false;
-
-    for (final edit in mappings) {
-      final variant = variantById[edit.variantId];
-      if (variant == null) continue;
-
-      final season = edit.category == EpisodeCategory.extra
-          ? 0
-          : (edit.seasonNumber <= 0 ? 1 : edit.seasonNumber);
-      final epNum = edit.episodeNumber <= 0 ? 1 : edit.episodeNumber;
-      final extraKind = edit.category == EpisodeCategory.extra
-          ? (edit.extraType ?? ExtraKind.sp)
-          : null;
-      final key =
-          '${edit.category.name}:$season:$epNum:${extraKind?.name ?? ''}';
-
-      var targetEpisode = episodeByKey[key];
-      if (targetEpisode == null) {
-        final label = edit.category == EpisodeCategory.extra
-            ? '${(extraKind?.name ?? 'SP').toUpperCase()} ${epNum.toString().padLeft(2, '0')}'
-            : '第 $epNum 话';
-        targetEpisode = Episode(
-          id: ScrapeWorkPersister.deterministicId('$workId::$key'),
-          workId: workId,
-          seasonNumber: season,
-          episodeNumber: epNum,
-          category: edit.category,
-          extraType: extraKind,
-          title: label,
-        );
-        await _repository.upsertEpisode(targetEpisode);
-        episodeByKey[key] = targetEpisode;
-      }
-
-      final changed = variant.episodeId != targetEpisode.id;
-      final nextLock = edit.lockMapping || changed || variant.mappingLocked;
-      if (nextLock) anyLocked = true;
-      if (changed || variant.mappingLocked != nextLock) {
-        await _repository.upsertMediaVariant(
-          variant.copyWith(
-            episodeId: targetEpisode.id,
-            mappingLocked: nextLock,
-          ),
-        );
-      }
-    }
-
-    if (anyLocked) {
-      final work = await _repository.findWorkById(workId);
-      if (work != null && !work.isManualLocked) {
-        await _repository.upsertWork(work.copyWith(isManualLocked: true));
-      }
-    }
-
-    await _repository.deleteOrphanEpisodes(workId);
-    _publishWorkChanged(workId, 'edited');
   }
 
   /// 从磁盘读取本地图片原画句柄以供比例裁切框使用。
@@ -308,24 +340,29 @@ final class DetailWorkActionsService {
     required LoadedLocalArtwork source,
     required ArtworkNormalizedCropRect cropRect,
   }) async {
-    final saved = await LocalArtworkCropper.cropAndSave(
-      photosStorage: _photosStorage,
-      workId: work.id,
-      workTitle: work.title,
-      isPoster: isPoster || isPortraitBackdrop,
-      subfolder: (isPoster || isPortraitBackdrop)
-          ? PhotoSubfolder.posters
-          : PhotoSubfolder.backdrops,
-      source: source,
-      cropRect: cropRect,
+    final saved = await DetailArtworkEdits.saveLocal(
+      repository: _repository,
+      photos: _photosStorage,
+      expected: work,
+      field: isPortraitBackdrop
+          ? WorkResetField.portraitBackdrop
+          : isPoster
+          ? WorkResetField.poster
+          : WorkResetField.backdrop,
+      save: () => LocalArtworkCropper.cropAndSave(
+        photosStorage: _photosStorage,
+        workId: work.id,
+        workTitle: work.title,
+        isPoster: isPoster || isPortraitBackdrop,
+        subfolder: (isPoster || isPortraitBackdrop)
+            ? PhotoSubfolder.posters
+            : PhotoSubfolder.backdrops,
+        source: source,
+        cropRect: cropRect,
+      ),
     );
-    await updateWorkArtwork(
-      workId: work.id,
-      posterPath: isPoster && !isPortraitBackdrop ? saved.path : null,
-      backdropPath: (!isPoster && !isPortraitBackdrop) ? saved.path : null,
-      portraitBackdropPath: isPortraitBackdrop ? saved.path : null,
-    );
-    return saved.path;
+    _publishWorkChanged(work.id, 'edited');
+    return saved;
   }
 
   /// 直接导入本地透明徽标保存至 `logos/` 并锁定。
@@ -333,15 +370,21 @@ final class DetailWorkActionsService {
     required Work work,
     required String sourceFilePath,
   }) async {
-    final saved = await LocalArtworkCropper.saveRawLocalArtwork(
-      photosStorage: _photosStorage,
-      workId: work.id,
-      workTitle: work.title,
-      subfolder: PhotoSubfolder.logos,
-      sourceFilePath: sourceFilePath,
+    final saved = await DetailArtworkEdits.saveLocal(
+      repository: _repository,
+      photos: _photosStorage,
+      expected: work,
+      field: WorkResetField.logo,
+      save: () => LocalArtworkCropper.saveRawLocalArtwork(
+        photosStorage: _photosStorage,
+        workId: work.id,
+        workTitle: work.title,
+        subfolder: PhotoSubfolder.logos,
+        sourceFilePath: sourceFilePath,
+      ),
     );
-    await updateWorkArtwork(workId: work.id, logoPath: saved.path);
-    return saved.path;
+    _publishWorkChanged(work.id, 'edited');
+    return saved;
   }
 
   /// 规范化存储艺术图路径（自动还原 `Fanart.tv` 预览链接为原图地址）。
@@ -357,187 +400,86 @@ final class DetailWorkActionsService {
   /// 替换作品海报、背景图、竖版原画或透明标题徽标路径并持久化锁定。
   Future<void> updateWorkArtwork({
     required String workId,
+    Work? expected,
     String? posterPath,
     String? backdropPath,
     String? portraitBackdropPath,
     String? logoPath,
   }) async {
-    final existing = await _repository.findWorkById(workId);
-    if (existing == null) return;
-    final normalizedPoster = normalizeArtworkPathForPersist(posterPath);
-    final normalizedBackdrop = normalizeArtworkPathForPersist(backdropPath);
-    final normalizedPortraitBackdrop = normalizeArtworkPathForPersist(
-      portraitBackdropPath,
-    );
-    final normalizedLogo = normalizeArtworkPathForPersist(logoPath);
-    final lockPoster = normalizedPoster != null ? true : existing.posterLocked;
-    final lockBackdrop = normalizedBackdrop != null
-        ? true
-        : existing.backdropLocked;
-    final lockPortraitBackdrop = normalizedPortraitBackdrop != null
-        ? true
-        : existing.portraitBackdropLocked;
-    final lockLogo = normalizedLogo != null ? true : existing.logoLocked;
-    final next = existing.copyWith(
-      posterPath: normalizedPoster ?? existing.posterPath,
-      backdropPath: normalizedBackdrop ?? existing.backdropPath,
-      portraitBackdropPath:
-          normalizedPortraitBackdrop ?? existing.portraitBackdropPath,
-      logoPath: normalizedLogo ?? existing.logoPath,
-      posterLocked: lockPoster,
-      backdropLocked: lockBackdrop,
-      portraitBackdropLocked: lockPortraitBackdrop,
-      logoLocked: lockLogo,
-      clearLogoNegative: normalizedLogo != null,
-      isManualLocked: true,
-    );
-    await _repository.upsertWork(next);
-    await _photosStorage.renameWorkFolderIfNeeded(workId, next.title);
-    _publishWorkChanged(workId, 'edited');
-  }
-
-  /// 解除作品基础元数据锁定，若已绑定 `TMDB` 则恢复自动抓取默认值。
-  Future<Work?> resetMetadataLockToAuto(String workId) async {
-    final existing = await _repository.findWorkById(workId);
-    if (existing == null) return null;
-    final variants = await _repository.getVariantsByWork(workId);
-    final hasAnyMappingLock = variants.any((v) => v.mappingLocked);
-    await _repository.upsertWork(
-      existing.copyWith(
-        metadataLocked: false,
-        isManualLocked:
-            existing.tmdbId != null ||
-            existing.posterLocked ||
-            existing.backdropLocked ||
-            existing.portraitBackdropLocked ||
-            existing.logoLocked ||
-            hasAnyMappingLock,
-      ),
-    );
-    if (existing.tmdbId != null && existing.tmdbMediaType != null) {
-      final updated = await _scrapePipeline.rebindWorkToTmdb(
-        workId,
-        existing.tmdbId!,
-        existing.tmdbMediaType!,
-        clearManualLockIfNoFieldLock: true,
-      );
-      _publishWorkChanged(workId, 'scraped');
-      return updated;
+    final poster = normalizeArtworkPathForPersist(posterPath);
+    final backdrop = normalizeArtworkPathForPersist(backdropPath);
+    final portrait = normalizeArtworkPathForPersist(portraitBackdropPath);
+    final logo = normalizeArtworkPathForPersist(logoPath);
+    if (poster == null &&
+        backdrop == null &&
+        portrait == null &&
+        logo == null) {
+      return;
     }
+    final work = expected ?? await _repository.findWorkById(workId);
+    if (work == null || work.id != workId) throw ScrapeWorkConflict(workId);
+    await DetailArtworkEdits.commit(
+      repository: _repository,
+      expected: work,
+      poster: poster,
+      backdrop: backdrop,
+      portrait: portrait,
+      logo: logo,
+    );
     _publishWorkChanged(workId, 'edited');
-    return _repository.findWorkById(workId);
   }
 
-  /// 解除海报、背景图、竖版原画或透明标题徽标锁定，并在具备条目 ID 时恢复自动抓取。
+  /// 解除作品基础元数据锁定并恢复已绑定条目的默认值。
+  Future<Work?> resetMetadataLockToAuto(String workId) =>
+      _resetToAuto(workId, const {WorkResetField.metadata});
+
+  /// 仅替换选中的艺术图，不重绑整部作品。
   Future<Work?> resetArtworkLockToAuto({
     required String workId,
+    Work? expected,
     bool resetPoster = false,
     bool resetBackdrop = false,
     bool resetPortraitBackdrop = false,
     bool resetLogo = false,
-  }) async {
-    final existing = await _repository.findWorkById(workId);
-    if (existing == null) return null;
-    final nextPosterLocked = resetPoster ? false : existing.posterLocked;
-    final nextBackdropLocked = resetBackdrop ? false : existing.backdropLocked;
-    final nextPortraitBackdropLocked = resetPortraitBackdrop
-        ? false
-        : existing.portraitBackdropLocked;
-    final nextLogoLocked = resetLogo ? false : existing.logoLocked;
-    final variants = await _repository.getVariantsByWork(workId);
-    final hasAnyMappingLock = variants.any((v) => v.mappingLocked);
-    await _repository.upsertWork(
-      existing.copyWith(
-        posterLocked: nextPosterLocked,
-        backdropLocked: nextBackdropLocked,
-        portraitBackdropLocked: nextPortraitBackdropLocked,
-        clearPortraitBackdropPath: resetPortraitBackdrop,
-        logoLocked: nextLogoLocked,
-        clearLogoPath: resetLogo,
-        clearLogoNegative: resetLogo,
-        isManualLocked:
-            existing.tmdbId != null ||
-            existing.metadataLocked ||
-            nextPosterLocked ||
-            nextBackdropLocked ||
-            nextPortraitBackdropLocked ||
-            nextLogoLocked ||
-            hasAnyMappingLock,
-      ),
-    );
-    if (existing.tmdbId != null && existing.tmdbMediaType != null) {
-      final Work? result;
-      if (resetLogo &&
-          !resetPoster &&
-          !resetBackdrop &&
-          !resetPortraitBackdrop) {
-        result = await _scrapePipeline.autoBindOrBackfillWorkTmdb(
-          workId,
-          interactive: true,
-        );
-      } else {
-        result = await _scrapePipeline.rebindWorkToTmdb(
-          workId,
-          existing.tmdbId!,
-          existing.tmdbMediaType!,
-          clearManualLockIfNoFieldLock: true,
-          forceRefreshArtwork: true,
-        );
-      }
-      _publishWorkChanged(workId, 'scraped');
-      return result;
-    }
-    if (existing.bangumiId != null || existing.tvdbId != null) {
-      final result = await _scrapePipeline.autoBindOrBackfillWorkTmdb(
-        workId,
-        interactive: true,
-      );
-      _publishWorkChanged(workId, 'scraped');
-      return result;
-    }
-    _publishWorkChanged(workId, 'edited');
-    return _repository.findWorkById(workId);
-  }
+  }) => _resetToAuto(workId, {
+    if (resetPoster) WorkResetField.poster,
+    if (resetBackdrop) WorkResetField.backdrop,
+    if (resetPortraitBackdrop) WorkResetField.portraitBackdrop,
+    if (resetLogo) WorkResetField.logo,
+  }, expectedArtwork: expected);
 
-  /// 解除作品下所有文件的人工映射锁定，并在已绑定 `TMDB` 时按自动规则重映射。
-  Future<Work?> resetFileMappingsToAuto(String workId) async {
-    final existing = await _repository.findWorkById(workId);
-    if (existing == null) return null;
-    final variants = await _repository.getVariantsByWork(workId);
-    for (final v in variants) {
-      if (v.mappingLocked) {
-        await _repository.upsertMediaVariant(v.copyWith(mappingLocked: false));
-      }
-    }
-    await _repository.upsertWork(
-      existing.copyWith(
-        isManualLocked:
-            existing.tmdbId != null ||
-            existing.metadataLocked ||
-            existing.posterLocked ||
-            existing.backdropLocked ||
-            existing.logoLocked,
-      ),
+  /// 解除分集映射锁并按既有绑定恢复分集，不解除文件归属锁。
+  Future<Work?> resetFileMappingsToAuto(String workId) =>
+      _resetToAuto(workId, const {WorkResetField.mappings});
+
+  Future<Work?> _resetToAuto(
+    String workId,
+    Set<WorkResetField> fields, {
+    Work? expectedArtwork,
+  }) async {
+    final result = await _scrapePipeline.resetWorkFieldsToAuto(
+      workId,
+      fields,
+      expectedArtwork: expectedArtwork,
     );
-    if (existing.tmdbId != null && existing.tmdbMediaType != null) {
-      final updated = await _scrapePipeline.rebindWorkToTmdb(
+    if (result != null && fields.isNotEmpty) {
+      _publishWorkChanged(
         workId,
-        existing.tmdbId!,
-        existing.tmdbMediaType!,
-        clearManualLockIfNoFieldLock: true,
+        fields.contains(WorkResetField.mappings) || result.tmdbId == null
+            ? 'edited'
+            : 'scraped',
       );
-      _publishWorkChanged(workId, 'edited');
-      return updated;
     }
-    _publishWorkChanged(workId, 'edited');
-    return _repository.findWorkById(workId);
+    return result;
   }
 
   /// 仅从媒体库数据库移除作品记录，可选写入忽略目录名单，绝不删除物理源文件。
   Future<WorkRemovalResult> deleteWorkFromLibrary(
     String workId, {
     bool addToIgnoreList = false,
+    WorkRemovalTarget? expected,
   }) => WorkRemovalService.remove(
+    expected: expected,
     repository: _repository,
     deleteWorkPhotos: _photosStorage.deleteWorkPhotos,
     eventBus: _domainEventBus,
@@ -549,160 +491,56 @@ final class DetailWorkActionsService {
   /// 标记单个真实视频分集，保留已有版本与播放时长，不创建虚构媒体记录。
   Future<PlaybackRecord> markEpisodeWatched(
     String workId,
-    String episodeId,
-  ) async {
-    final episodes = await _repository.getEpisodesByWork(workId);
-    final episode = episodes.where((ep) => ep.id == episodeId).firstOrNull;
-    if (episode == null) throw StateError('分集已不存在');
-    final variants = (await _repository.getVariantsByWork(workId))
-        .where(
-          (v) => v.assetKind == AssetKind.video && v.episodeId == episodeId,
-        )
-        .toList(growable: false);
-    if (variants.isEmpty) throw StateError('分集没有关联视频文件');
-    final records = await _repository.getPlaybacksByWork(workId);
-    final previous = records
-        .where((r) => r.episodeId == episodeId && !r.isAudioRecord)
-        .firstOrNull;
-    if (previous?.isCompleted == true) return previous!;
-    final variant =
-        variants.where((v) => v.id == previous?.variantId).firstOrNull ??
-        variants.first;
-    final source = await _repository.findSourceById(variant.sourceId);
-    if (source == null) throw StateError('媒体源已不存在');
-    final matching = records
-        .where(
-          (r) =>
-              r.episodeId == episodeId &&
-              r.variantId == variant.id &&
-              !r.isAudioRecord,
-        )
-        .firstOrNull;
-    final record = await _saveWatchedEpisode(
-      episode,
-      variant,
-      source,
-      matching,
-    );
-    _publishWorkChanged(workId, 'edited');
-    return record;
+    String episodeId, {
+    EpisodeWatchTarget? expected,
+  }) async {
+    final result = (await _repository.markEpisodesWatched(
+      workId,
+      episodeId: episodeId,
+      expected: expected,
+    )).single;
+    if (result.changed) {
+      _publishCompletion(result.record);
+      _publishWorkChanged(workId, 'edited');
+    }
+    return result.record;
   }
 
-  Future<PlaybackRecord> _saveWatchedEpisode(
-    Episode episode,
-    MediaVariant variant,
-    MediaSource source,
-    PlaybackRecord? matching,
-  ) async {
-    final workId = episode.workId;
-    final episodeId = episode.id;
-    final record = PlaybackRecord(
-      id: matching?.id ?? '$workId::$episodeId',
-      workId: workId,
-      episodeId: episodeId,
-      variantId: variant.id,
-      seasonNumber: episode.seasonNumber,
-      episodeNumber: episode.episodeNumber,
-      episodeTitle: episode.title ?? '第 ${episode.episodeNumber ?? 1} 话',
-      sourceType: source.kind,
-      playedAt: DateTime.fromMillisecondsSinceEpoch(
-        DateTime.now().millisecondsSinceEpoch,
-      ),
-      positionSeconds: matching?.positionSeconds ?? 0,
-      durationSeconds: matching?.durationSeconds ?? 0,
-      isCompleted: true,
-    );
-    await _repository.recordPlayback(record);
+  void _publishCompletion(PlaybackRecord record) {
     _domainEventBus.publish(
       EpisodeCompletionChangedEvent(
-        workId: WorkId.trusted(workId),
-        episodeId: EpisodeId.trusted(episodeId),
+        workId: WorkId.trusted(record.workId),
+        episodeId: EpisodeId.trusted(record.episodeId),
         completed: true,
         occurredAtMs: record.playedAt.millisecondsSinceEpoch,
       ),
     );
-    return record;
   }
 
-  /// 将有可用视频版本的正片标为已看，保留真实播放进度。
+  /// 批量写入成功后再发布完播事件，避免失败的操作被自动同步。
   Future<void> markAllMainEpisodesWatched(String workId) async {
-    final episodes = {
-      for (final episode in await _repository.getEpisodesByWork(workId))
-        if (episode.category == EpisodeCategory.main) episode.id: episode,
-    };
-    if (episodes.isEmpty) return;
-
-    final sources = <String, MediaSource?>{};
-    final variantsByEpisode = <String, Map<String, MediaVariant>>{};
-    for (final variant in await _repository.getVariantsByWork(workId)) {
-      final episodeId = variant.episodeId;
-      if (episodeId == null ||
-          !episodes.containsKey(episodeId) ||
-          variant.assetKind != AssetKind.video) {
-        continue;
-      }
-      if (!sources.containsKey(variant.sourceId)) {
-        sources[variant.sourceId] = await _repository.findSourceById(
-          variant.sourceId,
-        );
-      }
-      if (sources[variant.sourceId] != null) {
-        (variantsByEpisode[episodeId] ??= {})[variant.id] = variant;
-      }
-    }
-    if (variantsByEpisode.isEmpty) return;
-
-    final previousByEpisode = <String, PlaybackRecord>{};
-    for (final record in await _repository.getPlaybacksByWork(workId)) {
-      if (!record.isAudioRecord &&
-          variantsByEpisode[record.episodeId]?.containsKey(record.variantId) ==
-              true) {
-        previousByEpisode.putIfAbsent(record.episodeId, () => record);
-      }
-    }
-
+    final results = await _repository.markEpisodesWatched(workId);
     var changed = false;
-    try {
-      for (final entry in variantsByEpisode.entries) {
-        final previous = previousByEpisode[entry.key];
-        if (previous?.isCompleted == true) continue;
-        final variants = entry.value;
-        final variant = variants[previous?.variantId] ?? variants.values.first;
-        final source = sources[variant.sourceId]!;
-        await _saveWatchedEpisode(
-          episodes[entry.key]!,
-          variant,
-          source,
-          previous,
-        );
-        changed = true;
-      }
-    } finally {
-      if (changed) _publishWorkChanged(workId, 'edited');
+    for (final entry in results) {
+      if (!entry.changed) continue;
+      _publishCompletion(entry.record);
+      changed = true;
     }
+    if (changed) _publishWorkChanged(workId, 'edited');
   }
 
   /// 清空作品下所有观看历史记录，恢复为未观看状态。
   Future<void> clearWorkPlaybackHistory(String workId) async {
-    final records = await _repository.getPlaybacksByWork(workId);
-    for (final record in records) {
-      await _repository.deletePlaybackRecord(record.id);
-    }
+    await _repository.clearPlaybackHistory(workId: workId);
     _publishWorkChanged(workId, 'edited');
   }
 
   /// 确认保留当前本地原名或既有元数据，解除待复核状态并加锁。
-  Future<void> dismissWorkReview(String workId) async {
-    final existing = await _repository.findWorkById(workId);
-    if (existing == null) return;
-    await _repository.clearScrapeCandidates(workId);
-    await _repository.upsertWork(
-      existing.copyWith(
-        isManualLocked: true,
-        metadataLocked: true,
-        clearReviewReason: true,
-        scrapeStatus: ScrapeStatus.matched,
-      ),
+  Future<void> dismissWorkReview(String workId, {Work? expectedWork}) async {
+    await ManualWorkBinding.acceptReview(
+      _repository,
+      workId,
+      expected: expectedWork,
     );
     _publishWorkChanged(workId, 'edited');
   }
@@ -717,6 +555,8 @@ final class DetailWorkActionsService {
 
   /// 交互重绑作品到指定 `TMDB` 条目。
   Future<Work> rebindWorkToTmdb({
+    Work? expectedWork,
+    bool requireReviewCandidate = false,
     required String workId,
     required int tmdbId,
     required TmdbMediaType mediaType,
@@ -725,10 +565,11 @@ final class DetailWorkActionsService {
       workId,
       tmdbId,
       mediaType,
-      resetManualLocks: true,
+      expectedWork: expectedWork,
+      requireReviewCandidate: requireReviewCandidate,
+      resetManualLocks: !requireReviewCandidate,
       markManualLocked: true,
     );
-    await _photosStorage.renameWorkFolderIfNeeded(updated.id, updated.title);
     _publishWorkChanged(updated.id, 'scraped');
     return updated;
   }
@@ -842,7 +683,7 @@ final class DetailWorkActionsService {
         final newWorkId = ScrapeWorkPersister.deterministicId(
           'split::$sourceWorkId::${DateTime.now().microsecondsSinceEpoch}::${selected.first.relativePath}',
         );
-        return DetailWorkMergeHelper.planIndependentSplit(
+        return ManualWorkTransfer.planIndependentSplit(
           target: Work(
             id: newWorkId,
             title:
@@ -1028,29 +869,16 @@ final class DetailWorkActionsService {
     required String title,
     required List<SeriesMemberEdit> members,
     int? tmdbCollectionId,
+    SeriesEditSnapshot? expected,
   }) async {
-    final affected = await DetailWorkSeriesActionsHelper.saveSeriesGroupConfig(
-      repository: _repository,
-      seriesId: seriesId,
-      title: title,
-      members: members,
-      tmdbCollectionId: tmdbCollectionId,
-    );
-    for (final id in affected) {
-      _publishWorkChanged(id, 'edited');
-    }
-    return affected;
-  }
-
-  /// 保存附属资源（特典 / CD / Scan）的共享或单作独享作用域，并持久化锁定。
-  Future<Set<String>> updateSupplementaryScopes(
-    List<SupplementaryScopeEdit> edits,
-  ) async {
-    if (edits.isEmpty) return const <String>{};
     final affected = await _repository.runInTransaction(
-      () => DetailWorkSeriesActionsHelper.updateSupplementaryScopes(
+      () => DetailWorkSeriesActionsHelper.saveSeriesGroupConfig(
         repository: _repository,
-        edits: edits,
+        seriesId: seriesId,
+        title: title,
+        members: members,
+        tmdbCollectionId: tmdbCollectionId,
+        expected: expected,
       ),
     );
     for (final id in affected) {

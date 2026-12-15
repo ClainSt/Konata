@@ -60,6 +60,18 @@ final class _WorkTiming {
   final stages = <String, int>{};
 }
 
+/// 同一次刷新中的解析、选图、拆分与系列检查共用网络结果，不继承上一次操作的缓存。
+abstract final class ScrapeRequestScope {
+  /// 扫描沿用本轮计时器，前台操作单独划分范围，不触发批量扫描的短超时。
+  static Object? get current =>
+      ScrapeMeter.current ?? Zone.current[ScrapeRequestScope];
+
+  /// 进入一次独立的手动操作，嵌套的匹配流程沿用外层结果。
+  static Future<T> refresh<T>(Future<T> Function() task) => current == null
+      ? runZoned(task, zoneValues: {ScrapeRequestScope: Object()})
+      : task();
+}
+
 /// 利用异步上下文隔离并发扫描及作品，不在全局保存任何上一次扫描数据。
 final class ScrapeMeter implements RequestObserver {
   static ScrapeMeter? get current => Zone.current[ScrapeMeter] as ScrapeMeter?;

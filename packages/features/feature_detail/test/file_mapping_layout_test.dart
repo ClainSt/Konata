@@ -8,6 +8,72 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 void main() {
+  for (final mode in ['加一', '归类', '空筛选', '按目录']) {
+    testWidgets('批量编辑仅作用于当前筛选可见的文件 $mode', (tester) async {
+      tester.view.physicalSize = const Size(1080, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final rows = [
+        for (var i = 1; i <= 3; i++)
+          EditableFileMappingRow(
+            variant: MediaVariant(
+              id: 'v$i',
+              workId: 'w',
+              sourceId: 's',
+              relativePath: "${i == 3 ? 'B' : 'A'}/$i.mkv",
+              fileName: '$i.mkv',
+              fileSize: 10,
+            ),
+            category: EpisodeCategory.main,
+            seasonNumber: 1,
+            episodeNumber: i,
+            extraType: ExtraKind.sp,
+          ),
+      ];
+      final selected = mode == '按目录' ? <String>{} : <String>{'v1', 'v2'};
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KonataTheme.lightTheme(),
+          home: Scaffold(
+            body: FileMappingPanel(
+              rows: rows,
+              selectedVariantIds: selected,
+              referenceEpisodes: const [],
+              defaultMainSeason: 1,
+              saving: false,
+              hasLockedMappings: false,
+              onChanged: () {},
+              onResetAutoMappings: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(EditableText).first,
+        mode == '空筛选' ? '不存在' : '1.mkv',
+      );
+      await tester.pumpAndSettle();
+      if (mode == '空筛选') {
+        expect(find.text('集数 +1'), findsNothing);
+        expect(find.text('顺延编号'), findsNothing);
+      } else if (mode == '按目录') {
+        final folder = find.byKey(const ValueKey('mapping_folder_select'));
+        await tester.tap(folder);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('A').first);
+        await tester.pumpAndSettle();
+        expect(selected, {'v1'});
+      } else {
+        await tester.tap(find.text(mode == '加一' ? '集数 +1' : '设为特典'));
+        await tester.pumpAndSettle();
+        expect(rows.first.isModified, isTrue);
+        expect(rows[1].isModified, isFalse);
+        expect(rows[2].isModified, isFalse);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
   testWidgets('超长目录批选及分集浮层在桌面与窄屏均无布局异常', (tester) async {
     final folder =
         '动画-单作品/86 -不存在的战区- (2021) {tmdb-100565}/CDs/${'Avid／Hands Up to the Sky アルケミラ'.padRight(220, '长')}';

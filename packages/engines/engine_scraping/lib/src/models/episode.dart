@@ -49,6 +49,20 @@ class Episode {
   /// 单集剧照路径。
   final String? stillPath;
 
+  /// 核对刮削将会覆盖的剧集信息，包含用户在等待期间调整的映射与资料。
+  bool hasSameScrapeState(Episode? other) =>
+      other != null &&
+      id == other.id &&
+      workId == other.workId &&
+      seasonNumber == other.seasonNumber &&
+      episodeNumber == other.episodeNumber &&
+      episodeNumberEnd == other.episodeNumberEnd &&
+      category == other.category &&
+      extraType == other.extraType &&
+      title == other.title &&
+      overview == other.overview &&
+      stillPath == other.stillPath;
+
   /// 该条目覆盖的最后一集集号（单集时等于 [episodeNumber]）。
   int? get lastEpisodeNumber => episodeNumberEnd ?? episodeNumber;
 

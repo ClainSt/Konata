@@ -591,6 +591,7 @@ void main() {
         );
         for (final variant in items) {
           await photos.writeScanThumbnail(
+            source: source,
             workId: 'w_vp',
             variantId: variant.id,
             relativePath: variant.relativePath,

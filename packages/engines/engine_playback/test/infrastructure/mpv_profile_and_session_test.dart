@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:engine_playback/engine_playback.dart';
+import 'package:engine_sources/engine_sources.dart'
+    show WorkDetailWarmupService, SubtitleDirectoryIndex;
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
@@ -303,6 +305,92 @@ void main() {
         );
       },
     );
+
+    test('预读接续第五个字幕目录，连播复用补全清单并保留字体目录，换源后重读', () async {
+      final gateway = _WarmGateway();
+      final warmup = WorkDetailWarmupService(
+        gatewayFactory: gateway,
+        directoryIndex: SubtitleDirectoryIndex(),
+      );
+      final client = FakeLibMpvClient();
+      final bridge = _SidecarPrivacyBridge();
+      final session = EmbeddedMpvSession(
+        storageRoot: PortableStorageRootService(
+          overrideRootPath: tempRoot.path,
+        ),
+        streamBridge: bridge,
+        gatewayFactory: gateway,
+        logStore: _SidecarPrivacyLog(),
+        clientFactory: () => client,
+        subtitleDirectoryIndex: warmup,
+        isWindowsOverride: true,
+        isAndroidOverride: false,
+      );
+      addTearDown(session.dispose);
+      EmbeddedVideoLoadRequest build(String root) => EmbeddedVideoLoadRequest(
+        workId: 'synthetic-sidecar-work',
+        source: MediaSourceView(
+          id: const SourceId.trusted('synthetic-source'),
+          kind: MediaSourceKind.webdav,
+          label: '合成只读源',
+          location: root,
+        ),
+        variant: const MediaVariantRecord(
+          id: VariantId.trusted('synthetic-variant'),
+          workId: WorkId.trusted('synthetic-sidecar-work'),
+          sourceId: SourceId.trusted('synthetic-source'),
+          relativePath: 'synthetic-work/episode.mkv',
+          fileName: 'episode.mkv',
+          fileSize: 128,
+        ),
+      );
+      const parent = _SidecarPrivacyGateway.directory;
+      final request = build('https://one.invalid');
+      final snapshot = await warmup.warmupDirectory(
+        source: request.source!,
+        dirRelativePath: parent,
+      );
+      expect(snapshot?.unscannedSubdirs, [
+        gateway.child(_SidecarPrivacyGateway.subdirs.last),
+      ]);
+      final first = bridge.nextMaterialization();
+      await session.initializeAndLoad(
+        request: request,
+        qualityConfig: const PlaybackQualityConfig(),
+      );
+      client.emitEvent(const MpvFileLoadedEvent());
+      final firstPaths = await first.timeout(const Duration(seconds: 3));
+      final second = bridge.nextMaterialization();
+      await session.loadMediaVariant(request);
+      client.emitEvent(const MpvFileLoadedEvent());
+      final secondPaths = await second.timeout(const Duration(seconds: 3));
+      final beforeSwitch = List.of(gateway.visited);
+      final third = bridge.nextMaterialization();
+      await session.loadMediaVariant(build('https://two.invalid'));
+      client.emitEvent(const MpvFileLoadedEvent());
+      final lastPaths = await third.timeout(const Duration(seconds: 3));
+      expect(firstPaths, contains(_WarmGateway.latePath));
+      expect(secondPaths, contains(_WarmGateway.latePath));
+      expect(
+        beforeSwitch.where(
+          (key) => key == gateway.child(_SidecarPrivacyGateway.subdirs.last),
+        ),
+        hasLength(1),
+      );
+      expect(
+        beforeSwitch.where((key) => key == gateway.child('Fonts')),
+        hasLength(2),
+      );
+      expect(lastPaths, contains(_WarmGateway.newPath));
+      expect(lastPaths, isNot(contains(_WarmGateway.latePath)));
+      expect(bridge.resolvedScopes, bridge.materializedScopes);
+      expect(bridge.resolvedScopes, hasLength(3));
+      expect(bridge.resolvedScopes[0], bridge.resolvedScopes[1]);
+      expect(bridge.resolvedScopes[2], isNot(bridge.resolvedScopes[0]));
+      expect(bridge.resolvedScopes.join(), isNot(contains('invalid')));
+      expect(gateway.visited.where((dir) => dir == parent), hasLength(2));
+      expect(bridge.activeSessionCount, 1);
+    });
 
     for (final resume in [false, true]) {
       final phase = resume ? '续扫' : '扫描';
@@ -1033,7 +1121,72 @@ class _SidecarPrivacyGateway
   Future<void> close() async {}
 }
 
+final class _WarmGateway extends _SidecarPrivacyGateway {
+  _WarmGateway() : super(resume: true);
+  static const latePath = 'synthetic-work/Subs_17509327/episode.chs.ass';
+  static const newPath = 'synthetic-work/episode.sc.ass';
+  bool second = false;
+  @override
+  Future<MediaSourceGateway> create(
+    MediaSourceView source, {
+    String? passwordOverride,
+    bool clearPassword = false,
+  }) async {
+    second = source.location == 'https://two.invalid';
+    return this;
+  }
+
+  @override
+  Future<List<RemoteEntry>> listDirectory(String relativePath) async {
+    if (relativePath == _SidecarPrivacyGateway.directory) {
+      if (second) {
+        visited.add(relativePath);
+        return const [
+          RemoteEntry(
+            name: 'episode.sc.ass',
+            relativePath: newPath,
+            isDirectory: false,
+          ),
+        ];
+      }
+      return [
+        ...await super.listDirectory(relativePath),
+        RemoteEntry(
+          name: 'Fonts',
+          relativePath: child('Fonts'),
+          isDirectory: true,
+        ),
+      ];
+    }
+    if (relativePath == child(_SidecarPrivacyGateway.subdirs.last)) {
+      visited.add(relativePath);
+      return const [
+        RemoteEntry(
+          name: 'episode.chs.ass',
+          relativePath: latePath,
+          isDirectory: false,
+        ),
+      ];
+    }
+    return super.listDirectory(relativePath);
+  }
+}
+
 class _SidecarPrivacyBridge extends FakeLocalStreamBridge {
+  final resolvedScopes = <String?>[];
+  final materializedScopes = <String?>[];
+
+  @override
+  Future<List<String>> resolveExistingCachedSubtitles({
+    required String workId,
+    required List<String> subtitleRelativePaths,
+    String? sourceId,
+    Map<String, String>? validatorsByPath,
+  }) async {
+    resolvedScopes.add(sourceId);
+    return const [];
+  }
+
   Completer<List<String>>? _pending;
 
   Future<List<String>> nextMaterialization() {
@@ -1050,6 +1203,7 @@ class _SidecarPrivacyBridge extends FakeLocalStreamBridge {
     String? sourceId,
     Map<String, String>? validatorsByPath,
   }) async {
+    materializedScopes.add(sourceId);
     _pending?.complete(subtitleRelativePaths);
     _pending = null;
     return const [];

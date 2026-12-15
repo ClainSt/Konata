@@ -111,6 +111,7 @@ void main() {
           location: 'https://example.invalid/',
         );
         final file = await storage.scanThumbnailFile(
+          source: source,
           workId: 'w_scan',
           variantId: variant.id,
           relativePath: variant.relativePath,

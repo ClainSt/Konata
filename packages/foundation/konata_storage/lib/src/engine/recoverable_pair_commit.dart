@@ -132,6 +132,9 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
       user.execute('SAVEPOINT konata_pair_prepare;');
       session = Session(user);
       session.attach();
+      int userChanges() =>
+          user.select('SELECT total_changes();').single.columnAt(0) as int;
+      final initialChanges = userChanges();
       final result = action();
       if (result is Future) {
         throw StateError('双库事务回调不得异步执行');
@@ -147,6 +150,17 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
           _pragmaInt(user, 'schema_version') != originalUserSchemaVersion ||
           _pragmaInt(user, 'user_version') != userVersion) {
         throw StateError('双库事务不得修改数据库结构或版本');
+      }
+      // 新拆出的作品可能还没有播放记录。持有双库写锁核实用户库没有写入后，
+      // 回滚只读事务，仅提交媒体库，无需建立跨库决策和重放标记。
+      if (initialChanges == userChanges() &&
+          session.changeset().bytes.isEmpty) {
+        session.delete();
+        session = null;
+        userSchema.closeStatements();
+        user.execute('ROLLBACK;');
+        library.execute('COMMIT;');
+        return result;
       }
       _requireReplaySafeTriggers(user);
       final keys = _changedKeys(userSchema, session.changeset().bytes);

@@ -1,5 +1,22 @@
 import 'package:engine_scraping/engine_scraping.dart';
 
+/// 编辑框中的完整文字字段，空值表示用户主动清空。
+typedef WorkMetadataEdit = ({
+  String title,
+  String? originalTitle,
+  int? year,
+  String? overview,
+  bool lockMetadata,
+});
+
+/// 记录弹窗打开时可编辑的版本与作品，防止旧草稿覆盖改绑或移动后的文件。
+typedef WorkEditSnapshot = ({
+  Work work,
+  Map<String, Work> members,
+  Map<String, MediaVariant> variants,
+  Map<String, Episode> episodes,
+});
+
 /// 单文件手动剧集/特典重映射提交项。
 class EpisodeFileMappingEdit {
   /// 创建文件映射编辑请求。
@@ -10,6 +27,7 @@ class EpisodeFileMappingEdit {
     required this.episodeNumber,
     this.extraType,
     this.lockMapping = true,
+    this.target,
   });
 
   /// 物理视频变体唯一主键。
@@ -26,6 +44,10 @@ class EpisodeFileMappingEdit {
 
   /// 特典细分类型。
   final ExtraKind? extraType;
+
+  /// 明确选择的分集和区间。未传目标的旧调用在原位保留既有区间。
+  /// 新建单集时两个字段均为空，避免复用同号合并集。
+  final ({String? id, int? end})? target;
 
   /// 是否持久化锁定此映射防止重扫覆盖。
   final bool lockMapping;
@@ -53,6 +75,9 @@ class SupplementaryEditableItem {
   /// 关联逻辑特典条目（仅视频特典非空）。
   final Episode? episode;
 }
+
+/// 打开编辑窗口时的系列和原始成员，以及随后选入的作品。
+typedef SeriesEditSnapshot = ({SeriesGroup? group, List<Work> members});
 
 /// 系列内成员排序与展示标签编辑请求。
 class SeriesMemberEdit {
@@ -118,9 +143,6 @@ class HybridMatchRequest {
   /// 可选按物理版本主键显式覆盖的目标季号与集号。
   final Map<String, ({int season, int episode})>? customSlotsByVariantId;
 }
-
-/// 资料库提交后仍需独立执行的步骤。
-enum WorkMergeFollowUp { playbackHistory, scrapeCandidates, photos }
 
 /// 合并或迁移操作的可观测执行结果。
 class WorkMergeOutcome {
@@ -203,10 +225,12 @@ class EditableFileMappingRow {
     required this.episodeNumber,
     required this.extraType,
     this.recognizedExtraLabel = '',
+    this.episodeNumberEnd,
     this.isTmdbSpecial = false,
   }) : initialCategory = category,
        initialSeasonNumber = seasonNumber,
        initialEpisodeNumber = episodeNumber,
+       initialEpisodeNumberEnd = episodeNumberEnd,
        initialExtraType = extraType,
        initialIsTmdbSpecial = isTmdbSpecial;
 
@@ -221,6 +245,9 @@ class EditableFileMappingRow {
 
   /// 初始集号（未编号普通特典可为 `0`）。
   final int initialEpisodeNumber;
+
+  /// 初始合并集的末集。
+  final int? initialEpisodeNumberEnd;
 
   /// 初始特典子类。
   final ExtraKind initialExtraType;
@@ -240,16 +267,49 @@ class EditableFileMappingRow {
   /// 当前集号。
   int episodeNumber;
 
+  /// 选择现有分集时保留该条目的身份，手动改号时清除。
+  String? targetEpisodeId;
+
+  /// 当前合并集的末集，单集与特典为空。
+  int? episodeNumberEnd;
+
   /// 当前特典子类。
   ExtraKind extraType;
 
   /// 当前是否显式对齐为 `TMDB` 特别篇。
   bool isTmdbSpecial;
 
+  /// 新增普通特典时同时避开资料库和当前编辑中的特别篇。
+  static int nextSpecialNumber(
+    Iterable<Episode> episodes,
+    Iterable<EditableFileMappingRow> rows,
+  ) {
+    final used = <int>{
+      for (final ep in episodes)
+        if (ep.category == EpisodeCategory.extra &&
+            (ep.extraType ?? ExtraKind.sp) == ExtraKind.sp)
+          ep.episodeNumber ?? 0,
+      for (final r in rows)
+        if (r.category == EpisodeCategory.extra && r.extraType == ExtraKind.sp)
+          r.episodeNumber,
+    };
+    var next = 1;
+    for (final n in used) {
+      if (n >= next && n < 0x7fffffffffffffff) next = n + 1;
+    }
+    if (used.contains(next)) {
+      next = 1;
+      while (used.contains(next)) {
+        next++;
+      }
+    }
+    return next;
+  }
+
   /// 面向非特别篇特典的简洁识别展示文案。
   String get displayRecognizedExtra {
     final trimmed = recognizedExtraLabel.trim();
-    if (trimmed.isNotEmpty) return trimmed;
+    if (trimmed.isNotEmpty && !isModified) return trimmed;
     final kindUpper = extraType.name.toUpperCase();
     if (episodeNumber > 0) {
       return '$kindUpper${episodeNumber.toString().padLeft(2, '0')}';
@@ -262,6 +322,8 @@ class EditableFileMappingRow {
       category != initialCategory ||
       seasonNumber != initialSeasonNumber ||
       episodeNumber != initialEpisodeNumber ||
+      episodeNumberEnd != initialEpisodeNumberEnd ||
+      (targetEpisodeId != null && targetEpisodeId != variant.episodeId) ||
       extraType != initialExtraType ||
       isTmdbSpecial != initialIsTmdbSpecial;
 }

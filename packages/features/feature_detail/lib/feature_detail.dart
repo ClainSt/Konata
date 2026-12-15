@@ -21,9 +21,12 @@ export 'src/data/detail_edit_models.dart'
         EpisodeFileMappingEdit,
         HybridMatchRequest,
         MergeVideoCategoryMode,
+        SeriesEditSnapshot,
         SeriesMemberEdit,
         SupplementaryEditableItem,
         SupplementaryScopeEdit,
+        WorkEditSnapshot,
+        WorkMetadataEdit,
         WorkMergeOutcome,
         WorkSplitFollowUp,
         WorkSplitOutcome;

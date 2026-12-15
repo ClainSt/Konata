@@ -80,27 +80,52 @@ class EpisodeRemapPlan {
 
   /// 解析多集合并文件区间 `[start, end]` 重映射后的结束集号。
   ///
-  /// - 区间两端都不需要重映射时，原样返回 [end]；
-  /// - 起始集被重映射，且结束集映射到同一目标季、集号严格大于起始集映射结果时，返回映射后的结束集；
-  /// - 任一端映射失败、跨季，或区间内命中穿插特别篇时返回 `null`，调用方应退化为只保留起始集的单集。
+  /// 整段未变则沿用末集。改号后每集都必须落在同一季的连续位置，遇到特别篇或断档时只保留起始集。
   int? resolveEpisodeEnd(int season, int start, int end) {
-    for (var ep = start; ep <= end; ep++) {
-      if (resolveSpecial(season, ep) != null) return null;
-    }
+    if (start < 0 || end <= start) return null;
+    if (remappedSlots.isEmpty && specialSlots.isEmpty) return end;
+    final width = end - start;
     final first = resolve(season, start);
     if (first == null) {
-      for (var ep = start + 1; ep <= end; ep++) {
-        if (resolve(season, ep) != null) return null;
+      // 稀疏的大跨度映射只检查已登记的槽位。避免逐项展开异常范围，或在整数上界递增。
+      if (width >= remappedSlots.length + specialSlots.length) {
+        final prefix = '$season:';
+        bool covered(String key) {
+          if (!key.startsWith(prefix)) return false;
+          final number = int.tryParse(key.substring(prefix.length));
+          return number != null && number >= start && number <= end;
+        }
+
+        if (specialSlots.keys.any(covered) || remappedSlots.keys.any(covered)) {
+          return null;
+        }
+        return end;
+      }
+      for (var offset = 0; offset <= width; offset++) {
+        final ep = start + offset;
+        if (resolveSpecial(season, ep) != null || resolve(season, ep) != null) {
+          return null;
+        }
       }
       return end;
     }
-    final last = resolve(season, end);
-    if (last == null ||
-        last.seasonNumber != first.seasonNumber ||
-        last.episodeNumber <= first.episodeNumber) {
+    if (first.episodeNumber < 1 ||
+        width >= remappedSlots.length ||
+        resolveSpecial(season, start) != null) {
       return null;
     }
-    return last.episodeNumber;
+    for (var offset = 1; offset <= width; offset++) {
+      final ep = start + offset;
+      final slot = resolve(season, ep);
+      if (slot == null ||
+          slot.seasonNumber != first.seasonNumber ||
+          slot.episodeNumber <= first.episodeNumber ||
+          slot.episodeNumber - first.episodeNumber != offset ||
+          resolveSpecial(season, ep) != null) {
+        return null;
+      }
+    }
+    return first.episodeNumber + width;
   }
 
   /// 查询指定原始季/集号是否被判定为穿插特别篇/总集篇。
@@ -185,15 +210,15 @@ class EpisodeRemapper {
             ? matchedSeason
             : (season > 0 ? season : 1);
         final ep = slot?.episodeNumber ?? parsed.episode;
-        final epEnd = slot?.episodeNumber == null ? null : slot?.episodeEnd;
+        final epEnd = slot == null ? parsed.episodeEnd : slot.episodeEnd;
         rawSeasons.add(effectiveSeason);
         if (ep != null && ep > 0) {
           final covered = mainBySeason.putIfAbsent(effectiveSeason, () => {})
             ..add(ep);
           // 多集合并文件覆盖的后续集号同样参与绝对集号判定与重映射。
           if (epEnd != null) {
-            for (var e = ep + 1; e <= epEnd; e++) {
-              covered.add(e);
+            for (var delta = 1; delta <= epEnd - ep; delta++) {
+              covered.add(ep + delta);
             }
           }
           variantsBySeasonEp
@@ -841,7 +866,10 @@ class EpisodeRemapper {
       final m = eps.length;
       final n = seasonMainEps.length;
       final simMatrix = List.generate(m, (_) => List<double>.filled(n, 0.0));
-      final partialMatrix = List.generate(m, (_) => List<bool>.filled(n, false));
+      final partialMatrix = List.generate(
+        m,
+        (_) => List<bool>.filled(n, false),
+      );
       for (var i = 0; i < m; i++) {
         for (var j = 0; j < n; j++) {
           final res = _episodeTitleSimilarity(bgmMain[i], seasonMainEps[j]);

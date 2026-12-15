@@ -387,6 +387,53 @@ void main() {
     );
   });
 
+  test('只修改媒体库时用户库不写恢复标记，也不触发播放历史故障', () async {
+    final user = bundle.userState.engine;
+    user.execute(
+      "CREATE TRIGGER reject_history BEFORE INSERT ON playback_records BEGIN SELECT RAISE(ABORT,'仅拒绝历史'); END;",
+    );
+    final before = user.select('SELECT * FROM konata_pair_applied;').length;
+    final libSub = bundle.library.engine.changeBus.stream.listen(libEvents.add);
+    final userSub = user.changeBus.stream.listen(userEvents.add);
+    addTearDown(libSub.cancel);
+    addTearDown(userSub.cancel);
+    bundle.runRecoverableWrite((library, _) {
+      library.execute(
+        "UPDATE works SET title='only' WHERE id='work';",
+        const [],
+        {'works'},
+      );
+    });
+    expect(user.select('SELECT * FROM konata_pair_applied;').length, before);
+    expect(
+      bundle.library.engine.select('SELECT * FROM konata_pair_decision;'),
+      isEmpty,
+    );
+    expect(title(bundle), 'only');
+    expect(value(bundle), 'before');
+    await Future<void>.delayed(Duration.zero);
+    expect(libEvents.last, contains('works'));
+    expect(userEvents, isEmpty);
+    user.execute('DROP TRIGGER reject_history;');
+    await bundle.close();
+    bundle = await open();
+    expect(title(bundle), 'only');
+    expect(value(bundle), 'before');
+  });
+  test('有真实用户写入时即使触发器未拦截语句仍拒绝不安全的重放', () {
+    final user = bundle.userState.engine;
+    user.execute(
+      "CREATE TRIGGER additional AFTER UPDATE ON sync_meta BEGIN SELECT 1; END;",
+    );
+    expect(() => bundle.runRecoverableWrite(write), throwsStateError);
+    expect(title(bundle), 'before');
+    expect(value(bundle), 'before');
+    expect(
+      bundle.library.engine.select('SELECT * FROM konata_pair_decision;'),
+      isEmpty,
+    );
+    user.execute('DROP TRIGGER additional;');
+  });
   test('真实用户写入触发器中断第二条写入，双库回滚', () {
     bundle.userState.engine.execute(
       "CREATE TRIGGER fail_second BEFORE INSERT ON sync_meta WHEN NEW.meta_key='second' BEGIN SELECT RAISE(ABORT,'fixture second'); END;",

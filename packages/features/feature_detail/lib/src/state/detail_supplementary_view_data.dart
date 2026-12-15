@@ -91,13 +91,19 @@ class WorkDetailBundle {
   ];
 
   /// 可见扫图数量，按与画廊一致的路径与共享范围去重。
-  int get visibleScanCount => {
-    for (final item in editableSupplementaryItems)
-      if (item.variant.assetKind == AssetKind.scanGallery &&
-          (item.variant.workId == work.id ||
-              item.variant.assetScope == SupplementaryAssetScope.seriesShared))
-        '${item.variant.sourceId}::${item.variant.relativePath.toLowerCase()}',
-  }.length;
+  int get visibleScanCount {
+    final keys = MediaSourcePathKeys(
+      sourcesById.values.map((s) => (s.id, s.kind, s.location)),
+    );
+    return {
+      for (final item in editableSupplementaryItems)
+        if (item.variant.assetKind == AssetKind.scanGallery &&
+            (item.variant.workId == work.id ||
+                item.variant.assetScope ==
+                    SupplementaryAssetScope.seriesShared))
+          keys.key(item.variant.sourceId, item.variant.relativePath),
+    }.length;
+  }
 
   /// 取得指定逻辑分集的物理文件变体列表。
   List<MediaVariant> variantsForEpisode(String episodeId) =>

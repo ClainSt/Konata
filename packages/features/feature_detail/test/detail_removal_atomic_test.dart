@@ -8,6 +8,101 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'support/detail_test_fixtures.dart';
 
 void main() {
+  for (final delta in ['改绑', '换目录', '新增版本', '更换媒体源', '控制器重载', '保持不变']) {
+    test('详情移除确认期间$delta，按用户看到的文件清单校验', () async {
+      final h = await DetailTestHarness.create();
+      final repo = h.repository;
+      final source = MediaSource(
+        id: 's',
+        kind: MediaSourceKind.local,
+        label: '源',
+        location: h.tempRoot.path,
+      );
+      const work = Work(
+        id: 'w',
+        title: '作品',
+        tmdbId: 1,
+        scrapeStatus: ScrapeStatus.matched,
+      );
+      const file = MediaVariant(
+        id: 'v',
+        workId: 'w',
+        sourceId: 's',
+        relativePath: 'A/01.mkv',
+        fileName: '01.mkv',
+        fileSize: 3,
+      );
+      await repo.upsertMediaSource(source);
+      await repo.upsertWork(work);
+      await repo.upsertMediaVariant(file);
+      await repo.saveScrapeCandidates('w', const [
+        ScrapeCandidateSummary(
+          workId: 'w',
+          tmdbId: 123,
+          mediaType: TmdbMediaType.tv,
+          title: '待选作品',
+          score: .95,
+          rank: 1,
+        ),
+      ]);
+      final controller = h.createController(const WorkId.trusted('w'));
+      await controller.load();
+      expect(controller.bundle!.variants.single.id, file.id);
+      final displayed = controller.bundle!;
+      if (delta == '控制器重载') {
+        await repo.upsertWork(work.copyWith(title: '替换后的作品'));
+        await controller.load();
+        expect(controller.bundle!.work.title, '替换后的作品');
+      }
+      if (delta == '改绑') await repo.upsertWork(work.copyWith(tmdbId: 2));
+      if (delta == '换目录') {
+        await repo.upsertMediaVariant(file.copyWith(relativePath: 'B/01.mkv'));
+      }
+      if (delta == '新增版本') {
+        await repo.upsertMediaVariant(
+          const MediaVariant(
+            id: 'v2',
+            workId: 'w',
+            sourceId: 's',
+            relativePath: 'B/02.mkv',
+            fileName: '02.mkv',
+            fileSize: 4,
+          ),
+        );
+      }
+      if (delta == '更换媒体源') {
+        await repo.upsertMediaSource(
+          source.copyWith(location: '${source.location}/新目录'),
+        );
+      }
+      final events = <LibraryWorkChangedEvent>[];
+      final sub = h.domainEventBus.on<LibraryWorkChangedEvent>().listen(
+        events.add,
+      );
+      addTearDown(sub.cancel);
+      final result = controller.deleteWorkFromLibrary(
+        addToIgnoreList: true,
+        displayed: delta == '控制器重载' ? displayed : null,
+      );
+      if (delta == '保持不变') {
+        expect((await result).removed, isTrue);
+        expect(await repo.findWorkById('w'), isNull);
+        expect(await repo.getIgnoredFolders('s'), ['A']);
+        return;
+      }
+      await expectLater(result, throwsA(isA<ScrapeWorkConflict>()));
+      await Future<void>.delayed(Duration.zero);
+      expect((await repo.findWorkById('w'))!.tmdbId, delta == '改绑' ? 2 : 1);
+      expect(
+        (await repo.getVariantsByWork('w')).length,
+        delta == '新增版本' ? 2 : 1,
+      );
+      expect(await repo.getIgnoredFolders('s'), isEmpty);
+      expect(await repo.getScrapeCandidates('w'), hasLength(1));
+      expect(events, isEmpty);
+    });
+  }
+
   for (final relationFailure in [true, false]) {
     test('详情移除事务与独立清理故障：关系=$relationFailure', () async {
       final h = await DetailTestHarness.create();

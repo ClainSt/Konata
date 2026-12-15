@@ -92,23 +92,16 @@ final class HostDiagnosticsRuntimeBridge {
     );
   }
 
-  DiagnosticSnapshotSection _collectLibrarySnapshot() {
-    final sources = _databases.library.mediaSources.listAll();
-    final works = _databases.library.works.listAll();
-    final matched = works
-        .where((w) => w.scrapeStatus == ScrapeStatus.matched)
-        .length;
-    final needsReview = works
-        .where((w) => w.scrapeStatus == ScrapeStatus.needsReview)
-        .length;
+  Future<DiagnosticSnapshotSection> _collectLibrarySnapshot() async {
+    final counts = await _databases.library.readLibraryCounts();
     return DiagnosticSnapshotSection(
       id: 'library_db',
       title: '本地媒体库与元数据统计',
       entries: <String, String>{
-        'sourcesCount': sources.length.toString(),
-        'worksTotal': works.length.toString(),
-        'worksMatched': matched.toString(),
-        'worksNeedsReview': needsReview.toString(),
+        'sourcesCount': counts.sources.toString(),
+        'worksTotal': counts.total.toString(),
+        'worksMatched': counts.matched.toString(),
+        'worksNeedsReview': counts.needsReview.toString(),
       },
     );
   }

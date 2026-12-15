@@ -140,6 +140,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
     final client = _client;
     _client = null;
     _clientNativeInstanceId = 0;
+    _removedAppendPlaylistEntryId = null;
     _pendingReplacementEntryId = null;
     _awaitingReplacementStart = false;
     _loadedPhysicalItem = null;
@@ -186,6 +187,11 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
         }
         _pendingReplacementEntryId = null;
         _awaitingReplacementStart = false;
+        if (playlistEntryId == _removedAppendPlaylistEntryId) {
+          _removedAppendPlaylistEntryId = null;
+          _rejectStaleTrack();
+          return;
+        }
         if (_snapshotNotifier.value.verifiedSourceBitDepth != null) {
           _updateSnapshot(
             _snapshotNotifier.value.copyWith(clearVerifiedSourceBitDepth: true),

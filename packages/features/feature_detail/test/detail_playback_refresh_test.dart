@@ -136,6 +136,113 @@ Future<WorkDetailBundle> _next(
 }
 
 void main() {
+  test('事务内手动读取可预览修改，页面和监听者不能收到随后回滚的目录', () async {
+    final h = await DetailTestHarness.create();
+    final db = h.databases;
+    _seed(db);
+    final ctrl = h.createController(_work);
+    final original = (await ctrl.load())!;
+    final published = <String?>[];
+    ctrl.addListener(() => published.add(ctrl.bundle?.work.title));
+    final failure = StateError('放弃编辑');
+    await expectLater(
+      h.repository.runInTransaction<void>(() async {
+        db.library.engine.execute(
+          "UPDATE works SET title='不应发布' WHERE id='w1'",
+        );
+        final preview = await ctrl.load();
+        expect(preview?.work.title, '不应发布');
+        throw failure;
+      }),
+      throwsA(same(failure)),
+    );
+    expect(ctrl.bundle, same(original));
+    expect(published, isEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 140));
+    expect(ctrl.bundle?.work.title, '作品1');
+    expect(published, isNot(contains('不应发布')));
+  });
+
+  for (final delete in [false, true]) {
+    test('手动读取等待扩展期间作品被${delete ? '删除' : '改名'}，返回和发布都不能是旧结果', () async {
+      final h = await DetailTestHarness.create();
+      final db = h.databases;
+      _seed(db);
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      var calls = 0;
+      final ctrl = h.createController(
+        _work,
+        detailTabs: [
+          DetailTabContribution(
+            id: 'slow',
+            label: '慢回调',
+            iconKey: 'tab',
+            order: 1,
+            viewBuilder: (_) => throw StateError('无需绘制'),
+            isVisibleForWork: (_) async {
+              if (++calls == 1) {
+                entered.complete();
+                await release.future;
+              }
+              return true;
+            },
+          ),
+        ],
+      );
+      final published = <String?>[];
+      ctrl.addListener(() => published.add(ctrl.bundle?.work.title));
+      final load = ctrl.load();
+      await entered.future.timeout(const Duration(seconds: 2));
+      db.library.engine.execute(
+        delete
+            ? "UPDATE works SET deleted_at_ms=2100 WHERE id='w1'"
+            : "UPDATE works SET title='新标题' WHERE id='w1'",
+      );
+      release.complete();
+      final result = await load.timeout(const Duration(seconds: 2));
+      final title = delete ? null : '新标题';
+      expect(result?.work.title, title);
+      expect(ctrl.bundle?.work.title, title);
+      expect(published, [title]);
+      expect(ctrl.isLoading, isFalse);
+      expect(ctrl.loadError, isNull);
+    });
+  }
+
+  test('其他任务的事务回滚后手动载入不提前返回，也不重复发布', () async {
+    final h = await DetailTestHarness.create();
+    final db = h.databases;
+    _seed(db);
+    final ctrl = h.createController(_work);
+    final gate = Completer<void>();
+    final entered = Completer<void>();
+    final failure = StateError('取消');
+    final write = expectLater(
+      h.repository.runInTransaction<void>(() async {
+        db.library.engine.execute("UPDATE works SET title='临时' WHERE id='w1'");
+        entered.complete();
+        await gate.future;
+        throw failure;
+      }),
+      throwsA(same(failure)),
+    );
+    await entered.future.timeout(const Duration(seconds: 2));
+    final published = <String?>[];
+    ctrl.addListener(() => published.add(ctrl.bundle?.work.title));
+    var returned = false;
+    final load = ctrl.load().whenComplete(() => returned = true);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    final early = returned;
+    gate.complete();
+    await write;
+    expect(early, isFalse);
+    expect((await load)?.work.title, '作品1');
+    await Future<void>.delayed(const Duration(milliseconds: 140));
+    expect(published, ['作品1']);
+    expect(ctrl.loadError, isNull);
+  });
+
   test('仅进度刷新复用只读目录，重算扩展、共享特典历史与两个季度的独立缓存', () async {
     final h = await DetailTestHarness.create();
     final db = h.databases;

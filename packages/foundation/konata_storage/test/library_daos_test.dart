@@ -251,14 +251,16 @@ void main() {
           deletedAtMs: 600,
         ),
       );
-      expect(db.mediaVariants.listIdsByAssetKind(AssetKind.video), {varId});
-      expect(db.mediaVariants.listIdsByAssetKind(AssetKind.cdAlbum), isEmpty);
+      expect(db.mediaVariants.listPathsByAssetKind(AssetKind.video), {
+        varId: variant.relativePath,
+      });
+      expect(db.mediaVariants.listPathsByAssetKind(AssetKind.cdAlbum), isEmpty);
       expect(
-        db.mediaVariants.listIdsByAssetKind(
+        db.mediaVariants.listPathsByAssetKind(
           AssetKind.cdAlbum,
           includeDeleted: true,
         ),
-        {cd},
+        {cd: 'Hyouka/CD/01.flac'},
       );
 
       // 校验忽略目录软删除。

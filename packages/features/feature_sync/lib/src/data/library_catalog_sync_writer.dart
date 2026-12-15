@@ -78,35 +78,29 @@ void applyLibraryCatalogTransaction(
   for (final group in data.seriesToUpsert) {
     db.seriesGroups.upsertInTx(libTx, group.toRecord());
   }
+  // 事务内重新核对实际图片，保护规划后刚锁定的自定义图。覆盖还原按备份重建。
+  final previous = data.clearExistingBeforeApply
+      ? const <WorkId, WorkRecord>{}
+      : db.works.findByIds(
+          data.worksToUpsert.map((work) => WorkId.trusted(work.id)),
+          includeDeleted: true,
+        );
+  ArtworkRef? preserve(ArtworkRef? current, ArtworkRef? incoming) =>
+      current is LocalCustomArtworkRef && (current.locked || incoming == null)
+      ? current
+      : null;
   for (final work in data.worksToUpsert) {
-    final existing = data.clearExistingBeforeApply
-        ? null
-        : db.works.findById(WorkId.trusted(work.id), includeDeleted: true);
-    final preservePoster =
-        work.posterRef == null && existing?.posterRef is LocalCustomArtworkRef
-        ? existing!.posterRef
-        : null;
-    final preserveBackdrop =
-        work.backdropRef == null &&
-            existing?.backdropRef is LocalCustomArtworkRef
-        ? existing!.backdropRef
-        : null;
-    final preservePortraitBackdrop =
-        work.portraitBackdropRef == null &&
-            existing?.portraitBackdropRef is LocalCustomArtworkRef
-        ? existing!.portraitBackdropRef
-        : null;
-    final preserveLogo =
-        work.logoRef == null && existing?.logoRef is LocalCustomArtworkRef
-        ? existing!.logoRef
-        : null;
+    final existing = previous[WorkId.trusted(work.id)];
     db.works.upsertInTx(
       libTx,
       work.toRecord(
-        preservePosterRef: preservePoster,
-        preserveBackdropRef: preserveBackdrop,
-        preservePortraitBackdropRef: preservePortraitBackdrop,
-        preserveLogoRef: preserveLogo,
+        preservePosterRef: preserve(existing?.posterRef, work.posterRef),
+        preserveBackdropRef: preserve(existing?.backdropRef, work.backdropRef),
+        preservePortraitBackdropRef: preserve(
+          existing?.portraitBackdropRef,
+          work.portraitBackdropRef,
+        ),
+        preserveLogoRef: preserve(existing?.logoRef, work.logoRef),
       ),
     );
   }

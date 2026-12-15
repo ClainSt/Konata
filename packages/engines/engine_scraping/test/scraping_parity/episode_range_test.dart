@@ -119,6 +119,47 @@ void main() {
   });
 
   group('多集合并文件：目录分析与槽位', () {
+    test('极大编号的单文件目录可以有限枚举', () {
+      const path = '示例/示例 第9223372036854775806-9223372036854775807集.mkv';
+      final g = groupAndSplitFiles(
+        sourceId: 's',
+        files: [videoInput(path)],
+      ).single;
+      expect(g.mainEpisodeNumbers, [0x7ffffffffffffffe, 0x7fffffffffffffff]);
+    });
+    test('片名中的电影序号不自动改成剧集', () {
+      const path = '示例 剧场版/示例 Movie 13-14.mkv';
+      final g = groupAndSplitFiles(
+        sourceId: 's',
+        files: [videoInput(path)],
+      ).single;
+      expect(g.isMovieHint, isTrue);
+      expect(g.slotAssignmentsByPath[path]!.episodeEnd, isNull);
+    });
+    for (final file in [
+      '示例 - 13-14.mkv',
+      '示例 [13-14].mkv',
+      '示例 13&14.mkv',
+      '示例 第13-14集.mkv',
+      '示例 EP13-14.mkv',
+    ]) {
+      test('目录只有一个合并集也保留起讫编号 $file', () {
+        final path = '示例 S2/$file';
+        final g = groupAndSplitFiles(
+          sourceId: 's',
+          files: [videoInput(path)],
+        ).single;
+        final slot = g.slotAssignmentsByPath[path]!;
+        expect(slot.category, EpisodeCategory.main);
+        expect(slot.episodeNumber, 13);
+        expect(slot.episodeEnd, 14);
+        expect(g.mainEpisodeNumbers, [13, 14]);
+        expect(g.isMovieHint, isFalse);
+      });
+    }
+    test('过长的本地化范围不会因跨度计算回绕而变成有效区间', () {
+      expect(_parse('示例 第0-9223372036854775807集.mkv').end, isNull);
+    });
     test('[01-02]、S03E093-E094、045&046 目录槽位带区间且 mainEpisodeNumbers 覆盖整个区间', () {
       final cases = <String, (List<String>, int, int)>{
         'Tamayura': (
@@ -197,6 +238,73 @@ void main() {
       Map<String, ({int seasonNumber, int episodeNumber})> m,
     ) => EpisodeRemapPlan(remappedSlots: m, referencedSeasons: const {1, 2});
 
+    for (final mode in [
+      '中间缺失',
+      '跨季',
+      '区间跳号',
+      '中间重复',
+      '起始集无效',
+      '单集',
+      '反向',
+      '跨过特别篇',
+    ]) {
+      test('不把不连续映射当作整段 $mode', () {
+        final p = EpisodeRemapPlan(
+          referencedSeasons: const {1, 2},
+          remappedSlots: {
+            '1:27': (seasonNumber: 2, episodeNumber: mode == '起始集无效' ? 0 : 1),
+            if (mode != '中间缺失')
+              '1:28': (
+                seasonNumber: mode == '跨季' ? 3 : 2,
+                episodeNumber: mode == '中间重复' ? 1 : 2,
+              ),
+            '1:29': (seasonNumber: 2, episodeNumber: mode == '区间跳号' ? 4 : 3),
+          },
+          specialSlots: {
+            if (mode == '跨过特别篇')
+              '1:28': const InterspersedSpecialMapping(
+                tmdbSpecialEpisodeNumber: 2,
+              ),
+          },
+        );
+        if (mode == '反向' || mode == '单集') {
+          expect(
+            plan(const {}).resolveEpisodeEnd(1, 27, mode == '单集' ? 27 : 26),
+            isNull,
+          );
+        } else {
+          expect(p.resolveEpisodeEnd(1, 27, 29), isNull);
+        }
+      });
+    }
+    test('连贯的三集改号与其他季的特典互不影响', () {
+      const p = EpisodeRemapPlan(
+        referencedSeasons: {1, 2},
+        remappedSlots: {
+          '1:27': (seasonNumber: 2, episodeNumber: 1),
+          '1:28': (seasonNumber: 2, episodeNumber: 2),
+          '1:29': (seasonNumber: 2, episodeNumber: 3),
+        },
+        specialSlots: {
+          '2:28': InterspersedSpecialMapping(tmdbSpecialEpisodeNumber: 5),
+        },
+      );
+      expect(p.resolveEpisodeEnd(1, 27, 29), 3);
+      expect(p.resolveEpisodeEnd(3, 27, 29), 29);
+    });
+    test('极大末集不会继续递增，稀疏区间只按已有映射核对', () {
+      const last = 0x7fffffffffffffff;
+      final sparse = plan({'1:8': (seasonNumber: 2, episodeNumber: 4)});
+      expect(sparse.resolveEpisodeEnd(1, 1, last), isNull);
+      expect(sparse.resolveEpisodeEnd(1, 9, last), last);
+      expect(sparse.resolveEpisodeEnd(2, last - 1, last), last);
+      final dense = plan({
+        '1:${last - 1}': (seasonNumber: 2, episodeNumber: 1),
+        '1:$last': (seasonNumber: 2, episodeNumber: 2),
+      });
+      expect(dense.resolveEpisodeEnd(1, last - 1, last), 2);
+      expect(dense.resolveEpisodeEnd(2, 1, last), last);
+    });
     test('无任何映射时原样保留区间', () {
       expect(plan(const {}).resolveEpisodeEnd(1, 3, 4), 4);
     });

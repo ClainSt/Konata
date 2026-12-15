@@ -202,6 +202,7 @@ class VideoPlaybackController extends ChangeNotifier {
   int _noticeSeq = 0;
   int _initEpoch = 0;
   VideoLaunchRequest? _retryRequest;
+  VideoPlaybackBinding? _videoBinding;
   int _relayEpoch = 0;
   double? _relayPosition;
   double? _hiddenSampleSeconds;
@@ -261,6 +262,51 @@ class VideoPlaybackController extends ChangeNotifier {
     } else if (previous?.autoEnterPip != nextPrefs.autoEnterPip) {
       notifyListeners();
     }
+  }
+
+  // 缓存只在同一批媒体对象中有效。切集或替换版本后重新核对当前库，防止删除后仍写回历史。
+  bool _validTarget(
+    VideoWorkBundle bundle,
+    EpisodeRecord episode,
+    MediaVariantRecord variant,
+  ) {
+    final source = bundle.sourcesById[variant.sourceId];
+    if (source == null || env.databases.userState.engine.isClosed) return false;
+    final previous = _videoBinding;
+    if (previous != null &&
+        identical(previous.work, bundle.work) &&
+        identical(previous.episode, episode) &&
+        identical(previous.variant, variant) &&
+        identical(previous.source, source)) {
+      return previous.isCurrent;
+    }
+    final binding = VideoPlaybackBinding(
+      library: env.databases.library,
+      work: bundle.work,
+      episode: episode,
+      variant: variant,
+      source: source,
+    );
+    if (!binding.isCurrent) return false;
+    _videoBinding = binding;
+    return true;
+  }
+
+  PlaybackRecordEntity? _resumeRecord(
+    WorkId work,
+    EpisodeId episode,
+    List<MediaVariantRecord> variants,
+  ) {
+    final records = env.databases.userState.playbackRecords;
+    final latest = records.findLatestByEpisode(episode);
+    if (latest == null || latest.workId == work) return latest;
+    return records.findLatestByEpisode(episode, workId: work) ??
+        (variants.any(
+              (v) =>
+                  v.id == latest.variantId && v.workId == work && !v.isDeleted,
+            )
+            ? latest
+            : null);
   }
 
   /// 重试最后一次失败的目标，避免在切集或换季后跳回最初打开的文件。
@@ -340,7 +386,8 @@ class VideoPlaybackController extends ChangeNotifier {
     final resolved = VideoSeriesHelper.resolveInitialTarget(bundle, request);
     final episode = resolved.episode;
     final variant = resolved.variant;
-    if (!request.matchesTarget(episode.workId, episode.id, variant.id)) {
+    if (!request.matchesTarget(episode.workId, episode.id, variant.id) ||
+        !_validTarget(bundle, episode, variant)) {
       const message = '指定视频文件已不存在或与分集不符，请重新选择';
       if (canKeepCurrentMedia) {
         showTransientNotice(message, isError: true);
@@ -359,9 +406,7 @@ class VideoPlaybackController extends ChangeNotifier {
 
     // 未编排的单文件使用合成分集编号，不在按逻辑分集批量读取的历史快照中。
     final existingRecord = bundle.episodes.isEmpty
-        ? env.databases.userState.playbackRecords.findLatestByEpisode(
-            episode.id,
-          )
+        ? _resumeRecord(bundle.work.id, episode.id, [variant])
         : bundle.playbackByEpisodeId[episode.id.value];
     final initialCompleted = existingRecord?.isCompleted ?? false;
     _hasCompletedCurrentEpisode = initialCompleted;
@@ -1216,7 +1261,7 @@ class VideoPlaybackController extends ChangeNotifier {
       _watchFirstFrame = false;
       _syncWatchTimer();
       handlePositionUpdate(_state.durationSeconds);
-      unawaited(persistProgressNow());
+      unawaited(persistProgressNow(positionSeconds: _state.durationSeconds));
       final autoNext = env.preferencesStore.read().autoPlayNextEpisode;
       if (autoNext && hasNextEpisode) {
         showTransientNotice('本集播放结束，即将自动播放下一集');

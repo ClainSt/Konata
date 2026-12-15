@@ -141,6 +141,17 @@ class SourceAccessErrorClassifier {
     return SourceAccessProblemKind.unknown;
   }
 
+  static String _timeoutMessage(String protocol, Object? error) {
+    final limit = error is TimeoutException ? error.duration : null;
+    if (limit == null || limit.inMilliseconds <= 0) {
+      return '$protocol 连接超时，请检查网络后重试';
+    }
+    final text = limit.inMilliseconds % 1000 == 0
+        ? '${limit.inSeconds} 秒'
+        : '${limit.inMilliseconds} 毫秒';
+    return '$protocol 连接超时，$text内未收到有效响应，请检查网络后重试';
+  }
+
   /// 将故障分类枚举映射为清晰的中文诊断提示。
   static String formatKind(
     SourceAccessProblemKind kind,
@@ -159,13 +170,14 @@ class SourceAccessErrorClassifier {
         '$protocol 认证失败：用户名或密码不正确，请检查凭据配置',
       SourceAccessProblemKind.permission => '$protocol 权限不足：当前账号无权读取该目录或共享资源',
       SourceAccessProblemKind.path => '$protocol 路径不存在：未找到目标目录或共享名称，请核对地址',
-      SourceAccessProblemKind.timeout =>
-        '$protocol 连接超时：服务器响应超过 15 秒，请检查网络或防火墙设置',
+      SourceAccessProblemKind.timeout => _timeoutMessage(protocol, rawError),
       SourceAccessProblemKind.network => '$protocol 网络不可达：无法连接目标主机或端口，请确认设备在线',
       SourceAccessProblemKind.tls => '$protocol TLS 证书握手失败：HTTPS 证书不受信任或协议不匹配',
       SourceAccessProblemKind.rateLimited =>
         '$protocol 触发云盘限流：请求过于频繁，请稍后重试或等待风控冷却',
-      SourceAccessProblemKind.unknown => '$protocol 读取失败：${rawError ?? '未知异常'}',
+      SourceAccessProblemKind.unknown => DiagnosticTextSanitizer.redactSecrets(
+        '$protocol 读取失败：${rawError ?? '未知异常'}',
+      ),
     };
   }
 }

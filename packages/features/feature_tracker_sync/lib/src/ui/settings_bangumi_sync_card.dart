@@ -234,12 +234,22 @@ class _SettingsBangumiSyncCardState
         });
       } else {
         setState(() {
-          _inlineFeedback = flushed > 0
+          final pending = _coordinator.retryablePendingCount;
+          final paused = _coordinator.pausedPendingCount;
+          _inlineIsError = pending + paused > 0;
+          _inlineFeedback = _inlineIsError
+              ? '本次补推成功 $flushed 条，待重试 $pending 条，已暂停 $paused 条。'
+              : flushed > 0
               ? '补推成功，共发送 $flushed 条进度'
               : '当前没有可发送的待重试条目';
-          _inlineIsError = false;
         });
       }
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _inlineFeedback = '补推中断，请检查网络和本地存储后重试。';
+        _inlineIsError = true;
+      });
     } finally {
       if (mounted) {
         setState(() {
@@ -617,7 +627,7 @@ class _SettingsBangumiSyncCardState
                         const SizedBox(height: 2),
                         Text(
                           pausedCount > 0
-                              ? '其中 $pausedCount 条因鉴权或条目缺失暂停'
+                              ? '已暂停 $pausedCount 条，请检查账号、作品绑定和集号'
                               : '离线完播事件将在恢复联网后自动补推',
                           style: TextStyle(
                             fontSize: 12,
@@ -632,7 +642,10 @@ class _SettingsBangumiSyncCardState
                     label: '一键补推',
                     icon: Icons.send_rounded,
                     compact: true,
-                    onPressed: (isBusy || pendingTotal == 0)
+                    onPressed:
+                        (isBusy ||
+                            pendingTotal == pausedCount ||
+                            coordinator.authInvalid)
                         ? null
                         : _onFlushQueue,
                   ),

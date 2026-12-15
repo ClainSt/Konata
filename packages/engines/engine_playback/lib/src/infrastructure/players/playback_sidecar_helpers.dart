@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+import 'package:engine_sources/engine_sources.dart' show LocalSourceGateway;
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:path/path.dart' as p;
 
@@ -14,6 +17,21 @@ typedef ExternalSubtitleMatchFn =
 
 /// 本地附属目录列举、安全路径解析与内置轻量字幕匹配助手（零跨引擎源码耦合）。
 abstract final class PlaybackSidecarHelpers {
+  /// 内置与外部播放器共享字幕缓存范围。切换根目录、账号或配置后不读取旧文件。
+  static String subtitleCacheScope(MediaSourceView source) => sha256
+      .convert(
+        utf8.encode(
+          jsonEncode([
+            source.id.value,
+            source.kind.name,
+            source.location,
+            source.username ?? '',
+            source.updatedAtMs,
+          ]),
+        ),
+      )
+      .toString();
+
   static final RegExp _trailingLangBracket = RegExp(
     r'[\s._\-]*[\[(【](?:chs|cht|sc|tc|gb|big5|jpn?|eng?|jpsc|jptc|zh[-_]?(?:cn|tw|hk|hans|hant)|chs&jpn|cht&jpn|sc&jp|tc&jp|bilingual|简日|繁日|简体|繁体|双语|雙語|default|forced)[\])】]\s*$',
     caseSensitive: false,
@@ -26,22 +44,8 @@ abstract final class PlaybackSidecarHelpers {
 
   /// 将媒体源内的相对路径安全解析为根目录内的物理绝对路径，严防 `..` 路径穿越。
   static String resolveLocalSafePath(String rootPath, String relativePath) {
-    final normalizedRoot = p.normalize(p.absolute(rootPath));
-    final cleanRel = relativePath.trim().replaceAll('\\', '/');
-    final segments = cleanRel
-        .split('/')
-        .where((s) => s.isNotEmpty && s != '.')
-        .toList(growable: false);
-    if (segments.any((s) => s == '..')) {
-      throw ArgumentError.value(relativePath, 'relativePath', '禁止跨目录穿越访问');
-    }
-    final joined = segments.isEmpty
-        ? normalizedRoot
-        : p.normalize(p.joinAll(<String>[normalizedRoot, ...segments]));
-    if (joined != normalizedRoot && !p.isWithin(normalizedRoot, joined)) {
-      throw ArgumentError.value(relativePath, 'relativePath', '目标路径越出本地媒体源根目录');
-    }
-    return joined;
+    return LocalSourceGateway.resolveWithinRoot(rootPath, relativePath) ??
+        (throw ArgumentError('非法的本地媒体相对路径'));
   }
 
   /// 列举本地媒体源相对子目录下的直接文件与目录条目（仅限只读遍历）。
@@ -139,7 +143,9 @@ abstract final class PlaybackSidecarHelpers {
       }
     }
 
-    matched.sort((a, b) => _subtitlePriority(a).compareTo(_subtitlePriority(b)));
+    matched.sort(
+      (a, b) => _subtitlePriority(a).compareTo(_subtitlePriority(b)),
+    );
     return matched;
   }
 

@@ -175,6 +175,7 @@ void main() {
     AudioPlaybackController controller,
   })
   createHarness({
+    bool withLibrary = false,
     PlaybackHostWindowPort windowPort = const NoopPlaybackHostWindowPort(),
     LyricDisplayPort? lyricPort,
     DesktopRelayGateway? relay,
@@ -204,7 +205,8 @@ void main() {
       windowPort: windowPort,
       lyricPort: lyricPort,
       desktopRelayGateway: relay,
-      database: db,
+      database: withLibrary ? db : null,
+      playbackRecordDao: db.userState.playbackRecords,
       isWindowsOverride: true,
       mpvClientFactoryOverride: () {
         final c = FakeLibMpvClient();
@@ -222,6 +224,280 @@ void main() {
       controller: controller,
     );
   }
+
+  group('音频断点归属', () {
+    final work = makeTestWork();
+    final alt = makeTestWork(id: 'alt');
+    final source = makeTestSource();
+    final original = makeTestCdVariant(
+      id: 'v1',
+      relativePath: 'CD/01. First Song.flac',
+    );
+
+    for (final when in ['预取前', '预取后', '正要切换', '仅改标题']) {
+      test('预取归属 $when 媒体库变化后只接受仍存在的下一首', () async {
+        final h = createHarness(withLibrary: true);
+        addTearDown(() async {
+          h.controller.dispose();
+          await h.db.close();
+        });
+        final library = h.db.library;
+        library.mediaSources.upsert(
+          MediaSourceRecord(
+            id: source.id,
+            kind: source.kind,
+            label: source.label,
+            location: source.location,
+          ),
+        );
+        library.works.upsert(work);
+        final next = makeTestCdVariant(
+          id: 'v2',
+          relativePath: 'CD/02. Second Song.flac',
+        );
+        library.mediaVariants.upsert(original);
+        library.mediaVariants.upsert(next);
+        void changeFile() => library.mediaVariants.upsert(
+          makeTestCdVariant(id: 'v2', relativePath: 'CD/03. Changed.flac'),
+        );
+        await h.controller.playCdCollection(
+          work: work,
+          variants: [original, next],
+          sources: [source],
+          initialVariant: original,
+        );
+        final client = h.clients.single;
+        final initial = client.getPropertyInt64('playlist/0/id')!;
+        if (when == '预取前') changeFile();
+        client.emitEvent(MpvStartFileEvent(initial));
+        client.emitEvent(const MpvFileLoadedEvent());
+        await pumpEventQueue();
+        if (when != '预取前') {
+          expect(client.getPropertyInt64('playlist-count'), 2);
+          final appended = client.getPropertyInt64('playlist/1/id')!;
+          if (when == '仅改标题') {
+            library.works.upsert(makeTestWork(title: '新名'));
+          } else {
+            changeFile();
+          }
+          if (when == '正要切换') {
+            client.emitEvent(MpvStartFileEvent(appended));
+            client.emitEvent(const MpvFileLoadedEvent());
+            client.emitTimePos(30);
+          }
+          await pumpEventQueue();
+        }
+        if (when == '仅改标题') {
+          expect(client.getPropertyInt64('playlist-count'), 2);
+          expect(h.engine.prefetchStreamLease, isNotNull);
+        } else {
+          expect(client.getPropertyInt64('playlist-count'), 1);
+          expect(h.engine.prefetchStreamLease, isNull);
+          expect(h.controller.snapshot.currentItem?.variantId, original.id);
+          expect(h.db.userState.playbackRecords.listRecent(), isEmpty);
+        }
+      });
+    }
+
+    for (final external in [false, true]) {
+      for (final change in [
+        '删除作品',
+        '转移文件',
+        '改名换路径',
+        '切换源',
+        '切换账号',
+        '原编号冲突',
+        '仅改标题',
+        '回调混入其他列表',
+      ]) {
+        if (!external && change == '回调混入其他列表') continue;
+        test('${external ? "外部" : "内置"}播放后$change', () async {
+          final relay = _RelaySpy()..missing = false;
+          final h = createHarness(relay: relay, withLibrary: true);
+          addTearDown(() async {
+            h.controller.dispose();
+            await h.db.close();
+          });
+          final library = h.db.library;
+          void saveSource({String? location, String? username}) =>
+              library.mediaSources.upsert(
+                MediaSourceRecord(
+                  id: source.id,
+                  kind: source.kind,
+                  label: source.label,
+                  location: location ?? source.location,
+                  username: username,
+                ),
+              );
+          saveSource();
+          library.works.upsert(work);
+          library.works.upsert(alt);
+          library.mediaVariants.upsert(original);
+          final records = h.db.userState.playbackRecords;
+          final episode = EpisodeId('cd::v1');
+          if (change == '原编号冲突') {
+            records.upsert(
+              PlaybackRecordEntity(
+                id: 'cd::${work.id.value}::v1',
+                workId: alt.id,
+                episodeId: episode,
+                variantId: original.id,
+                playedAtMs: 1,
+                positionSeconds: 8,
+              ),
+            );
+          }
+          if (external) {
+            final result = await h.controller.relayCdCollectionToDesktop(
+              work: work,
+              variants: [original],
+              sources: [source],
+              initialVariant: original,
+            );
+            expect(result?.launched, isTrue);
+            expect(
+              records
+                  .findLatestByEpisode(episode, workId: work.id)
+                  ?.positionSeconds,
+              17,
+            );
+          } else {
+            await h.controller.playCdCollection(
+              work: work,
+              variants: [original],
+              sources: [source],
+              initialVariant: original,
+            );
+            final client = h.clients.single;
+            client.emitDuration(100);
+            client.emitTimePos(17);
+            await pumpEventQueue();
+            await h.controller.persistBeforeSuspend();
+            expect(
+              records
+                  .findLatestByEpisode(episode, workId: work.id)
+                  ?.positionSeconds,
+              17,
+            );
+          }
+
+          switch (change) {
+            case '删除作品':
+              library.works.softDelete(work.id, deletedAtMs: 200);
+            case '转移文件':
+              library.mediaVariants.upsert(
+                makeTestCdVariant(
+                  id: 'v1',
+                  relativePath: original.relativePath,
+                  workId: alt.id.value,
+                ),
+              );
+            case '改名换路径':
+              library.mediaVariants.upsert(
+                makeTestCdVariant(id: 'v1', relativePath: 'CD/other.flac'),
+              );
+            case '切换源':
+              saveSource(location: 'https://replacement.invalid/cd');
+            case '切换账号':
+              saveSource(username: 'another');
+            case '仅改标题':
+              library.works.upsert(makeTestWork(title: '新歌名'));
+          }
+          if (external) {
+            final originalTrack = relay.requests.single.initialTrack;
+            await relay.progress!(
+              change != '回调混入其他列表'
+                  ? originalTrack
+                  : ExternalAudioTrackDescriptor(
+                      recordId: 'alien',
+                      episodeId: EpisodeId('cd::elsewhere'),
+                      variant: makeTestCdVariant(
+                        id: 'elsewhere',
+                        relativePath: 'CD/other.flac',
+                      ),
+                      title: 'other',
+                      performer: '',
+                      albumTitle: '',
+                      trackNumber: 1,
+                      isCueSubtrack: false,
+                    ),
+              42,
+              100,
+              isCompleted: false,
+              isFinal: true,
+            );
+          } else {
+            h.clients.single.emitTimePos(42);
+            await pumpEventQueue();
+            await h.controller.stopAndClose();
+          }
+          expect(
+            records
+                .findLatestByEpisode(episode, workId: work.id)
+                ?.positionSeconds,
+            ['原编号冲突', '仅改标题'].contains(change) ? 42 : 17,
+          );
+          expect(
+            records
+                .findLatestByEpisode(episode, workId: alt.id)
+                ?.positionSeconds,
+            change == '原编号冲突' ? 8 : null,
+          );
+          expect(
+            records.findLatestByEpisode(EpisodeId('cd::elsewhere')),
+            isNull,
+          );
+        });
+      }
+    }
+  });
+
+  test('多文件清单 外部接力按清单中的独立文件和时间轴选择曲目', () async {
+    final relay = _RelaySpy()..missing = false;
+    const cueText = '''
+FILE "Disc1/track.flac" WAVE
+  TRACK 01 AUDIO
+    INDEX 01 00:00:00
+FILE "Disc2/track.flac" WAVE
+  TRACK 02 AUDIO
+    INDEX 01 00:10:00
+''';
+    final h = createHarness(
+      relay: relay,
+      extraFiles: {'CD/Set.cue': Uint8List.fromList(cueText.codeUnits)},
+    );
+    addTearDown(() async {
+      h.controller.dispose();
+      await h.db.close();
+    });
+    final cue = makeTestCdVariant(id: 'set', relativePath: 'CD/Set.cue');
+    final variants = [
+      cue,
+      for (final id in [1, 2])
+        makeTestCdVariant(
+          id: 'file-$id',
+          relativePath: 'CD/Disc$id/track.flac',
+        ),
+    ];
+    final result = await h.controller.relayCdCollectionToDesktop(
+      work: makeTestWork(),
+      variants: variants,
+      sources: [makeTestSource()],
+      initialVariant: cue,
+      initialCueTrackIndex: 2,
+      startPositionSeconds: 4,
+    );
+    expect(result?.launched, isTrue);
+    final session = relay.requests.single;
+    expect(session.initialTrackIndex, 1);
+    expect(session.tracks.first.cueEndSeconds, isNull);
+    expect(session.initialTrack.variant.id, variants.last.id);
+    expect(session.initialTrack.cueStartSeconds, 10);
+    expect(session.exactStartSeconds, 4);
+    final history = h.db.userState.playbackRecords.listRecent().single;
+    expect(history.variantId, cue.id);
+    expect(history.episodeId, EpisodeId('cd::set#cue:2'));
+  });
 
   test('默认外部音频直接接力，无内置客户端且保留选中轨及断点', () async {
     final relay = _RelaySpy()..missing = false;
@@ -345,6 +621,47 @@ void main() {
     expect(invalid?.launched, isFalse);
     expect(relay.requests.length, 2);
     expect(h.controller.playingListenable.value, isTrue);
+  });
+
+  test('外部接力只更新当前作品导入的音轨断点，不动另一部作品同名标识', () async {
+    final relay = _RelaySpy()..missing = false;
+    final h = createHarness(relay: relay);
+    addTearDown(() async {
+      h.controller.dispose();
+      await h.db.close();
+    });
+    final records = h.db.userState.playbackRecords;
+    final track = makeTestCdVariant(
+      id: 'v1',
+      relativePath: 'CD/01. Track.flac',
+    );
+    for (final other in [false, true]) {
+      records.upsert(
+        PlaybackRecordEntity(
+          id: other ? 'other' : 'imported',
+          canonicalKey: other ? 'other-key' : 'imported-key',
+          workId: other ? WorkId('another') : makeTestWork().id,
+          episodeId: EpisodeId('cd::v1'),
+          variantId: track.id,
+          playedAtMs: other ? 200 : 100,
+          positionSeconds: 9,
+        ),
+      );
+    }
+    final result = await h.controller.relayCdCollectionToDesktop(
+      work: makeTestWork(),
+      variants: [track],
+      sources: [makeTestSource()],
+      initialVariant: track,
+    );
+    expect(result?.launched, isTrue);
+    expect(
+      {
+        for (final r in records.listRecent())
+          r.id: (r.canonicalKey, r.positionSeconds),
+      },
+      {'other': ('other-key', 9), 'imported': ('imported-key', 17)},
+    );
   });
 
   test('专辑接力保留真实曲目身份及独立进度，失败恢复内置会话', () async {

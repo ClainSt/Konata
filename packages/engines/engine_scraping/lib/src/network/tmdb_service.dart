@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:typed_data';
@@ -14,6 +13,7 @@ import '../models/tmdb_models.dart';
 import '../pipeline/scrape_performance.dart';
 import '../scraping/artwork_ranker.dart';
 import '../scraping/search_query_sanitizer.dart';
+import 'metadata_response.dart';
 
 /// 图片获取终态，只记录实际失败边界，不包含地址或凭证。
 enum ArtworkFetchFailureKind {
@@ -207,7 +207,10 @@ class TmdbService {
           query,
           priority: priority,
         );
-        if (json == null || json['id'] == null) return null;
+        if (json == null) return null;
+        if (metadataId(json['id'], 'TMDB 详情') != tmdbId) {
+          throw MetadataResponseError('TMDB 详情的编号与请求不符');
+        }
 
         final title = _pickString(json, ['name', 'title']) ?? '';
         final original = _pickString(json, ['original_name', 'original_title']);
@@ -288,7 +291,7 @@ class TmdbService {
         final tvdbId = _parseTvdbId(json);
 
         return TmdbWorkDetail(
-          tmdbId: (json['id'] as num).toInt(),
+          tmdbId: tmdbId,
           mediaType: mediaType,
           title: title.isNotEmpty ? title : (original ?? 'TMDB #$tmdbId'),
           originalTitle: original,
@@ -335,23 +338,29 @@ class TmdbService {
         if (json == null) return null;
 
         final list = <TmdbEpisodeDetail>[];
-        final rawEpisodes = json['episodes'];
-        if (rawEpisodes is List) {
-          for (final item in rawEpisodes) {
-            if (item is! Map) continue;
-            final epNum = (item['episode_number'] as num?)?.toInt();
-            if (epNum == null) continue;
-            list.add(
-              TmdbEpisodeDetail(
-                seasonNumber: seasonNumber,
-                episodeNumber: epNum,
-                title: (item['name'] ?? '第 $epNum 集').toString(),
-                overview: item['overview']?.toString(),
-                stillPath: item['still_path']?.toString(),
-                airDate: item['air_date']?.toString(),
-              ),
-            );
+        if (json['season_number'] != null &&
+            json['season_number'] != seasonNumber) {
+          throw MetadataResponseError('TMDB 返回的季度与请求不符');
+        }
+        for (final item in metadataRows(json['episodes'], 'TMDB 分集')) {
+          if (item['season_number'] != null &&
+              item['season_number'] != seasonNumber) {
+            throw MetadataResponseError('TMDB 分集所属季度与请求不符');
           }
+          final epNum = item['episode_number'];
+          if (epNum is! int || epNum < 0) {
+            throw MetadataResponseError('TMDB 分集的集号无效');
+          }
+          list.add(
+            TmdbEpisodeDetail(
+              seasonNumber: seasonNumber,
+              episodeNumber: epNum,
+              title: (item['name'] ?? '第 $epNum 集').toString(),
+              overview: item['overview']?.toString(),
+              stillPath: item['still_path']?.toString(),
+              airDate: item['air_date']?.toString(),
+            ),
+          );
         }
 
         final rawSeasonPoster = json['poster_path']?.toString();
@@ -983,20 +992,7 @@ class TmdbService {
       bucketKey: _tmdbBucketKey,
     );
     if (response.statusCode == 404) return null;
-    if (response.statusCode != 200) {
-      throw StateError('TMDB 请求失败: HTTP ${response.statusCode}');
-    }
-
-    Object? decoded;
-    try {
-      decoded = jsonDecode(
-        utf8.decode(response.bodyBytes, allowMalformed: true),
-      );
-    } on FormatException {
-      return null;
-    }
-    if (decoded is! Map) return null;
-    return decoded.map((k, v) => MapEntry(k.toString(), v));
+    return readMetadataJson<Map<String, Object?>>(response, 'TMDB 元数据');
   }
 
   List<int> _parseGenreIdList(Object? raw) {
@@ -1023,12 +1019,9 @@ class TmdbService {
     TmdbMediaType type,
     List<TmdbSearchResult> out,
   ) {
-    final raw = body?['results'];
-    if (raw is! List) return;
-    for (final item in raw) {
-      if (item is! Map) continue;
-      final id = (item['id'] as num?)?.toInt();
-      if (id == null) continue;
+    if (body == null) return;
+    for (final item in metadataRows(body['results'], 'TMDB 搜索')) {
+      final id = metadataId(item['id'], 'TMDB 搜索');
       final title = _pickString(item, ['name', 'title']) ?? '';
       final original = _pickString(item, ['original_name', 'original_title']);
       out.add(

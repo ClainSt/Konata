@@ -163,6 +163,14 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
     try {
       await widget.controller.saveSeriesGroupConfig(
         seriesId: widget.initialSeries?.id,
+        expected: (
+          group: widget.initialSeries,
+          members: [
+            ...widget.initialMembers,
+            if (widget.initialMembers.isEmpty) widget.anchorWork,
+            for (final row in _members) row.work,
+          ],
+        ),
         title: title,
         tmdbCollectionId: widget.initialSeries?.tmdbCollectionId,
         members: [
@@ -177,7 +185,7 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
         ],
       );
       if (mounted) {
-        Navigator.of(context).pop(true);
+        completeKonataDialog(context, true);
       }
     } catch (error) {
       if (mounted) {

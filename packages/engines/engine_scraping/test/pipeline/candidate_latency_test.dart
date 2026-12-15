@@ -79,7 +79,7 @@ class _Bgm implements BangumiService {
   Future<List<BangumiEpisodeEntry>> getSubjectEpisodes(
     int subjectId, {
     int? type = 0,
-    int limit = 100,
+    int? limit,
     RequestPriority priority = RequestPriority.background,
   }) async {
     events.add('episodes$subjectId');

@@ -20,6 +20,7 @@ class ScrapeMatchResolution {
     required this.candidates,
     this.rescuedByHardRules = false,
     this.networkError,
+    this.bangumiNetworkError,
   });
 
   /// TMDB 与 Bangumi 联合打分后的最终决策。
@@ -42,6 +43,9 @@ class ScrapeMatchResolution {
 
   /// 本阶段首个 TMDB 瞬时网络异常（无异常时为空）。
   final Object? networkError;
+
+  /// Bangumi 故障单独记录，不能因此停用正常的 TMDB 检索。
+  final Object? bangumiNetworkError;
 }
 
 /// 刮削阶段 3 在线匹配决策器：Bangumi 在线优先匹配 → 离线映射表直连快通道 →
@@ -69,6 +73,11 @@ class ScrapeMatchResolver {
     ScrapeComputeWorker? computeWorker,
   }) async {
     final compute = computeWorker ?? _computeWorker;
+    Object? bangumiNetworkError;
+    void recordBangumiError(Object error) {
+      bangumiNetworkError ??= error;
+    }
+
     Object? networkError;
     void recordError(Object err) {
       networkError ??= err;
@@ -86,6 +95,7 @@ class ScrapeMatchResolver {
         : await _fetcher.fetchParentCollectionContext(folder);
     var bgmCandidates = await _fetcher.fetchBangumiCandidates(
       folder,
+      onNetworkError: recordBangumiError,
       extraQueries: parentCtx.extraQueries,
     );
     final bgmEval = await compute.evaluateBangumiMatch(folder, bgmCandidates);
@@ -147,6 +157,7 @@ class ScrapeMatchResolver {
               bangumiCandidates: bgmCandidates,
               candidates: fastDetails,
               networkError: networkError,
+              bangumiNetworkError: bangumiNetworkError,
             );
           }
         }
@@ -267,6 +278,7 @@ class ScrapeMatchResolver {
 
     // 若 Bangumi 初搜落空但 TMDB 给出强候选，使用 TMDB 中/原名反向救回 Bangumi 条目。
     if (bgmEval.tier == MatchTier.none &&
+        bangumiNetworkError == null &&
         decision.best != null &&
         _fetcher.bangumiService != null) {
       final tWinner = decision.best!.detail;
@@ -278,6 +290,7 @@ class ScrapeMatchResolver {
       if (rescueQueries.isNotEmpty) {
         final extraBgm = await _fetcher.fetchBangumiCandidates(
           folder,
+          onNetworkError: recordBangumiError,
           extraQueries: rescueQueries,
         );
         if (extraBgm.isNotEmpty) {
@@ -305,6 +318,7 @@ class ScrapeMatchResolver {
       );
       final rescueOutcome = await rescueEngine.rescue(
         originalFolder: folder,
+        skipBangumi: bangumiNetworkError != null,
         pass1Decision: decision,
         existingBangumi: bgmCandidates,
         existingTmdb: candidates,
@@ -327,6 +341,7 @@ class ScrapeMatchResolver {
       candidates: candidates,
       rescuedByHardRules: rescuedByHardRules,
       networkError: networkError,
+      bangumiNetworkError: bangumiNetworkError,
     );
   }
 

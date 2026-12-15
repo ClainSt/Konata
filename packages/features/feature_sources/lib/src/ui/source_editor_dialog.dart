@@ -42,6 +42,8 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
   bool _testing = false;
   bool _authorizing = false;
   bool _saving = false;
+  int _connectionRevision = 0;
+  MediaSource? _expectedSource;
   SourceTestResult? _testResult;
   String? _formError;
   Future<List<({String location, String? maskedPhone})>>? _cloudAccounts;
@@ -151,6 +153,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
   void initState() {
     super.initState();
     final src = widget.existingSource;
+    _expectedSource = src;
     _kind = src?.kind ?? MediaSourceKind.local;
     _labelCtrl = TextEditingController(text: src?.label ?? '');
     _locationCtrl = TextEditingController(text: src?.location ?? '');
@@ -199,11 +202,38 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
     super.dispose();
   }
 
+  // 地址、用户名或密码变化后，旧网关的测试结果不再代表当前草稿。
+  void _connectionChanged(String _) {
+    _connectionRevision++;
+    if (_testResult != null || _formError != null) {
+      setState(() {
+        _testResult = null;
+        _formError = null;
+      });
+    }
+  }
+
+  void _setClearPassword(bool value) {
+    _connectionChanged('');
+    setState(() {
+      _clearPassword = value;
+      if (value) _passwordCtrl.clear();
+    });
+  }
+
   Future<void> _pickLocalDirectory() async {
+    if (_saving || _testing) return;
     try {
       final picker = ref.read(featureSourcesDependenciesProvider).filePicker;
       final picked = await picker.pickDirectory(dialogTitle: '选择本地动画媒体目录');
-      if (!mounted || picked == null || picked.trim().isEmpty) return;
+      if (!mounted ||
+          _saving ||
+          _kind != MediaSourceKind.local ||
+          picked == null ||
+          picked.trim().isEmpty) {
+        return;
+      }
+      _connectionRevision++;
       final trimmed = picked.trim();
       setState(() {
         _locationCtrl.text = trimmed;
@@ -211,9 +241,9 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
         _formError = null;
         _testResult = null;
       });
-    } catch (error) {
+    } catch (_) {
       if (mounted) {
-        showKonataToast(context, '打开系统目录选择器失败：$error', isError: true);
+        showKonataToast(context, '打开系统目录选择器失败，请重试', isError: true);
       }
     }
   }
@@ -236,9 +266,11 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
       });
       return;
     }
+    final revision = _connectionRevision;
     setState(() {
       _testing = true;
       _formError = null;
+      _testResult = null;
     });
     final controller = ref.read(sourcesControllerProvider);
     final res = await controller.testConnection(
@@ -252,7 +284,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
     if (!mounted) return;
     setState(() {
       _testing = false;
-      _testResult = res;
+      _testResult = revision == _connectionRevision ? res : null;
     });
   }
 
@@ -274,22 +306,35 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
       _formError = null;
     });
 
-    final res = await controller.saveSource(
-      existingId: widget.existingSource?.id,
-      kind: _kind,
-      label: effectiveLabel,
-      location: validated.normalizedLocation,
-      username: _usernameCtrl.text,
-      password: _passwordCtrl.text,
-      clearPassword: _clearPassword,
-    );
+    final SourceActionResult res;
+    try {
+      res = await controller.saveSource(
+        existingId: widget.existingSource?.id,
+        expectedSource: _expectedSource,
+        kind: _kind,
+        label: effectiveLabel,
+        location: validated.normalizedLocation,
+        username: _usernameCtrl.text,
+        password: _passwordCtrl.text,
+        clearPassword: _clearPassword,
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _formError = '保存媒体源失败，请刷新后重试';
+        });
+      }
+      return;
+    }
     if (!mounted) return;
     if (res.success && res.source != null) {
-      Navigator.of(context).pop(res.source);
+      completeKonataDialog(context, res.source);
       return;
     }
     setState(() {
       _saving = false;
+      if (res.source != null) _expectedSource = res.source;
       _formError = res.errorMessage ?? '保存失败，请检查表单内容';
     });
   }
@@ -334,7 +379,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
     final screen = MediaQuery.sizeOf(context);
     final maxBodyHeight = (screen.height * 0.68).clamp(200.0, 520.0);
 
-    return KonataGlassDialog(
+    final dialog = KonataGlassDialog(
       width: 484,
       title: isEdit ? '编辑媒体源' : '添加媒体源',
       onClose: (_saving || _testing)
@@ -520,6 +565,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                           Expanded(
                             child: KonataSoftTextField(
                               controller: _locationCtrl,
+                              onChanged: _connectionChanged,
                               label: switch (_kind) {
                                 MediaSourceKind.local => '本地目录路径',
                                 MediaSourceKind.webdav => 'WebDAV 地址',
@@ -549,7 +595,9 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                               child: KonataPillButton.secondary(
                                 label: '浏览',
                                 icon: Icons.folder_open_rounded,
-                                onPressed: _pickLocalDirectory,
+                                onPressed: _testing
+                                    ? null
+                                    : _pickLocalDirectory,
                               ),
                             ),
                           ],
@@ -559,6 +607,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                       const SizedBox(height: 12),
                       KonataSoftTextField(
                         controller: _usernameCtrl,
+                        onChanged: _connectionChanged,
                         label: '用户名（可选）',
                         hintText: _kind == MediaSourceKind.smb
                             ? '匿名共享可留空或填 guest'
@@ -584,6 +633,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                                       : '密码（安全加密存储）'),
                             prefixIcon: Icons.lock_outline_rounded,
                             onChanged: (v) {
+                              _connectionChanged(v);
                               if (v.isNotEmpty && _clearPassword) {
                                 setState(() => _clearPassword = false);
                               }
@@ -616,22 +666,15 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                           cursor: SystemMouseCursors.click,
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
-                            onTap: () => setState(() {
-                              _clearPassword = !_clearPassword;
-                              if (_clearPassword) _passwordCtrl.clear();
-                            }),
+                            onTap: () => _setClearPassword(!_clearPassword),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 2),
                               child: Row(
                                 children: [
                                   Checkbox(
                                     value: _clearPassword,
-                                    onChanged: (v) => setState(() {
-                                      _clearPassword = v ?? false;
-                                      if (_clearPassword) {
-                                        _passwordCtrl.clear();
-                                      }
-                                    }),
+                                    onChanged: (v) =>
+                                        _setClearPassword(v ?? false),
                                     visualDensity: VisualDensity.compact,
                                   ),
                                   const SizedBox(width: 4),
@@ -697,6 +740,13 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
             ],
           ),
         ),
+      ),
+    );
+    return PopScope<MediaSource>(
+      canPop: !_saving,
+      child: AbsorbPointer(
+        absorbing: _saving,
+        child: ExcludeFocus(excluding: _saving, child: dialog),
       ),
     );
   }

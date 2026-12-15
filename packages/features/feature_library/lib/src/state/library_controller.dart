@@ -283,7 +283,13 @@ class LibraryController extends ChangeNotifier {
       final reviewWorks = _sortWorksByTitle(
         allWorks.where(
           (w) =>
-              !w.isManualLocked && w.scrapeStatus == ScrapeStatus.needsReview,
+              !w.isManualLocked &&
+              (w.scrapeStatus == ScrapeStatus.needsReview ||
+                  (w.scrapeStatus == ScrapeStatus.unmatched &&
+                      (variantsByWork[w.id]?.any(
+                            (item) => item.assetKind == AssetKind.video,
+                          ) ??
+                          false))),
         ),
       );
       final visibleItems = annotateCrossSourceBadges(rawWall);

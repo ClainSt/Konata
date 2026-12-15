@@ -148,6 +148,7 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
     String? targetId,
     required bool allowWithoutBeefweb,
     WorkRecord? launchWork,
+    _AudioPlaybackBinding? launchBinding,
     List<AudioQueueItem>? launchQueue,
     int? launchIndex,
     double? launchStartSeconds,
@@ -155,12 +156,19 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
     final gateway = _desktopRelayGateway;
     final snap = _snapshotNotifier.value;
     final fresh = launchWork != null;
+    final binding = fresh ? launchBinding : _binding;
     final queue = launchQueue ?? snap.queue;
     final work = launchWork ?? _activeWork;
     final item = fresh ? queue[launchIndex!] : snap.currentItem;
     final previousItemId = snap.currentItem?.itemId;
     if (gateway == null || work == null || item == null) {
       return const LaunchPlaybackResult(launched: false, message: '没有可接力的活动曲目');
+    }
+    if (binding != null && !binding.accepts(item)) {
+      return const LaunchPlaybackResult(
+        launched: false,
+        message: '音频文件或媒体源已更改，请重新选择',
+      );
     }
     if (_desktopRelayInProgress) {
       return const LaunchPlaybackResult(launched: false, message: '正在移交播放器');
@@ -220,7 +228,7 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
             items.length != sheet.tracks.length ||
             !sheet.tracks.every((track) {
               final mapped = firstByNumber[track.trackNumber];
-              if (mapped == null) return false;
+              if (mapped == null || mapped.unindexedCueFile) return false;
               // 多文件清单仍须逐轨比对，仅复用相同原始路径的规范化结果。
               final expected = expectedByFile[track.fileName] ??= p.posix
                   .normalize(
@@ -255,6 +263,12 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
           message: '曲目已变更或尚未完整加载，请重试',
         );
       }
+      if (binding != null && !items.every(binding.accepts)) {
+        return const LaunchPlaybackResult(
+          launched: false,
+          message: '专辑内容或媒体源已更改，请重新选择',
+        );
+      }
       final tracks = [
         for (final entry in items)
           ExternalAudioTrackDescriptor(
@@ -277,8 +291,19 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
           ),
       ];
       final start = launchStartSeconds ?? currentTrackPositionSeconds;
+      final byTrack = <ExternalAudioTrackDescriptor, AudioQueueItem>{
+        for (var i = 0; i < tracks.length; i++) tracks[i]: items[i],
+      };
       await setPlaying(false);
       paused = true;
+      if (_disposed ||
+          epoch != _desktopRelayEpoch ||
+          (binding != null && !items.every(binding.accepts))) {
+        return const LaunchPlaybackResult(
+          launched: false,
+          message: '接力目标有变，请重新选择',
+        );
+      }
       final result = await gateway.launchAudioAlbum(
         ExternalAudioAlbumRelayRequest(
           work: work,
@@ -307,15 +332,31 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
                   position < 0) {
                 return;
               }
+              final entry = byTrack[track];
+              if (entry == null) return;
               void persist() {
                 if (_disposed || epoch != _desktopRelayEpoch) return;
+                if (binding != null && !binding.accepts(entry)) return;
                 final now = DateTime.now().millisecondsSinceEpoch;
-                _playbackRecordDao?.upsert(
+                final dao = _playbackRecordDao;
+                if (dao == null) return;
+                final existing = dao.findLatestByEpisode(
+                  track.episodeId,
+                  workId: work.id,
+                );
+                dao.upsert(
                   PlaybackRecordEntity(
-                    id: track.recordId,
+                    id:
+                        existing?.id ??
+                        dao.availableRecordId(
+                          track.recordId,
+                          workId: work.id,
+                          episodeId: track.episodeId,
+                        ),
+                    canonicalKey: existing?.canonicalKey,
                     workId: work.id,
                     episodeId: track.episodeId,
-                    variantId: track.variant.id,
+                    variantId: entry.entryVariantId,
                     seasonNumber: 1,
                     episodeNumber: track.trackNumber,
                     episodeTitle: track.title,

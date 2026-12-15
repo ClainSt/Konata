@@ -539,6 +539,35 @@ void main() {
     addTearDown(controller.dispose);
     final initial = await controller.listNeedsReviewForSource('a');
     expect(initial.map((item) => item.work.id), ['recent', 'a', 'b']);
+    final combined = await controller
+        .watchNeedsReviewForSource('a', includeUnmatched: true)
+        .first;
+    expect(combined.map((item) => item.work.id), [
+      'recent',
+      'a',
+      'b',
+      'unmatched',
+    ]);
+    expect(combined.last.work.scrapeStatus, ScrapeStatus.unmatched);
+    lib.mediaVariants.upsert(
+      const MediaVariantRecord(
+        id: VariantId.trusted('book'),
+        sourceId: b,
+        workId: WorkId.trusted('unmatched'),
+        relativePath: '仅附册',
+        fileName: '仅附册',
+        fileSize: 42,
+        assetKind: AssetKind.scanGallery,
+      ),
+    );
+    expect(
+      (await controller
+              .watchNeedsReviewForSource('b', includeUnmatched: true)
+              .first)
+          .map((entry) => entry.work.id),
+      ['a', 'other'],
+    );
+
     expect(initial.clear, throwsUnsupportedError);
     expect(initial[1].variantCount, 2);
     expect(initial[1].sampleRelativePath, '目录/z.mkv');
@@ -682,6 +711,22 @@ void main() {
     expect(alphaItems.length, 1);
     expect(alphaItems.first.work.id, 'w_rev_1');
     expect(alphaItems.first.sampleRelativePath, 'AnimeA/01.mkv');
+  });
+
+  test('自动归并有未完成步骤时仍显示已完成及迁移提示', () {
+    final phase = ScrapeTaskPhase.fromProgress(
+      const ScrapeProgress(
+        phase: ScrapePhase.completed,
+        errorMessage: '1 部已合并，播放历史未完整迁移',
+        processedWorks: 3,
+        totalWorks: 3,
+        matchedWorks: 3,
+      ),
+    );
+    expect(phase, isA<ScrapeCompletedPhase>());
+    expect(phase.fraction, 1);
+    expect(phase.matchedWorks, 3);
+    expect(phase.errorMessage, '1 部已合并，播放历史未完整迁移');
   });
 
   test('ScrapeTaskPhase 准确投影归组状态、已扫目录视频统计及根作用域计数', () async {

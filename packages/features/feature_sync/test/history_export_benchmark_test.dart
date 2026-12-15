@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:feature_sync/feature_sync.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -105,10 +106,35 @@ void main() {
           schemaVersion: slice.schemaVersion,
           data: payload.data,
         );
+    // 按夹具独立计算每条音轨的新后缀，去除已验证的部分后仍须与原归档逐字节一致。
+    final withoutAlbum = rows.map((row) {
+      if (row['isAudio'] != true) return row;
+      final variant = (row['variantId'] as String).split('-');
+      final input = 'work-${variant[2]}/${variant[3]}';
+      final tag = sha256
+          .convert(utf8.encode(input))
+          .toString()
+          .substring(0, 32);
+      final suffix = '::album=$tag';
+      final key = row['playbackKey'] as String;
+      expect(key, endsWith(suffix));
+      return {
+        ...row,
+        'playbackKey': key.substring(0, key.length - suffix.length),
+      };
+    }).toList();
+    expect(
+      SyncSanitizer.computeSliceDataSha256(
+        sliceId: slice.sliceId,
+        schemaVersion: slice.schemaVersion,
+        data: {...warm.data, 'records': withoutAlbum},
+      ),
+      '4c3a3c62142d13fb7e3d014f85751de612a269fc52364dad348a0dd53a16b7e8',
+    );
     final digest = hash(warm);
     expect(
       digest,
-      '4c3a3c62142d13fb7e3d014f85751de612a269fc52364dad348a0dd53a16b7e8',
+      '18c4d36d99bc4031d6c4cc3b10d91709570acef982cbc22c3f2ab4805342ecd9',
     );
     final times = <int>[];
     for (var i = 0; i < 5; i++) {

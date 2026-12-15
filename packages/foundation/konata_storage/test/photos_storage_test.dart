@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 void main() {
@@ -48,6 +49,64 @@ void main() {
     expect(await cache.read('poster', owner: owner, subfolder: folder), bytes);
     expect(cache.currentMemoryBytes, bytes.length);
     expect(cache.memoryEntryCount, 1);
+  });
+
+  test('清理保留新旧手选图片、发布临时文件与非图片，仅按实际删除计费', () async {
+    final root = await Directory.systemTemp.createTemp('konata_photo_clean_');
+    addTearDown(() => root.delete(recursive: true));
+    final evicted = <String>[];
+    final storage = PhotosStorage(
+      overrideRoot: root,
+      onEvictImageFile: (file) async {
+        evicted.add(file.path);
+      },
+    );
+    final custom = await storage.saveCustomArtwork(
+      workId: 'w',
+      subfolder: PhotoSubfolder.backdrops,
+      bytes: Uint8List.fromList([1, 2, 3]),
+    );
+    final dir = custom.parent;
+    File make(String name) =>
+        File(p.join(dir.path, name))..writeAsBytesSync([4, 5]);
+    final legacy = make('custom_1517373931191.png');
+    final temporary = make('a.jpg.part.777');
+    final backup = make('b.png.bak.121');
+    final unrelated = make('notes.txt');
+    final disposable = make('cover.jpg');
+    evicted.clear();
+    final cleared = await storage.clearSelectedCategories(
+      {PhotoStorageCategory.backdrops},
+      workDirKeys: {p.basename(dir.parent.path)},
+    );
+    expect(custom.existsSync(), isTrue);
+    expect(custom.readAsBytesSync(), [1, 2, 3]);
+    for (final keep in [legacy, temporary, backup, unrelated]) {
+      expect(keep.readAsBytesSync(), [4, 5]);
+    }
+    expect(disposable.existsSync(), isFalse);
+    expect(evicted, [disposable.path]);
+    expect(cleared, (removedFiles: 1, freedBytes: 2));
+    final left = await storage.computeStats();
+    expect(left.totalFiles, 2);
+    expect(left.totalBytes, 5);
+  });
+
+  test('清理期间同名缓存被替换，不能删除刚发布的新内容', () async {
+    final root = await Directory.systemTemp.createTemp('konata_photo_replace_');
+    addTearDown(() => root.delete(recursive: true));
+    final file = File('${root.path}/作品 [work]/scans/01.webp')
+      ..createSync(recursive: true);
+    file.writeAsBytesSync([1]);
+    final storage = PhotosStorage(
+      overrideRoot: root,
+      onEvictImageFile: (target) async {
+        target.writeAsBytesSync([2, 3]);
+      },
+    );
+    final result = await storage.clearCategories({PhotoStorageCategory.scans});
+    expect(result, 0);
+    expect(file.readAsBytesSync(), [2, 3]);
   });
 
   test('PhotosStorage 懒创建作品目录、读写扫图与统计清理', () async {

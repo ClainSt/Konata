@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../matching/directory_grouper.dart';
 import '../matching/episode_remapper.dart';
 import '../matching/supplementary_folder_rules.dart';
+import '../models/episode.dart';
 import '../models/media_source.dart';
 import '../models/media_variant.dart';
 import '../models/tmdb_models.dart';
@@ -16,10 +17,13 @@ import '../parsing/bdrip_parser.dart';
 import '../parsing/release_groups.dart';
 import '../scraping/bangumi_models.dart';
 import '../scraping/scrape_rules.dart' as rules;
+import 'ignored_source_paths.dart';
 import 'library_repository.dart';
+import 'retained_episode_mapping.dart';
 import 'scrape_candidate_fetcher.dart';
 import 'scrape_compute_worker.dart';
 import 'scrape_source_scanner.dart';
+import 'scrape_transfer.dart';
 import 'scrape_work_persister.dart';
 import 'work_artwork_storage.dart';
 
@@ -105,12 +109,6 @@ class WorkDirectorySyncService {
     r'[^a-z0-9\u4e00-\u9fff\u3040-\u30ff]+',
     caseSensitive: false,
   );
-  static final RegExp _genericZhEpTitle = RegExp(r'^第\s*\d+\s*[集话話]$');
-  static final RegExp _genericEnEpTitle = RegExp(
-    r'^Episode\s*\d+$',
-    caseSensitive: false,
-  );
-
   final LibraryRepository _repository;
   final TmdbService _tmdbService;
   final ScrapeCandidateFetcher _candidateFetcher;
@@ -130,34 +128,75 @@ class WorkDirectorySyncService {
     Map<String, MediaVariant>? preloadedSourceVariantsById,
     ScanVariantIndex? scanIndex,
     Future<void> Function(Future<void> Function() action)? runPersist,
+    Future<void> Function(Future<void> Function(ScrapeTransfer? batch) write)?
+    commitFiles,
     bool Function()? isCancelled,
   }) async {
-    final pendingStills = runPersist == null ? null : <String>[];
-    Future<void> persist(Future<void> Function() action) async {
-      if (runPersist == null) return action();
-      await runPersist(action);
-      if (pendingStills != null && pendingStills.isNotEmpty) {
-        await _persister.deleteSupersededStills(work.id, pendingStills);
-      }
-    }
-
+    final pendingStills = <String>[];
     if (isCancelled?.call() ?? false) return;
     await ReleaseGroups.prepare();
 
     final existingEpisodes = await _repository.getEpisodesByWork(work.id);
-    final existingMainNumbers = <int>{
-      for (final ep in existingEpisodes)
-        if (ep.category == EpisodeCategory.main &&
-            ep.episodeNumber != null &&
-            ep.title != null &&
-            ep.title!.trim().isNotEmpty &&
-            !_isGenericEpisodeTitle(ep.title!))
-          ep.episodeNumber!,
-    };
+    Future<void> persist(Future<void> Function(ScrapeTransfer?) action) async {
+      Future<void> write() async {
+        if (commitFiles != null) {
+          await commitFiles(action);
+        } else {
+          await _writeChanges(
+            work,
+            {for (final ep in existingEpisodes) ep.id: ep},
+            isCancelled,
+            action,
+          );
+        }
+      }
+
+      if (runPersist == null) {
+        await write();
+      } else {
+        await runPersist(write);
+      }
+      if (pendingStills.isNotEmpty) {
+        await _persister.deleteSupersededStills(work.id, pendingStills);
+      }
+    }
+
+    final existingMainNumbers = <int>{};
+    final season = work.matchedSeason ?? folder.seasonHint;
+    for (final ep in existingEpisodes) {
+      final first = ep.episodeNumber;
+      if (ep.category != EpisodeCategory.main ||
+          first == null ||
+          (season != null && ep.seasonNumber != season) ||
+          EpisodeTitleFormatter.isGenericEpisodePlaceholder(ep.title ?? '')) {
+        continue;
+      }
+      existingMainNumbers.add(first);
+      final last = ep.episodeNumberEnd;
+      if (last == null || last <= first) continue;
+      // 已有合并集覆盖中间集号。历史导入的超长区间仅核对本次目录出现的集号。
+      if (last - first > folder.mainEpisodeNumbers.length) {
+        existingMainNumbers.addAll(
+          folder.mainEpisodeNumbers.where((n) => n > first && n <= last),
+        );
+      } else {
+        for (var delta = 1; delta <= last - first; delta++) {
+          existingMainNumbers.add(first + delta);
+        }
+      }
+    }
 
     final existingVariants = await _repository.getVariantsByWork(work.id);
-    final existingVariantPaths = <String>{
-      for (final v in existingVariants) _normalizePath(v.relativePath),
+    final retained = retainedEpisodeMapping(
+      work: work,
+      folder: folder,
+      episodes: existingEpisodes,
+      variants: existingVariants,
+    );
+    if (retained != null) existingMainNumbers.addAll(retained.titled);
+    final existingVariantPaths = <(String, String)>{
+      for (final v in existingVariants)
+        (v.sourceId, _normalizePath(v.relativePath)),
     };
     final needTmdbFetch =
         work.tmdbId != null &&
@@ -172,7 +211,7 @@ class WorkDirectorySyncService {
     TmdbWorkDetail? liteDetail;
     List<TmdbEpisodeDetail> tmdbEpisodes = const [];
     String? seasonName;
-    EpisodeRemapPlan? remapPlan;
+    EpisodeRemapPlan? remapPlan = retained?.plan;
 
     if (needTmdbFetch) {
       final seasons = <int>{
@@ -259,10 +298,15 @@ class WorkDirectorySyncService {
               tmdbEpisodes: tmdbEpisodes,
               bangumiEpisodes: bgmEpisodes,
             )
-          : preRemap;
+          : null;
+      remapPlan = reconcileSeasonMapping(
+        remapPlan,
+        retained?.plan,
+        liteDetail?.seasons ?? const [],
+      );
 
       if (isCancelled?.call() ?? false) return;
-      await persist(() async {
+      await persist((batch) async {
         await _persister.syncEpisodesAndVariants(
           work: work,
           folder: folder,
@@ -273,6 +317,7 @@ class WorkDirectorySyncService {
           preloadedSourceVariantsById: preloadedSourceVariantsById,
           scanIndex: scanIndex,
           deferredStillCleanup: pendingStills,
+          transfer: batch,
         );
       });
       return;
@@ -295,17 +340,56 @@ class WorkDirectorySyncService {
         : const <BangumiEpisodeEntry>[];
 
     if (isCancelled?.call() ?? false) return;
-    await persist(() async {
+    await persist((batch) async {
       await _persister.syncEpisodesAndVariants(
         work: work,
         folder: folder,
         tmdbEpisodes: const [],
         bangumiEpisodes: bgmEpisodes,
+        remapPlan: remapPlan,
         preloadedSourceVariantsById: preloadedSourceVariantsById,
         scanIndex: scanIndex,
         deferredStillCleanup: pendingStills,
+        transfer: batch,
       );
     });
+  }
+
+  // 先在写队列内复核元数据请求前的状态。进度迁移和目录变更共用同一提交边界。
+  Future<void> _writeChanges(
+    Work work,
+    Map<String, Episode> initialEpisodes,
+    bool Function()? isCancelled,
+    Future<void> Function(ScrapeTransfer?) action, {
+    bool pruningOnly = false,
+  }) async {
+    void checkCancelled() {
+      if (isCancelled?.call() ?? false) throw ScrapeWorkConflict(work.id);
+    }
+
+    Future<void> prepare(ScrapeTransfer? batch) async {
+      checkCancelled();
+      final latest = await _repository.findWorkById(work.id);
+      if (latest == null || !work.hasSameScrapeState(latest)) {
+        throw ScrapeWorkConflict(work.id);
+      }
+      final episodes = await _repository.getEpisodesByWork(work.id);
+      if (episodes.length != initialEpisodes.length ||
+          episodes.any(
+            (ep) => !ep.hasSameScrapeState(initialEpisodes[ep.id]),
+          )) {
+        throw ScrapeWorkConflict(work.id);
+      }
+      await action(batch);
+      checkCancelled();
+    }
+
+    if ((pruningOnly ? null : _repository)
+        case final ScrapeTransferStore store) {
+      await store.commitScrapeTransfer(work.id, prepare, checkCancelled);
+    } else {
+      await _repository.runInTransaction(() => prepare(null));
+    }
   }
 
   /// 对单个作品所在目录执行轻量增量同步：自动追加新集/特典/字幕，自动清理已删除文件与孤儿剧集。
@@ -336,6 +420,14 @@ class WorkDirectorySyncService {
       final sourceWorkVariants = entry.value;
       final source = await _repository.findSourceById(sourceId);
       if (source == null) continue;
+      final ignored = IgnoredSourcePaths(
+        source,
+        await _repository.getIgnoredFolders(sourceId),
+      );
+      if (!ignored.isEmpty &&
+          sourceWorkVariants.every((v) => ignored.contains(v.relativePath))) {
+        continue;
+      }
 
       // 同一逻辑根下的路径在分隔符规范化前后都含有根目录名，混合根与源根不预筛。
       final rootsByLeaf = <String, String>{};
@@ -365,10 +457,13 @@ class WorkDirectorySyncService {
       );
       if (scopes.isEmpty) continue;
 
+      final episodes = await _repository.getEpisodesByWork(workId);
       MediaSourceGateway? gateway;
       try {
         gateway = await _gatewayBuilder(source);
         final outcome = await _syncSourceScopes(
+          initialEpisodes: {for (final ep in episodes) ep.id: ep},
+          ignored: ignored,
           work: work,
           source: source,
           gateway: gateway,
@@ -444,9 +539,11 @@ class WorkDirectorySyncService {
 
   Future<({bool changed, int added, int removed, bool errorSkipped})>
   _syncSourceScopes({
+    required Map<String, Episode> initialEpisodes,
     required Work work,
     required MediaSource source,
     required MediaSourceGateway gateway,
+    required IgnoredSourcePaths ignored,
     required List<_WorkRootScope> scopes,
     required Set<String> otherWorkPaths,
     required String? pathFilter,
@@ -460,7 +557,9 @@ class WorkDirectorySyncService {
     for (final scope in scopes) {
       if (isCancelled?.call() ?? false) break;
 
+      if (ignored.contains(scope.rootDir)) continue;
       final scanOutcome = await _scanSingleScopeSafely(
+        ignored: ignored,
         gateway: gateway,
         sourceKind: source.kind,
         rootDir: scope.rootDir,
@@ -486,13 +585,29 @@ class WorkDirectorySyncService {
       };
       final existingByNormPath = <String, MediaVariant>{
         for (final v in scope.existingVariants)
-          _normalizePath(v.relativePath): v,
+          if (!ignored.contains(v.relativePath))
+            _normalizePath(v.relativePath): v,
       };
 
-      // 1) 识别已从目录中删除的旧文件变体（独占目录与共享目录均可 100% 精确判定）。
+      final missing = existingByNormPath.keys
+          .where((key) => !liveByNormPath.containsKey(key))
+          .toSet();
+      // 目录清单只漏报一部分文件时，按父目录核对。整目录为空的情况已在上一步复查。
+      if (source.kind != MediaSourceKind.local &&
+          liveFiles.isNotEmpty &&
+          missing.isNotEmpty &&
+          !await confirmMissingFiles(
+            gateway,
+            source.kind,
+            missing,
+            isCancelled,
+          )) {
+        errorSkipped = true;
+        continue;
+      }
       final survivingNormPaths = <String>{};
       for (final entry in existingByNormPath.entries) {
-        if (!liveByNormPath.containsKey(entry.key)) {
+        if (missing.contains(entry.key)) {
           removedVariants[entry.value.id] = entry.value;
         } else {
           survivingNormPaths.add(entry.key);
@@ -527,7 +642,15 @@ class WorkDirectorySyncService {
       for (final f in candidateFiles) {
         final norm = _normalizePath(f.relativePath);
         final prev = existingByNormPath[norm];
-        if (prev == null || _hasVariantChanged(prev, f)) {
+        final missingEpisode =
+            prev != null &&
+            work.scrapeStatus == ScrapeStatus.matched &&
+            prev.assetKind == AssetKind.video &&
+            !prev.mappingLocked &&
+            !prev.workLocked &&
+            !prev.scopeLocked &&
+            !initialEpisodes.containsKey(prev.episodeId);
+        if (prev == null || missingEpisode || _hasVariantChanged(prev, f)) {
           addedOrChangedCount++;
         }
         survivingAndNewFiles.add(f);
@@ -551,41 +674,82 @@ class WorkDirectorySyncService {
     final sourceVariantsById = <String, MediaVariant>{};
     var committed = false;
     // 网络请求与分组在事务外完成。写入前复核本作品归属，新增和失效清理必须同成同败。
-    Future<void> commit([Future<void> Function()? persist]) async {
-      await _repository.runInTransaction(() async {
+    Future<void> commit([
+      Future<void> Function(ScrapeTransfer?)? persist,
+    ]) async {
+      await _writeChanges(work, initialEpisodes, isCancelled, (batch) async {
         if (!source.hasSameConnection(
           await _repository.findSourceById(source.id),
         )) {
           return;
         }
-        final current = await _repository.getVariantsBySource(source.id);
-        final currentById = {
-          for (final v in current)
-            if (v.workId == work.id) v.id: v,
-        };
+        final currentIgnored = IgnoredSourcePaths(
+          source,
+          await _repository.getIgnoredFolders(source.id),
+        );
+        if (!currentIgnored.isEmpty &&
+            (survivingAndNewFiles.any(
+                  (file) => currentIgnored.contains(file.relativePath),
+                ) ||
+                removedVariants.values.any(
+                  (file) => currentIgnored.contains(file.relativePath),
+                ))) {
+          return;
+        }
+        final current = (await _repository.getVariantsByWork(
+          work.id,
+        )).where((v) => v.sourceId == source.id).toList();
+        final currentById = {for (final v in current) v.id: v};
         if (original.length != currentById.length ||
             original.values.any(
               (v) => !v.hasSameScanIdentity(currentById[v.id]),
             ) ||
-            current.any(
-              (v) =>
-                  v.workId != work.id &&
-                  targetPaths.contains(_normalizePath(v.relativePath)),
-            ) ||
             (isCancelled?.call() ?? false)) {
           return;
         }
-
         if (persist != null) {
-          // 只在写入时构造完整索引，沿用归属复核时读取的版本，排除本轮待移除项。
+          final owned = {
+            for (final v in current) _normalizePath(v.relativePath),
+          };
+          final incoming = targetPaths.difference(owned);
+          if (incoming.isNotEmpty) {
+            final filter = pathFilter;
+            final verifiedFilter =
+                filter != null &&
+                    incoming.every((path) => path.contains(filter))
+                ? filter
+                : null;
+            final other = await _repository.getOtherWorkPaths(
+              source.id,
+              work.id,
+              containing: verifiedFilter,
+            );
+            if (other.any((path) => incoming.contains(_normalizePath(path)))) {
+              return;
+            }
+            final newIds = [
+              for (final file in survivingAndNewFiles)
+                if (incoming.contains(_normalizePath(file.relativePath)))
+                  ScrapeWorkPersister.deterministicId(
+                    '${source.id}::${file.relativePath}',
+                  ),
+            ];
+            if ((await _repository.getVariantsByIds(newIds)).isNotEmpty) return;
+          }
+        }
+        if (persist != null) {
+          // 只索引已复核的本作文件，排除本轮待移除项。
           for (final variant in current) {
             if (!removedVariants.containsKey(variant.id)) {
               sourceVariantsById[variant.id] = variant;
             }
           }
-          await persist();
+          await persist(batch);
         }
-        if (removedVariants.isNotEmpty) {
+        if (removedVariants.isNotEmpty && batch != null) {
+          if (batch.variants.isEmpty) throw ScrapeWorkConflict(work.id);
+          batch.removedVariants.addAll(removedVariants.values);
+        } else if (removedVariants.isNotEmpty) {
           await _repository.pruneStaleSourceEntries(
             source: source,
             variantsBeforeScan: removedVariants.values.toList(growable: false),
@@ -594,7 +758,7 @@ class WorkDirectorySyncService {
           );
         }
         committed = true;
-      });
+      }, pruningOnly: persist == null);
     }
 
     if (addedOrChangedCount > 0) {
@@ -609,7 +773,7 @@ class WorkDirectorySyncService {
         work: work,
         folder: folder,
         preloadedSourceVariantsById: sourceVariantsById,
-        runPersist: commit,
+        commitFiles: commit,
         isCancelled: isCancelled,
       );
     } else {
@@ -625,9 +789,49 @@ class WorkDirectorySyncService {
     );
   }
 
+  /// 复核远端目录中缺失的记录，每个受影响的父目录仅列举一次，不展开未受影响的子树。
+  Future<bool> confirmMissingFiles(
+    MediaSourceGateway gateway,
+    MediaSourceKind kind,
+    Set<String> missing,
+    bool Function()? isCancelled,
+  ) async {
+    if (missing.any((path) => path.isEmpty || path.split('/').contains('..'))) {
+      return false;
+    }
+    final parents = {for (final path in missing) _parentDirOf(path)};
+    for (final parent in parents) {
+      if (isCancelled?.call() ?? false) return false;
+      try {
+        final entries = await gateway.listDirectory(parent);
+        for (final entry in entries) {
+          if (entry.isDirectory) continue;
+          final byName = parent.isEmpty ? entry.name : '$parent/${entry.name}';
+          if (missing.contains(_normalizePath(entry.relativePath)) ||
+              missing.contains(_normalizePath(byName))) {
+            return false;
+          }
+        }
+      } catch (error) {
+        if (parent.isEmpty ||
+            SourceAccessErrorClassifier.classify(error, kind).kind !=
+                SourceAccessProblemKind.path ||
+            !await _confirmDirectoryRemovedOnReachableSource(
+              gateway,
+              parent,
+              kind,
+            )) {
+          return false;
+        }
+      }
+    }
+    return !(isCancelled?.call() ?? false);
+  }
+
   /// 安全扫描单个作品子目录：遇到路径 404/不存在时二次校验父目录可达性，严防断网/盘符未挂载误删库记录。
   Future<({List<ScannedFileInput> files, bool errorSkipped})>
   _scanSingleScopeSafely({
+    required IgnoredSourcePaths ignored,
     required MediaSourceGateway gateway,
     required MediaSourceKind sourceKind,
     required String rootDir,
@@ -637,7 +841,9 @@ class WorkDirectorySyncService {
     try {
       Future<DirectoryScanResult> scan() => _scanner.scan(
         gateway,
+        shouldIgnore: ignored.isEmpty ? null : ignored.contains,
         scanRoots: rootDir.isEmpty ? const [] : [rootDir],
+        directFilesOnly: rootDir.isEmpty,
         profileOverride: DirectoryScanProfile.forSourceKind(sourceKind),
         detectLocalCovers: false,
         isCancelled: isCancelled,
@@ -930,6 +1136,7 @@ class WorkDirectorySyncService {
     // 同一独占作品目录下多压制组子文件夹并存时，将全部变体合并归入本作品同步（不拆裂为多张卡）。
     final first = grouped.first;
     final allVariants = <MediaVariant>[];
+    final slots = <String, EpisodeSlotAssignment>{};
     final seenPaths = <String>{};
     final allMainEps = <int>{};
     for (final g in grouped) {
@@ -937,6 +1144,8 @@ class WorkDirectorySyncService {
         final norm = _normalizePath(v.relativePath);
         if (seenPaths.add(norm)) {
           allVariants.add(v);
+          final slot = g.slotAssignmentsByPath[v.relativePath];
+          if (slot != null) slots[v.relativePath] = slot;
         }
       }
       allMainEps.addAll(g.mainEpisodeNumbers);
@@ -957,7 +1166,8 @@ class WorkDirectorySyncService {
       mainEpisodeNumbers: sortedMainEps,
       isMovieHint: work.tmdbMediaType == TmdbMediaType.movie,
       variants: allVariants,
-      inventory: first.inventory,
+      // 保留各目录单独判定的季、区间与特典，避免首个目录的影片形态覆盖其他目录。
+      slotAssignmentsByPath: Map.unmodifiable(slots),
       physicalRootFolder: primaryRootDir.isNotEmpty
           ? primaryRootDir
           : first.physicalRootFolder,
@@ -969,7 +1179,7 @@ class WorkDirectorySyncService {
     required Work work,
     required GroupedWorkFolder folder,
     required Set<int> existingTitledMainNumbers,
-    Set<String> existingVariantPaths = const {},
+    Set<(String, String)> existingVariantPaths = const {},
   }) {
     if (work.tmdbMediaType == TmdbMediaType.movie) {
       return false;
@@ -985,18 +1195,15 @@ class WorkDirectorySyncService {
         existingVariantPaths.isNotEmpty) {
       for (final v in folder.variants) {
         if (v.assetKind != AssetKind.video) continue;
-        if (!existingVariantPaths.contains(_normalizePath(v.relativePath))) {
+        if (!existingVariantPaths.contains((
+          v.sourceId,
+          _normalizePath(v.relativePath),
+        ))) {
           return true;
         }
       }
     }
     return false;
-  }
-
-  static bool _isGenericEpisodeTitle(String title) {
-    final trimmed = title.trim();
-    return _genericZhEpTitle.hasMatch(trimmed) ||
-        _genericEnEpTitle.hasMatch(trimmed);
   }
 
   static bool _hasVariantChanged(MediaVariant prev, ScannedFileInput live) {

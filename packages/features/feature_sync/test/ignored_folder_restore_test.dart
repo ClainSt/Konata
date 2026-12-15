@@ -97,6 +97,26 @@ void main() {
     });
   }
 
+  for (final overwrite in [false, true]) {
+    test('同一媒体源改址后其他源沿用原址，不可让两条记录写入同一目标，覆盖 $overwrite', () async {
+      backup.library.mediaSources.upsert(
+        const MediaSourceRecord(
+          id: localSource,
+          kind: MediaSourceKind.webdav,
+          label: '原媒体源已改地址',
+          location: 'https://fixture.invalid/new',
+          updatedAtMs: 3000,
+        ),
+      );
+      put(backup, localSource, 'FolderA');
+      put(backup, remoteSource, 'FolderB');
+      final before = await localSlice.exportSlice(localDeviceId: 'local');
+      await expectLater(apply(overwrite: overwrite), throwsFormatException);
+      final after = await localSlice.exportSlice(localDeviceId: 'local');
+      expect(after.data, before.data);
+    });
+  }
+
   test('覆盖还原清除快照未包含的旧忽略目录并保留既有墓碑', () async {
     put(local, localSource, '仅本机忽略');
     put(local, removedSource, '随旧源消失');

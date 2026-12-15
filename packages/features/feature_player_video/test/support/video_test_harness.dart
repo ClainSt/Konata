@@ -200,7 +200,7 @@ final class FakeVideoNavigator implements AppNavigator {
 final class FakeVideoFilePicker implements FilePickerPort {
   String? nextDirectory;
   String? nextImage;
-  String? nextSubtitle;
+  FutureOr<String?> nextSubtitle;
 
   @override
   Future<String?> pickDirectory({String? dialogTitle}) async => nextDirectory;

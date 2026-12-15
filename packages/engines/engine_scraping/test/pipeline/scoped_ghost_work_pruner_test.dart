@@ -164,6 +164,57 @@ void main() {
     });
   }
 
+  test('重扫时文件名仅大小写不同的两个锁定版本独立保留归属和远端标识', () async {
+    final repo = openTestScrapeDatabase().repository;
+    const source = MediaSource(
+      id: 'cloud',
+      kind: MediaSourceKind.cloudDrive,
+      label: '隔离云盘',
+      location: 'guangyapan://fixture/',
+    );
+    await repo.upsertMediaSource(source);
+    const names = ['Show - 01.mkv', 'show - 01.mkv'];
+    for (final name in names) {
+      await repo.upsertWork(Work(id: 'w-$name', title: name));
+      await repo.upsertMediaVariant(
+        MediaVariant(
+          id: 'v-$name',
+          workId: 'w-$name',
+          sourceId: source.id,
+          relativePath: 'Show/$name',
+          fileName: name,
+          fileSize: 1024,
+          workLocked: true,
+          remoteFileId: '旧-$name',
+        ),
+      );
+    }
+    final gateway = _ControlledGateway();
+    gateway.reply.complete([
+      for (final name in names)
+        RemoteEntry(
+          name: name,
+          relativePath: 'Show/$name',
+          isDirectory: false,
+          size: 2048,
+          remoteFileId: '新-$name',
+        ),
+    ]);
+    await _pipeline(
+      repo,
+      gateway,
+    ).scanAndScrapeSource(source, scanRootsOverride: ['Show']);
+    final stored = await repo.getVariantsBySource(source.id);
+    expect(stored, hasLength(2));
+    for (final name in names) {
+      final variant = stored.singleWhere((v) => v.id == 'v-$name');
+      expect(variant.workId, 'w-$name');
+      expect(variant.workLocked, isTrue);
+      expect(variant.remoteFileId, '新-$name');
+      expect(variant.fileSize, 2048);
+    }
+  });
+
   for (final full in [true, false]) {
     test('${full ? "全量扫描子目录" : "局部扫描根目录"}先为空后仅恢复部分文件，保留原有索引', () async {
       final repo = openTestScrapeDatabase().repository;
@@ -283,6 +334,7 @@ void main() {
     '全量换文件',
     '局部换文件',
     '手动归属换文件',
+    '手动归属更新大小',
     '单作品换文件',
     '空目录复查恢复',
     '空目录复查仍空',
@@ -321,7 +373,7 @@ void main() {
         fileName: name,
         fileSize: 1024,
         remoteFileId: '1001',
-        workLocked: scenario == '手动归属换文件' || scenario == '扫描中更新锁定文件',
+        workLocked: scenario.startsWith('手动归属') || scenario == '扫描中更新锁定文件',
       );
       await repo.upsertMediaVariant(variant);
       final changed = scenario.endsWith('换文件');
@@ -329,7 +381,7 @@ void main() {
         name: name,
         relativePath: path,
         isDirectory: false,
-        size: 1024,
+        size: scenario == '手动归属更新大小' ? 2048 : 1024,
         remoteFileId: changed ? '1002' : '1001',
       );
       final gateway = _ControlledGateway();
@@ -403,9 +455,10 @@ void main() {
         expect(stored.single.id, id);
         expect(
           stored.single.workLocked,
-          scenario == '扫描中锁定' || scenario == '手动归属换文件',
+          scenario == '扫描中锁定' || scenario.startsWith('手动归属'),
         );
         expect(stored.single.remoteFileId, video.remoteFileId);
+        expect(stored.single.fileSize, video.size);
       }
     });
   }

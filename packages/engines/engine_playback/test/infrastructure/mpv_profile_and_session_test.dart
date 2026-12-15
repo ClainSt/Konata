@@ -288,6 +288,13 @@ void main() {
         expect(client.stringProps['vd-lavc-threads'], equals('0'));
         expect(session.isUsingSoftwareFallback, isTrue);
         expect(notices.any((m) => m.contains('Hi10P')), isTrue);
+        session.applyLiveQualityConfig(
+          const PlaybackQualityConfig(debandEnabled: true),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(client.boolProps['deband'], isTrue);
+        expect(client.stringProps['hwdec'], 'no');
+        expect(session.isUsingSoftwareFallback, isTrue);
         expect(
           client.commands.any(
             (cmd) => cmd.length == 1 && cmd.first == 'video-reload',

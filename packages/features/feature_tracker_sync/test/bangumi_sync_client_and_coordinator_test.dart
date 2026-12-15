@@ -331,7 +331,11 @@ void main() {
     await db.close();
   });
 
-  Future<TrackerSyncCoordinator> createSync(MockClient mock) async {
+  Future<TrackerSyncCoordinator> createSync(
+    MockClient mock, {
+    DateTime Function()? clock,
+    Duration? autoFlushInterval,
+  }) async {
     await secureStorage.write(
       BangumiSyncConfigStore.patStorageKey,
       'test_only',
@@ -348,11 +352,331 @@ void main() {
         syncMetaDao: db.userState.syncMeta,
       ),
       client: client,
+      clock: clock,
+      autoFlushInterval: autoFlushInterval,
     );
     addTearDown(coordinator.dispose);
     await coordinator.reload();
     return coordinator;
   }
+
+  const completion = EpisodeCompletionChangedEvent(
+    workId: WorkId.trusted('work_1'),
+    episodeId: EpisodeId.trusted('ep_1'),
+    completed: true,
+    occurredAtMs: 1,
+  );
+
+  http.Response watchedEpisode() => _jsonResponse({
+    'total': 1,
+    'data': [
+      {
+        'type': 2,
+        'episode': {'id': 1001, 'type': 0, 'sort': 1, 'ep': 1},
+      },
+    ],
+  });
+
+  testWidgets('离线完播到达退避时间后自动补推，无需新的完播事件或手动触发', (tester) async {
+    final requests = <String>[];
+    final c = await createSync(
+      MockClient((request) async {
+        requests.add(request.method);
+        if (requests.length == 1) throw const SocketException('离线');
+        if (request.url.path.endsWith('/episodes')) return watchedEpisode();
+        return _jsonResponse({'type': 3});
+      }),
+      clock: tester.binding.clock.now,
+    );
+    eventBus.publish(completion);
+    await tester.pump();
+    expect(c.pendingBangumiItems.single.retryCount, 1);
+    await tester.pump(const Duration(seconds: 29));
+    expect(requests, ['GET']);
+    await tester.pump(const Duration(seconds: 1));
+    expect(c.pendingCount, 0);
+    expect(requests, ['GET', 'GET', 'GET']);
+    await tester.pump(const Duration(minutes: 5));
+    expect(requests, hasLength(3));
+  });
+
+  testWidgets('同步开关关闭后定时补推保留积压，开启后恢复', (tester) async {
+    var attempts = 0;
+    final c = await createSync(
+      MockClient((request) async {
+        if (++attempts == 1) throw const SocketException('离线');
+        if (request.url.path.endsWith('/episodes')) return watchedEpisode();
+        return _jsonResponse({'type': 3});
+      }),
+      clock: tester.binding.clock.now,
+      autoFlushInterval: const Duration(seconds: 10),
+    );
+    eventBus.publish(completion);
+    await tester.pump();
+    expect(c.pendingCount, 1);
+    await c.updateConfig(c.config.copyWith(enabled: false));
+    await tester.pump(const Duration(seconds: 40));
+    expect(attempts, 1);
+    expect(c.pendingCount, 1);
+    await c.updateConfig(c.config.copyWith(enabled: true));
+    await tester.pump(const Duration(seconds: 10));
+    expect(c.pendingCount, 0);
+    expect(attempts, 3);
+  });
+
+  testWidgets('后台读取分集时关闭自动同步，未提交的进度保留原重试次数', (tester) async {
+    final gate = Completer<void>();
+    final methods = <String>[];
+    final c = await createSync(
+      MockClient((request) async {
+        methods.add(request.method);
+        if (request.url.path.endsWith('/episodes')) {
+          await gate.future;
+          return _jsonResponse({
+            'total': 1,
+            'data': [
+              {
+                'type': 0,
+                'episode': {'id': 1001, 'type': 0, 'sort': 1, 'ep': 1},
+              },
+            ],
+          });
+        }
+        return _jsonResponse({'type': 3});
+      }),
+      clock: tester.binding.clock.now,
+    );
+    eventBus.publish(completion);
+    await tester.pump();
+    expect(methods, ['GET', 'GET']);
+    await c.updateConfig(c.config.copyWith(autoSyncOnEpisodeComplete: false));
+    gate.complete();
+    await tester.pump(const Duration(minutes: 5));
+    expect(methods, ['GET', 'GET']);
+    expect(c.pendingBangumiItems.single.retryCount, 0);
+    expect(await c.flushDueQueue(), 1);
+    expect(methods.last, 'PUT');
+  });
+
+  test('条目编号包含 403 时缺集只暂停该条，不拦截同一账号后续补推', () async {
+    final c = await createSync(
+      MockClient((request) async {
+        if (request.url.path.endsWith('/episodes')) return watchedEpisode();
+        return _jsonResponse({'type': 3});
+      }),
+    );
+    for (final (subject, episode) in [('403123', 2), ('400602', 1)]) {
+      db.userState.trackerSyncQueue.enqueue(
+        TrackerSyncQueueItem(
+          queueKey: 'bangumi:$subject:s1:e$episode',
+          trackerId: 'bangumi',
+          externalSubjectId: subject,
+          seasonNumber: 1,
+          episodeNumber: episode,
+          targetStatus: 2,
+          enqueuedAtMs: 3 - episode,
+        ),
+      );
+    }
+    expect(await c.flushDueQueue(), 1);
+    expect(c.authInvalid, isFalse);
+    expect(c.pausedPendingCount, 1);
+    expect(c.pendingBangumiItems.single.externalSubjectId, '403123');
+    expect(
+      db.userState.syncMeta.get(BangumiSyncConfigStore.authInvalidMetaKey),
+      isNull,
+    );
+  });
+
+  test('验证新 PAT 失败保留旧绑定，原凭据被拒绝时才暂停同步', () async {
+    var activeValid = true;
+    final c = await createSync(
+      MockClient((request) async {
+        if (request.headers['Authorization'] != 'Bearer bound-test-pat' ||
+            !activeValid) {
+          return _jsonResponse({}, statusCode: 401);
+        }
+        if (request.url.path == '/v0/me') {
+          return _jsonResponse({'id': 77, 'username': 'bound'});
+        }
+        if (request.url.path.endsWith('/episodes')) return watchedEpisode();
+        return _jsonResponse({'type': 3});
+      }),
+    );
+    await c.bindAndVerifyToken('bound-test-pat');
+    await expectLater(
+      c.bindAndVerifyToken('invalid-test-pat'),
+      throwsA(isA<BangumiAuthException>()),
+    );
+    expect(c.config.verifiedProfile?.id, 77);
+    expect(c.authInvalid, isFalse);
+    expect(
+      db.userState.syncMeta
+          .get(BangumiSyncConfigStore.authInvalidMetaKey)
+          ?.value,
+      '0',
+    );
+    eventBus.publish(completion);
+    await c.waitForIdle();
+    expect(c.pendingCount, 0);
+    activeValid = false;
+    await expectLater(
+      c.bindAndVerifyToken('bound-test-pat'),
+      throwsA(isA<BangumiAuthException>()),
+    );
+    expect(c.authInvalid, isTrue);
+  });
+
+  test('离线入队后关闭自动标记看过，手动补推尊重当前设置', () async {
+    var online = false;
+    final writes = <String>[];
+    final c = await createSync(
+      MockClient((request) async {
+        if (!online) throw const SocketException('离线');
+        if (request.method != 'GET') writes.add(request.method);
+        if (request.url.path.endsWith('/episodes')) return watchedEpisode();
+        return _jsonResponse({'type': 3});
+      }),
+    );
+    db.userState.playbackRecords.upsert(
+      const PlaybackRecordEntity(
+        id: 'other',
+        workId: WorkId.trusted('work_1'),
+        episodeId: EpisodeId.trusted('ep_2'),
+        variantId: VariantId.trusted('v2'),
+        playedAtMs: 1,
+        isCompleted: true,
+      ),
+    );
+    eventBus.publish(completion);
+    await c.waitForIdle();
+    expect(c.pendingCount, 1);
+    await c.updateConfig(c.config.copyWith(autoMarkCollectionCompleted: false));
+    online = true;
+    expect(await c.flushDueQueue(includeBackoffScheduled: true), 1);
+    expect(writes, isEmpty);
+  });
+
+  testWidgets('启动后按原到期时间补推，手动同时触发也只提交一次', (tester) async {
+    final clock = tester.binding.clock;
+    final start = clock.now().millisecondsSinceEpoch;
+    db.userState.trackerSyncQueue.enqueue(
+      TrackerSyncQueueItem(
+        queueKey: 'bangumi:400602:s1:e1',
+        trackerId: 'bangumi',
+        externalSubjectId: '400602',
+        seasonNumber: 1,
+        episodeNumber: 1,
+        targetStatus: 2,
+        enqueuedAtMs: start - 20000,
+        retryCount: 1,
+        nextRetryAtMs: start + 10000,
+      ),
+    );
+    final gate = Completer<void>();
+    final methods = <String>[];
+    final c = await createSync(
+      MockClient((request) async {
+        methods.add(request.method);
+        await gate.future;
+        if (request.url.path.endsWith('/episodes')) {
+          return _jsonResponse({
+            'total': 1,
+            'data': [
+              {
+                'type': 0,
+                'episode': {'id': 1001, 'type': 0, 'sort': 1, 'ep': 1},
+              },
+            ],
+          });
+        }
+        return _jsonResponse({'type': 3});
+      }),
+      clock: clock.now,
+    );
+    await tester.pump(const Duration(seconds: 9));
+    expect(methods, isEmpty);
+    await tester.pump(const Duration(seconds: 1));
+    expect(methods, ['GET']);
+    final manual = c.flushDueQueue(includeBackoffScheduled: true);
+    await tester.pump(const Duration(seconds: 2));
+    expect(methods, ['GET']);
+    gate.complete();
+    await tester.pump();
+    expect(await manual, 0);
+    expect(c.pendingCount, 0);
+    expect(methods, ['GET', 'GET', 'PUT']);
+  });
+
+  testWidgets('持续离线达到重试上限后停止唤醒，保留待处理记录', (tester) async {
+    var attempts = 0;
+    final c = await createSync(
+      MockClient((request) async {
+        attempts++;
+        return _jsonResponse({}, statusCode: 503);
+      }),
+      clock: tester.binding.clock.now,
+    );
+    eventBus.publish(completion);
+    await tester.pump();
+    for (final seconds in [30, 120, 600, 1800, 1800]) {
+      final before = attempts;
+      await tester.pump(Duration(seconds: seconds - 1));
+      expect(attempts, before);
+      await tester.pump(const Duration(seconds: 1));
+      expect(attempts, before + 1);
+    }
+    expect(c.pausedPendingCount, 1);
+    await tester.pump(const Duration(days: 1));
+    expect(attempts, TrackerSyncCoordinator.maxRetryAttempts);
+    expect(c.authInvalid, isFalse);
+  });
+
+  test('分集推送请求期间改绑作品，保留成功推送数并停止回写和收藏', () async {
+    const work = WorkId.trusted('work_1');
+    const second = EpisodeId.trusted('ep_2');
+    db.userState.playbackRecords.upsert(
+      const PlaybackRecordEntity(
+        id: 'completed',
+        workId: work,
+        episodeId: EpisodeId.trusted('ep_1'),
+        variantId: VariantId.trusted('v1'),
+        playedAtMs: 1,
+        isCompleted: true,
+      ),
+    );
+    final writes = <String>[];
+    final c = await createSync(
+      MockClient((request) async {
+        if (request.method != 'GET') writes.add(request.method);
+        if (request.method == 'PATCH') {
+          db.library.works.upsert(
+            const WorkRecord(id: work, title: '重新绑定后', bangumiId: 9001),
+          );
+          return http.Response('', 204);
+        }
+        if (request.url.path.endsWith('/episodes')) {
+          return _jsonResponse({
+            'total': 2,
+            'data': [
+              for (final i in [1, 2])
+                {
+                  'type': i == 1 ? 0 : 2,
+                  'episode': {'id': 1000 + i, 'type': 0, 'sort': i, 'ep': i},
+                },
+            ],
+          });
+        }
+        return _jsonResponse({'type': 3});
+      }),
+    );
+    final report = await c.syncWork(work);
+    expect(report.pushedEpisodes, 1);
+    expect(report.pulledEpisodes, 0);
+    expect(report.skippedReason, isNotNull);
+    expect(db.userState.playbackRecords.findLatestByEpisode(second), isNull);
+    expect(writes, ['PATCH']);
+  });
 
   for (final n in [500, 501]) {
     test('重绑恢复 $n 条', () async {

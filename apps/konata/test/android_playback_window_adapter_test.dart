@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata/bootstrap/android_platform_bridges.dart';
 
@@ -9,6 +10,38 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  testWidgets('播放期间只在前台保持常亮，退到后台暂停后再返回不会误开', (tester) async {
+    final adapter = AndroidPlaybackWindowAdapter(
+      channel: channel,
+      isSupported: () => true,
+    );
+    final requests = <bool>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'setKeepScreenOn');
+      requests.add(call.arguments as bool);
+      return null;
+    });
+    final transition = tester.binding.handleAppLifecycleStateChanged;
+    transition(AppLifecycleState.resumed);
+    await adapter.setKeepScreenOn(true);
+    expect(requests, [true]);
+    transition(AppLifecycleState.inactive);
+    transition(AppLifecycleState.hidden);
+    transition(AppLifecycleState.paused);
+    await tester.pump();
+    expect(requests, [true, false]);
+    transition(AppLifecycleState.hidden);
+    transition(AppLifecycleState.inactive);
+    transition(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(requests, [true, false, true]);
+    transition(AppLifecycleState.inactive);
+    await adapter.setKeepScreenOn(false);
+    transition(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(requests, [true, false, true, false]);
+  });
 
   test('支持原生窗口的设备以宿主沉浸策略为准', () async {
     var nativeFullscreen = false;

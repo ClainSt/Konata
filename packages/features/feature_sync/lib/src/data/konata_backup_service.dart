@@ -419,30 +419,10 @@ final class KonataBackupService {
     }
 
     if (contributor is PlaybackHistorySyncSlice) {
-      final emptyLocal = SyncSlicePayload(
-        sliceId: contributor.sliceId,
-        schemaVersion: contributor.schemaVersion,
-        exportedAtMs: 0,
-        sourceDeviceId: localDeviceId,
-        data: const <String, Object?>{},
-      );
-      final rawPlan = contributor.planMerge(
-        local: emptyLocal,
+      return contributor.planMerge(
+        local: localPayload,
         remote: remotePayload,
-      );
-      return SyncMergePlan<PlaybackHistoryMergePlan>(
-        sliceId: rawPlan.sliceId,
-        insertCount: rawPlan.insertCount,
-        updateCount: rawPlan.updateCount,
-        deleteCount: rawPlan.deleteCount,
-        skippedCount: rawPlan.skippedCount,
-        planData: PlaybackHistoryMergePlan(
-          recordsToUpsert: rawPlan.planData.recordsToUpsert,
-          clearExistingBeforeApply: true,
-        ),
-        summaryLines: <String>[
-          '观看进度（覆盖还原）：重建 ${rawPlan.planData.recordsToUpsert.length} 条记录',
-        ],
+        overwrite: true,
       );
     }
 
@@ -468,8 +448,9 @@ final class KonataBackupService {
         scopedPrefs: scopedPrefs,
         nowMs: nowMs,
       ),
-      PlaybackHistorySyncSlice(databases: databases, nowMs: nowMs),
+      // 断点解析依赖写入后的作品和物理版本，目录必须先于进度应用。
       LibraryCatalogSyncSlice(libraryDb: databases.library, nowMs: nowMs),
+      PlaybackHistorySyncSlice(databases: databases, nowMs: nowMs),
     ];
     final seenIds = <String>{for (final item in result) item.sliceId};
     for (final extra in extraSlices) {

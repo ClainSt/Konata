@@ -104,7 +104,10 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
       _cueBoundaryTimer = null;
       return;
     }
-    final shouldObserve = _playingNotifier.value && !_progressObservationHidden;
+    final shouldObserve =
+        _loadedPhysicalItem != null &&
+        _playingNotifier.value &&
+        !_progressObservationHidden;
     if (shouldObserve && !_timePosObserved) {
       final obsId = _allocateObserveId();
       _timePosObserveId = obsId;
@@ -138,7 +141,9 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
     _client = null;
     _clientNativeInstanceId = 0;
     _pendingReplacementEntryId = null;
+    _awaitingReplacementStart = false;
     _loadedPhysicalItem = null;
+    _playOnLoad = null;
     if (client != null) {
       // 原生会话结束时撤销临时满幅授权，不传给后续会话。
       if (fromEviction || identical(_engine.activeNativeClient, client)) {
@@ -165,6 +170,12 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
 
   void _handleMpvEvent(MpvClientEvent event) {
     if (_disposed) return;
+    if (_loadedPhysicalItem == null && event is! MpvLogMessageEvent) return;
+    if (_awaitingReplacementStart &&
+        event is! MpvStartFileEvent &&
+        event is! MpvLogMessageEvent) {
+      return;
+    }
     switch (event) {
       case MpvStartFileEvent(:final playlistEntryId):
         final pendingReplacement = _pendingReplacementEntryId;
@@ -174,6 +185,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
           return;
         }
         _pendingReplacementEntryId = null;
+        _awaitingReplacementStart = false;
         if (_snapshotNotifier.value.verifiedSourceBitDepth != null) {
           _updateSnapshot(
             _snapshotNotifier.value.copyWith(clearVerifiedSourceBitDepth: true),
@@ -372,7 +384,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
         return;
       }
       final client = _client;
-      if (client == null || client.isDisposed) return;
+      if (client == null || client.isDisposed || !_hasCurrentAudioFile) return;
       final cur = client.getPropertyDouble('time-pos');
       if (cur != null && cur.isFinite) {
         _onTimePosUpdate(cur);

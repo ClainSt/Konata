@@ -74,7 +74,10 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
         milliseconds: (seekOffset * 1000.0).round(),
       );
       _playingNotifier.value = true;
-      _applyLogicalTrackDuration(targetItem);
+      _applyLogicalTrackDuration(
+        targetItem,
+        probedTotalSeconds: _rawDurationSeconds,
+      );
 
       final playOrderPos = AudioPlaybackQueueBuilder.playOrderPosition(
         snap.playOrder,
@@ -143,6 +146,9 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
       );
       if (!openingCurrent() || activeClient == null) return;
 
+      // 原生端已经开始旧曲时，换曲命令返回后仍可能收到属于旧曲的无编号报告。
+      _awaitingReplacementStart |=
+          _loadedPhysicalItem != null && _engine.currentPlaylistEntryId != null;
       final epoch = _engine.beginPhysicalMedia(
         stage: PlaybackStageKind.audio,
         nativeInstanceId: _clientNativeInstanceId,
@@ -150,6 +156,13 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
       );
       _pendingReplacementEntryId = null;
       _clearPrefetchTracking(releaseBridge: true);
+      // 切曲后至新地址就绪前，旧文件仍可能发出进度、标签与载入回报。
+      if (_loadedPhysicalItem != null) {
+        activeClient.setPropertyFlag('pause', true);
+      }
+      _loadedPhysicalItem = null;
+      _playOnLoad = true;
+      _reconcileClockObservation();
 
       final playOrderPos = AudioPlaybackQueueBuilder.playOrderPosition(
         snap.playOrder,
@@ -241,9 +254,7 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
           activeClient.setPropertyDouble('volume', 0.0);
         }
 
-        _loadedPhysicalItem = null;
         activeClient.command(<String>['playlist-clear']);
-        activeClient.setPropertyFlag('pause', false);
         final loadArgs = <String>['loadfile', targetUri, 'replace'];
         final rc = activeClient is LibMpvSourceAudioPrecision
             ? (activeClient as LibMpvSourceAudioPrecision)
@@ -264,19 +275,26 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
           _pendingReplacementEntryId = replacementEntryId;
         }
         _loadedPhysicalItem = targetItem;
-        _playingNotifier.value = true;
+        final play = _playOnLoad == true;
+        _playOnLoad = null;
+        activeClient.setPropertyFlag('pause', !play);
+        _playingNotifier.value = play;
         _updateSnapshot(
           _snapshotNotifier.value.copyWith(
-            status: AudioPlaybackStatus.playing,
+            status: play
+                ? AudioPlaybackStatus.playing
+                : AudioPlaybackStatus.paused,
             audiophilePlan: appliedPlan,
             audiophileSafetyState: _safetyCoordinator.deviceSafetyState,
           ),
         );
-        _applyVolumeWithSafetyFade(
-          client: activeClient,
-          plan: appliedPlan,
-          useMicroFade: true,
-        );
+        if (play) {
+          _applyVolumeWithSafetyFade(
+            client: activeClient,
+            plan: appliedPlan,
+            useMicroFade: true,
+          );
+        }
         _reconcileClockObservation();
         _armCueBoundaryWatchdog();
         _syncLyricsForActiveTrack();
@@ -284,6 +302,7 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
         _syncAndroidMediaSession(forcePosition: true);
       } catch (error, stackTrace) {
         if (!isCurrent()) return;
+        _playOnLoad = null;
         await _handlePhysicalLoadFailure(
           message: '加载音频流失败：${targetItem.title}',
           error: error,
@@ -520,6 +539,7 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
           refresh: _StageRefresh.none,
         );
         _reconcileClockObservation();
+        _syncAndroidMediaSession(forcePosition: true);
         return;
       }
 
@@ -716,7 +736,8 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
 
   Future<void> _prefetchNextTrackIfPossible() async {
     final snap = _snapshotNotifier.value;
-    if (snap.status == AudioPlaybackStatus.loading ||
+    if (!_hasCurrentAudioFile ||
+        snap.status == AudioPlaybackStatus.loading ||
         snap.loopMode == AudioLoopMode.loopOne ||
         snap.queue.length <= 1) {
       return;
@@ -958,9 +979,9 @@ extension _AudioPlaybackControllerTransport on AudioPlaybackController {
     } else if (probedTotalSeconds != null && probedTotalSeconds > 0) {
       dur = math.max(0.0, probedTotalSeconds - item.startSeconds);
     }
-    if (dur > 0) {
-      _durationNotifier.value = Duration(milliseconds: (dur * 1000.0).round());
-    }
+    _durationNotifier.value = dur > 0 && dur.isFinite
+        ? Duration(milliseconds: (dur * 1000.0).round())
+        : Duration.zero;
   }
 
   void _refreshAudioStreamMetadataFromClient() {

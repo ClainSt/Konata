@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:engine_sources/engine_sources.dart';
@@ -258,6 +259,7 @@ final class _WidgetCredentialVault implements SecureStoragePort {
   final values = <String, String>{};
   final unavailable = <String>{};
   final mutations = <String>[];
+  Completer<void>? writeGate;
 
   @override
   Future<String?> read(String key) async {
@@ -268,6 +270,7 @@ final class _WidgetCredentialVault implements SecureStoragePort {
   @override
   Future<void> write(String key, String? value) async {
     mutations.add(key);
+    await writeGate?.future;
     if (value == null || value.isEmpty) {
       values.remove(key);
     } else {
@@ -288,6 +291,125 @@ final class _WidgetCredentialVault implements SecureStoragePort {
 }
 
 void main() {
+  Future<void> showNetworkPanel(
+    WidgetTester tester,
+    _WidgetCredentialVault vault,
+    _StubHttpClient client,
+    NetworkConnectivityProbe probe,
+  ) async {
+    final root = TestStorageRoot('.dart_tool/konata-settings-ui-audit');
+    final db = KonataDatabaseBundle.openInMemory();
+    addTearDown(db.close);
+    final deps = FeatureSettingsDependencies(
+      databases: db,
+      scopedPrefs: ScopedPrefsStore(db.userState),
+      secureStorage: vault,
+      httpClient: client,
+      photosStorage: PhotosStorage(storageRoot: root),
+      backupFilePort: _FakeBackupFilePort(),
+      urlOpener: _FakeUrlOpener(),
+      diagnosticLog: _StubLog(),
+      navigator: _StubNavigator(),
+      currentPlatform: KonataPlatform.windows,
+      storageRoot: root,
+      connectivityProbeOverride: probe,
+    );
+    final toast = KonataToastController();
+    addTearDown(toast.dispose);
+    await tester.pumpWidget(
+      _buildHarness(
+        deps: deps,
+        toastCtrl: toast,
+        child: const SingleChildScrollView(child: SettingsNetworkPanel()),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  for (final success in [true, false]) {
+    testWidgets('自动保存仍在写入时测速，${success ? '等新配置生效再发起一次' : '写入失败不使用旧配置'}', (
+      tester,
+    ) async {
+      const tmdb = SettingsNetworkRepository.tmdbCredentialKey;
+      final vault = _WidgetCredentialVault()
+        ..values[tmdb] = 'fixture-old'
+        ..writeGate = Completer<void>();
+      final client = _StubHttpClient();
+      final seen = <String>[];
+      await showNetworkPanel(tester, vault, client, (target) async {
+        seen.add(client.config.credential);
+        return const ConnectivityReport(reachable: true, latencyMs: 1);
+      });
+      await tester.enterText(find.byType(EditableText).first, 'fixture-new');
+      await tester.pump(KonataTheme.settingsAutoSaveDebounce);
+      expect(vault.mutations, [tmdb]);
+      expect(client.config.credential, 'fixture-old');
+      final button = find.byKey(const ValueKey('probe_tmdb_api'));
+      await tester.tap(button);
+      await tester.pump();
+      expect(seen, isEmpty);
+      if (success) {
+        vault.writeGate!.complete();
+      } else {
+        vault.writeGate!.completeError(StateError('模拟写入失败'));
+      }
+      await tester.pumpAndSettle();
+      expect(seen, success ? ['fixture-new'] : isEmpty);
+      if (!success) {
+        expect(find.textContaining('网络设置保存失败'), findsOneWidget);
+        await tester.tap(find.text('重新读取'));
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(seen, ['fixture-old']);
+      }
+    });
+  }
+
+  for (final duringSave in [false, true]) {
+    testWidgets('网络配置${duringSave ? '写入期间' : '生效后'}清除旧测速结果，迟到的旧响应也不再显示', (
+      tester,
+    ) async {
+      final gate = Completer<void>();
+      final client = _StubHttpClient();
+      final probes = <String>[];
+      final vault = _WidgetCredentialVault();
+      if (duringSave) vault.writeGate = Completer<void>();
+      await showNetworkPanel(tester, vault, client, (target) async {
+        probes.add(target);
+        if (target == NetworkProbeTargets.tmdbImage) await gate.future;
+        return ConnectivityReport(
+          reachable: true,
+          latencyMs: 1,
+          statusSummary: '旧测速-$target',
+        );
+      });
+      await tester.tap(find.byKey(const ValueKey('probe_tmdb_api')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('旧测速-tmdb_api'), findsOneWidget);
+      final image = find.byKey(const ValueKey('probe_tmdb_image'));
+      await tester.ensureVisible(image);
+      await tester.pumpAndSettle();
+      await tester.tap(image);
+      await tester.pump();
+      expect(probes, [
+        NetworkProbeTargets.tmdbApi,
+        NetworkProbeTargets.tmdbImage,
+      ]);
+      await tester.enterText(find.byType(EditableText).first, 'fixture-new');
+      await tester.pump(KonataTheme.settingsAutoSaveDebounce);
+      expect(client.config.credential, duringSave ? '' : 'fixture-new');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('旧测速-'), findsNothing);
+      vault.writeGate?.complete();
+      await tester.pumpAndSettle();
+      expect(client.config.credential, 'fixture-new');
+    });
+  }
+
   for (final (label, size, width, platform, target) in [
     (
       '手机竖屏',

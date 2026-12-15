@@ -780,10 +780,9 @@ class DirectoryScanner {
             rethrow;
           }
           rateLimitAttempts++;
-          final wait = controller.recordRateLimit(
+          controller.recordRateLimit(
             retryAfter: SourceAccessErrorClassifier.extractRetryAfter(error),
           );
-          await Future<void>.delayed(wait);
           continue;
         }
         if (transientAttempts >= controller.profile.maxTransientRetries ||
@@ -821,12 +820,14 @@ class DirectoryScanner {
         sw.stop();
         if (isCancelled?.call() ?? false) return null;
         if (SourceAccessErrorClassifier.isRateLimitError(error)) {
-          if (rateLimitAttempts >= 2) return null;
+          if (rateLimitAttempts >= 2 ||
+              rateLimitAttempts >= controller.profile.maxRateLimitRetries) {
+            return null;
+          }
           rateLimitAttempts++;
-          final wait = controller.recordRateLimit(
+          controller.recordRateLimit(
             retryAfter: SourceAccessErrorClassifier.extractRetryAfter(error),
           );
-          await Future<void>.delayed(wait);
           continue;
         }
         return null;

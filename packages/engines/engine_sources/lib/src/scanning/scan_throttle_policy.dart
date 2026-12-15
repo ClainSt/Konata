@@ -186,6 +186,23 @@ class AdaptiveScanController {
   /// 累计感知到的限流与风控事件次数。
   int get rateLimitHits => _rateLimitHits;
 
+  // 只有可取消的长等待才分段，短间隔和无人监听的等待仍只创建一个计时器。
+  static Future<void> _wait(
+    Duration delay,
+    bool Function()? isCancelled,
+  ) async {
+    const interval = Duration(milliseconds: 100);
+    if (isCancelled == null || delay <= interval) {
+      return Future<void>.delayed(delay);
+    }
+    final timer = Stopwatch()..start();
+    var remaining = delay;
+    while (remaining > Duration.zero && !isCancelled()) {
+      await Future<void>.delayed(remaining < interval ? remaining : interval);
+      remaining = delay - timer.elapsed;
+    }
+  }
+
   /// 预定并等待下一个平滑起搏发包槽位（兼顾全局冷静期与错峰抖动）。
   Future<void> acquireSlot({bool Function()? isCancelled}) async {
     while (true) {
@@ -193,8 +210,7 @@ class AdaptiveScanController {
       final now = _now();
       final cooldown = _cooldownUntil;
       if (cooldown != null && cooldown.isAfter(now)) {
-        final wait = cooldown.difference(now);
-        await Future<void>.delayed(wait);
+        await _wait(cooldown.difference(now), isCancelled);
         continue;
       }
       final basePacingMs = _currentPacing.inMilliseconds;
@@ -216,7 +232,10 @@ class AdaptiveScanController {
           : now;
       _nextSlotAt = scheduled.add(step);
       if (scheduled.isAfter(now)) {
-        await Future<void>.delayed(scheduled.difference(now));
+        final previousHits = _rateLimitHits;
+        await _wait(scheduled.difference(now), isCancelled);
+        // 其他请求在排队期间收到限流，原有预约作废，冷却结束后重新排队。
+        if (previousHits != _rateLimitHits) continue;
       }
       return;
     }
@@ -289,10 +308,7 @@ class AdaptiveScanController {
         : (profile.coldPacing.inMilliseconds > 0
               ? profile.coldPacing.inMilliseconds
               : 100);
-    final doubledMs = (baseMs * 2).clamp(
-      baseMs,
-      profile.maxPacing.inMilliseconds,
-    );
+    final doubledMs = (baseMs * 2).clamp(0, profile.maxPacing.inMilliseconds);
     _currentPacing = Duration(milliseconds: doubledMs);
 
     final expFallback = Duration(

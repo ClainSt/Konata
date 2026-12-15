@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_video/feature_player_video.dart';
@@ -171,6 +174,91 @@ void main() {
     );
     await manager.closeActiveSession();
     manager.handleStageRoutePopped(next);
+  });
+
+  group('外挂字幕', () {
+    const subtitle = '1\n00:00:01,000 --> 00:00:02,000\n第一集';
+    late VideoTestHarness harness;
+    late VideoPlaybackController controller;
+    late FakeLibMpvClient client;
+    late EpisodeRecord nextEpisode;
+    late String subtitlePath;
+
+    setUp(() async {
+      harness = await VideoTestHarness.create();
+      addTearDown(harness.dispose);
+      final seeded = await harness.seedSampleAnime();
+      nextEpisode = seeded.ep2;
+      controller = harness.createController(
+        libMpvClientFactory: FakeLibMpvClient.new,
+        enablePeriodicTimers: false,
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+      await _readyWatchFixture(controller, client, 240);
+      subtitlePath = '${harness.tempDir.path}/manual/01.srt';
+      harness.filePicker.nextSubtitle = subtitlePath;
+    });
+
+    Future<void> switchToNext() async {
+      await controller.switchEpisode(nextEpisode);
+      await _readyWatchFixture(controller, client, 180, entryId: 2);
+      expect(controller.state.currentEpisode.id, nextEpisode.id);
+    }
+
+    test('选择器返回前切集，不向新一集挂载旧字幕', () async {
+      File(subtitlePath)
+        ..createSync(recursive: true)
+        ..writeAsStringSync(subtitle);
+      final picker = Completer<String?>();
+      harness.filePicker.nextSubtitle = picker.future;
+      final pending = controller.pickAndAddExternalSubtitle();
+      await switchToNext();
+      picker.complete(subtitlePath);
+      await pending;
+      expect(client.commands.where((c) => c.first == 'sub-add'), isEmpty);
+    });
+
+    for (final switchEpisode in [true, false]) {
+      final action = switchEpisode ? '切集' : '关闭字幕';
+      test('读取字幕中途$action，不再通过原始路径回退挂载', () async {
+        final file = _DelayedSubtitleFile();
+        final pending = IOOverrides.runZoned(
+          controller.pickAndAddExternalSubtitle,
+          createFile: (path) {
+            expect(path, subtitlePath);
+            return file;
+          },
+        );
+        await file.started.future;
+        if (switchEpisode) {
+          await switchToNext();
+        } else {
+          await controller.selectSubtitleChoice(null);
+          expect(controller.state.trackMemory.subtitleDisabled, isTrue);
+        }
+        file.bytes.complete(utf8.encode(subtitle));
+        await pending;
+        expect(client.commands.where((c) => c.first == 'sub-add'), isEmpty);
+      });
+    }
+
+    test('当前文件仍可从内存加载手动选择的字幕', () async {
+      File(subtitlePath)
+        ..createSync(recursive: true)
+        ..writeAsStringSync(subtitle);
+      await controller.pickAndAddExternalSubtitle();
+      final command = client.commands.firstWhere((c) => c.first == 'sub-add');
+      expect(command[1], startsWith('memory://'));
+      expect(command[1], contains('第一集'));
+    });
+
+    test('当前文件的字幕读取失败仍交给播放器按路径挂载', () async {
+      await controller.pickAndAddExternalSubtitle();
+      final command = client.commands.singleWhere((c) => c.first == 'sub-add');
+      expect(command, ['sub-add', subtitlePath, 'select']);
+    });
   });
 
   test('第二集异常中断后重试同一集及断点，恢复播放计时', () async {
@@ -868,6 +956,47 @@ void main() {
       await controller.closeSession();
       expect(await controller.checkRecoverablePipSnapshot(), isNull);
     });
+
+    for (final platform in [
+      KonataPlatform.androidPhone,
+      KonataPlatform.androidTablet,
+    ]) {
+      test('$platform 仅视频播放时常亮，暂停、纯音频与关闭恢复自动息屏', () async {
+        final harness = await VideoTestHarness.create(platform: platform);
+        addTearDown(harness.dispose);
+        final seeded = await harness.seedSampleAnime();
+        final controller = harness.createController(
+          libMpvClientFactory: FakeLibMpvClient.new,
+          enablePeriodicTimers: false,
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(
+          VideoLaunchRequest(workId: seeded.work.id, initialPlaying: false),
+        );
+        final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+        expect(harness.hostWindow.keepScreenOn, isFalse);
+        client.properties['video-out-params/w'] = 1920;
+        client.properties['video-out-params/pixelformat'] = 'yuv420p';
+        client.emitEvent(const MpvStartFileEvent(1));
+        client.emitEvent(const MpvFileLoadedEvent());
+        client.emitEvent(const MpvPlaybackRestartEvent());
+        await pumpEventQueue();
+        expect(controller.state.hasFirstFrame, isTrue);
+        expect(harness.hostWindow.keepScreenOn, isFalse);
+        await controller.setPlaying(true);
+        expect(harness.hostWindow.keepScreenOn, isTrue);
+        await controller.setPlaying(false);
+        expect(harness.hostWindow.keepScreenOn, isFalse);
+        await controller.setPlaying(true);
+        expect(harness.hostWindow.keepScreenOn, isTrue);
+        controller.toggleAudioOnlyMode();
+        expect(harness.hostWindow.keepScreenOn, isFalse);
+        controller.toggleAudioOnlyMode();
+        expect(harness.hostWindow.keepScreenOn, isTrue);
+        await controller.closeSession();
+        expect(harness.hostWindow.keepScreenOn, isFalse);
+      });
+    }
 
     test('初始化系统栏切换在途时退出，不再被迟到的初始化覆盖', () async {
       final harness = await VideoTestHarness.create(
@@ -1676,6 +1805,83 @@ void main() {
       }
     });
 
+    for (final platform in [
+      KonataPlatform.windows,
+      KonataPlatform.androidPhone,
+    ]) {
+      test('$platform 调整音量和画质不能为当前 Hi10P 文件重新打开硬解', () async {
+        final harness = await VideoTestHarness.create(platform: platform);
+        addTearDown(harness.dispose);
+        final seeded = await harness.seedSampleAnime(
+          videoCodec: 'h264',
+          bitDepth: '10bit',
+        );
+        final controller = harness.createController(
+          libMpvClientFactory: FakeLibMpvClient.new,
+          enablePeriodicTimers: false,
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+        final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+        expect(client.options['hwdec'], 'no');
+        controller.setVolume(63);
+        await pumpEventQueue();
+        harness.preferencesStore.updateQualityConfig(
+          (q) => q.copyWith(debandEnabled: true),
+        );
+        await pumpEventQueue();
+        expect(client.properties['deband'], isTrue);
+        expect(
+          client.stringWrites.where((w) => w.$1 == 'hwdec' && w.$2 != 'no'),
+          isEmpty,
+        );
+        expect(
+          harness.preferencesStore.read().qualityConfig.hardwareDecode,
+          isTrue,
+        );
+        await controller.closeSession();
+      });
+
+      test('$platform 首集是 Hi10P 时后续兼容文件恢复用户的硬解偏好', () async {
+        final harness = await VideoTestHarness.create(platform: platform);
+        addTearDown(harness.dispose);
+        final risky = await harness.seedSampleAnime(
+          videoCodec: 'h264',
+          bitDepth: '10bit',
+        );
+        final safe = await harness.seedSampleAnime(
+          workId: 'safe',
+          videoCodec: 'h264',
+          bitDepth: '8bit',
+        );
+        final controller = harness.createController(
+          libMpvClientFactory: FakeLibMpvClient.new,
+          enablePeriodicTimers: false,
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(VideoLaunchRequest(workId: risky.work.id));
+        final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+        expect(client.options['hwdec'], 'no');
+        await controller.switchSeriesWork(safe.work.id);
+        expect(controller.state.currentWork?.id, safe.work.id);
+        expect(
+          client.properties['hwdec'],
+          platform == KonataPlatform.windows
+              ? 'auto-safe'
+              : 'mediacodec,mediacodec-copy,auto-safe',
+        );
+        await controller.switchSeriesWork(risky.work.id);
+        expect(client.properties['hwdec'], 'no');
+        harness.preferencesStore.updateQualityConfig(
+          (q) => q.copyWith(hardwareDecode: false),
+        );
+        await pumpEventQueue();
+        await controller.switchSeriesWork(safe.work.id);
+        expect(client.properties['hwdec'], 'no');
+        await controller.closeSession();
+      });
+    }
+
     test('识别 Hi10P 高风险流并强制回落软解、支持暂停停表及切换下一集', () async {
       final harness = await VideoTestHarness.create();
       addTearDown(harness.dispose);
@@ -2479,6 +2685,18 @@ void main() {
       }
     });
   });
+}
+
+/// 等字幕实际进入读取阶段后再切集，避免依赖文件系统时序。
+final class _DelayedSubtitleFile extends Fake implements File {
+  final started = Completer<void>();
+  final bytes = Completer<Uint8List>();
+
+  @override
+  Future<Uint8List> readAsBytes() {
+    started.complete();
+    return bytes.future;
+  }
 }
 
 /// 使用真实会话事件走过文件加载、首帧和开始播放，时长与时间位置仍来自替身原生属性。

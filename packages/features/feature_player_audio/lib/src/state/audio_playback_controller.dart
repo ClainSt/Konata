@@ -192,7 +192,12 @@ class AudioPlaybackController extends ChangeNotifier {
   String? _prefetchedStreamToken;
   int? _expectedAppendPlaylistEntryId;
   int? _pendingReplacementEntryId;
+  bool _awaitingReplacementStart = false;
   AudioQueueItem? _loadedPhysicalItem;
+  // 远端地址尚未就绪时只记录播控意图，不能唤醒仍驻留在内核里的旧曲。
+  bool? _playOnLoad;
+  bool get _hasCurrentAudioFile =>
+      _loadedPhysicalItem != null && !_awaitingReplacementStart;
   Object? _lastSyncedLyricSignature;
 
   /// 叶子当前逻辑曲目播放位置监听源（高频更新仅局部重绘，不触发整页重建）。
@@ -573,6 +578,27 @@ class AudioPlaybackController extends ChangeNotifier {
     final client = _client;
     if (client == null || client.isDisposed || !client.isInitialized) return;
 
+    if (_playOnLoad != null) {
+      _playOnLoad = playing;
+      _playingNotifier.value = playing;
+      _updateSnapshot(
+        snapshot.copyWith(
+          status: playing
+              ? AudioPlaybackStatus.loading
+              : AudioPlaybackStatus.paused,
+          isBuffering: playing,
+        ),
+      );
+      _reconcileClockObservation();
+      _syncAndroidMediaSession(forcePosition: true);
+      return;
+    }
+    if (playing && _loadedPhysicalItem == null) {
+      // 顺序播放到队尾后内核已卸载文件，单独解除暂停无法重新起播。
+      await playQueueIndex(snapshot.currentIndex);
+      return;
+    }
+
     if (playing) {
       final prefs = _preferences.read();
       final plan = _safetyCoordinator.compilePlan(
@@ -656,7 +682,7 @@ class AudioPlaybackController extends ChangeNotifier {
 
   /// 在当前逻辑曲目相对坐标（`0 ~ duration`）内精确跳转，并同步防爆耳微淡入。
   Future<void> seekRelativeTrackSeconds(double trackSeconds) async {
-    if (_disposed) return;
+    if (_disposed || !_hasCurrentAudioFile) return;
     final snap = _snapshotNotifier.value;
     final item = snap.currentItem;
     final client = _client;

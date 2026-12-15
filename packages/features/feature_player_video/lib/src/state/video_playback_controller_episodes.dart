@@ -94,10 +94,6 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     bufferedNotifier.value = Duration.zero;
 
     final prefs = env.preferencesStore.read();
-    final quality = _resolveEffectiveQualityConfig(
-      prefs.qualityConfig,
-      variant,
-    );
     final safety = _evaluateVariantHwdecSafety(variant);
 
     _setState(
@@ -140,7 +136,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
       episode: episode,
       variant: variant,
       source: source?.toReadView(),
-      qualityConfig: quality,
+      qualityConfig: prefs.qualityConfig,
       startSeconds: startSec,
       volume100: _state.volume,
     );
@@ -168,10 +164,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     bufferedNotifier.value = Duration.zero;
     final source = bundle.sourcesById[variant.sourceId];
     final prefs = env.preferencesStore.read();
-    final quality = _resolveEffectiveQualityConfig(
-      prefs.qualityConfig,
-      variant,
-    );
+    final safety = _evaluateVariantHwdecSafety(variant);
 
     _resetWatchMedia();
     // 同一集的不同版本也可能有完全不同的章节时间轴。
@@ -181,6 +174,8 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
       _state.copyWith(
         currentVariant: variant,
         chapters: const <PlaybackChapter>[],
+        hwdecForcedSoftwareReason: safety.reason,
+        clearHwdecReason: safety.allowHardwareDecode,
         clearSkipWindow: true,
         clearError: true,
         isBuffering: env.libMpvClientFactory != null,
@@ -198,7 +193,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
       episode: _state.currentEpisode,
       variant: variant,
       source: source?.toReadView(),
-      qualityConfig: quality,
+      qualityConfig: prefs.qualityConfig,
       startSeconds: currentSec,
       volume100: _state.volume,
     );
@@ -431,17 +426,6 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
       videoCodec: variant.videoCodec,
       bitDepth: variant.bitDepth,
     );
-  }
-
-  PlaybackQualityConfig _resolveEffectiveQualityConfig(
-    PlaybackQualityConfig base,
-    MediaVariantRecord variant,
-  ) {
-    final safety = _evaluateVariantHwdecSafety(variant);
-    if (!safety.allowHardwareDecode && base.hardwareDecode) {
-      return base.copyWith(hardwareDecode: false);
-    }
-    return base;
   }
 
   HwdecPlatformKind _toHwdecPlatform() => switch (env.platform) {

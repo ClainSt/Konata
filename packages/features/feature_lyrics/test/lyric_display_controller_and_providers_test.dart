@@ -11,12 +11,219 @@ import 'support/lyrics_test_helpers.dart';
 
 void main() {
   group('LyricDisplayController 契约、句边界热升级与三级偏移叠加', () {
+    const query = LyricTrackQuery(
+      trackKey: 'quick-edit',
+      title: '光の海',
+      artist: 'Singer',
+      durationSeconds: 210,
+      embeddedLrcText: kSampleJapaneseLrc,
+    );
+
+    ScoredLyricCandidate candidate(String id) => ScoredLyricCandidate(
+      LyricCandidate(
+        source: LyricSource.lrclib,
+        sourceId: id,
+        title: '光の海',
+        artist: 'Singer',
+        durationSeconds: 210,
+        lrcContent: kSampleJapaneseLrc.replaceFirst('光', id),
+      ),
+      1,
+    );
+
+    LyricDisplayController createController({
+      List<LyricCandidateSource> sources = const [],
+    }) {
+      final bundle = KonataDatabaseBundle.openInMemory();
+      addTearDown(bundle.close);
+      final ctrl = LyricDisplayController(
+        resolver: LyricsResolver(
+          cacheRepository: StorageLyricCacheRepository.fromBundle(bundle),
+          sourcesFactory: () async => sources,
+        ),
+        preferencesStore: LyricsPreferencesStore(
+          ScopedPrefsStore(bundle.userState),
+        ),
+      );
+      addTearDown(ctrl.dispose);
+      return ctrl;
+    }
+
+    test('连续手选两首歌词时，当前显示与重播均使用最后一次选择', () async {
+      final ctrl = createController();
+      await ctrl.resolveForTrack(query);
+
+      final results = await Future.wait([
+        ctrl.selectCandidate(candidate('first')),
+        ctrl.selectCandidate(candidate('last')),
+      ]);
+
+      expect(ctrl.state.activeSourceId, 'last');
+      expect(
+        ctrl.state.lrcDocument?.lines.first.primaryText,
+        startsWith('last'),
+      );
+      expect(results, [true, true]);
+      await ctrl.resolveForTrack(query);
+      expect(ctrl.state.isUserEdited, isTrue);
+      expect(ctrl.state.activeSourceId, 'last');
+      expect(
+        ctrl.state.lrcDocument?.lines.first.primaryText,
+        startsWith('last'),
+      );
+    });
+
+    test('手选尚未完成时恢复自动匹配，重播后仍保持解锁', () async {
+      final ctrl = createController();
+      await ctrl.resolveForTrack(query);
+
+      final selecting = ctrl.selectCandidate(candidate('manual'));
+      final resetting = ctrl.resetToAutoMatch();
+      await selecting;
+      await resetting;
+
+      expect(ctrl.state.isUserEdited, isFalse);
+      await ctrl.resolveForTrack(query);
+      expect(ctrl.state.isUserEdited, isFalse);
+      expect(ctrl.state.activeSourceId, 'embedded');
+    });
+
+    test('手选与解锁排队后立即切歌，解锁仍作用于原曲且不修改新曲', () async {
+      final ctrl = createController();
+      await ctrl.resolveForTrack(query);
+
+      final selecting = ctrl.selectCandidate(candidate('manual'));
+      final resetting = ctrl.resetToAutoMatch();
+      await ctrl.resolveForTrack(
+        const LyricTrackQuery(
+          trackKey: 'other',
+          title: '另一首歌',
+          embeddedLrcText: kSampleJapaneseLrc,
+        ),
+      );
+      await selecting;
+      await resetting;
+
+      expect(ctrl.state.activeQuery?.trackKey, 'other');
+      expect(ctrl.state.activeSourceId, 'embedded');
+      await ctrl.resolveForTrack(query);
+      expect(ctrl.state.isUserEdited, isFalse);
+    });
+
+    test('连续手选时立即重播同曲，首屏读取最后一次选择', () async {
+      final ctrl = createController();
+      await ctrl.resolveForTrack(query);
+
+      final first = ctrl.selectCandidate(candidate('first'));
+      final last = ctrl.selectCandidate(candidate('last'));
+      await ctrl.resolveForTrack(query);
+      expect(ctrl.state.activeSourceId, 'last');
+      await first;
+      await last;
+      expect(ctrl.state.activeSourceId, 'last');
+    });
+
+    test('恢复自动匹配正在等待网络时，新手选立即生效且重播仍锁定', () async {
+      final entered = Completer<void>();
+      final release = Completer<LyricCandidate>();
+      final ctrl = createController(
+        sources: [
+          FakeLyricCandidateSource(
+            label: '慢速重搜',
+            streamBuilder: (_) {
+              entered.complete();
+              return Stream.fromFuture(release.future);
+            },
+          ),
+        ],
+      );
+      await ctrl.resolveForTrack(query);
+      await ctrl.selectCandidate(candidate('first'));
+      final resetting = ctrl.resetToAutoMatch();
+      await entered.future.timeout(const Duration(seconds: 2));
+      final selected = await ctrl
+          .selectCandidate(candidate('last'))
+          .timeout(const Duration(seconds: 2));
+      release.complete(candidate('auto').candidate);
+      await resetting;
+      expect(selected, isTrue);
+      expect(ctrl.state.activeSourceId, 'last');
+      await ctrl.resolveForTrack(query);
+      expect(ctrl.state.isUserEdited, isTrue);
+      expect(ctrl.state.activeSourceId, 'last');
+    });
+
+    test('手动选择歌词后，迟到的自动首屏不得覆盖手动正文和锁定状态', () async {
+      final bundle = KonataDatabaseBundle.openInMemory();
+      addTearDown(bundle.close);
+      final cache = StorageLyricCacheRepository.fromBundle(bundle);
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      const auto = LyricCandidate(
+        source: LyricSource.lrclib,
+        sourceId: 'auto',
+        title: '光の海',
+        artist: 'Singer',
+        durationSeconds: 210.0,
+        lrcContent: kSampleJapaneseLrc,
+      );
+      const manual = LyricCandidate(
+        source: LyricSource.lrclib,
+        sourceId: 'manual',
+        title: '光の海',
+        artist: 'Singer',
+        durationSeconds: 210.0,
+        lrcContent: kSampleJapaneseLrc,
+      );
+      final ctrl = LyricDisplayController(
+        resolver: LyricsResolver(
+          cacheRepository: cache,
+          sourcesFactory: () async => [
+            FakeLyricCandidateSource(
+              label: '慢速自动源',
+              streamBuilder: (_) {
+                entered.complete();
+                return Stream.fromFuture(release.future.then((_) => auto));
+              },
+            ),
+          ],
+        ),
+        preferencesStore: LyricsPreferencesStore(
+          ScopedPrefsStore(bundle.userState),
+        ),
+      );
+      addTearDown(ctrl.dispose);
+      final before = ctrl.resolveForTrack(
+        const LyricTrackQuery(
+          trackKey: 'manual-first',
+          title: '光の海',
+          artist: 'Singer',
+          durationSeconds: 210.0,
+        ),
+      );
+      await entered.future.timeout(const Duration(seconds: 2));
+      expect(
+        await ctrl.selectCandidate(const ScoredLyricCandidate(manual, 1)),
+        isTrue,
+      );
+      release.complete();
+      await before;
+      expect(ctrl.state.activeSourceId, 'manual');
+      expect(ctrl.state.isUserEdited, isTrue);
+      expect(ctrl.state.isLookupInFlight, isFalse);
+      expect((await cache.findByTrackKey('manual-first'))?.sourceId, 'manual');
+    });
+
     test('渐进升级仅在跨越歌词行边界后平滑落位，绝不打断正在唱的一行', () async {
       final bundle = KonataDatabaseBundle.openInMemory();
       addTearDown(bundle.close);
-      final prefsStore = LyricsPreferencesStore(ScopedPrefsStore(bundle.userState));
+      final prefsStore = LyricsPreferencesStore(
+        ScopedPrefsStore(bundle.userState),
+      );
       final cacheRepo = StorageLyricCacheRepository.fromBundle(bundle);
-      final positionNotifier = ValueNotifier<Duration>(const Duration(seconds: 12));
+      final positionNotifier = ValueNotifier<Duration>(
+        const Duration(seconds: 12),
+      );
       final playingNotifier = ValueNotifier<bool>(true);
       addTearDown(positionNotifier.dispose);
       addTearDown(playingNotifier.dispose);
@@ -256,11 +463,13 @@ void main() {
         featureLyricsManifest.playerSidePanels.single.id,
         'lyrics_control',
       );
+      expect(featureLyricsManifest.playerSidePanels.single.supportedModes, {
+        PlayerMediaMode.audio,
+      });
       expect(
-        featureLyricsManifest.playerSidePanels.single.supportedModes,
-        {PlayerMediaMode.audio},
+        featureLyricsManifest.settingsSections.single.id,
+        'lyrics_sources',
       );
-      expect(featureLyricsManifest.settingsSections.single.id, 'lyrics_sources');
       expect(featureLyricsManifest.dataProviders.length, 4);
 
       final runtimeManifest = createFeatureLyricsManifest(
@@ -290,7 +499,9 @@ void main() {
       expect(qqRequested, isFalse);
 
       // 2. 开启 QQ 免责声明确认与开关后，后续检索立即并发纳入 QQ 音乐来源。
-      container.read(lyricsPreferencesStoreProvider).acceptQqDisclaimerAndEnable();
+      container
+          .read(lyricsPreferencesStoreProvider)
+          .acceptQqDisclaimerAndEnable();
       await ctrl.searchCandidatesManual(title: 'QQ专用曲', artist: 'Tester');
       expect(qqRequested, isTrue);
 

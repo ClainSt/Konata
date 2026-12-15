@@ -4,6 +4,11 @@ import 'bangumi_sync_client.dart';
 import 'bangumi_sync_config_store.dart';
 import 'bangumi_sync_models.dart';
 
+/// 自动同步被关闭或协调器已释放，队列保持原状。
+final class BangumiPushInterrupted implements Exception {
+  const BangumiPushInterrupted();
+}
+
 /// Bangumi 官方进度同步提供者实现。
 ///
 /// 实现共享契约 [ProgressTrackerProvider]，由追番协调器统一编排入队与重试。
@@ -16,6 +21,11 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
 
   /// Bangumi 中文显示名称。
   static const String trackerDisplayName = 'Bangumi 番组计划';
+
+  // 通用推送结果不带状态码，只识别适配器生成的鉴权标记，条目编号可能包含 401 或 403。
+  static const _authPrefix = '鉴权失效：';
+  static bool isAuthFailure(TrackerSyncResult result) =>
+      result.errorMessage?.startsWith(_authPrefix) ?? false;
 
   final BangumiSyncConfigStore _configStore;
   final BangumiSyncClient _client;
@@ -36,8 +46,9 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
 
   /// 同一条目且目标状态一致的事件共享远端快照，结果仍按入参逐集返回。
   Future<List<TrackerSyncResult>> pushBatch(
-    List<TrackerProgressPayload> batch,
-  ) async {
+    List<TrackerProgressPayload> batch, {
+    bool Function()? canContinue,
+  }) async {
     if (batch.isEmpty) return [];
     final first = batch.first;
     if (batch.any(
@@ -68,7 +79,7 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
     }
     final valid = batch.where((p) => !results.containsKey(p)).toList();
     if (valid.isEmpty) return [for (final p in batch) results[p]!];
-    final common = await _pushValid(subjectId, valid, results);
+    final common = await _pushValid(subjectId, valid, results, canContinue);
     return [for (final p in batch) results[p] ?? common];
   }
 
@@ -76,22 +87,28 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
     int subjectId,
     List<TrackerProgressPayload> valid,
     Map<TrackerProgressPayload, TrackerSyncResult> results,
+    bool Function()? canContinue,
   ) async {
+    void checkActive() {
+      if (canContinue?.call() == false) throw const BangumiPushInterrupted();
+    }
+
     final completed = valid.first.completed;
     try {
       final token = await _configStore.readToken();
+      checkActive();
       if (token == null || token.isEmpty) {
         return const TrackerSyncResult.failed(
-          errorMessage: '鉴权失效：尚未登录 Bangumi',
+          errorMessage: '$_authPrefix尚未登录 Bangumi',
           retryable: false,
         );
       }
-      final config = _configStore.readConfig();
       var collectionChanged = false;
       final existingCollection = await _client.fetchUserSubjectCollection(
         token: token,
         subjectId: subjectId,
       );
+      checkActive();
 
       if (completed &&
           (existingCollection == null ||
@@ -102,6 +119,7 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
           type: BangumiCollectionType.doing,
         );
         collectionChanged = true;
+        checkActive();
       }
 
       final remoteEpisodes = await _client.fetchSubjectEpisodes(
@@ -109,6 +127,7 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
         subjectId: subjectId,
         type: 0,
       );
+      checkActive();
       final targetStatus = completed
           ? BangumiEpisodeWatchStatus.watched
           : BangumiEpisodeWatchStatus.unwatched;
@@ -132,9 +151,6 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
         final total = meta['localMainEpisodeCount'];
         final count = meta['localCompletedCount'];
         if (completed &&
-            config.syncMode == BangumiSyncMode.autoCompleteAndPush &&
-            (meta['autoMarkCollectionCompleted'] == true ||
-                config.autoMarkCollectionCompleted) &&
             total is int &&
             count is int &&
             total > 0 &&
@@ -156,7 +172,11 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
           status: targetStatus,
         );
       }
+      checkActive();
+      final config = _configStore.readConfig();
       if (markAll &&
+          config.syncMode == BangumiSyncMode.autoCompleteAndPush &&
+          config.autoMarkCollectionCompleted &&
           remoteEpisodes.isNotEmpty &&
           remoteEpisodes.every(
             (ep) =>
@@ -174,11 +194,13 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
         remoteSummary:
             'subject=$subjectId ep=${valid.map((p) => p.episodeNumber).join(",")}${collectionChanged ? ' (收藏已更新)' : ''}',
       );
+    } on BangumiPushInterrupted {
+      rethrow;
     } on BangumiLocalCredentialUnavailable {
       rethrow;
     } on BangumiAuthException catch (error) {
       return TrackerSyncResult.failed(
-        errorMessage: '鉴权失效：${error.message}',
+        errorMessage: '$_authPrefix${error.message}',
         retryable: false,
       );
     } on BangumiApiException catch (error) {

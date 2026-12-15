@@ -126,6 +126,7 @@ final class SettingsController extends ChangeNotifier {
   final Map<String, ConnectivityReport> _probeReports =
       <String, ConnectivityReport>{};
   final Set<String> _probingTargets = <String>{};
+  int _networkRevision = 0;
 
   /// 应用当前展示版本号。
   String get appVersion => _appVersion;
@@ -248,6 +249,7 @@ final class SettingsController extends ChangeNotifier {
     if (current != null) return current;
     if (_disposed) return Future<void>.value();
     _isLoadingNetwork = true;
+    _invalidateNetworkProbes();
     final future = _performNetworkLoad();
     _networkLoadFuture = future;
     _safeNotify();
@@ -275,9 +277,9 @@ final class SettingsController extends ChangeNotifier {
         ..clear()
         ..addAll(failures.keys);
       _networkConfig = loaded;
+      _httpClient.updateConfig(loaded);
       _networkConfigAvailable = true;
       _networkConfigError = null;
-      _httpClient.updateConfig(loaded);
       for (final failure in failures.entries) {
         _recordNetworkFault(
           code: 'SETTINGS_NETWORK_CREDENTIAL_READ_FAILED',
@@ -366,6 +368,23 @@ final class SettingsController extends ChangeNotifier {
     return result;
   }
 
+  /// 防抖计时结束后写入可能仍未完成，测速等操作须等到最后一次提交生效。
+  Future<bool> waitForNetworkSaves() async {
+    Future<bool> last;
+    do {
+      last = _networkSaveTail;
+      await last;
+    } while (!_disposed && !identical(last, _networkSaveTail));
+    return !_disposed && !_isLoadingNetwork && _networkConfigAvailable;
+  }
+
+  // 新配置开始读取或写入时，旧测速就已不能代表当前编辑内容。
+  void _invalidateNetworkProbes() {
+    _networkRevision++;
+    _probeReports.clear();
+    _probingTargets.clear();
+  }
+
   /// 用户明确确认后仅清除确认时仍不可读的密钥，不清除其他健康凭据。
   Future<bool> clearUnreadableNetworkCredentials(List<String> confirmedLabels) {
     if (_isLoadingNetwork || !_networkConfigAvailable) {
@@ -393,6 +412,7 @@ final class SettingsController extends ChangeNotifier {
   }) async {
     if (!_networkConfigAvailable) return false;
     _isSavingNetwork = true;
+    _invalidateNetworkProbes();
     _safeNotify();
     try {
       final previous = SettingsNetworkRepository.credentialValues(
@@ -454,6 +474,7 @@ final class SettingsController extends ChangeNotifier {
 
   /// 对指定目标执行连通性测速探测并更新报告快照。
   Future<ConnectivityReport> runConnectivityProbe(String targetId) async {
+    final revision = _networkRevision;
     _probingTargets.add(targetId);
     _safeNotify();
     try {
@@ -480,11 +501,15 @@ final class SettingsController extends ChangeNotifier {
         report = await _probeWithGenericPort(targetId);
       }
 
-      _probeReports[targetId] = report;
+      if (!_disposed && revision == _networkRevision) {
+        _probeReports[targetId] = report;
+      }
       return report;
     } finally {
-      _probingTargets.remove(targetId);
-      _safeNotify();
+      if (revision == _networkRevision) {
+        _probingTargets.remove(targetId);
+        _safeNotify();
+      }
     }
   }
 

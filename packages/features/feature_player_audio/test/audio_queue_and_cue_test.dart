@@ -432,6 +432,198 @@ FILE "album.flac" WAVE
       );
     }
 
+    test('顺序播放到队尾后再次播放会重载文件，普通暂停恢复不重载', () async {
+      final controller = buildController(
+        files: {
+          'CD/01.flac': Uint8List.fromList([1]),
+        },
+      );
+      addTearDown(controller.dispose);
+      await controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [makeTestCdVariant(id: 'v1', relativePath: 'CD/01.flac')],
+        sources: [makeTestSource()],
+      );
+      controller.setLoopMode(AudioLoopMode.sequence);
+      final client = spawnedClients.single;
+      final entryId = client.getPropertyInt64('playlist/0/id')!;
+      client.emitEvent(MpvStartFileEvent(entryId));
+      client.emitEvent(const MpvFileLoadedEvent());
+      client.emitDuration(180);
+      client.emitTimePos(42);
+      await pumpEventQueue();
+      await controller.togglePlayPause();
+      await controller.togglePlayPause();
+      final loads = client.commands.where((cmd) => cmd.first == 'loadfile');
+      expect(loads, hasLength(1));
+      expect(controller.currentTrackPositionSeconds, 42);
+      client.emitEvent(
+        MpvEndFileEvent(
+          reason: MpvEndFileReason.eof,
+          errorCode: 0,
+          playlistEntryId: entryId,
+        ),
+      );
+      await pumpEventQueue();
+      expect(controller.playingListenable.value, isFalse);
+      await controller.togglePlayPause();
+      expect(loads, hasLength(2));
+      expect(loads.last.last, 'replace');
+      expect(client.getPropertyInt64('playlist/0/id'), isNot(entryId));
+      expect(controller.currentTrackPositionSeconds, 0);
+      expect(controller.playingListenable.value, isTrue);
+    });
+
+    test('切曲等待远端地址期间忽略旧曲回报，关闭不覆盖新曲原有断点', () async {
+      final bridge = FakeStreamBridge();
+      final controller = buildController(
+        files: {
+          'CD/01.flac': Uint8List.fromList([1]),
+          'CD/02.flac': Uint8List.fromList([2]),
+        },
+        streamBridge: bridge,
+      );
+      addTearDown(controller.dispose);
+      await controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [
+          makeTestCdVariant(id: 'v1', relativePath: 'CD/01.flac'),
+          makeTestCdVariant(id: 'v2', relativePath: 'CD/02.flac'),
+        ],
+        sources: [makeTestSource()],
+      );
+      controller.setLoopMode(AudioLoopMode.loopOne);
+      final client = spawnedClients.single;
+      await controller.playQueueIndex(1);
+      client.emitDuration(300);
+      client.emitTimePos(78);
+      await pumpEventQueue();
+      await controller.setPlaying(false);
+      await controller.playQueueIndex(0);
+      client.emitEvent(
+        MpvStartFileEvent(client.getPropertyInt64('playlist/0/id')!),
+      );
+      client.emitDuration(180);
+      client.emitTimePos(41);
+      await pumpEventQueue();
+      final hold = Completer<void>();
+      bridge.beforeRegistrationCompletes = (path) async {
+        if (path == 'CD/02.flac') await hold.future;
+      };
+      final switching = controller.playQueueIndex(1);
+      try {
+        await pumpEventQueue();
+        expect(controller.snapshot.status, AudioPlaybackStatus.loading);
+        client.emitDuration(180);
+        client.emitTimePos(42);
+        client.emitEvent(const MpvFileLoadedEvent());
+        await pumpEventQueue();
+        final waiting = (
+          controller.currentTrackPositionSeconds,
+          controller.currentTrackDurationSeconds,
+          controller.snapshot.isBuffering,
+          client.getPropertyFlag('pause'),
+        );
+        await controller.stopAndClose();
+        final saved = db.userState.playbackRecords.listRecent().singleWhere(
+          (r) => r.variantId.value == 'v2',
+        );
+        expect(
+          (waiting, saved.positionSeconds, saved.durationSeconds),
+          ((0.0, 0.0, true, true), 78, 300),
+        );
+      } finally {
+        hold.complete();
+        await switching;
+      }
+      expect(bridge.activeSessionCount, 0);
+    });
+
+    test('切曲命令已提交但新文件未开始时，旧曲进度和时长不会进入新曲', () async {
+      final controller = buildController(
+        files: {
+          'CD/01.flac': Uint8List.fromList([1]),
+          'CD/02.flac': Uint8List.fromList([2]),
+        },
+      );
+      addTearDown(controller.dispose);
+      await controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [
+          makeTestCdVariant(id: 'v1', relativePath: 'CD/01.flac'),
+          makeTestCdVariant(id: 'v2', relativePath: 'CD/02.flac'),
+        ],
+        sources: [makeTestSource()],
+      );
+      controller.setLoopMode(AudioLoopMode.loopOne);
+      final client = spawnedClients.single;
+      client.emitEvent(
+        MpvStartFileEvent(client.getPropertyInt64('playlist/0/id')!),
+      );
+      client.emitDuration(180);
+      client.emitTimePos(41);
+      await pumpEventQueue();
+      await controller.playQueueIndex(1);
+      client.emitDuration(180);
+      client.emitTimePos(42);
+      client.emitEvent(const MpvFileLoadedEvent());
+      await pumpEventQueue();
+      expect(controller.currentTrackPositionSeconds, 0);
+      expect(controller.currentTrackDurationSeconds, 0);
+      expect(controller.snapshot.isBuffering, isTrue);
+      client.emitEvent(
+        MpvStartFileEvent(client.getPropertyInt64('playlist/0/id')!),
+      );
+      client.emitDuration(240);
+      client.emitTimePos(12);
+      client.emitEvent(const MpvFileLoadedEvent());
+      await pumpEventQueue();
+      expect(controller.currentTrackPositionSeconds, 12);
+      expect(controller.currentTrackDurationSeconds, 240);
+      expect(controller.snapshot.isBuffering, isFalse);
+    });
+
+    test('慢速切曲时收到暂停，待地址就绪也不自动恢复声音', () async {
+      final bridge = FakeStreamBridge();
+      final controller = buildController(
+        files: {
+          'CD/01.flac': Uint8List.fromList([1]),
+          'CD/02.flac': Uint8List.fromList([2]),
+        },
+        streamBridge: bridge,
+      );
+      addTearDown(controller.dispose);
+      await controller.playCdCollection(
+        work: makeTestWork(),
+        variants: [
+          makeTestCdVariant(id: 'v1', relativePath: 'CD/01.flac'),
+          makeTestCdVariant(id: 'v2', relativePath: 'CD/02.flac'),
+        ],
+        sources: [makeTestSource()],
+      );
+      final client = spawnedClients.single;
+      final hold = Completer<void>();
+      bridge.beforeRegistrationCompletes = (path) async {
+        if (path == 'CD/02.flac') await hold.future;
+      };
+      final switching = controller.playQueueIndex(1);
+      try {
+        await pumpEventQueue();
+        expect(controller.snapshot.status, AudioPlaybackStatus.loading);
+        await controller.setPlaying(false);
+      } finally {
+        hold.complete();
+        await switching;
+      }
+      expect(controller.snapshot.status, AudioPlaybackStatus.paused);
+      expect(controller.playingListenable.value, isFalse);
+      expect(client.getPropertyFlag('pause'), isTrue);
+      await controller.togglePlayPause();
+      expect(client.getPropertyFlag('pause'), isFalse);
+      expect(controller.playingListenable.value, isTrue);
+      expect(controller.snapshot.currentIndex, 1);
+    });
+
     test('首曲等待远端地址时忽略空闲回报，切换循环模式不能抢先预取', () async {
       final bridge = FakeStreamBridge();
       final hold = Completer<void>();

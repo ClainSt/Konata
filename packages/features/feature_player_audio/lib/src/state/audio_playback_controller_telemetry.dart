@@ -202,6 +202,8 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
     final snap = _snapshotNotifier.value;
     final item = snap.currentItem;
     if (dao == null || item == null) return;
+    // 地址准备期间还没有新曲进度，物理曲终后也只接受该次明确的完播记录。
+    if (!markCompleted && !_hasCurrentAudioFile) return;
 
     final posSec = currentTrackPositionSeconds.floor().clamp(0, 864000);
     final durSec = currentTrackDurationSeconds.floor().clamp(0, 864000);

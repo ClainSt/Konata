@@ -380,10 +380,7 @@ class VideoPlaybackController extends ChangeNotifier {
     }
 
     final prefs = env.preferencesStore.read();
-    final qualityConfig = _resolveEffectiveQualityConfig(
-      prefs.qualityConfig,
-      variant,
-    );
+    final qualityConfig = prefs.qualityConfig;
     final safetyDecision = _evaluateVariantHwdecSafety(variant);
     final volume100 = (prefs.volume.clamp(0.0, 1.0)) * 100.0;
 
@@ -1298,6 +1295,10 @@ class VideoPlaybackController extends ChangeNotifier {
   void _setState(VideoPlaybackState next) {
     if (_disposed) return;
     final layoutChanged = next.layoutMiniMode != _state.layoutMiniMode;
+    final keepScreenOn = _needsMobileScreenOn(next);
+    if (keepScreenOn != _needsMobileScreenOn(_state)) {
+      unawaited(env.hostWindow.setKeepScreenOn(keepScreenOn));
+    }
     _state = next;
     if (layoutChanged) _syncPositionObservation();
     notifyListeners();
@@ -1308,6 +1309,9 @@ class VideoPlaybackController extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     _closing = true;
+    if (_needsMobileScreenOn(_state)) {
+      unawaited(env.hostWindow.setKeepScreenOn(false));
+    }
     _cancelAllTimers();
     env.shaderDiscoveryService.removeListener(_onShadersChanged);
     unawaited(_prefsSub?.cancel());

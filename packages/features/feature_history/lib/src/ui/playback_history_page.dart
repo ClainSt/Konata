@@ -106,6 +106,8 @@ class _PlaybackHistoryPageState extends ConsumerState<PlaybackHistoryPage> {
           builder: (context, _) {
             final dayGroups = controller.dayGroups;
             final hasAny = dayGroups.isNotEmpty;
+            final selectedIds = controller.selectedRecordIds;
+            final more = controller.hasOlderRecords;
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -202,6 +204,7 @@ class _PlaybackHistoryPageState extends ConsumerState<PlaybackHistoryPage> {
                   child: dayGroups.isEmpty
                       ? _EmptyHistoryView(
                           hasAnyRecords: controller.hasAnyRecords,
+                          loadMore: more ? controller.loadOlderRecords : null,
                           onResetFilters: () {
                             controller.setFilter(
                               controller.filter == HistoryMediaFilter.audio
@@ -222,8 +225,16 @@ class _PlaybackHistoryPageState extends ConsumerState<PlaybackHistoryPage> {
                                   horizontalPad,
                                   listBottomPad,
                                 ),
-                                itemCount: dayGroups.length,
+                                itemCount: dayGroups.length + (more ? 1 : 0),
                                 itemBuilder: (context, index) {
+                                  if (index == dayGroups.length) {
+                                    return Center(
+                                      child: KonataPillButton.secondary(
+                                        label: '加载更早的记录',
+                                        onPressed: controller.loadOlderRecords,
+                                      ),
+                                    );
+                                  }
                                   final dayGroup = dayGroups[index];
                                   return HistoryDaySectionView(
                                     key: ValueKey<String>(dayGroup.dateKey),
@@ -232,7 +243,7 @@ class _PlaybackHistoryPageState extends ConsumerState<PlaybackHistoryPage> {
                                     onToggleExpanded:
                                         controller.toggleGroupExpanded,
                                     isSelectionMode: controller.isSelectionMode,
-                                    selectedIds: controller.selectedRecordIds,
+                                    selectedIds: selectedIds,
                                     onToggleSelect:
                                         controller.toggleRecordSelected,
                                     onResumeItem: controller.resumePlayback,
@@ -353,10 +364,12 @@ class _EmptyHistoryView extends StatelessWidget {
   const _EmptyHistoryView({
     required this.hasAnyRecords,
     required this.onResetFilters,
+    required this.loadMore,
   });
 
   final bool hasAnyRecords;
   final VoidCallback onResetFilters;
+  final VoidCallback? loadMore;
 
   @override
   Widget build(BuildContext context) {
@@ -365,10 +378,14 @@ class _EmptyHistoryView extends StatelessWidget {
           ? Icons.search_off_rounded
           : Icons.history_toggle_off_rounded,
       title: hasAnyRecords ? '未找到匹配的播放记录' : '暂无播放记录',
-      description: hasAnyRecords
+      description: loadMore != null
+          ? '最近的记录里没有此分类，可继续加载较早的记录'
+          : hasAnyRecords
           ? '当前分类暂无记录，可切换视频或音频'
           : '开始观看番剧或播放原声 CD 后，系统会自动按天记录你的足迹',
       actions: [
+        if (loadMore != null)
+          KonataPillButton.secondary(label: '加载更早的记录', onPressed: loadMore),
         if (hasAnyRecords)
           KonataPillButton.secondary(
             label: '切换媒体类型',

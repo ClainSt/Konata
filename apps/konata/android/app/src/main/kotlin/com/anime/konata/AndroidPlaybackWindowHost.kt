@@ -14,6 +14,7 @@ import io.flutter.plugin.common.MethodChannel
 internal class AndroidPlaybackWindowHost(private val activity: Activity) : AutoCloseable {
     private var channel: MethodChannel? = null
     private var playbackFullscreen = false
+    private var addedKeepScreenOn = false
     private var previousBarsBehavior: Int? = null
     private var visibleBars = 0
     private var originalCutoutMode: Int? = null
@@ -61,6 +62,10 @@ internal class AndroidPlaybackWindowHost(private val activity: Activity) : AutoC
                 "setBrightness" -> {
                     val v = (call.arguments as? Number)?.toDouble() ?: -1.0
                     setWindowBrightnessOverride(v)
+                    result.success(null)
+                }
+                "setKeepScreenOn" -> {
+                    setKeepScreenOn(call.arguments == true)
                     result.success(null)
                 }
                 "fullscreen" -> {
@@ -152,7 +157,21 @@ internal class AndroidPlaybackWindowHost(private val activity: Activity) : AutoC
         activity.window.attributes = lp
     }
 
+    // 只归还播放器自行添加的标志，保留宿主原先已有的常亮请求。
+    private fun setKeepScreenOn(enabled: Boolean) {
+        val window = activity.window
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (enabled && (window.attributes.flags and flag) == 0) {
+            window.addFlags(flag)
+            addedKeepScreenOn = true
+        } else if (!enabled && addedKeepScreenOn) {
+            window.clearFlags(flag)
+            addedKeepScreenOn = false
+        }
+    }
+
     private fun endPlaybackWindow() {
+        setKeepScreenOn(false)
         setPlaybackFullscreen(false)
         setWindowBrightnessOverride(-1.0)
         activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED

@@ -449,12 +449,15 @@ extension _ScanLightboxDialogViews on _ScanLightboxDialogState {
     return SizedBox(
       key: const ValueKey('scan_lightbox_filmstrip'),
       height: 76,
-      child: ListView.separated(
+      child: ListView.builder(
         controller: _filmstripController,
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: const EdgeInsets.symmetric(
+          horizontal: _ScanLightboxDialogState._filmstripInset,
+          vertical: 8,
+        ),
+        itemExtent: _ScanLightboxDialogState._filmstripItemExtent,
         itemCount: _scopedScans.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (_, idx) {
           final v = _scopedScans[idx];
           final isSelected = idx == safeIdx;
@@ -468,7 +471,7 @@ extension _ScanLightboxDialogViews on _ScanLightboxDialogState {
                 context,
                 KonataTheme.motionFast,
               ),
-              width: 58,
+              margin: const EdgeInsets.symmetric(horizontal: 4),
               height: 60,
               decoration: BoxDecoration(
                 color: KonataTheme.cinemaObsidian.withValues(alpha: 0.72),

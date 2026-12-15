@@ -433,13 +433,14 @@ class ScrapePipeline {
       );
       final workIdByRelPath = <String, String>{};
       final unlockedVariantsByWorkId = <String, List<MediaVariant>>{};
-      final lockedByNormalizedPath = <String, MediaVariant>{};
+      final lockedByNormalizedPath = <String, MediaVariant?>{};
       for (final variant in existingSourceVariants) {
         workIdByRelPath[variant.relativePath] = variant.workId;
         if (variant.workLocked || variant.scopeLocked) {
           final norm = _normalizeSourceRelPath(variant.relativePath);
           if (norm.isNotEmpty) {
-            lockedByNormalizedPath[norm] = variant;
+            lockedByNormalizedPath[norm] =
+                lockedByNormalizedPath.containsKey(norm) ? null : variant;
           }
         } else {
           unlockedVariantsByWorkId
@@ -452,15 +453,33 @@ class ScrapePipeline {
       final lockedActiveVariantIds = <String>{};
       final refreshedLocked = <String, ScannedFileInput>{};
       final unlockedScanFiles = <ScannedFileInput>[];
+      // 文件名大小写不同可能对应两个实体。只有旧锁和新清单均无歧义时才容忍大小写变化。
+      if (lockedByNormalizedPath.isNotEmpty) {
+        final seen = <String>{};
+        for (final file in scanResult.files) {
+          final norm = _normalizeSourceRelPath(file.relativePath);
+          if (lockedByNormalizedPath[norm] != null && !seen.add(norm)) {
+            lockedByNormalizedPath[norm] = null;
+          }
+        }
+      }
       for (final file in scanResult.files) {
-        final norm = _normalizeSourceRelPath(file.relativePath);
-        final lockedVariant = lockedByNormalizedPath[norm];
-        if (lockedVariant != null) {
+        final exact = sourceVariantByPath['${source.id}::${file.relativePath}'];
+        final lockedVariant =
+            exact ??
+            (lockedByNormalizedPath.isEmpty
+                ? null
+                : lockedByNormalizedPath[_normalizeSourceRelPath(
+                    file.relativePath,
+                  )]);
+        if (lockedVariant != null &&
+            (lockedVariant.workLocked || lockedVariant.scopeLocked)) {
           lockedActiveWorkIds.add(lockedVariant.workId);
           lockedActiveVariantIds.add(lockedVariant.id);
-          // 手动锁定仅保护作品归属及作用域，同一路径换源文件仍需使用最新云盘标识。
-          if (file.remoteFileId != null &&
-              file.remoteFileId != lockedVariant.remoteFileId) {
+          // 手动锁定仅保护作品归属及作用域，文件大小和云盘标识仍跟随扫描结果。
+          if (file.fileSize != lockedVariant.fileSize ||
+              (file.remoteFileId != null &&
+                  file.remoteFileId != lockedVariant.remoteFileId)) {
             refreshedLocked[lockedVariant.id] = file;
           }
         } else {
@@ -774,13 +793,14 @@ class ScrapePipeline {
       // 方案 A：自动归并同一媒体源下匹配至完全相同强身份（TMDB 或 Bangumi）的多版本作品卡片
       // （涵盖多压制组洗版目录、不同兄弟目录及合集拆簇，完整保留多版本正片、特典、CD、Scan 与播放进度）。
       var mergedAnyWork = false;
-      if (activeWorkIds.isNotEmpty) {
+      if (activeWorkIds.isNotEmpty && !(isCancelled?.call() ?? false)) {
         final mergeRes =
             await ReleaseGroupWorkMerger.mergeSameSourceIdentityWorks(
               repository: _repository,
               sourceId: source.id,
               focusWorkIds: activeWorkIds,
               photosStorage: _photosStorage,
+              isCancelled: isCancelled,
             );
         if (mergeRes.absorbedIds.isNotEmpty) {
           mergedAnyWork = true;

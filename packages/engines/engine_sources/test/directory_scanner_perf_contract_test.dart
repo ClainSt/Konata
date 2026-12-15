@@ -37,6 +37,17 @@ class _TreeGateway implements MediaSourceGateway {
 class _CloudTreeGateway extends _TreeGateway implements CloudDriveGateway {
   _CloudTreeGateway(super.tree);
 
+  int nfoReads = 0;
+
+  @override
+  Future<String?> readTextFile(
+    String relativePath, {
+    int maxBytes = 262144,
+  }) async {
+    nfoReads++;
+    throw const SourceRateLimitException(statusCode: 429, message: '云盘限流');
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -442,6 +453,78 @@ void main() {
   });
 
   group('目录扫描器', () {
+    test('云盘元数据限流后跳过可选文件，不重复请求或中断视频扫描', () async {
+      final gateway = _CloudTreeGateway({
+        '': [_file('tvshow.nfo'), _file('01.mkv')],
+      });
+      final result = await const DirectoryScanner().scan(gateway);
+      expect(result.files.single.relativePath, '01.mkv');
+      expect(result.nfoByFolder, isEmpty);
+      expect(gateway.nfoReads, 1);
+    });
+
+    test('云盘零起搏档案记录限流时不超出协议上限', () {
+      const profile = DirectoryScanProfile.cloudDrive;
+      final controller = AdaptiveScanController(profile);
+      expect(controller.recordRateLimit(), profile.minRateLimitCooldown);
+      expect(controller.currentPacing, Duration.zero);
+      expect(controller.rateLimitHits, 1);
+    });
+
+    test('远端限流退避时取消，及时保存待重扫路径且不重复请求', () async {
+      final gateway = _TreeGateway(
+        {
+          '': [_dir('作品')],
+        },
+        failures: const {
+          '作品': [
+            SourceRateLimitException(
+              statusCode: 429,
+              message: '目录限流',
+              retryAfter: Duration(seconds: 5),
+            ),
+          ],
+        },
+      );
+      var cancelled = false;
+      final pending = const DirectoryScanner().scan(
+        gateway,
+        sourceId: '测试',
+        profileOverride: DirectoryScanProfile.webdav,
+        isCancelled: () => cancelled,
+      );
+      for (var i = 0; i < 100 && !gateway.calls.containsKey('作品'); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      cancelled = true;
+      final result = await pending.timeout(const Duration(seconds: 1));
+      expect(result.cancelled, isTrue);
+      expect(result.files, isEmpty);
+      expect(result.snapshot!.pendingQueue, ['作品']);
+      expect(result.rateLimitHits, 1);
+      expect(gateway.calls['作品'], 1);
+    });
+
+    test('已排队的请求在等待期间收到限流，冷却期间不得提前放行', () async {
+      final controller = AdaptiveScanController(
+        DirectoryScanProfile.webdav,
+        nowProvider: () => DateTime.utc(2026),
+      );
+      await controller.acquireSlot();
+      var cancelled = false;
+      final queued = controller.acquireSlot(isCancelled: () => cancelled);
+      controller.recordRateLimit();
+      final cancel = Future<void>.delayed(
+        const Duration(milliseconds: 100),
+        () {
+          cancelled = true;
+        },
+      );
+      await queued.timeout(const Duration(seconds: 1));
+      expect(cancelled, isTrue);
+      await cancel;
+    });
+
     for (final count in [12, 400]) {
       test('同目录 $count 集双语字幕的挂载顺序与提示保持一致', () async {
         String stem(int i) => "Show - ${i.toString().padLeft(3, '0')}";

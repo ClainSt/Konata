@@ -322,7 +322,7 @@ final class PrefsSyncSlice
     required String localDeviceId,
   }) {
     final localEntries = _parseEntries(local);
-    final remoteEntries = _parseEntries(remote);
+    final remoteEntries = _parseEntries(remote, strict: true);
     final now = _nowMs?.call() ?? DateTime.now().millisecondsSinceEpoch;
     final localByNs = <String, PortablePrefEntry>{
       for (final item in localEntries) item.namespace: item,
@@ -482,15 +482,26 @@ final class PrefsSyncSlice
       SyncSanitizer.canonicalJsonEncode(a.payload) ==
       SyncSanitizer.canonicalJsonEncode(b.payload);
 
-  List<PortablePrefEntry> _parseEntries(SyncSlicePayload snapshot) {
+  List<PortablePrefEntry> _parseEntries(
+    SyncSlicePayload snapshot, {
+    bool strict = false,
+  }) {
     final rawList = snapshot.data['entries'];
-    if (rawList is! List) return const <PortablePrefEntry>[];
+    const invalid = FormatException('偏好备份结构异常，已取消覆盖还原');
+    if (rawList is! List) {
+      if (strict) throw invalid;
+      return const <PortablePrefEntry>[];
+    }
     final result = <PortablePrefEntry>[];
     for (final item in rawList) {
-      if (item is! Map) continue;
+      if (item is! Map) {
+        if (strict) throw invalid;
+        continue;
+      }
       final parsed = PortablePrefEntry.tryFromJson(
         SyncSanitizer.coerceStringKeyMap(item),
       );
+      if (strict && parsed == null) throw invalid;
       if (parsed != null && isNamespaceAllowed(parsed.namespace)) {
         final entry = snapshot.schemaVersion == 1
             ? parsed.withPayload(

@@ -155,6 +155,8 @@ class LyricDisplayController extends ChangeNotifier
 
   LyricAudioRouteKind _activeRouteKind = LyricAudioRouteKind.wired;
   LyricResolveOutcome? _pendingUpgrade;
+  Future<void>? _pendingUserEdit;
+  int _playbackSession = 0;
   int _trackGeneration = 0;
   bool _disposed = false;
 
@@ -179,6 +181,7 @@ class LyricDisplayController extends ChangeNotifier
   @override
   Future<void> resolveForTrack(LyricTrackQuery query) async {
     if (_disposed) return;
+    _playbackSession++;
     final gen = ++_trackGeneration;
     _pendingUpgrade = null;
     _resolver.cancelPendingLookups();
@@ -194,6 +197,12 @@ class LyricDisplayController extends ChangeNotifier
       ),
     );
 
+    // 立即重播也要读到已点击的最后一次编辑，不能读到中间状态。
+    final editing = _pendingUserEdit;
+    if (editing != null) {
+      await editing;
+      if (_disposed || gen != _trackGeneration) return;
+    }
     await _resolveInternal(query, generation: gen, bypassCache: false);
   }
 
@@ -209,6 +218,7 @@ class LyricDisplayController extends ChangeNotifier
   @override
   void clearActive() {
     if (_disposed) return;
+    _playbackSession++;
     _trackGeneration++;
     _pendingUpgrade = null;
     _resolver.cancelPendingLookups();
@@ -395,10 +405,38 @@ class LyricDisplayController extends ChangeNotifier
     return results;
   }
 
-  /// 手动切换至指定歌词候选并持久化锁定（不被自动流程覆盖）。
-  Future<bool> selectCandidate(ScoredLyricCandidate selected) async {
+  // 手选与解锁按点击顺序落盘，切歌后仍写回点击时的曲目。
+  Future<T?> _queueUserEdit<T>(
+    Future<T> Function(LyricTrackQuery query, bool current) apply,
+  ) async {
     final query = _state.activeQuery;
-    if (_disposed || query == null) return false;
+    if (_disposed || query == null) return null;
+    final session = _playbackSession;
+    final previous = _pendingUserEdit;
+    final done = Completer<void>();
+    _pendingUserEdit = done.future;
+    try {
+      if (previous != null) await previous;
+      if (_disposed) return null;
+      return await apply(query, session == _playbackSession);
+    } finally {
+      if (identical(_pendingUserEdit, done.future)) _pendingUserEdit = null;
+      done.complete();
+    }
+  }
+
+  /// 手动切换至指定歌词候选并持久化锁定（不被自动流程覆盖）。
+  Future<bool> selectCandidate(ScoredLyricCandidate selected) async =>
+      await _queueUserEdit(
+        (query, current) => _selectCandidate(query, selected, current),
+      ) ??
+      false;
+
+  Future<bool> _selectCandidate(
+    LyricTrackQuery query,
+    ScoredLyricCandidate selected,
+    bool current,
+  ) async {
     final gen = _trackGeneration;
     final req = _toResolveRequest(query);
     final outcome = await _resolver.applyManualCandidate(
@@ -409,9 +447,13 @@ class LyricDisplayController extends ChangeNotifier
     if (outcome == null ||
         outcome.lrcDocument == null ||
         _disposed ||
+        !current ||
         gen != _trackGeneration) {
       return false;
     }
+    // 仅在手选成功后作废旧首屏和渐进升级，失败时仍允许自动结果到达。
+    _trackGeneration++;
+    _resolver.cancelPendingLookups();
     _pendingUpgrade = null;
     final doc = outcome.lrcDocument!;
     final mergedCandidates =
@@ -443,12 +485,20 @@ class LyricDisplayController extends ChangeNotifier
 
   /// 解除当前曲目的手动歌词锁定并重新执行自动多源匹配（保留已锁定的偏移）。
   Future<void> resetToAutoMatch() async {
+    // 只排队写入解锁状态，后续网络检索不应阻塞新的手选。
+    final gen = await _queueUserEdit((query, current) async {
+      final generation = current ? ++_trackGeneration : null;
+      if (current) {
+        _resolver.cancelPendingLookups();
+        _pendingUpgrade = null;
+      }
+      await _resolver.unlockUserEdit(query.trackKey);
+      return generation;
+    });
     final query = _state.activeQuery;
-    if (_disposed || query == null) return;
-    final gen = _trackGeneration;
-    _pendingUpgrade = null;
-    await _resolver.unlockUserEdit(query.trackKey);
-    if (_disposed || gen != _trackGeneration) return;
+    if (_disposed || query == null || gen == null || gen != _trackGeneration) {
+      return;
+    }
     _updateState(
       _state.copyWith(isUserEdited: false, hasPendingUpgrade: false),
     );

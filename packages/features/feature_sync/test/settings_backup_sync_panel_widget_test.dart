@@ -568,6 +568,58 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('停播后切换服务器不会把旧事件发送到新地址', (tester) async {
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      final prefs = ScopedPrefsStore(db.userState);
+      final vault = _RecoverableVault();
+      final repo = WebDavSyncConfigRepository(
+        scopedPrefs: prefs,
+        secureStorage: vault,
+      );
+      const old = WebDavSyncConfig(
+        enabled: true,
+        autoSyncOnPlaybackStop: true,
+        autoSyncOnStartup: false,
+        autoSyncIntervalMinutes: 0,
+        baseUrl: 'https://dav.example.com/old',
+        password: 'old-fixture-secret',
+      );
+      await repo.save(old);
+      final toast = KonataToastController();
+      addTearDown(toast.dispose);
+      final server = _WidgetFakeWebDavServer();
+
+      await tester.pumpWidget(
+        _wrapForTest(
+          toastController: toast,
+          dependencies: FeatureSyncDependencies(
+            databases: db,
+            scopedPrefs: prefs,
+            secureStorage: vault,
+            httpClientFactory: (_) {
+              return server.createClient();
+            },
+          ),
+          child: const SettingsBackupSyncPanel(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final controller = ProviderScope.containerOf(
+        tester.element(find.byType(SettingsBackupSyncPanel)),
+      ).read(syncBackupControllerProvider);
+      controller.notifyPlaybackStopped();
+      await controller.saveWebDavConfig(
+        old.copyWith(baseUrl: 'https://new.example.com/new'),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(server.manifestReads, 0);
+      controller.notifyPlaybackStopped();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(server.manifestReads, 1);
+    });
     testWidgets('停播上传在忙碌操作结束后执行一次', (tester) async {
       final db = KonataDatabaseBundle.openInMemory();
       addTearDown(db.close);
@@ -613,6 +665,14 @@ void main() {
       final pending = controller.syncNow();
       await tester.pump();
       expect(server.manifestReads, 1);
+      await expectLater(
+        controller.restoreBackupBytes(
+          Uint8List(0),
+          selectedSliceIds: {PlaybackHistorySyncSlice.id},
+        ),
+        throwsA(isA<WebDavSyncException>()),
+      );
+      expect(controller.state.isSyncingWebDav, isTrue);
       controller.notifyPlaybackStopped();
       controller.notifyPlaybackStopped();
       await tester.pump(const Duration(seconds: 3));

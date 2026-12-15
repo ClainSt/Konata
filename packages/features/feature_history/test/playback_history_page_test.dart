@@ -117,6 +117,70 @@ final class _FakeLog implements DiagnosticLogPort {
 }
 
 void main() {
+  testWidgets('首屏五百条全是视频时，仍能在音频页加载较早的记录', (tester) async {
+    final db = KonataDatabaseBundle.openInMemory();
+    addTearDown(db.close);
+    db.library.mediaSources.upsert(
+      const MediaSourceRecord(
+        id: SourceId.trusted('s'),
+        kind: MediaSourceKind.local,
+        label: '测试',
+        location: 'D:/test',
+      ),
+    );
+    db.library.works.upsert(
+      const WorkRecord(id: WorkId.trusted('album'), title: '早期音频'),
+    );
+    db.library.mediaVariants.upsert(
+      const MediaVariantRecord(
+        id: VariantId.trusted('ost'),
+        sourceId: SourceId.trusted('s'),
+        workId: WorkId.trusted('album'),
+        relativePath: 'ost.flac',
+        fileName: 'ost.flac',
+        fileSize: 100,
+        assetKind: AssetKind.cdAlbum,
+      ),
+    );
+    db.userState.engine.runTransaction((tx) {
+      for (var i = 0; i <= 500; i++) {
+        db.userState.playbackRecords.upsertInTx(
+          tx,
+          PlaybackRecordEntity(
+            id: i == 0 ? 'cd::album::ost' : 'v$i',
+            workId: WorkId(i == 0 ? 'album' : 'video'),
+            episodeId: EpisodeId(i == 0 ? 'cd::ost' : 'ep$i'),
+            variantId: VariantId(i == 0 ? 'ost' : 'v$i'),
+            playedAtMs: 100000 + i,
+          ),
+        );
+      }
+    });
+    final deps = FeatureHistoryDependencies(
+      databases: db,
+      navigator: _FakeNavigator(),
+      diagnosticLog: _FakeLog(),
+      platform: KonataPlatform.windows,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [featureHistoryDependenciesProvider.overrideWithValue(deps)],
+        child: MaterialApp(
+          theme: KonataTheme.darkTheme(),
+          home: const Scaffold(body: PlaybackHistoryPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('音频'));
+    await tester.pumpAndSettle();
+    expect(find.text('加载更早的记录'), findsOneWidget);
+    await tester.tap(find.text('加载更早的记录'));
+    await tester.pumpAndSettle();
+    expect(find.text('早期音频'), findsOneWidget);
+    expect(find.text('加载更早的记录'), findsNothing);
+  });
+
   for (final (label, size, scale, platform, target, compact) in [
     (
       '手机竖屏',

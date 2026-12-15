@@ -39,8 +39,15 @@ final class HistoryController extends ChangeNotifier {
         .watchChanges()
         .skip(1)
         .listen((_) => refresh(limit: _recentLimit));
-    _worksSub = _databases.library.works
-        .watchChanges()
+    _worksSub = _databases.library.engine
+        .watchQuery<void>(
+          tables: const {
+            WorksSchema.table,
+            EpisodesSchema.table,
+            MediaVariantsSchema.table,
+          },
+          query: (_) {},
+        )
         .skip(1)
         .listen((_) => _rebuildGroups());
   }
@@ -50,6 +57,15 @@ final class HistoryController extends ChangeNotifier {
   final DiagnosticLogPort _diagnosticLog;
   final String _sourceDeviceId;
   late int _recentLimit;
+  bool _hasOlderRecords = false;
+
+  /// 当前窗口外是否仍有播放记录，按需扩展，避免首屏加载全部历史。
+  bool get hasOlderRecords => _hasOlderRecords;
+
+  void loadOlderRecords() {
+    if (_hasOlderRecords && !_disposed) refresh(limit: _recentLimit + 500);
+  }
+
   final DateTime Function() _clock;
 
   late final StreamSubscription<void> _recentSub;
@@ -296,9 +312,9 @@ final class HistoryController extends ChangeNotifier {
             updatedAtMs: nowMs,
             sourceDeviceId: _sourceDeviceId,
           );
-          return (records.listRecent(limit: _recentLimit), count);
+          return (records.listRecent(limit: _recentLimit + 1), count);
         });
-    _latestRecords = nextRecords;
+    _acceptWindow(nextRecords);
     _rebuildGroups();
     _diagnosticLog.logEvent(
       subsystem: DiagnosticSubsystem.ui,
@@ -363,6 +379,7 @@ final class HistoryController extends ChangeNotifier {
     _isSelectionMode = false;
     _selectedRecordIds.clear();
     _expandedGroupKeys.clear();
+    _hasOlderRecords = false;
     _latestRecords = const <PlaybackRecordEntity>[];
     _rebuildGroups(refreshMetadata: false);
     _diagnosticLog.logEvent(
@@ -376,10 +393,15 @@ final class HistoryController extends ChangeNotifier {
   /// 主动从数据库重新拉取最新播放记录与作品元数据。
   void refresh({int limit = 500}) {
     _recentLimit = RangeError.checkNotNegative(limit, 'limit');
-    _latestRecords = _databases.userState.playbackRecords.listRecent(
-      limit: limit,
+    _acceptWindow(
+      _databases.userState.playbackRecords.listRecent(limit: limit + 1),
     );
     _rebuildGroups();
+  }
+
+  void _acceptWindow(List<PlaybackRecordEntity> rows) {
+    _hasOlderRecords = rows.length > _recentLimit;
+    _latestRecords = _hasOlderRecords ? rows.sublist(0, _recentLimit) : rows;
   }
 
   @override

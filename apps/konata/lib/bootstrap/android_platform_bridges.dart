@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:engine_playback/engine_playback.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart'
+    show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:konata_contracts/konata_contracts.dart';
 
 /// Android 根窗口底层硬件表面控制器（仅在 Android 入口按需装配，零桌面插件依赖）。
@@ -575,6 +577,8 @@ final class AndroidPlaybackWindowAdapter implements PlaybackHostWindowPort {
   final bool Function() _isSupported;
 
   bool _frameworkFullscreen = false;
+  AppLifecycleListener? _screenLifecycle;
+  bool _screenOn = false;
 
   @override
   Future<bool> isFullScreen() async {
@@ -617,7 +621,37 @@ final class AndroidPlaybackWindowAdapter implements PlaybackHostWindowPort {
 
   @override
   Future<void> setKeepScreenOn(bool enable) async {
-    // 屏幕常亮由移动端视频硬件表面生命周期托管。
+    if (!_isSupported()) return;
+    if (!enable) {
+      _screenLifecycle?.dispose();
+      _screenLifecycle = null;
+      await _setScreenFlag(false);
+      return;
+    }
+    // 后台或失焦时交回系统息屏策略，只有仍在播放的视频才随前台恢复。
+    _screenLifecycle ??= AppLifecycleListener(
+      onStateChange: (state) =>
+          unawaited(_setScreenFlag(state == AppLifecycleState.resumed)),
+    );
+    await _setScreenFlag(
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+    );
+  }
+
+  Future<void> _setScreenFlag(bool enable) async {
+    if (_screenOn == enable) return;
+    _screenOn = enable;
+    try {
+      await _channel.invokeMethod<void>('setKeepScreenOn', enable);
+    } catch (error, stack) {
+      if (_screenOn == enable) _screenOn = !enable;
+      developer.log(
+        '更新 Android 视频屏幕常亮状态失败',
+        name: 'konata.android_playback_window',
+        error: error,
+        stackTrace: stack,
+      );
+    }
   }
 
   @override

@@ -300,6 +300,46 @@ void main() {
     await db.close();
   });
 
+  test('只更新分集、物理版本时，现有时间轴也应刷新', () async {
+    final ctrl = HistoryController(
+      databases: db,
+      navigator: navigator,
+      diagnosticLog: _StubLog(),
+      clock: () => fixedNow,
+    );
+    addTearDown(ctrl.dispose);
+    await Future<void>.delayed(Duration.zero);
+    db.library.episodes.upsert(
+      const EpisodeRecord(
+        id: EpisodeId.trusted('ep_f1'),
+        workId: WorkId.trusted('w_frieren'),
+        seasonNumber: 1,
+        episodeNumber: 1,
+        title: '修正后的分集标题',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    ctrl.setSearchQuery('修正后的分集标题');
+    expect(ctrl.dayGroups, isNotEmpty);
+    db.library.mediaVariants.upsert(
+      const MediaVariantRecord(
+        id: VariantId.trusted('v_f1'),
+        workId: WorkId.trusted('w_frieren'),
+        episodeId: EpisodeId.trusted('ep_f1'),
+        sourceId: SourceId.trusted('src_1'),
+        relativePath: 'updated.mkv',
+        fileName: 'updated.mkv',
+        fileSize: 1024,
+        assetKind: AssetKind.video,
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      ctrl.dayGroups.first.works.first.items.first.variant?.fileName,
+      'updated.mkv',
+    );
+  });
+
   test('同步首屏只构建一次，作品变更与新记录沿用当前窗口大小', () async {
     final controller = HistoryController(
       databases: db,

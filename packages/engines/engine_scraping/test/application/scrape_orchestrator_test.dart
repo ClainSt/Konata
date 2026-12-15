@@ -30,6 +30,131 @@ void main() {
       await file.writeAsString(content);
     }
 
+    for (final scenario in ['收尾取消', '新进度覆盖旧进度', '主卡进度较新', '缺失文件历史']) {
+      test('同源自动归并保护$scenario', () async {
+        final source = MediaSource(
+          id: 'local',
+          kind: MediaSourceKind.local,
+          label: '隔离盘',
+          location: tempRoot.path,
+        );
+        await repo.upsertMediaSource(source);
+        for (final id in ['a', 'b']) {
+          await touchFile('$id/Show - 01.mkv', '1');
+          await repo.upsertWork(
+            Work(
+              id: id,
+              title: 'Show',
+              tmdbId: 1,
+              tmdbMediaType: TmdbMediaType.tv,
+              matchedSeason: 1,
+              scrapeStatus: ScrapeStatus.matched,
+            ),
+          );
+          await repo.upsertEpisode(
+            Episode(
+              id: 'ep-$id',
+              workId: id,
+              seasonNumber: 1,
+              episodeNumber: 1,
+            ),
+          );
+          await repo.upsertMediaVariant(
+            MediaVariant(
+              id: 'v-$id',
+              workId: id,
+              episodeId: 'ep-$id',
+              sourceId: source.id,
+              relativePath: '$id/Show - 01.mkv',
+              fileName: 'Show - 01.mkv',
+              fileSize: 1,
+            ),
+          );
+          await repo.recordPlayback(
+            PlaybackRecord(
+              id: '$id::ep-$id',
+              workId: id,
+              episodeId: 'ep-$id',
+              variantId: 'v-$id',
+              seasonNumber: 1,
+              episodeNumber: 1,
+              episodeTitle: '第一集',
+              sourceType: source.kind,
+              playedAt: DateTime.utc(
+                2026,
+                1,
+                id == 'b' ? 2 : (scenario == '主卡进度较新' ? 3 : 1),
+              ),
+              positionSeconds: id == 'a' ? 10 : 70,
+              durationSeconds: 120,
+            ),
+          );
+        }
+        if (scenario == '缺失文件历史') {
+          await repo.recordPlayback(
+            PlaybackRecord(
+              id: 'b::missing',
+              workId: 'b',
+              episodeId: 'missing',
+              variantId: 'missing-file',
+              seasonNumber: 1,
+              episodeTitle: '已移走的一集',
+              sourceType: source.kind,
+              playedAt: DateTime.utc(2026),
+              positionSeconds: 40,
+              durationSeconds: 120,
+            ),
+          );
+        }
+        var cancelled = false;
+        final pipeline = ScrapePipeline(
+          repository: repo,
+          tmdbService: TmdbService(
+            httpClient: TmdbHttpClient(
+              config: const TmdbNetworkConfig(credential: '隔离'),
+              scheduler: PriorityHttpScheduler(),
+              httpClient: MockClient((_) async => throw StateError('不应请求元数据')),
+            ),
+          ),
+          gatewayBuilder: (s) async =>
+              TestLocalSourceGateway(rootPath: s.location),
+          computeWorker: const ScrapeComputeWorker(useIsolate: false),
+        );
+        final result = await pipeline.scanAndScrapeSource(
+          source,
+          isCancelled: () => cancelled,
+          onProgress: (progress) {
+            if (scenario == '收尾取消' && progress.currentItemName.contains('收尾')) {
+              cancelled = true;
+            }
+          },
+        );
+        final target = await repo.getPlaybacksByWork('a');
+        final original = await repo.getPlaybacksByWork('b');
+        if (scenario == '收尾取消') {
+          expect(result.phase, ScrapePhase.cancelled);
+          expect(await repo.getAllWorks(), hasLength(2));
+          expect((await repo.findVariantById('v-b'))!.workId, 'b');
+          expect(target.single.positionSeconds, 10);
+          expect(original.single.positionSeconds, 70);
+          return;
+        }
+        expect(result.phase, ScrapePhase.completed);
+        expect((await repo.getAllWorks()).single.id, 'a');
+        expect((await repo.findVariantById('v-b'))!.workId, 'a');
+        if (scenario == '缺失文件历史') {
+          expect(original.single.id, 'b::missing');
+          expect(original.single.positionSeconds, 40);
+        } else {
+          expect(original, isEmpty);
+        }
+        expect(target.single.id, 'a::ep-a');
+        final keepTarget = scenario == '主卡进度较新';
+        expect(target.single.variantId, keepTarget ? 'v-a' : 'v-b');
+        expect(target.single.positionSeconds, keepTarget ? 10 : 70);
+      });
+    }
+
     test('单作归并保留双身份链并排除无关、跨源及锁定文件', () async {
       for (final source in ['local', 'other']) {
         await repo.upsertMediaSource(
@@ -88,6 +213,24 @@ void main() {
       expect(merged.absorbedIds, {'a'});
       expect((await repo.findVariantById('a-local'))?.workId, 'b');
       for (final id in ['c', 'd', 'e', 'f']) {
+        expect((await repo.findVariantById('$id-local'))?.workId, id);
+      }
+
+      // 唯一连接两部作品的双身份卡被用户锁定，跳过后不能用它替主卡补全身份。
+      await add('g', 4, null);
+      await repo.upsertWork(
+        (await repo.findWorkById('g'))!.copyWith(isManualLocked: true),
+      );
+      await add('h', 4, 5, locked: true);
+      await add('i', null, 5);
+      final protected =
+          await ReleaseGroupWorkMerger.mergeSameSourceIdentityWorks(
+            repository: repo,
+            sourceId: 'local',
+            focusWorkIds: {'g'},
+          );
+      expect(protected.absorbedIds, isEmpty);
+      for (final id in ['g', 'h', 'i']) {
         expect((await repo.findVariantById('$id-local'))?.workId, id);
       }
     });

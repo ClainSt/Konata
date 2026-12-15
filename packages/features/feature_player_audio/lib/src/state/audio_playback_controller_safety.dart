@@ -382,6 +382,7 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
 
   void _handleSafetyCoordinatorTransientMute(String reason) {
     if (_disposed) return;
+    if (_playOnLoad != null) _playOnLoad = false;
     _microFadeDriver.cancel();
     _playingNotifier.value = false;
     _reconcileClockObservation();

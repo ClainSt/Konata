@@ -249,7 +249,7 @@ final class SyncBackupController extends ChangeNotifier {
   SyncBackupState _state = const SyncBackupState();
   Timer? _periodicTimer;
   Timer? _playbackStopDebounce;
-  bool _pendingStop = false;
+  WebDavSyncConfig? _pendingStop;
   bool _disposed = false;
   bool _configLoadInFlight = false;
   WebDavConfigRevision? _configRevision;
@@ -339,7 +339,7 @@ final class SyncBackupController extends ChangeNotifier {
       _recordConfigReadFailure(error);
     } finally {
       _configLoadInFlight = false;
-      if (_pendingStop) scheduleMicrotask(_flushPendingStop);
+      if (_pendingStop != null) scheduleMicrotask(_flushPendingStop);
     }
     // 配置读取完成后才交接同步操作，不能由读取期间的互斥门禁吞掉启动同步。
     if (shouldSyncOnStartup && !_disposed) {
@@ -362,7 +362,7 @@ final class SyncBackupController extends ChangeNotifier {
     _periodicTimer = null;
     _playbackStopDebounce?.cancel();
     _playbackStopDebounce = null;
-    _pendingStop = false;
+    _pendingStop = null;
     _setState(
       _state.copyWith(
         webDavConfigAvailable: false,
@@ -437,7 +437,7 @@ final class SyncBackupController extends ChangeNotifier {
       rethrow;
     } finally {
       _configLoadInFlight = false;
-      if (_pendingStop) scheduleMicrotask(_flushPendingStop);
+      if (_pendingStop != null) scheduleMicrotask(_flushPendingStop);
     }
   }
 
@@ -476,6 +476,7 @@ final class SyncBackupController extends ChangeNotifier {
 
   /// 打包选定切片为 `.konata` 归档并通过 `BackupFilePort.saveFile` 导出，用户取消则返回 `null`。
   Future<String?> exportBackupToFilePort({Set<String>? sliceIds}) async {
+    _requireIdleOperation();
     final targetIds = sliceIds ?? _state.exportSelectedSliceIds;
     _setState(_state.copyWith(isExporting: true, clearLastErrorMessage: true));
     try {
@@ -524,6 +525,7 @@ final class SyncBackupController extends ChangeNotifier {
   Future<PickedBackupArchiveData?> pickAndPreviewBackup({
     KonataRestoreMode? mode,
   }) async {
+    _requireIdleOperation();
     _setState(
       _state.copyWith(isPreparingImport: true, clearLastErrorMessage: true),
     );
@@ -561,6 +563,7 @@ final class SyncBackupController extends ChangeNotifier {
     required String fileName,
     KonataRestoreMode? mode,
   }) async {
+    _requireIdleOperation();
     _setState(
       _state.copyWith(isPreparingImport: true, clearLastErrorMessage: true),
     );
@@ -590,6 +593,7 @@ final class SyncBackupController extends ChangeNotifier {
     required Set<String> selectedSliceIds,
     KonataRestoreMode? mode,
   }) async {
+    _requireIdleOperation();
     _setState(_state.copyWith(isRestoring: true, clearLastErrorMessage: true));
     try {
       final outcome = await _backupService.restoreFromArchiveBytes(
@@ -620,7 +624,7 @@ final class SyncBackupController extends ChangeNotifier {
   /// 持久化保存 WebDAV 配置（URL/用户名/开关写入 `ScopedPrefsStore`，密码仅写入 `SecureStoragePort`）。
   Future<void> saveWebDavConfig(WebDavSyncConfig config) async {
     _requireWebDavConfig();
-    _requireIdleWebDavOperation();
+    _requireIdleOperation();
     _setState(_state.copyWith(isSavingWebDav: true));
     try {
       await _saveWebDavConfig(config);
@@ -629,7 +633,7 @@ final class SyncBackupController extends ChangeNotifier {
     }
   }
 
-  void _requireIdleWebDavOperation() {
+  void _requireIdleOperation() {
     if (_disposed || _configLoadInFlight || _state.isBusy) {
       throw const WebDavSyncException('已有备份或同步操作正在执行，请稍后重试');
     }
@@ -686,7 +690,7 @@ final class SyncBackupController extends ChangeNotifier {
   /// 测试当前表单或已保存的 WebDAV 配置连通性。
   Future<void> testWebDavConnection(WebDavSyncConfig config) async {
     _requireWebDavConfig();
-    _requireIdleWebDavOperation();
+    _requireIdleOperation();
     _setState(
       _state.copyWith(
         isTestingWebDav: true,
@@ -719,7 +723,7 @@ final class SyncBackupController extends ChangeNotifier {
       return null;
     }
     _requireWebDavConfig();
-    _requireIdleWebDavOperation();
+    _requireIdleOperation();
     _setState(
       _state.copyWith(isSyncingWebDav: true, clearLastErrorMessage: true),
     );
@@ -765,20 +769,31 @@ final class SyncBackupController extends ChangeNotifier {
         !config.hasValidServerUrl) {
       return;
     }
-    _pendingStop = false;
+    _pendingStop = null;
     _playbackStopDebounce?.cancel();
     _playbackStopDebounce = Timer(const Duration(seconds: 2), () {
-      _pendingStop = true;
+      _pendingStop = config;
       _flushPendingStop();
     });
   }
 
   void _flushPendingStop() {
-    if (!_pendingStop || _disposed || _state.isBusy || _configLoadInFlight) {
+    if (_pendingStop == null ||
+        _disposed ||
+        _state.isBusy ||
+        _configLoadInFlight) {
       return;
     }
-    _pendingStop = false;
+    final requested = _pendingStop!;
+    _pendingStop = null;
     final config = _state.webDavConfig;
+    // 防抖和排队期间切换目标后，旧的停播事件不能上传到新账户。
+    if (requested.baseUrl != config.baseUrl ||
+        requested.remoteDir != config.remoteDir ||
+        requested.username != config.username ||
+        requested.password != config.password) {
+      return;
+    }
     if (_state.webDavConfigAvailable &&
         config.enabled &&
         config.autoSyncOnPlaybackStop &&
@@ -811,7 +826,7 @@ final class SyncBackupController extends ChangeNotifier {
     if (_disposed) return;
     _state = next;
     notifyListeners();
-    if (_pendingStop) scheduleMicrotask(_flushPendingStop);
+    if (_pendingStop != null) scheduleMicrotask(_flushPendingStop);
   }
 
   @override

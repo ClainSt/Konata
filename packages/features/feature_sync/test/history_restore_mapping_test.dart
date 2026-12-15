@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:feature_sync/feature_sync.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -96,6 +98,167 @@ void _seed(
 }
 
 void main() {
+  const overwrite = KonataRestoreMode.overwrite;
+  for (final audio in [false, true]) {
+    test('覆盖后再次导出到第三台设备仍保留同集断点，音频 $audio', () async {
+      final source = KonataDatabaseBundle.openInMemory();
+      final target = KonataDatabaseBundle.openInMemory();
+      final third = KonataDatabaseBundle.openInMemory();
+      addTearDown(source.close);
+      addTearDown(target.close);
+      addTearDown(third.close);
+      _seed(source, backup: true, total: 1, audio: audio);
+      _seed(target, backup: false, total: 1, audio: audio);
+      target.userState.playbackRecords.upsert(
+        PlaybackRecordEntity(
+          id: 'local::local-e1',
+          workId: WorkId('local'),
+          variantId: VariantId('local-v1'),
+          episodeId: EpisodeId(audio ? 'cd::local-v1' : 'local-e1'),
+          episodeNumber: 1,
+          seasonNumber: audio ? 0 : 1,
+          episodeTitle: 'Track 0001',
+          positionSeconds: 50,
+          durationSeconds: 3000,
+          playedAtMs: 2000,
+          updatedAtMs: 2000,
+        ),
+      );
+      final bytes = await _service(source).exportArchiveBytes();
+      await _service(target).restoreFromArchiveBytes(bytes, mode: overwrite);
+      final second = await _service(target).exportArchiveBytes();
+      await _service(third).restoreFromArchiveBytes(second, mode: overwrite);
+      for (final db in [target, third]) {
+        final records = db.userState.playbackRecords
+            .listAllWithTombstones()
+            .where((r) => r.deletedAtMs == null);
+        expect(records, hasLength(1));
+        expect(records.single.workId, db.library.works.listVisible().single.id);
+        expect(records.single.positionSeconds, 1);
+      }
+    });
+
+    test('同时覆盖目录与进度时，断点引用还原后的有效版本，音频 $audio', () async {
+      final source = KonataDatabaseBundle.openInMemory();
+      final target = KonataDatabaseBundle.openInMemory();
+      addTearDown(source.close);
+      addTearDown(target.close);
+      _seed(source, backup: true, total: 1, audio: audio);
+      _seed(target, backup: false, total: 1, audio: audio);
+      final bytes = await _service(source).exportArchiveBytes();
+      await _service(target).restoreFromArchiveBytes(bytes, mode: overwrite);
+      final active = target.library.works.listVisible().single;
+      final record = target.userState.playbackRecords
+          .listAllWithTombstones()
+          .where((r) => r.deletedAtMs == null)
+          .single;
+      expect(record.workId, active.id);
+      expect(
+        record.variantId,
+        target.library.mediaVariants.listByWork(active.id).single.id,
+      );
+      expect(record.positionSeconds, 1);
+    });
+  }
+  test('覆盖空备份必须提前展示将要移除的目录和观看记录，智能合并不清除', () async {
+    final target = KonataDatabaseBundle.openInMemory();
+    final empty = KonataDatabaseBundle.openInMemory();
+    addTearDown(target.close);
+    addTearDown(empty.close);
+    _seed(target, backup: true, total: 2, audio: false);
+    final bytes = await _service(empty).exportArchiveBytes(
+      sliceIds: {LibraryCatalogSyncSlice.id, PlaybackHistorySyncSlice.id},
+    );
+    final service = _service(target);
+    final merged = await service.previewRestore(bytes);
+    expect(merged.totalDeletes, 0);
+    final preview = await service.previewRestore(bytes, mode: overwrite);
+    final applied = await service.restoreFromArchiveBytes(
+      bytes,
+      mode: overwrite,
+    );
+    expect(target.library.works.listVisible(), isEmpty);
+    expect(
+      target.userState.playbackRecords.listAllWithTombstones().where(
+        (r) => r.deletedAtMs == null,
+      ),
+      isEmpty,
+    );
+    final counts = {
+      for (final entry in preview.slicePreviews)
+        if (entry.remoteAvailable) entry.sliceId: entry.deleteCount,
+    };
+    expect(counts, {
+      LibraryCatalogSyncSlice.id: 6,
+      PlaybackHistorySyncSlice.id: 2,
+    });
+    expect({
+      for (final entry in applied.sliceOutcomes)
+        entry.sliceId: entry.deleteCount,
+    }, counts);
+  });
+
+  for (final (slice, data) in <(String, Map<String, Object?>)>[
+    (
+      PlaybackHistorySyncSlice.id,
+      {
+        'records': [<String, Object?>{}],
+      },
+    ),
+    (PlaybackHistorySyncSlice.id, {'records': false}),
+    (
+      LibraryCatalogSyncSlice.id,
+      {
+        'works': [<String, Object?>{}],
+      },
+    ),
+    (
+      PrefsSyncSlice.id,
+      {
+        'entries': [<String, Object?>{}],
+      },
+    ),
+  ]) {
+    test('结构异常的覆盖备份应在预览和写入前拦截 $slice $data', () async {
+      final db = KonataDatabaseBundle.openInMemory();
+      addTearDown(db.close);
+      _seed(db, backup: true, total: 1, audio: false);
+      final archive = KonataBackupArchive.create(
+        exportedAtMs: 1,
+        deviceId: 'x',
+        deviceName: '测试',
+        platform: 'windows',
+        appVersion: '1',
+        slicePayloads: [
+          SyncSlicePayload(
+            sliceId: slice,
+            schemaVersion: 1,
+            sourceDeviceId: 'x',
+            exportedAtMs: 1,
+            data: data,
+          ),
+        ],
+      );
+      final bytes = Uint8List.fromList(
+        utf8.encode(jsonEncode(archive.toJson())),
+      );
+      final service = _service(db);
+      await expectLater(
+        service.previewRestore(bytes, mode: overwrite),
+        throwsFormatException,
+      );
+      await expectLater(
+        service.restoreFromArchiveBytes(bytes, mode: overwrite),
+        throwsFormatException,
+      );
+      expect(db.library.works.listVisible(), hasLength(1));
+      expect(
+        db.userState.playbackRecords.listAllWithTombstones().single.deletedAtMs,
+        isNull,
+      );
+    });
+  }
+
   test('分批恢复按完整组合键选旧墓碑，第二批的主键命中不能改写第一批归属', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);

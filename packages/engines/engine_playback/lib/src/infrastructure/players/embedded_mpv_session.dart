@@ -533,6 +533,10 @@ class EmbeddedMpvSession {
         androidSurfaceSupplier ??
         (androidSurfacePort != null ? () async => androidSurfacePort! : null);
     _useAndroidSurfaceSession = _isAndroid || effectiveSurfaceSupplier != null;
+    // 首个文件可能必须软解，保留原始偏好供后续兼容文件恢复。
+    _hwdecFallbackAttempted = !_preLoadHwdecSafety(
+      request.variant,
+    ).allowHardwareDecode;
     final useDesktopSurface = _isWindows && !_useAndroidSurfaceSession;
     final isRemote =
         request.source != null &&
@@ -583,7 +587,9 @@ class EmbeddedMpvSession {
     final initResult = await _initializeMpvClientAndDesktopBackend(
       androidRgb10A2Supported: supportsRgb10A2,
       request: request,
-      qualityConfig: qualityConfig,
+      qualityConfig: _hwdecFallbackAttempted
+          ? qualityConfig.copyWith(hardwareDecode: false)
+          : qualityConfig,
       mpvDir: mpvDir,
       workPhotoDir: workPhotoDir,
       gpuShaderCacheDir: gpuShaderCacheDir,
@@ -1296,9 +1302,6 @@ class EmbeddedMpvSession {
     _lastQualityConfig = config;
     final client = _client;
     if (_disposed || client == null || client.isDisposed) return;
-    _usingSoftwareFallback =
-        !config.hardwareDecode ||
-        config.preset == VideoQualityPreset.softwareFallback;
     unawaited(_applyLiveQualityAsync(client, config));
   }
 
@@ -1316,9 +1319,12 @@ class EmbeddedMpvSession {
         !identical(config, _lastQualityConfig)) {
       return;
     }
+    // 校验着色器期间可能已切片或触发运行时软解回退，按当前文件最终状态下发。
     _applyLiveQualityWithAndroidSurfaceGuard(
       client,
-      config: config,
+      config: _hwdecFallbackAttempted
+          ? config.copyWith(hardwareDecode: false)
+          : config,
       verifiedShaders: verifiedShaders,
     );
     if (_subtitleHudLiftPercent > 0.0) {

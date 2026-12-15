@@ -436,11 +436,19 @@ extension VideoPlaybackControllerWindowAndPersistence
     if (env.platform == KonataPlatform.windows) {
       await env.hostWindow.setPreferredLandscape(true);
       _windowLandscape = true;
+      await env.hostWindow.setKeepScreenOn(true);
     } else {
       await _applyMobileWindow(stage: true, fullscreen: true);
     }
-    await env.hostWindow.setKeepScreenOn(true);
   }
+
+  bool _needsMobileScreenOn(VideoPlaybackState state) =>
+      env.platform != KonataPlatform.windows &&
+      state.isPlaying &&
+      state.hasFirstFrame &&
+      !state.audioOnlyMode &&
+      !state.isClosing &&
+      state.errorMessage == null;
 
   void _logWindowFailure(
     String code,

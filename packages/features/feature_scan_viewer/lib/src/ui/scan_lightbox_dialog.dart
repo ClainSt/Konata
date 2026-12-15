@@ -173,7 +173,20 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
 
   final TransformationController _transformController =
       TransformationController();
-  final ScrollController _filmstripController = ScrollController();
+  static const _filmstripItemExtent = 66.0;
+  static const _filmstripInset = 10.0;
+  late final ScrollController _filmstripController = ScrollController(
+    initialScrollOffset: _index * _filmstripItemExtent,
+    onAttach: (position) {
+      // 首次打开或隐藏工具栏后重新挂载时，等实际视口尺寸可用再对齐当前页。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_filmstripController.positions.contains(position)) {
+          return;
+        }
+        _scrollFilmstripToIndex(_index, jump: true);
+      });
+    },
+  );
 
   late final ScanThumbnailScheduler _scanScheduler;
   late final ScanLightboxLoader _loader;
@@ -488,16 +501,17 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     await _loadCurrentScan();
   }
 
-  void _scrollFilmstripToIndex(int targetIndex) {
+  void _scrollFilmstripToIndex(int targetIndex, {bool jump = false}) {
     if (!_filmstripController.hasClients) return;
-    const itemExtent = 66.0;
-    final viewportW = _filmstripController.position.viewportDimension;
-    final targetOffset =
-        (targetIndex * itemExtent - viewportW / 2 + itemExtent / 2).clamp(
-          0.0,
-          _filmstripController.position.maxScrollExtent,
-        );
-    if (KonataTheme.reduceMotion(context)) {
+    final position = _filmstripController.position;
+    if (!position.hasContentDimensions) return;
+    final center = _filmstripInset + (targetIndex + 0.5) * _filmstripItemExtent;
+    final targetOffset = (center - position.viewportDimension / 2).clamp(
+      0.0,
+      position.maxScrollExtent,
+    );
+    if (position.pixels == targetOffset) return;
+    if (jump || KonataTheme.reduceMotion(context)) {
       _filmstripController.jumpTo(targetOffset);
       return;
     }
@@ -508,6 +522,19 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
         curve: Curves.easeOutCubic,
       ),
     );
+  }
+
+  void _showLoadFailure(String message) {
+    // 无图时无法点按画布恢复工具栏。保留可用的缩略图，并恢复翻页、关闭与重试入口。
+    setState(() {
+      _chromeVisible = true;
+      _loadingFull = false;
+      _activeImageProvider = null;
+      _activePixelWidth = null;
+      _activePixelHeight = null;
+      _activeByteLength = null;
+      _errorText = message;
+    });
   }
 
   Future<void> _loadCurrentScan() async {
@@ -543,12 +570,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     if (source == null) {
       _evictPlaceholderSync();
       if (!mounted || epoch != _loadEpoch) return;
-      setState(() {
-        _activeImageProvider = null;
-        _activeByteLength = null;
-        _loadingFull = false;
-        _errorText = '找不到当前画集所属媒体源配置';
-      });
+      _showLoadFailure('找不到当前画集所属媒体源配置');
       return;
     }
 
@@ -597,10 +619,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
       if (!mounted || epoch != _loadEpoch) return;
 
       if (bytes == null || bytes.isEmpty) {
-        setState(() {
-          _loadingFull = false;
-          _errorText = _placeholderProvider == null ? '无法读取当前画集图像内容' : null;
-        });
+        _showLoadFailure('无法读取当前画集图像内容');
         return;
       }
 
@@ -635,10 +654,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
       _logError('加载高清画集失败', error: err, stackTrace: stackTrace);
       if (!mounted || epoch != _loadEpoch) return;
       final cleanMsg = err is StateError ? err.message : '加载高清画集失败: $err';
-      setState(() {
-        _loadingFull = false;
-        _errorText = cleanMsg;
-      });
+      _showLoadFailure(cleanMsg);
     }
   }
 
@@ -1070,6 +1086,21 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
                     fit: StackFit.expand,
                     children: [
                       _buildViewportBody(p, safeIdx),
+                      if (_chromeVisible &&
+                          _errorText != null &&
+                          _placeholderProvider != null)
+                        Positioned(
+                          right: 14,
+                          bottom: 14,
+                          child: KonataTooltip(
+                            message: '原图加载失败，当前显示缩略图',
+                            child: KonataPillButton.primary(
+                              label: '重试原图',
+                              icon: Icons.refresh_rounded,
+                              onPressed: () => unawaited(_loadCurrentScan()),
+                            ),
+                          ),
+                        ),
                       if (_loadingFull && _placeholderProvider != null)
                         Positioned(
                           right: 14,

@@ -836,22 +836,27 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     }
   }
 
+  HwdecSafetyDecision _preLoadHwdecSafety(MediaVariantRecord variant) {
+    final platform = _useAndroidSurfaceSession
+        ? HwdecPlatformKind.android
+        : (_isWindows ? HwdecPlatformKind.windows : HwdecPlatformKind.other);
+    return HwdecSafetyPolicy.evaluateVariantMetadata(
+      platform: platform,
+      videoCodec: variant.videoCodec,
+      bitDepth: variant.bitDepth,
+    );
+  }
+
   /// 装载前依据已解析的结构化视频编码/位深预判硬件解码安全性，避免对已知 Hi10P / HEVC Rext 启动无效 MediaCodec。
   void _applyPreLoadHwdecPolicy(
     LibMpvClient client,
     MediaVariantRecord variant,
   ) {
-    if (!_hwdecWasEnabled || _closingSilenced) return;
-    final platform = _useAndroidSurfaceSession
-        ? HwdecPlatformKind.android
-        : (_isWindows ? HwdecPlatformKind.windows : HwdecPlatformKind.other);
-    final decision = HwdecSafetyPolicy.evaluateVariantMetadata(
-      platform: platform,
-      videoCodec: variant.videoCodec,
-      bitDepth: variant.bitDepth,
-    );
+    if (_closingSilenced) return;
+    final decision = _preLoadHwdecSafety(variant);
     if (!decision.allowHardwareDecode) {
       _hwdecFallbackAttempted = true;
+      if (!_hwdecWasEnabled) return;
       _usingSoftwareFallback = true;
       _setHwdecWithAndroidVoGuard(client, 'no', threads: '0');
       PlaybackLogHelper.record(
@@ -866,13 +871,15 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       return;
     }
     if (_usingSoftwareFallback) {
-      _usingSoftwareFallback = false;
       final restored = MpvQualityProfile.resolveHwdecValue(
         config: _lastQualityConfig,
         isWindows: _isWindows,
         isAndroid: _useAndroidSurfaceSession,
         desktopDelegate: desktopProfileDelegate,
       );
+      if (restored == 'no') return;
+      _hwdecWasEnabled = true;
+      _usingSoftwareFallback = false;
       _setHwdecWithAndroidVoGuard(client, restored);
     }
   }
@@ -962,6 +969,8 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       desktopDelegate: desktopProfileDelegate,
     );
     final currentHwdec = client.getPropertyString('hwdec') ?? '';
+    _hwdecWasEnabled = nextHwdec != 'no';
+    _usingSoftwareFallback = !_hwdecWasEnabled;
     final needAndroidVoGuard =
         _useAndroidSurfaceSession &&
         _boundAndroidWid > 0 &&
@@ -978,6 +987,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       client,
       config: config,
       isHdrSource: _lastDynamicHdrActive ?? false,
+      isWindowsOverride: _isWindows,
       isAndroidOverride: _useAndroidSurfaceSession,
       desktopDelegate: desktopProfileDelegate,
       verifiedShaderPaths: verifiedShaders,

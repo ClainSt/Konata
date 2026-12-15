@@ -182,6 +182,7 @@ final class LibraryCatalogSyncSlice
       }
     }
 
+    _validateSourceRemap(remoteCatalog, sourceRemap);
     _validateActiveVariantPaths(remoteCatalog, sourceRemap);
     _validateActiveVariantPaths(localCatalog, const {});
 
@@ -589,7 +590,7 @@ final class LibraryCatalogSyncSlice
     required SyncSlicePayload remote,
   }) {
     final localCatalog = _parseCatalog(local.data);
-    final remoteCatalog = _parseCatalog(remote.data);
+    final remoteCatalog = _parseCatalog(remote.data, strict: true);
     _validateCatalogEpisodeRelations(remoteCatalog);
 
     final localSourceById = <String, SyncLibrarySourceItem>{
@@ -629,6 +630,7 @@ final class LibraryCatalogSyncSlice
       );
     }
 
+    _validateSourceRemap(remoteCatalog, sourceRemap);
     _validateActiveVariantPaths(remoteCatalog, sourceRemap);
     final variantsToUpsert = <SyncLibraryVariantItem>[
       for (final v in remoteCatalog.variants)
@@ -655,23 +657,62 @@ final class LibraryCatalogSyncSlice
       for (final w in remoteCatalog.works)
         if (w.isDeleted) w.id,
     };
-    final activeInsertCount =
-        sourcesToUpsert.where((s) => !s.isDeleted).length +
-        remoteCatalog.series.where((s) => !s.isDeleted).length +
-        remoteCatalog.works.where((w) => !w.isDeleted).length +
-        remoteCatalog.episodes
-            .where((e) => !e.isDeleted && !deletedWorks.contains(e.workId))
-            .length +
-        variantsToUpsert
-            .where((v) => !v.isDeleted && !deletedWorks.contains(v.workId))
-            .length +
-        ignoredToUpsert.where((f) => !f.isDeleted).length;
+    final localDeletedWorks = {
+      for (final w in localCatalog.works)
+        if (w.isDeleted) w.id,
+    };
+    var inserted = 0, updated = 0, removed = 0;
+    // 用重映射后的主键分表计算差集，避免同址媒体源、不同表同名主键造成误报。
+    void count(Iterable<String> before, Iterable<String> after) {
+      final oldIds = before.toSet();
+      for (final id in after.toSet()) {
+        if (oldIds.remove(id)) {
+          updated++;
+        } else {
+          inserted++;
+        }
+      }
+      removed += oldIds.length;
+    }
+
+    count(
+      localCatalog.sources.where((s) => !s.isDeleted).map((s) => s.id),
+      sourcesToUpsert.where((s) => !s.isDeleted).map((s) => s.id),
+    );
+    count(
+      localCatalog.series.where((s) => !s.isDeleted).map((s) => s.id),
+      remoteCatalog.series.where((s) => !s.isDeleted).map((s) => s.id),
+    );
+    count(
+      localCatalog.works.where((w) => !w.isDeleted).map((w) => w.id),
+      remoteCatalog.works.where((w) => !w.isDeleted).map((w) => w.id),
+    );
+    count(
+      localCatalog.episodes
+          .where((e) => !e.isDeleted && !localDeletedWorks.contains(e.workId))
+          .map((e) => e.id),
+      remoteCatalog.episodes
+          .where((e) => !e.isDeleted && !deletedWorks.contains(e.workId))
+          .map((e) => e.id),
+    );
+    count(
+      localCatalog.variants
+          .where((v) => !v.isDeleted && !localDeletedWorks.contains(v.workId))
+          .map((v) => v.id),
+      variantsToUpsert
+          .where((v) => !v.isDeleted && !deletedWorks.contains(v.workId))
+          .map((v) => v.id),
+    );
+    count(
+      localCatalog.ignoredFolders.where((f) => !f.isDeleted).map((f) => f.id),
+      ignoredToUpsert.where((f) => !f.isDeleted).map((f) => f.id),
+    );
 
     return SyncMergePlan<LibraryCatalogMergePlan>(
       sliceId: sliceId,
-      insertCount: activeInsertCount,
-      updateCount: 0,
-      deleteCount: 0,
+      insertCount: inserted,
+      updateCount: updated,
+      deleteCount: removed,
       skippedCount: 0,
       planData: LibraryCatalogMergePlan(
         sourcesToUpsert: List<SyncLibrarySourceItem>.unmodifiable(
@@ -695,7 +736,9 @@ final class LibraryCatalogSyncSlice
         clearExistingBeforeApply: true,
         reconcileWorkIds: Set<String>.unmodifiable(deletedWorks),
       ),
-      summaryLines: <String>['媒体库目录（覆盖还原）：恢复 $activeInsertCount 条有效记录'],
+      summaryLines: <String>[
+        '媒体库目录（覆盖还原）：恢复 ${inserted + updated} 条有效记录，移除 $removed 条',
+      ],
     );
   }
 
@@ -763,6 +806,21 @@ final class LibraryCatalogSyncSlice
     }
   }
 
+  // 同一主键改址后，另一媒体源可能复用原址。不能把两个不同目录挂到同一本机源。
+  static void _validateSourceRemap(
+    _ParsedCatalog catalog,
+    Map<String, String> sourceRemap,
+  ) {
+    final locations = <String, String>{};
+    for (final source in catalog.sources) {
+      final target = sourceRemap[source.id]!;
+      final location = source.normalizedLocationKey;
+      if (locations.putIfAbsent(target, () => location) != location) {
+        throw const FormatException('不同地址的媒体源映射到同一本机源，请核对媒体源地址后重试');
+      }
+    }
+  }
+
   static void _validateActiveVariantPaths(
     _ParsedCatalog catalog,
     Map<String, String> sourceRemap,
@@ -786,14 +844,23 @@ final class LibraryCatalogSyncSlice
     }
   }
 
-  static _ParsedCatalog _parseCatalog(Map<String, Object?> data) {
+  static _ParsedCatalog _parseCatalog(
+    Map<String, Object?> data, {
+    bool strict = false,
+  }) {
     List<T> parseList<T>(
       String key,
       T? Function(Map<String, Object?> item) parser,
       String Function(T item) idOf,
     ) {
       final raw = data[key];
-      if (raw is! List) return const [];
+      if (raw is! List) {
+        // 旧备份未写入忽略目录，仍支持恢复。
+        if (strict && !(key == 'ignoredFolders' && !data.containsKey(key))) {
+          throw FormatException('备份目录 $key 缺失或格式错误，已取消覆盖还原');
+        }
+        return const [];
+      }
       final out = <T>[];
       final ids = <String>{};
       for (final item in raw) {
@@ -808,6 +875,9 @@ final class LibraryCatalogSyncSlice
           throw const FormatException('目录同类实体标识重复');
         }
         out.add(parsed);
+      }
+      if (strict && out.length != raw.length) {
+        throw FormatException('备份目录 $key 含无效记录，已取消覆盖还原');
       }
       return out;
     }

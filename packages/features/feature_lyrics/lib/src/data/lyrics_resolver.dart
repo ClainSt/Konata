@@ -419,6 +419,7 @@ class LyricsResolver {
     final first = await session.firstPaint;
     unawaited(
       session.settled.then((settlement) async {
+        if (settlement.cancelled) return;
         if (settlement.allCandidates.isNotEmpty) {
           _rememberCandidates(request.trackKey, settlement.allCandidates);
           if (isAlive()) {
@@ -430,6 +431,8 @@ class LyricsResolver {
           query,
           settlement,
           allowOverwriteUserEdited: bypassCache,
+          // 只有解锁重搜可改写手选内容，取消后必须撤销这种权限。
+          stillCurrent: bypassCache ? isAlive : null,
         );
         if (onProgressiveUpgrade == null ||
             first == null ||
@@ -900,10 +903,12 @@ class LyricsResolver {
     LyricSearchQuery resolvedQuery,
     LyricRaceSettlement settlement, {
     bool allowOverwriteUserEdited = false,
+    bool Function()? stillCurrent,
   }) async {
     final repo = cacheRepository;
     if (repo == null) return;
     final existing = await _safeFindByTrackKey(request.trackKey);
+    if (stillCurrent != null && !stillCurrent()) return;
     // 严格保护用户手动选定与编辑：自动检索与后台预取绝不覆盖已锁定条目。
     if (!allowOverwriteUserEdited && existing != null && existing.userEdited) {
       return;

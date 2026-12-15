@@ -421,17 +421,15 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
 
   /// 通过注入的跨平台文件选择端口选取本地外挂字幕并直注挂载。
   Future<void> pickAndAddExternalSubtitle() async {
-    if (_disposed || _closing) return;
+    final media = _watchMedia;
+    if (media == null || !_matchesWatchMedia(media)) return;
+    bool stillCurrent() => _watchMedia == media && _matchesWatchMedia(media);
+
     final pickedPath = await env.filePicker.pickSubtitleFile(
       dialogTitle: '选择外挂字幕文件',
     );
-    if (_disposed ||
-        _closing ||
-        pickedPath == null ||
-        pickedPath.trim().isEmpty) {
-      return;
-    }
-    final trimmed = pickedPath.trim();
+    final trimmed = pickedPath?.trim();
+    if (trimmed == null || trimmed.isEmpty || !stillCurrent()) return;
     final engine = _ensureSubtitleMemoryEngine();
     final res = await engine.applyIntent(
       AuthoritativeSubtitleIntent(
@@ -443,11 +441,12 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
         ),
       ),
     );
-    if (_disposed || _closing) return;
-    if (res.applied && !res.staleAborted) {
+    // 切集或后续选轨会作废在途读取，按路径回退会绕过字幕引擎的取消判定。
+    if (res.staleAborted || !stillCurrent()) return;
+    if (res.applied) {
       showTransientNotice('已载入外挂字幕：${p.basename(trimmed)}');
     } else {
-      _session?.addExternalSubtitleFile(trimmed);
+      media.session.addExternalSubtitleFile(trimmed);
     }
   }
 

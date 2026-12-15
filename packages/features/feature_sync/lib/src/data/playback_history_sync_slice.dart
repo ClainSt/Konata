@@ -392,14 +392,18 @@ final class PlaybackHistorySyncSlice
   SyncMergePlan<PlaybackHistoryMergePlan> planMerge({
     required SyncSlicePayload local,
     required SyncSlicePayload remote,
+    bool overwrite = false,
   }) {
     final localItems = _parseItems(local.data);
-    final remoteItems = _parseItems(remote.data);
+    final remoteItems = _parseItems(remote.data, strict: overwrite);
 
     // 1. 构建跨数据源强身份键（tmdb: 与 bgm:）并查集聚类。
     final aliasUnion = _PlaybackWorkAliasUnion();
-    for (final item in localItems) {
-      aliasUnion.register(item);
+    // 覆盖时不能让旧库的别名把备份中不同的作品合并。
+    if (!overwrite) {
+      for (final item in localItems) {
+        aliasUnion.register(item);
+      }
     }
     for (final item in remoteItems) {
       aliasUnion.register(item);
@@ -434,6 +438,52 @@ final class PlaybackHistorySyncSlice
 
     final localByCluster = cluster(localItems);
     final remoteByCluster = cluster(remoteItems);
+
+    if (overwrite) {
+      // 覆盖时重建的同集断点必须比旧主键的删除标记新，否则再次备份会误判为已删。
+      // 本地快照在还原事务取时后导出。只更新存在冲突的同步时间，保留实际播放时间。
+      for (final item in localItems) {
+        final key = buildClusterKey(item);
+        final replacement = remoteByCluster[key];
+        if (replacement == null || replacement.isDeleted) continue;
+        if (!item.isDeleted &&
+            item.workId == replacement.workId &&
+            item.episodeId == replacement.episodeId) {
+          continue;
+        }
+        final deletedAt = item.isDeleted
+            ? item.effectiveTimestampMs
+            : local.exportedAtMs;
+        if (replacement.effectiveTimestampMs <= deletedAt) {
+          remoteByCluster[key] = replacement.copyWith(
+            updatedAtMs: deletedAt + 1,
+          );
+        }
+      }
+      final removed = localByCluster.entries
+          .where(
+            (e) =>
+                !e.value.isDeleted &&
+                (remoteByCluster[e.key]?.isDeleted ?? true),
+          )
+          .length;
+      final active = remoteByCluster.entries.where((e) => !e.value.isDeleted);
+      final updated = active
+          .where((e) => localByCluster[e.key]?.isDeleted == false)
+          .length;
+      return SyncMergePlan<PlaybackHistoryMergePlan>(
+        sliceId: sliceId,
+        insertCount: active.length - updated,
+        updateCount: updated,
+        deleteCount: removed,
+        skippedCount: 0,
+        planData: PlaybackHistoryMergePlan(
+          recordsToUpsert: List.unmodifiable(remoteByCluster.values),
+          clearExistingBeforeApply: true,
+        ),
+        summaryLines: ['观看进度（覆盖还原）：重建 ${active.length} 条，移除 $removed 条'],
+      );
+    }
 
     final toUpsert = <SyncPlaybackHistoryItem>[];
     var insertCount = 0;
@@ -878,9 +928,15 @@ WHERE ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL;
         local.episodeTitle != merged.episodeTitle;
   }
 
-  static List<SyncPlaybackHistoryItem> _parseItems(Map<String, Object?> data) {
+  static List<SyncPlaybackHistoryItem> _parseItems(
+    Map<String, Object?> data, {
+    bool strict = false,
+  }) {
     final rawList = data['records'];
-    if (rawList is! List) return const <SyncPlaybackHistoryItem>[];
+    if (rawList is! List) {
+      if (strict) throw const FormatException('播放记录列表缺失或格式错误，已取消覆盖还原');
+      return const <SyncPlaybackHistoryItem>[];
+    }
     final out = <SyncPlaybackHistoryItem>[];
     for (final raw in rawList) {
       if (raw is! Map) continue;
@@ -892,6 +948,9 @@ WHERE ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL;
       if (parsed != null) {
         out.add(parsed);
       }
+    }
+    if (strict && out.length != rawList.length) {
+      throw const FormatException('播放记录中有无效条目，已取消覆盖还原');
     }
     return out;
   }

@@ -902,6 +902,10 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
 
   Future<void> _switchMode(KonataRestoreMode nextMode) async {
     if (_data.mode == nextMode || _recalculating || _applying) return;
+    if (widget.controller.state.isBusy) {
+      showKonataToast(context, '正在同步，请稍后再切换恢复模式', isError: true);
+      return;
+    }
     setState(() => _recalculating = true);
     try {
       final updated = await widget.controller.previewBackupBytes(
@@ -922,6 +926,10 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
 
   Future<void> _applyRestore() async {
     if (_selectedIds.isEmpty || _applying || _recalculating) return;
+    if (widget.controller.state.isBusy) {
+      showKonataToast(context, '正在同步，请稍后再恢复', isError: true);
+      return;
+    }
     setState(() => _applying = true);
     try {
       final outcome = await widget.controller.restoreBackupBytes(
@@ -991,6 +999,14 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
               ),
             ),
             const SizedBox(height: 12),
+            if (_data.mode == KonataRestoreMode.overwrite)
+              Text(
+                '覆盖还原会移除所选目录、观看进度和可同步偏好中备份未包含的记录。媒体文件保留，扩展项目按各自规则恢复。',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             if (report.legacyFormatVersion != null)
               Text(
                 report.legacyFormatVersion == 2

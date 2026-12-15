@@ -150,10 +150,14 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
   Future<bool> _flushAutoSave() async {
     _autoSaveTimer?.cancel();
     _autoSaveTimer = null;
-    if (!_hasPendingSave) return true;
-    _hasPendingSave = false;
-    final nextConfig = _buildNetworkConfig();
-    return _controller.saveNetworkConfig(nextConfig);
+    final controller = _controller;
+    if (_hasPendingSave) {
+      _hasPendingSave = false;
+      if (!await controller.saveNetworkConfig(_buildNetworkConfig())) {
+        return false;
+      }
+    }
+    return controller.waitForNetworkSaves();
   }
 
   Future<void> _restoreTmdbDefaults() async {
@@ -194,8 +198,14 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
 
   Future<void> _runProbe(String label, String targetId) async {
     if (!await _flushAutoSave() || !mounted) return;
-    final report = await _controller.runConnectivityProbe(targetId);
-    if (!mounted) return;
+    final controller = _controller;
+    if (_hasPendingSave || controller.isProbingTarget(targetId)) return;
+    final report = await controller.runConnectivityProbe(targetId);
+    if (!mounted ||
+        _hasPendingSave ||
+        !identical(controller.probeReports[targetId], report)) {
+      return;
+    }
     showKonataToast(
       context,
       '$label：${report.displayText}',
@@ -205,6 +215,7 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
 
   Future<void> _checkMappingUpdate() async {
     if (!await _flushAutoSave() || !mounted) return;
+    if (_hasPendingSave || _controller.isUpdatingMapping) return;
     final result = await _controller.checkBangumiTmdbMappingUpdate();
     if (!mounted) return;
     showKonataToast(
@@ -786,7 +797,10 @@ class _SettingsNetworkPanelState extends ConsumerState<SettingsNetworkPanel> {
                 label: updating ? '检查中...' : '检查更新',
                 icon: Icons.sync_rounded,
                 compact: true,
-                onPressed: updating
+                onPressed:
+                    updating ||
+                        controller.isLoadingNetwork ||
+                        !controller.networkConfigAvailable
                     ? null
                     : () => unawaited(_checkMappingUpdate()),
               ),

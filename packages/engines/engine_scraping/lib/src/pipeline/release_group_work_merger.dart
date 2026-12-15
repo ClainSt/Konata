@@ -1,8 +1,9 @@
+import 'dart:developer' as developer;
+
 import 'package:konata_contracts/konata_contracts.dart';
 
 import '../models/episode.dart';
 import '../models/media_variant.dart';
-import '../models/playback_record.dart';
 import '../models/work.dart';
 import 'library_repository.dart';
 import 'scrape_work_persister.dart';
@@ -26,10 +27,14 @@ abstract final class ReleaseGroupWorkMerger {
     required String sourceId,
     Set<String>? focusWorkIds,
     WorkArtworkStoragePort? photosStorage,
+    bool Function()? isCancelled,
   }) async {
     final candidateIds = await repository.mergeCandidateIds(focusWorkIds);
     final eligible = <({Work work, List<MediaVariant> variants})>[];
     for (final id in candidateIds) {
+      if (isCancelled?.call() ?? false) {
+        return (absorbedIds: <String>{}, survivingTargetIds: <String>{});
+      }
       final work = await repository.findWorkById(id);
       if (work == null || !_isEligibleForAutoMerge(work)) continue;
       // 严禁自动跨源归并：若目标作品本身包含其他媒体源变体，跳过以免破坏多源隔离。
@@ -74,6 +79,7 @@ abstract final class ReleaseGroupWorkMerger {
     final absorbedIds = <String>{};
     final survivingTargetIds = <String>{};
     for (final cluster in clusters) {
+      if (isCancelled?.call() ?? false) break;
       if (cluster.length < 2) continue;
       if (focusWorkIds != null &&
           !cluster.any((entry) => focusWorkIds.contains(entry.work.id))) {
@@ -83,11 +89,17 @@ abstract final class ReleaseGroupWorkMerger {
       var target = cluster.first.work;
       var targetMerged = false;
       for (final sourceEntry in cluster.skip(1)) {
+        // 单次迁移及后续历史处理必须收尾，取消后不再开始下一次迁移。
+        if (isCancelled?.call() ?? false) break;
         final source = sourceEntry.work;
         if (source.id == target.id || absorbedIds.contains(source.id)) continue;
         // 严禁自动吞并或删除用户已人工锁定的作品；仅允许锁定主卡作为保留目标吸收未锁定重复副本。
         if (source.isManualLocked) continue;
-        if (_hasIdentityConflict(target, source)) continue;
+        // 连接两个身份的中间作品可能因锁定而跳过，必须以实际保留的主卡为准。
+        if (!_sharesStrongIdentity(target, source) ||
+            _hasIdentityConflict(target, source)) {
+          continue;
+        }
         // 源作品包含人工锁定变体时尊重用户显式归属，不自动迁移。
         if (sourceEntry.variants.any((v) => v.workLocked || v.scopeLocked)) {
           continue;
@@ -95,6 +107,7 @@ abstract final class ReleaseGroupWorkMerger {
 
         target = await _mergeSingleIntoTarget(
           repository: repository,
+          sourceId: sourceId,
           sourceWork: source,
           targetWork: target,
           photosStorage: photosStorage,
@@ -290,16 +303,72 @@ abstract final class ReleaseGroupWorkMerger {
 
   static Future<Work> _mergeSingleIntoTarget({
     required LibraryRepository repository,
+    required String sourceId,
     required Work sourceWork,
     required Work targetWork,
     WorkArtworkStoragePort? photosStorage,
   }) async {
-    final enrichedTarget = _enrichTargetMetadata(targetWork, sourceWork);
-    final sourceEpisodes = await repository.getEpisodesByWork(sourceWork.id);
-    final sourceVariants = await repository.getVariantsByWork(sourceWork.id);
-    final sourcePlaybacks = await repository.getPlaybacksByWork(sourceWork.id);
-    final targetEpisodes = await repository.getEpisodesByWork(targetWork.id);
-    final targetPlaybacks = await repository.getPlaybacksByWork(targetWork.id);
+    late final Map<String, Episode> episodesById;
+    final applied = repository.applyWorkMerge(
+      sourceWorkId: sourceWork.id,
+      targetWorkId: targetWork.id,
+      plan: (snapshot) {
+        // 前一个归并可能等待了图片整理，重新核对当前身份、来源和人工归属。
+        if (!_isEligibleForAutoMerge(snapshot.source) ||
+            !_isEligibleForAutoMerge(snapshot.target) ||
+            !_sharesStrongIdentity(snapshot.source, snapshot.target) ||
+            _hasIdentityConflict(snapshot.source, snapshot.target) ||
+            snapshot.source.isManualLocked ||
+            snapshot.sourceVariants.isEmpty ||
+            snapshot.targetVariants.isEmpty ||
+            snapshot.sourceVariants.any(
+              (v) => v.sourceId != sourceId || v.workLocked || v.scopeLocked,
+            ) ||
+            snapshot.targetVariants.any((v) => v.sourceId != sourceId)) {
+          throw StateError('作品身份或文件归属已变更，请重新扫描');
+        }
+        final plan = _planMerge(snapshot);
+        episodesById = {
+          for (final ep in snapshot.targetEpisodes) ep.id: ep,
+          for (final ep in plan.episodes) ep.id: ep,
+        };
+        return plan;
+      },
+    );
+
+    // 先提交资料库，再按每个文件的实际归属迁移用户库。无法映射的记录保留在原作品。
+    final complete = repository.migrateWorkPlaybackHistory(
+      sourceWorkId: sourceWork.id,
+      movedVariantEpisodesByTarget: {
+        targetWork.id: {
+          for (final v in applied.variants) v.id: episodesById[v.episodeId],
+        },
+      },
+      sourceRetired: applied.retireSource,
+    );
+    if (!complete) {
+      developer.log(
+        '部分播放历史无对应文件或分集，已保留在原作品',
+        name: 'konata.release_group_work_merger',
+      );
+    }
+    await repository.clearScrapeCandidates(sourceWork.id);
+    await photosStorage?.mergeWorkPhotos(
+      sourceWorkId: sourceWork.id,
+      targetWorkId: applied.target.id,
+      targetTitle: applied.target.title,
+    );
+    return applied.target;
+  }
+
+  static WorkRelationMergePlan _planMerge(WorkMergeSnapshot snapshot) {
+    final enrichedTarget = _enrichTargetMetadata(
+      snapshot.target,
+      snapshot.source,
+    );
+    final sourceEpisodes = snapshot.sourceEpisodes;
+    final sourceVariants = snapshot.sourceVariants;
+    final targetEpisodes = snapshot.targetEpisodes;
 
     final sourceEpById = <String, Episode>{
       for (final ep in sourceEpisodes) ep.id: ep,
@@ -322,13 +391,8 @@ abstract final class ReleaseGroupWorkMerger {
       for (final ep in targetEpisodes)
         if (ep.category == EpisodeCategory.extra) ep.id,
     };
-    final targetPlaybackByEp = <String, PlaybackRecord>{
-      for (final rec in targetPlaybacks) rec.episodeId: rec,
-    };
-
     final episodesToUpsert = <String, Episode>{};
     final variantsToUpsert = <MediaVariant>[];
-    final episodeIdMap = <String, String>{};
 
     for (final variant in sourceVariants) {
       if (variant.assetKind != AssetKind.video || variant.episodeId == null) {
@@ -425,64 +489,18 @@ abstract final class ReleaseGroupWorkMerger {
         );
       }
 
-      episodeIdMap[srcEp.id] = targetEpisodeId;
       variantsToUpsert.add(
         variant.copyWith(workId: enrichedTarget.id, episodeId: targetEpisodeId),
       );
     }
 
-    await repository.runInTransaction(() async {
-      if (!identical(enrichedTarget, targetWork)) {
-        await repository.upsertWork(enrichedTarget);
-      }
-      if (episodesToUpsert.isNotEmpty) {
-        await repository.upsertEpisodesBatch(
-          episodesToUpsert.values.toList(growable: false),
-        );
-      }
-      if (variantsToUpsert.isNotEmpty) {
-        await repository.upsertMediaVariantsBatch(variantsToUpsert);
-      }
-      for (final rec in sourcePlaybacks) {
-        final nextEpId = rec.isAudioRecord
-            ? rec.episodeId
-            : (episodeIdMap[rec.episodeId] ?? rec.episodeId);
-        final existingTargetRec = targetPlaybackByEp[nextEpId];
-        if (existingTargetRec != null &&
-            existingTargetRec.playedAt.isAfter(rec.playedAt)) {
-          continue;
-        }
-        await repository.recordPlayback(
-          PlaybackRecord(
-            id: ScrapeWorkPersister.deterministicId(
-              'pb::${enrichedTarget.id}::$nextEpId',
-            ),
-            workId: enrichedTarget.id,
-            episodeId: nextEpId,
-            variantId: rec.variantId,
-            seasonNumber: rec.seasonNumber,
-            episodeNumber: rec.episodeNumber,
-            episodeTitle: rec.episodeTitle,
-            sourceType: rec.sourceType,
-            playedAt: rec.playedAt,
-            positionSeconds: rec.positionSeconds,
-            durationSeconds: rec.durationSeconds,
-            isCompleted: rec.isCompleted,
-          ),
-        );
-      }
-      await repository.clearScrapeCandidates(sourceWork.id);
-      await repository.deleteOrphanEpisodes(sourceWork.id);
-      await repository.deleteWork(sourceWork.id);
-      await repository.deleteOrphanEpisodes(enrichedTarget.id);
-    });
-
-    await photosStorage?.mergeWorkPhotos(
-      sourceWorkId: sourceWork.id,
-      targetWorkId: enrichedTarget.id,
-      targetTitle: enrichedTarget.title,
+    return (
+      target: enrichedTarget,
+      episodes: episodesToUpsert.values.toList(growable: false),
+      variants: variantsToUpsert,
+      retiredEpisodeIds: [for (final ep in sourceEpisodes) ep.id],
+      retireSource: true,
     );
-    return enrichedTarget;
   }
 }
 

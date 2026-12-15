@@ -385,7 +385,11 @@ void main() {
         );
         timer.stop();
         if (i > 0) preview.add(timer.elapsedMicroseconds);
-        expect(report.totalInserts, greaterThan(0));
+        // 同址媒体源、系列和忽略目录保留标识，每部含十一组有效分集与文件。
+        const activeRows = 50 * (1 + 11 * 2);
+        expect(report.totalInserts, 0);
+        expect(report.totalUpdates, activeRows + 3);
+        expect(report.totalDeletes, activeRows);
         expect(_digest(db.library), current);
         timer
           ..reset()
@@ -399,6 +403,8 @@ void main() {
         if (i > 0) restore.add(timer.elapsedMicroseconds);
         expect(outcome.updatedSliceIds, _catalog);
         expect(outcome.sliceOutcomes.single.insertCount, report.totalInserts);
+        expect(outcome.totalUpdates, report.totalUpdates);
+        expect(outcome.totalDeletes, report.totalDeletes);
         await db.close();
         db = await KonataDatabaseBundle.openFromStorageRoot(paths);
         final lib = db.library;

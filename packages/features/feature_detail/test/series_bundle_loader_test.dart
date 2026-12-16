@@ -2,11 +2,103 @@ import 'dart:io';
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_detail/src/state/detail_bundle_loader.dart';
+import 'package:feature_detail/src/state/detail_supplementary_view_data.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 void main() {
+  group('系列横图按作品隔离', () {
+    const first = Work(
+      id: 'flcl',
+      title: '特别的她',
+      year: 2000,
+      tmdbId: 5895,
+      tmdbMediaType: TmdbMediaType.tv,
+      seriesId: 'flcl-all',
+      matchedSeason: 1,
+      backdropPath: '/show.jpg',
+    );
+    const sequel = Work(
+      id: 'sequel',
+      title: 'FLCL: Grunge',
+      year: 2023,
+      tmdbId: 5895,
+      tmdbMediaType: TmdbMediaType.tv,
+      seriesId: 'flcl-all',
+      matchedSeason: 4,
+      backdropPath: '/show.jpg',
+    );
+    const stills = [
+      Episode(id: 'other', workId: 'sequel', seasonNumber: 4, episodeNumber: 1, stillPath: '/wrong.jpg'),
+      Episode(id: 'sp', workId: 'flcl', seasonNumber: 0, category: EpisodeCategory.extra, stillPath: '/extra.jpg'),
+      Episode(id: 'ep2', workId: 'flcl', seasonNumber: 1, episodeNumber: 2, stillPath: '/second.jpg'),
+      Episode(id: 'ep1', workId: 'flcl', seasonNumber: 1, episodeNumber: 1, stillPath: '/first.jpg'),
+    ];
+    WorkDetailBundle bundle(Work current, {Work sibling = sequel, List<Episode> episodes = stills}) => WorkDetailBundle(
+      work: current,
+      seriesMembers: [current, sibling],
+      episodes: episodes,
+      sourcesById: const {},
+      variants: const [],
+      latestPlayback: null,
+    );
+
+    test('整剧横图跨季重复时仅用本作正片的首张有效远程剧照', () {
+      final data = bundle(first);
+      expect(data.effectiveHeroBackdropPath, '/first.jpg');
+      expect(data.effectiveHeroBackdropOwnerId, first.id);
+      expect(data.effectiveHeroBackdrop?.isShared, isFalse);
+      expect(data.work.backdropPath, '/show.jpg');
+      expect(bundle(sequel, sibling: first).effectiveHeroBackdropPath, '/wrong.jpg');
+      expect(
+        bundle(first, sibling: sequel.copyWith(matchedSeason: 1, title: '特别的她 第二季')).effectiveHeroBackdropPath,
+        '/first.jpg',
+      );
+    });
+
+    test('缺失本季素材时回退海报，不从续作借图', () {
+      expect(bundle(first, episodes: stills.take(2).toList()).effectiveHeroBackdrop, isNull);
+      expect(bundle(first.copyWith(backdropPath: ''), episodes: const []).effectiveHeroBackdrop, isNull);
+      expect(bundle(first.copyWith(backdropPath: '', backdropLocked: true)).effectiveHeroBackdrop, isNull);
+    });
+
+    test('保留独立横图、手动选图与本地素材', () {
+      expect(bundle(first.copyWith(backdropPath: '/own.jpg')).effectiveHeroBackdropPath, '/own.jpg');
+      expect(bundle(first.copyWith(backdropLocked: true)).effectiveHeroBackdropPath, '/show.jpg');
+      expect(
+        bundle(
+          first.copyWith(backdropPath: 'cover://manual'),
+          sibling: sequel.copyWith(backdropPath: 'cover://manual'),
+        ).effectiveHeroBackdropPath,
+        'cover://manual',
+      );
+    });
+
+    test('竖图跨季重复时回退独立海报，锁定竖图不参与替换', () {
+      final current = first.copyWith(portraitBackdropPath: '/shared.jpg', posterPath: '/poster.jpg');
+      final other = sequel.copyWith(portraitBackdropPath: '/shared.jpg');
+      expect(bundle(current, sibling: other).portraitArtwork, ('', '/poster.jpg'));
+      expect(bundle(current.copyWith(portraitBackdropLocked: true), sibling: other).portraitArtwork, (
+        '/shared.jpg',
+        '/poster.jpg',
+      ));
+      expect(
+        bundle(
+          current.copyWith(bangumiPosterPath: '/season.jpg'),
+          sibling: other.copyWith(posterPath: '/poster.jpg'),
+        ).portraitArtwork,
+        ('', '/season.jpg'),
+      );
+    });
+
+    test('季零特别篇只用同一母剧第一季横图', () {
+      final special = sequel.copyWith(matchedSeason: 0, clearBackdropPath: true);
+      expect(bundle(special, sibling: first, episodes: const []).effectiveHeroBackdropOwnerId, first.id);
+      expect(bundle(special, sibling: first.copyWith(tmdbId: 8), episodes: const []).effectiveHeroBackdrop, isNull);
+    });
+  });
+
   test('长篇切季保留当季正片、跨季特典版本、编辑归属与原作进度', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);

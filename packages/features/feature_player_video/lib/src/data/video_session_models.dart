@@ -262,11 +262,18 @@ abstract final class VideoSeriesHelper {
     int fallbackOrder = 1,
   }) {
     final customLabel = work.seriesLabel?.trim() ?? '';
-    if (customLabel.isNotEmpty) {
+    if (customLabel.isNotEmpty && (work.seriesLocked || SeasonNumberParser.parseSeasonLabel(customLabel) == null)) {
       return customLabel;
     }
-    if (work.matchedSeason != null && work.matchedSeason! > 0) {
-      return '第 ${work.matchedSeason} 季';
+    if (work.tmdbMediaType != TmdbMediaType.movie && work.matchedSeason != 0) {
+      final season = SeasonNumberParser.displaySeason(
+        title: work.title,
+        originalTitle: work.originalTitle,
+        matchedSeason: work.matchedSeason,
+        seriesLabel: customLabel,
+        seriesLocked: work.seriesLocked,
+      );
+      if (season != null && season > 0) return '第 $season 季';
     }
     if (work.title.trim().isNotEmpty && members.length > 1) {
       return work.title.trim();

@@ -7,7 +7,7 @@ import '../data/detail_edit_models.dart';
 /// 作品详情页聚合数据包（零 Riverpod，供详情控制器与 UI 组件消费）。
 class WorkDetailBundle {
   /// 创建作品详情聚合包。
-  const WorkDetailBundle({
+  WorkDetailBundle({
     required this.work,
     required this.episodes,
     required this.variants,
@@ -104,9 +104,12 @@ class WorkDetailBundle {
   /// 取得指定逻辑分集的物理文件变体列表。
   List<MediaVariant> variantsForEpisode(String episodeId) => variantsByEpisodeId[episodeId] ?? const <MediaVariant>[];
 
-  /// 详情页实际展示的 `16:9` 横版背景来源（自身优先，缺失时借用同系列母剧横图）。
-  ({String path, String ownerWorkId, bool isShared})? get effectiveHeroBackdrop =>
-      SeriesSeasonFormatter.resolveEffectiveHeroBackdrop(work: work, seriesMembers: seriesMembers);
+  /// 当前详情数据的竖图和备用海报。
+  late final (String, String) portraitArtwork = SeriesSeasonFormatter.portraitArtwork(work, seriesMembers);
+
+  /// 一次解析本作横图，分集卡片复用结果，避免逐卡扫描同系列和正片列表。
+  late final ({String path, String ownerWorkId, bool isShared})? effectiveHeroBackdrop =
+      SeriesSeasonFormatter.resolveEffectiveHeroBackdrop(work: work, seriesMembers: seriesMembers, episodes: episodes);
 
   /// 详情页实际展示的 `16:9` 横版背景路径。
   String? get effectiveHeroBackdropPath => effectiveHeroBackdrop?.path;

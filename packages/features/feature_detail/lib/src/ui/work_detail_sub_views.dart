@@ -308,12 +308,6 @@ class DetailWideBackdropStage extends StatelessWidget {
 abstract final class DetailPortraitHeroGeometry {
   static const double widePortraitWidth = 560;
 
-  /// 统一解析竖版原画与海报回退候选。
-  static (String, String) artworkPaths(Work work) => (
-    (work.portraitBackdropPath ?? '').trim(),
-    (work.posterPath?.trim().isNotEmpty ?? false) ? work.posterPath!.trim() : (work.bangumiPosterPath?.trim() ?? ''),
-  );
-
   static double heightFor(double width, double height) =>
       width >= widePortraitWidth ? (height * 0.46).clamp(300.0, 520.0) : (height * 0.48).clamp(290.0, 420.0);
 }

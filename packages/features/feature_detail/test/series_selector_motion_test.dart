@@ -11,6 +11,58 @@ const _first = Work(id: 'first', title: '第一季');
 const _second = Work(id: 'second', title: '第二季');
 
 void main() {
+  for (final compact in [false, true]) {
+    testWidgets('系列卡片及搜索即时纠正旧的自动季号，手机布局 $compact', (tester) async {
+      tester.view.physicalSize = compact ? const Size(400, 850) : const Size(1350, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const first = Work(
+        id: 'first',
+        title: '葬送的芙莉莲',
+        year: 2023,
+        tmdbMediaType: TmdbMediaType.tv,
+        matchedSeason: 1,
+        seriesLabel: '第 1 季',
+      );
+      final second = _second.copyWith(
+        title: '葬送的芙莉莲 第二季',
+        year: 2026,
+        tmdbMediaType: TmdbMediaType.tv,
+        matchedSeason: 1,
+        seriesLabel: '第 1 季',
+      );
+      await tester.pumpWidget(
+        wrapDetailTestApp(
+          child: Center(
+            child: SeriesSwitcherDropdown(
+              members: [first, second],
+              activeWork: first,
+              seriesGroup: null,
+              imageLoader: createStubImageLoader(),
+              onSelectWork: (_) {},
+              compact: compact,
+              useBottomSheet: compact,
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('series_switcher_capsule')));
+      await tester.pumpAndSettle();
+      final card = find.byKey(const ValueKey<String>('series_member_item_second'));
+      expect(find.descendant(of: card, matching: find.text('第 2 季')), findsOneWidget);
+      expect(find.text('第 1 季'), findsOneWidget);
+      final search = find.descendant(
+        of: find.byKey(const Key('series_selector_search_field')),
+        matching: find.byType(EditableText),
+      );
+      for (final (query, visible) in [('第 1 季', false), ('第 2 季', true)]) {
+        await tester.enterText(search, query);
+        await tester.pumpAndSettle();
+        expect(card, visible ? findsOneWidget : findsNothing);
+      }
+    });
+  }
+
   for (final (label, size, sheet) in [
     ('手机竖屏', const Size(375.4, 834.5), true),
     ('手机横屏', const Size(834.5, 375.4), false),

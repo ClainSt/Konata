@@ -164,9 +164,7 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
     final materialEnabled = witness == null && wideOwnedMaterialEnabled && KonataAdaptiveTokens.isWindows;
     final effectiveBackdrop = content.bundle.effectiveHeroBackdrop;
     final hasBackdrop = effectiveBackdrop != null;
-    final fallbackPoster = (work.posterPath?.trim().isNotEmpty ?? false)
-        ? work.posterPath!.trim()
-        : (work.bangumiPosterPath?.trim() ?? '');
+    final fallbackPoster = content.bundle.portraitArtwork.$2;
     final bgPath = hasBackdrop ? effectiveBackdrop.path : fallbackPoster;
     final padLeft = math.max(36.0, safePad.left + 12);
     final padRight = math.max(36.0, safePad.right + 12);
@@ -587,6 +585,7 @@ class DetailPortraitStageLayout extends StatelessWidget {
             children: [
               _PortraitHeroSection(
                 work: work,
+                artworkPaths: content.bundle.portraitArtwork,
                 imageLoader: content.imageLoader,
                 viewport: viewport,
                 safeTop: safePad.top,
@@ -671,6 +670,7 @@ class DetailPortraitStageLayout extends StatelessWidget {
 class _PortraitHeroSection extends StatefulWidget {
   const _PortraitHeroSection({
     required this.work,
+    required this.artworkPaths,
     required this.imageLoader,
     required this.viewport,
     required this.safeTop,
@@ -682,6 +682,7 @@ class _PortraitHeroSection extends StatefulWidget {
   });
 
   final Work work;
+  final (String, String) artworkPaths;
   final ManagedImageLoader imageLoader;
   final Size viewport;
   final double safeTop;
@@ -703,8 +704,7 @@ class _PortraitHeroSectionState extends State<_PortraitHeroSection> {
   void didUpdateWidget(covariant _PortraitHeroSection oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.work.id != widget.work.id ||
-        DetailPortraitHeroGeometry.artworkPaths(oldWidget.work) !=
-            DetailPortraitHeroGeometry.artworkPaths(widget.work) ||
+        oldWidget.artworkPaths != widget.artworkPaths ||
         oldWidget.landscapeBackdrop != widget.landscapeBackdrop ||
         oldWidget.showArtwork != widget.showArtwork ||
         oldWidget.imageLoader != widget.imageLoader) {
@@ -715,7 +715,7 @@ class _PortraitHeroSectionState extends State<_PortraitHeroSection> {
 
   DetailPortraitHeroArtwork? _preferredArtwork() {
     if (!widget.showArtwork) return null;
-    final (portrait, poster) = DetailPortraitHeroGeometry.artworkPaths(widget.work);
+    final (portrait, poster) = widget.artworkPaths;
     final landscape = widget.landscapeBackdrop;
     final candidates = <DetailPortraitHeroArtwork>[
       if (landscape != null)

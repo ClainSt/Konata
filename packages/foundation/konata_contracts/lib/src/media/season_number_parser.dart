@@ -31,6 +31,46 @@ class SeasonNumberParser {
 
   static final RegExp _trailingRomanSeason = RegExp(r'^(.*?)(?:[\s._-]+(VI|IV|III|II|V)|[\s._-]*(Ⅳ|Ⅲ|Ⅱ))\s*$');
 
+  static final RegExp _nonSeason = RegExp(
+    r'剧场版|劇場版|特别篇|特別篇|番外篇|外传|外傳|短篇|(?<![a-z0-9])(?:ova|oad|ona|movie|specials?)(?![a-z])',
+    caseSensitive: false,
+  );
+
+  /// 只解析独立的季标签，保留用户填写的副标题和其他角色名称。
+  static int? parseSeasonLabel(String? label) {
+    final text = label?.trim() ?? '';
+    if (text.isEmpty || text.endsWith('部')) return null;
+    final match = _standaloneSeasonDir.firstMatch(text);
+    if (match == null || match.end != text.length) return null;
+    return parseSeasonToken(match[1] ?? match[2] ?? match[3]);
+  }
+
+  /// 元数据可能把多部续作合在第一季。展示采用作品明确标注的季号，不改变分集和进度的绑定。
+  static int? displaySeason({
+    required String title,
+    String? originalTitle,
+    int? matchedSeason,
+    String? seriesLabel,
+    bool seriesLocked = false,
+  }) {
+    if (matchedSeason == 0) return null;
+    final preset = parseSeasonLabel(seriesLabel);
+    if (seriesLocked && preset != null) return preset;
+    if (_nonSeason.hasMatch(title) || (originalTitle != null && _nonSeason.hasMatch(originalTitle))) return null;
+    for (final text in [title, ?originalTitle]) {
+      final trimmed = text.trim();
+      if (trimmed.isEmpty || trimmed.endsWith('部')) continue;
+      final match = _trailingExplicitSeason.firstMatch(trimmed);
+      final number = match == null
+          ? parseSeasonLabel(trimmed)
+          : parseSeasonToken(match[2] ?? match[3] ?? match[4] ?? match[5]);
+      if (number != null && number > 0 && number <= 50) return number;
+    }
+    // 仅有罗马数字时沿用已有季号，以免将机体、章节或版本号当成新季。
+    if (matchedSeason != null && matchedSeason > 1) return matchedSeason;
+    return preset ?? matchedSeason ?? splitSeasonSuffix(title).seasonNumber;
+  }
+
   /// 罗马数字前缀黑名单：防止把机体编号或章节标识误判为续作季号。
   static final RegExp _romanBlacklistTail = RegExp(
     r'(?:mk|mark|type|part|pt|vol|volume|act|ver|version|phase|stage|chapter|ch|ep|episode|unit|model|gen|grade|class|tier|no)[\s._-]*$',

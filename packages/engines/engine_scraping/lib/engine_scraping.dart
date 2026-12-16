@@ -18,11 +18,13 @@ export 'package:konata_contracts/konata_contracts.dart'
         KonataNetworkConfig,
         LocalCustomArtworkRef,
         MediaSourceKind,
+        ParsedSeasonTitle,
         ProxyMode,
         RateLimitedHttpException,
         RemoteArtworkRef,
         RequestPriority,
         ScrapeStatus,
+        SeasonNumberParser,
         SupplementaryAssetScope,
         SystemProxyResolver,
         TmdbCredentialKind,
@@ -59,7 +61,6 @@ export 'src/parsing/cloud_media_classifier.dart';
 export 'src/parsing/episode_number_extractor.dart';
 export 'src/parsing/media_tech_parser.dart';
 export 'src/parsing/release_groups.dart';
-export 'src/parsing/season_number_parser.dart';
 export 'src/parsing/title_normalizer.dart';
 export 'src/parsing/title_normalizer_tables.dart';
 export 'src/pipeline/clear_logo_resolver.dart';

@@ -75,14 +75,7 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
         : <Work>[widget.anchorWork];
     for (var i = 0; i < seedList.length; i++) {
       final work = seedList[i];
-      final initialLabel = work.seriesLabel?.trim().isNotEmpty == true
-          ? work.seriesLabel!.trim()
-          : SeriesSeasonFormatter.formatMemberLabel(
-              work,
-              seedList,
-              seriesGroup: widget.initialSeries,
-              fallbackOrder: i + 1,
-            );
+      final initialLabel = SeriesLabelPresets.resolveMemberBaseLabel(work);
       _members.add(_SeriesMemberRowState(work: work, label: initialLabel));
     }
     unawaited(_loadLibraryWorks());
@@ -125,8 +118,7 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
 
   void _addMemberWork(Work work) {
     if (_members.any((m) => m.work.id == work.id)) return;
-    final nextOrder = _members.length + 1;
-    final defaultLabel = work.seriesLabel?.trim().isNotEmpty == true ? work.seriesLabel!.trim() : '第 $nextOrder 季';
+    final defaultLabel = SeriesLabelPresets.resolveMemberBaseLabel(work);
     setState(() {
       _members.add(_SeriesMemberRowState(work: work, label: defaultLabel));
     });
@@ -166,7 +158,9 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
             SeriesMemberEdit(
               workId: _members[i].work.id,
               order: i + 1,
-              label: _members[i].labelCtrl.text.trim().isNotEmpty ? _members[i].labelCtrl.text.trim() : '第 ${i + 1} 季',
+              label: _members[i].labelCtrl.text.trim().isNotEmpty
+                  ? _members[i].labelCtrl.text.trim()
+                  : SeriesLabelPresets.resolveMemberBaseLabel(_members[i].work),
             ),
         ],
       );

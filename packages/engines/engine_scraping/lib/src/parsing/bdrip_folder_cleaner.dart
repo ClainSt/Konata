@@ -1,7 +1,8 @@
+import 'package:konata_contracts/konata_contracts.dart' show SeasonNumberParser;
+
 import '../models/work.dart';
 import 'media_tech_parser.dart';
 import 'release_groups.dart';
-import 'season_number_parser.dart';
 
 /// 目录名称清洗与显式 TMDB ID / 季号 / 年份提取结果。
 class FolderTmdbHint {

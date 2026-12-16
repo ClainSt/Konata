@@ -7,6 +7,7 @@ export 'src/extensions/extension_points.dart';
 export 'src/media/episode_title_formatter.dart';
 export 'src/media/media_extensions.dart';
 export 'src/media/playback_record_helper.dart';
+export 'src/media/season_number_parser.dart';
 export 'src/ports/app_navigator.dart';
 export 'src/ports/artwork_cache_port.dart';
 export 'src/ports/asset_data_loader_port.dart';

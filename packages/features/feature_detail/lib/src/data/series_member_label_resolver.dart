@@ -26,9 +26,8 @@ abstract final class SeriesMemberLabelResolver {
     r'(^|[\s\-_·:：()\[\]【】])(ova|oad|ona)($|[\s\-_·:：()\[\]【】0-9])',
     caseSensitive: false,
   );
-  static final RegExp _ovaCjkPattern = RegExp(r'特别篇|番外篇|外传|短篇');
+  static final RegExp _ovaCjkPattern = RegExp(r'特别篇|特別篇|番外篇|外传|外傳|短篇');
   static final RegExp _movieTitlePattern = RegExp(r'剧场版|劇場版|\bthe\s+movie\b|\bmovie\b', caseSensitive: false);
-  static final RegExp _genericSeasonPattern = RegExp(r'^第\s*\d+\s*季$');
 
   /// 识别单个系列成员的规范媒体形态（用于筛选与 2:3 卡片角标）。
   static SeriesWorkMediaFilter classifyMember(Work work) {
@@ -47,7 +46,7 @@ abstract final class SeriesMemberLabelResolver {
     if (work.tmdbMediaType == TmdbMediaType.movie || _movieTitlePattern.hasMatch(combinedTitles)) {
       return SeriesWorkMediaFilter.movie;
     }
-    return SeriesWorkMediaFilter.tv;
+    return work.matchedSeason == 0 ? SeriesWorkMediaFilter.ova : SeriesWorkMediaFilter.tv;
   }
 
   /// 保留明确标注的发行形态；系列筛选仍沿用既有的大类。
@@ -63,7 +62,7 @@ abstract final class SeriesMemberLabelResolver {
       final match = _ovaCjkPattern.firstMatch(label);
       if (match != null) return match.group(0)!;
     }
-    return kind.label;
+    return work.matchedSeason == 0 ? '特别篇' : kind.label;
   }
 
   /// 卡片上的额外标签只补充有效信息，不重复形态角标和通用特别篇描述。
@@ -104,27 +103,28 @@ abstract final class SeriesMemberLabelResolver {
   }) {
     final kind = classifyMember(work);
     final rawCustom = (work.seriesLabel ?? '').trim();
+    final named = rawCustom.isNotEmpty && (work.seriesLocked || SeasonNumberParser.parseSeasonLabel(rawCustom) == null);
 
     if (kind == SeriesWorkMediaFilter.ova) {
-      if (rawCustom.isNotEmpty && !_genericSeasonPattern.hasMatch(rawCustom)) {
+      if (named) {
         return rawCustom;
       }
       return mediaKindBadge(work);
     }
     if (kind == SeriesWorkMediaFilter.movie) {
-      if (rawCustom.isNotEmpty && !_genericSeasonPattern.hasMatch(rawCustom)) {
+      if (named) {
         return rawCustom;
       }
       return '剧场版';
     }
     if (isHeterogeneousSeries(members)) {
-      if (rawCustom.isNotEmpty && !_genericSeasonPattern.hasMatch(rawCustom)) {
+      if (named) {
         return rawCustom;
       }
       return 'TV';
     }
 
-    if (rawCustom.isNotEmpty) {
+    if (named) {
       return rawCustom == work.title.trim() ? mediaKindBadge(work) : rawCustom;
     }
     // 卡片主行已经展示完整作品名，副行仅使用领域格式化器的角色元信息。
@@ -209,7 +209,7 @@ abstract final class SeriesMemberLabelResolver {
     final haystack = [
       member.title,
       member.originalTitle ?? '',
-      member.seriesLabel ?? '',
+      SeriesLabelPresets.resolveMemberBaseLabel(member),
       if (member.year != null) '${member.year}',
       mediaKindBadge(member),
     ].join('\n').toLowerCase();

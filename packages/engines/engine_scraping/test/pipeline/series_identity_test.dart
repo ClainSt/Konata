@@ -35,6 +35,28 @@ MediaVariant _file(String id, String owner, String path, {String sourceId = 'one
     );
 
 void main() {
+  test('合并季绑定下续季使用标题季号，重整系列不改分集绑定', () async {
+    final repo = openTestScrapeDatabase().repository;
+    final first = _a.copyWith(title: '葬送的芙莉莲', tmdbId: 42, tmdbMediaType: TmdbMediaType.tv, matchedSeason: 1);
+    final second = _b.copyWith(
+      title: '葬送的芙莉莲 第二季',
+      tmdbId: 42,
+      tmdbMediaType: TmdbMediaType.tv,
+      matchedSeason: 1,
+      seriesLabel: '第 1 季',
+    );
+    await repo.upsertWork(first);
+    await repo.upsertWork(second);
+    for (var pass = 0; pass < 2; pass++) {
+      await SeriesAutoLinker.reconcileAll(repository: repo);
+      final updated = (await repo.findWorkById('b'))!;
+      expect(updated.seriesId, isNotNull);
+      expect(updated.matchedSeason, 1);
+      expect(updated.seriesLabel, '第 2 季');
+      expect((await repo.findWorkById('a'))!.seriesLabel, '第 1 季');
+    }
+  });
+
   test('电影合集编号不应将同数值标识的电视剧纳入', () async {
     final repo = openTestScrapeDatabase().repository;
     await repo.upsertWork(_a.copyWith(tmdbId: 42, tmdbMediaType: TmdbMediaType.movie));

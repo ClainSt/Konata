@@ -592,15 +592,13 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
   }
 
   Color? _resolvePortraitDissolveColor({
-    required Work work,
+    required WorkDetailBundle bundle,
     required ManagedImageLoader imageLoader,
     required bool isDark,
     required Color themeBg,
   }) {
-    final portraitPath = (work.portraitBackdropPath ?? '').trim();
-    final posterPath = (work.posterPath?.trim().isNotEmpty ?? false)
-        ? work.posterPath!.trim()
-        : (work.bangumiPosterPath?.trim() ?? '');
+    final work = bundle.work;
+    final (portraitPath, posterPath) = bundle.portraitArtwork;
     final sourcePath = portraitPath.isNotEmpty ? portraitPath : posterPath;
     if (sourcePath.isEmpty) {
       return null;
@@ -810,7 +808,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
                       final portraitCanvas = p.elevatedSurface.withValues(alpha: 1);
                       final dissolveColor =
                           _resolvePortraitDissolveColor(
-                            work: bundle.work,
+                            bundle: bundle,
                             imageLoader: imageLoader,
                             isDark: p.isDark,
                             themeBg: portraitCanvas,

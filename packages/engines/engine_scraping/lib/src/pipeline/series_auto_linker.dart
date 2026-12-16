@@ -8,7 +8,6 @@ import '../models/tmdb_models.dart';
 import '../models/work.dart';
 import '../network/bangumi_service.dart';
 import '../network/tmdb_service.dart';
-import '../parsing/season_number_parser.dart';
 import '../scraping/bangumi_models.dart';
 import 'library_repository.dart';
 
@@ -953,10 +952,11 @@ class SeriesAutoLinker {
       }
     }
 
-    if (w.tmdbMediaType == TmdbMediaType.tv && w.matchedSeason != null && w.matchedSeason! > 0) {
+    final season = SeriesSeasonFormatter.displaySeason(w);
+    if (w.tmdbMediaType == TmdbMediaType.tv && season != null && season > 0) {
       final isSingleSeasonInMultiShowFranchise =
           distinctTvTmdbIds.length >= 2 &&
-          w.matchedSeason == 1 &&
+          season == 1 &&
           w.tmdbId != null &&
           (tvSeasonCountByTmdbId[w.tmdbId!] ?? 0) <= 1;
       if (isSingleSeasonInMultiShowFranchise) {
@@ -973,7 +973,7 @@ class SeriesAutoLinker {
         final trimmed = w.title.trim();
         return trimmed.isNotEmpty ? trimmed : 'TV';
       }
-      return SeriesLabelPresets.seasonLabel(w.matchedSeason!);
+      return SeriesLabelPresets.seasonLabel(season);
     }
     if (w.tmdbMediaType == TmdbMediaType.movie) {
       final movieCount = sortedMembers.where((m) => m.tmdbMediaType == TmdbMediaType.movie).length;
@@ -985,17 +985,15 @@ class SeriesAutoLinker {
     final upperTitle = '${w.title} ${w.originalTitle ?? ''}'.toUpperCase();
     if (upperTitle.contains('OAD')) return 'OAD';
     if (upperTitle.contains('OVA')) return 'OVA';
-    if (w.tmdbMediaType == null &&
-        (upperTitle.contains('剧场版') ||
-            upperTitle.contains('劇場版') ||
-            RegExp(r'\b(?:THE\s+)?MOVIE\b').hasMatch(upperTitle))) {
+    if (upperTitle.contains('剧场版') ||
+        upperTitle.contains('劇場版') ||
+        RegExp(r'\b(?:THE\s+)?MOVIE\b').hasMatch(upperTitle)) {
       return '剧场版';
     }
-    if (w.matchedSeason == 0) return '特别篇';
+    if (w.matchedSeason == 0 || upperTitle.contains('特别篇') || upperTitle.contains('特別篇')) return '特别篇';
     // 无有效季号时严禁拿列表序号伪造「第 5 季」等虚假季号，优先解析标题内显式季号或保留清晰作品短名。
-    final parsedSeason = SeasonNumberParser.splitSeasonSuffix(w.title).seasonNumber;
-    if (parsedSeason != null && parsedSeason > 0) {
-      return SeriesLabelPresets.seasonLabel(parsedSeason);
+    if (season != null && season > 0) {
+      return SeriesLabelPresets.seasonLabel(season);
     }
     if (_remasterLabelPattern.hasMatch(w.title)) {
       return 'HD重制版';

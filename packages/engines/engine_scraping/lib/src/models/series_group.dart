@@ -1,6 +1,9 @@
+import 'package:konata_contracts/konata_contracts.dart' show SeasonNumberParser;
+
 import '../formatting/video_frame_selector.dart';
 import '../parsing/bdrip_folder_cleaner.dart';
-import '../parsing/season_number_parser.dart';
+import 'artwork_ref_codec.dart';
+import 'episode.dart';
 import 'work.dart';
 
 /// 系列（Series）编组与条目标签预设。
@@ -150,71 +153,103 @@ abstract final class SeriesSeasonFormatter {
       return SeriesMemberKind.movie;
     }
 
-    if (member.tmdbMediaType == TmdbMediaType.tv && member.matchedSeason != null && member.matchedSeason! > 0) {
-      return SeriesMemberKind.tvSeason;
-    }
-
     if (_explicitOvaWordPattern.hasMatch(titleCombined)) {
       return SeriesMemberKind.ova;
     }
-    if (member.matchedSeason == 0) {
+    if (titleCombined.contains('剧场版') || titleCombined.contains('劇場版')) return SeriesMemberKind.movie;
+    if (member.matchedSeason == 0 || titleCombined.contains('特别篇') || titleCombined.contains('特別篇')) {
       return SeriesMemberKind.special;
     }
     return SeriesMemberKind.tvSeason;
   }
 
-  /// 解析详情页应当展示的 16:9 横版背景来源（自身优先，缺失时自动复用同系列母剧横图）。
-  ///
-  /// 仅当作品明确归属某个系列（`seriesId` 非空且 [seriesMembers] 不少于 2 部）时借用兄弟作品横图；
-  /// 优先选用母剧 TV 第 1 季 -> 其他 TV 季 -> 特别篇 -> 其他成员，且自动忽略未锁定的旧版低质自动抽帧背景。
+  /// 同系列排序和角色标签共用展示季号，分集绑定仍使用原始匹配季。
+  static int? displaySeason(Work member) => SeasonNumberParser.displaySeason(
+    title: member.title,
+    originalTitle: member.originalTitle,
+    matchedSeason: member.matchedSeason,
+    seriesLabel: member.seriesLabel,
+    seriesLocked: member.seriesLocked,
+  );
+
+  static bool _repeatedImage(Work work, List<Work> members, String path, String? Function(Work) imageOf) {
+    if (path.isEmpty ||
+        (work.seriesId?.isEmpty ?? true) ||
+        members.length < 2 ||
+        ArtworkRefCodec.inferRemoteSource(path) == null) {
+      return false;
+    }
+    return members.any(
+      (m) =>
+          m.id != work.id &&
+          m.seriesId == work.seriesId &&
+          imageOf(m)?.trim() == path &&
+          (m.tmdbMediaType != work.tmdbMediaType ||
+              m.tmdbId != work.tmdbId ||
+              m.matchedSeason != work.matchedSeason ||
+              displaySeason(m) != displaySeason(work) ||
+              (m.bangumiId != null && work.bangumiId != null && m.bangumiId != work.bangumiId)),
+    );
+  }
+
+  /// 竖版共用图存在归属冲突时改用本作海报。背景和溶底取色使用同一份候选。
+  static (String, String) portraitArtwork(Work work, List<Work> members) {
+    final portrait = work.portraitBackdropPath?.trim() ?? '';
+    final poster = work.posterPath?.trim() ?? '';
+    final bangumi = work.bangumiPosterPath?.trim() ?? '';
+    final useBangumi =
+        poster.isEmpty ||
+        (!work.posterLocked && bangumi.isNotEmpty && _repeatedImage(work, members, poster, (m) => m.posterPath));
+    final fallback = useBangumi ? bangumi : poster;
+    final ambiguous =
+        !work.portraitBackdropLocked &&
+        fallback.isNotEmpty &&
+        _repeatedImage(work, members, portrait, (m) => m.portraitBackdropPath);
+    return (ambiguous ? '' : portrait, fallback);
+  }
+
+  /// 同一张自动横图若同时用于不同季，无法确定归属。优先使用本作正片剧照，缺图时由详情页回退海报。
   static ({String path, String ownerWorkId, bool isShared})? resolveEffectiveHeroBackdrop({
     required Work work,
     required List<Work> seriesMembers,
+    List<Episode> episodes = const [],
   }) {
     final own = work.backdropPath?.trim() ?? '';
-    final ownIsOfficial =
-        own.isNotEmpty && (work.backdropLocked || !VideoFrameSamplePlan.isLegacyAutoBackdropPath(own));
-    if (ownIsOfficial) {
-      return (path: own, ownerWorkId: work.id, isShared: false);
-    }
+    final local = own.isEmpty ? null : (path: own, ownerWorkId: work.id, isShared: false);
+    if (work.backdropLocked || (work.seriesId?.trim().isEmpty ?? true) || seriesMembers.length < 2) return local;
 
-    final seriesId = work.seriesId?.trim() ?? '';
-    if (seriesId.isNotEmpty && seriesMembers.length >= 2) {
-      final donors = <Work>[
-        for (final member in seriesMembers)
-          if (member.id != work.id &&
-              (member.backdropPath?.trim().isNotEmpty ?? false) &&
-              !VideoFrameSamplePlan.isLegacyAutoBackdropPath(member.backdropPath))
-            member,
-      ];
-      if (donors.isNotEmpty) {
-        donors.sort(_compareBackdropDonor);
-        final best = donors.first;
-        return (path: best.backdropPath!.trim(), ownerWorkId: best.id, isShared: true);
+    bool sibling(Work m) => m.id != work.id && m.seriesId == work.seriesId;
+    final legacy = VideoFrameSamplePlan.isLegacyAutoBackdropPath(own);
+    if (own.isNotEmpty && !legacy && !_repeatedImage(work, seriesMembers, own, (m) => m.backdropPath)) return local;
+
+    // 只使用当前作品已有的正片图。特典和跨作品共享资源不参与，避免向外部来源额外请求元数据。
+    Episode? first;
+    final season = displaySeason(work);
+    for (final ep in episodes) {
+      if (ep.workId != work.id || ep.category != EpisodeCategory.main || ep.seasonNumber <= 0) continue;
+      if (season != null && ep.seasonNumber != season && ep.seasonNumber != work.matchedSeason) continue;
+      final path = ep.stillPath?.trim() ?? '';
+      if (path.isEmpty || path == own || ArtworkRefCodec.inferRemoteSource(path) == null) continue;
+      if (first == null || (ep.episodeNumber ?? 0x7fffffff) < (first.episodeNumber ?? 0x7fffffff)) first = ep;
+    }
+    if (first != null) return (path: first.stillPath!.trim(), ownerWorkId: work.id, isShared: false);
+
+    // 季零特别篇只可沿用同一母剧第一季的独有横图，正季之间不互借。
+    if (work.matchedSeason == 0 && work.tmdbMediaType == TmdbMediaType.tv && work.tmdbId != null) {
+      for (final parent in seriesMembers) {
+        if (!sibling(parent) ||
+            parent.tmdbMediaType != TmdbMediaType.tv ||
+            parent.tmdbId != work.tmdbId ||
+            displaySeason(parent) != 1) {
+          continue;
+        }
+        final path = parent.backdropPath?.trim() ?? '';
+        if (path.isEmpty || VideoFrameSamplePlan.isLegacyAutoBackdropPath(path)) continue;
+        if (seriesMembers.any((m) => sibling(m) && m.id != parent.id && m.backdropPath?.trim() == path)) continue;
+        return (path: path, ownerWorkId: parent.id, isShared: true);
       }
     }
-
-    if (own.isNotEmpty) {
-      return (path: own, ownerWorkId: work.id, isShared: false);
-    }
-    return null;
-  }
-
-  static int _backdropDonorRank(Work member) {
-    if (member.tmdbMediaType == TmdbMediaType.tv) {
-      final season = member.matchedSeason;
-      if (season == 1) return 0;
-      if (season != null && season > 1) return 1;
-      if (season == 0) return 2;
-      return 1;
-    }
-    return 3;
-  }
-
-  static int _compareBackdropDonor(Work a, Work b) {
-    final rankCmp = _backdropDonorRank(a).compareTo(_backdropDonorRank(b));
-    if (rankCmp != 0) return rankCmp;
-    return compareSeriesMembers(a, b, respectLockedOrder: false);
+    return legacy ? local : null;
   }
 
   /// 按「TV 季号升序 -> 首播时间升序 -> 剧场版/OVA 时间序」排序同系列成员。
@@ -237,10 +272,8 @@ abstract final class SeriesSeasonFormatter {
     }
 
     if (aPrimaryRank == 0) {
-      final aSeason =
-          a.matchedSeason ?? SeasonNumberParser.splitSeasonSuffix(a.title).seasonNumber ?? a.seriesOrder ?? 999;
-      final bSeason =
-          b.matchedSeason ?? SeasonNumberParser.splitSeasonSuffix(b.title).seasonNumber ?? b.seriesOrder ?? 999;
+      final aSeason = displaySeason(a) ?? a.seriesOrder ?? 999;
+      final bSeason = displaySeason(b) ?? b.seriesOrder ?? 999;
       if (aSeason != bSeason) return aSeason.compareTo(bSeason);
 
       final yearCmp = (a.year ?? 9999).compareTo(b.year ?? 9999);
@@ -304,7 +337,9 @@ abstract final class SeriesSeasonFormatter {
   /// 判断系列标签是否为空或通用角色预设（如 `第 1 季`、`剧场版`、`OVA`、`特别篇`）。
   static bool isGenericRoleLabel(String? rawLabel) {
     final trimmed = rawLabel?.trim() ?? '';
-    return trimmed.isEmpty || _genericRoleLabelPattern.hasMatch(trimmed);
+    return trimmed.isEmpty ||
+        _genericRoleLabelPattern.hasMatch(trimmed) ||
+        SeasonNumberParser.parseSeasonLabel(trimmed) != null;
   }
 
   /// 解析并格式化单部系列成员的标准展示名称（如 `第 1 季 · <准确季名>`、`剧场版 · <准确片名>`、`OVA · <准确名称>`）。
@@ -383,10 +418,7 @@ abstract final class SeriesSeasonFormatter {
     int? fallbackOrder,
   }) {
     if (customGeneric.isNotEmpty) {
-      final parsedCustomSeason = SeasonNumberParser.splitSeasonSuffix(customGeneric).seasonNumber;
-      if (parsedCustomSeason != null && parsedCustomSeason > 0) {
-        return SeriesLabelPresets.seasonLabel(parsedCustomSeason);
-      }
+      if (member.seriesLocked && SeasonNumberParser.parseSeasonLabel(customGeneric) != null) return customGeneric;
       if (kind == SeriesMemberKind.special && customGeneric == '特别篇') {
         return '特别篇';
       }
@@ -400,7 +432,7 @@ abstract final class SeriesSeasonFormatter {
 
     switch (kind) {
       case SeriesMemberKind.tvSeason:
-        final season = member.matchedSeason ?? SeasonNumberParser.splitSeasonSuffix(member.title).seasonNumber;
+        final season = displaySeason(member);
         if (season != null && season > 0) {
           return SeriesLabelPresets.seasonLabel(season);
         }
@@ -427,21 +459,17 @@ abstract final class SeriesLabelPresets {
   /// 推断单个系列成员的基础角色/季标签（尚未叠加成员标题消歧）。
   static String resolveMemberBaseLabel(Work member, {int? fallbackOrder}) {
     final custom = member.seriesLabel?.trim();
-    if (custom != null && custom.isNotEmpty) return custom;
-    if (member.tmdbMediaType == TmdbMediaType.tv && member.matchedSeason != null && member.matchedSeason! > 0) {
-      return seasonLabel(member.matchedSeason!);
+    if (custom != null &&
+        custom.isNotEmpty &&
+        (member.seriesLocked || SeasonNumberParser.parseSeasonLabel(custom) == null)) {
+      return custom;
     }
-    if (member.tmdbMediaType == TmdbMediaType.movie) {
-      return '剧场版';
-    }
-    if (member.matchedSeason == 0) {
-      return '特别篇';
-    }
-    final parsedSeason = SeasonNumberParser.splitSeasonSuffix(member.title).seasonNumber;
-    if (parsedSeason != null && parsedSeason > 0) {
-      return seasonLabel(parsedSeason);
-    }
-    return member.title.trim();
+    final role = SeriesSeasonFormatter._resolveRolePrefix(
+      member,
+      kind: SeriesSeasonFormatter.classifyMember(member),
+      customGeneric: '',
+    );
+    return role.isEmpty ? member.title.trim() : role;
   }
 
   /// 生成统一格式的系列成员展示标签（委托至 [SeriesSeasonFormatter] 单一真源）。

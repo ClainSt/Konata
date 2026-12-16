@@ -10,6 +10,39 @@ import 'package:konata_storage/konata_storage.dart';
 import 'support/video_test_harness.dart';
 
 void main() {
+  test('选集侧栏纠正旧的自动季号，保留手工标签和实际绑定季', () {
+    const first = WorkRecord(id: WorkId.trusted('first'), title: '葬送的芙莉莲', matchedSeason: 1);
+    String label({
+      String title = '葬送的芙莉莲 第二季',
+      String? original,
+      String? preset,
+      bool locked = false,
+      int season = 1,
+      TmdbMediaType type = TmdbMediaType.tv,
+    }) {
+      final work = WorkRecord(
+        id: const WorkId.trusted('second'),
+        title: title,
+        originalTitle: original,
+        tmdbMediaType: type,
+        matchedSeason: season,
+        seriesLabel: preset,
+        seriesLocked: locked,
+      );
+      return VideoSeriesHelper.formatMemberLabel(work, [first, work]);
+    }
+
+    expect(label(preset: '第 1 季'), '第 2 季');
+    expect(label(), '第 2 季');
+    expect(label(title: '葬送的芙莉莲', original: '葬送のフリーレン 第2期'), '第 2 季');
+    expect(label(preset: '第 1 季', locked: true), '第 1 季');
+    expect(label(preset: '黄金乡篇'), '黄金乡篇');
+    expect(label(title: '无明确季号', season: 3), '第 3 季');
+    expect(label(title: '附录', season: 0, preset: '第 1 季'), '附录');
+    expect(label(title: '本篇 第二季 OVA', preset: '第 1 季'), '本篇 第二季 OVA');
+    expect(label(title: '动画 第二季', type: TmdbMediaType.movie), '动画 第二季');
+  });
+
   testWidgets('多版本表头消失后完播按钮仍指向正确分集且不切换播放', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;

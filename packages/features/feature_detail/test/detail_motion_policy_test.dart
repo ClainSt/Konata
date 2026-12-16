@@ -9,9 +9,9 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'support/detail_test_fixtures.dart';
 
 const _work = Work(id: 'motion-audit', title: '统一动效验收');
-const _bundle = WorkDetailBundle(
+final _bundle = WorkDetailBundle(
   work: _work,
-  episodes: [
+  episodes: const [
     Episode(
       id: 'ep-motion',
       workId: 'motion-audit',
@@ -21,8 +21,8 @@ const _bundle = WorkDetailBundle(
       title: '第一话',
     ),
   ],
-  variants: [],
-  sourcesById: {},
+  variants: const [],
+  sourcesById: const {},
   latestPlayback: null,
 );
 

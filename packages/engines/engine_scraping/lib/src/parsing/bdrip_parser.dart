@@ -1,10 +1,11 @@
+import 'package:konata_contracts/konata_contracts.dart' show SeasonNumberParser;
+
 import '../models/episode.dart';
 import 'bdrip_folder_cleaner.dart';
 import 'cloud_media_classifier.dart';
 import 'episode_number_extractor.dart';
 import 'media_tech_parser.dart';
 import 'release_groups.dart';
-import 'season_number_parser.dart';
 
 /// 单个媒体文件名的结构化 BDRip / Scene 解析结果。
 class ParsedBdripRelease {

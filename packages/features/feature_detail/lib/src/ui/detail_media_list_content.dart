@@ -83,7 +83,7 @@ extension DetailMediaCards on DetailMediaListContent {
       showStillThumbnail: displayPreferences.showEpisodeStillThumbnails,
       showOriginalFileName: displayPreferences.showRawVideoFilename,
       workBackdropFallbackPath: bundle.effectiveHeroBackdropPath,
-      workPosterFallbackPath: bundle.work.posterPath ?? bundle.work.bangumiPosterPath,
+      workPosterFallbackPath: bundle.portraitArtwork.$2,
       workPosterOwnerId: bundle.effectiveHeroBackdropOwnerId,
       onDarkBackdrop: onDarkBackdrop,
       cardWidth: cardWidth,

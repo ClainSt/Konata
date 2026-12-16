@@ -256,6 +256,42 @@ void main() {
       expect(SeriesMemberLabelResolver.resolveMemberLabel(oad, members: const [ova, oad, special, movie]), 'OAD');
     });
 
+    test('续季展示识别明确标题与原名，优先保护人工锁定和具名标签', () {
+      const first = Work(id: 'a', title: '原作', tmdbMediaType: TmdbMediaType.tv, matchedSeason: 1, year: 2023);
+      const second = Work(
+        id: 'b',
+        title: '原作 第二季',
+        tmdbMediaType: TmdbMediaType.tv,
+        matchedSeason: 1,
+        seriesLabel: '第 1 季',
+        year: 2022,
+      );
+      for (final (title, original, number) in [
+        ('原作第二季', null, 2),
+        ('原作 第十二期', null, 12),
+        ('原作 S03', null, 3),
+        ('原作 Season 4', null, 4),
+        ('原作 2nd Season', null, 2),
+        ('原作', '原作 第2期', 2),
+        ('原作 Part II', null, 1),
+        ('原作 Mk-II', null, 1),
+        ('原作 2026', null, 1),
+      ]) {
+        final work = second.copyWith(title: title, originalTitle: original);
+        final label = '第 $number 季';
+        expect(SeriesMemberLabelResolver.resolveMemberLabel(work, members: [first, work]), label, reason: title);
+        expect(SeriesLabelPresets.resolveMemberBaseLabel(work), label);
+        expect(SeriesSeasonFormatter.formatMemberLabel(work, [first, work]), startsWith(label));
+      }
+      expect(SeriesSeasonFormatter.sortSeriesMembers([second, first]).first.id, first.id);
+      expect(SeriesLabelPresets.resolveMemberBaseLabel(second.copyWith(seriesLabel: '黄金乡篇')), '黄金乡篇');
+      expect(SeriesLabelPresets.resolveMemberBaseLabel(second.copyWith(seriesLocked: true)), '第 1 季');
+      expect(SeriesLabelPresets.resolveMemberBaseLabel(second.copyWith(matchedSeason: 0)), '特别篇');
+      expect(SeriesMemberLabelResolver.mediaKindBadge(second.copyWith(matchedSeason: 0)), '特别篇');
+      expect(SeriesLabelPresets.resolveMemberBaseLabel(second.copyWith(tmdbMediaType: TmdbMediaType.movie)), '剧场版');
+      expect(SeriesLabelPresets.resolveMemberBaseLabel(second.copyWith(title: '原作 第二季 OVA')), 'OVA');
+    });
+
     test('系列卡片只补充分季与有效标签，不重复完整作品名和年份', () {
       const first = Work(
         id: 'long-tv-first',

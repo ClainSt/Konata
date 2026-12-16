@@ -1,4 +1,4 @@
-import 'season_number_parser.dart';
+import 'package:konata_contracts/konata_contracts.dart' show SeasonNumberParser;
 
 /// 集号正则提取结果。
 class ExtractedEpisodeMatch {

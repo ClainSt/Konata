@@ -1,4 +1,6 @@
-import 'package:engine_scraping/engine_scraping.dart' show MediaVariant;
+import 'dart:async';
+
+import 'package:engine_scraping/engine_scraping.dart' show MediaVariant, StorageScrapeRepository, Work;
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:test/test.dart';
@@ -90,5 +92,108 @@ void main() {
       expect(fields(actual), fields(v), reason: v.id);
       expect(actual.externalSubtitles.clear, throwsUnsupportedError);
     }
+    final slice = await repository.getLibrarySlice([work.value, work.value]);
+    expect(slice.variants.map(fields), equals(all.map(fields)));
+  });
+
+  test('海报墙分批读取只返回指定作品，跨批去重并保持作品、正片及文件顺序', () async {
+    final (:bundle, :repository) = openTestScrapeDatabase();
+    final library = bundle.library;
+    const source = SourceId.trusted('source');
+    library.mediaSources.upsert(
+      const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '本地', location: 'D:/Fixture'),
+    );
+    for (final id in ['a', 'b', 'c', 'other', 'removed']) {
+      final work = WorkId.trusted(id);
+      library.works.upsert(
+        WorkRecord(id: work, title: '作品$id', updatedAtMs: id == 'c' ? 2 : 1, deletedAtMs: id == 'removed' ? 1 : null),
+      );
+      if (id == 'removed') continue;
+      bundle.cache.artworkNegativeCache.upsert(
+        ArtworkNegativeCacheRecord(
+          workId: work,
+          slot: ArtworkSlot.logo,
+          negativeUntilMs: 12345,
+          updatedAtMs: 1,
+          probedSourceMask: id == 'a' ? 1 : 3,
+        ),
+      );
+      for (final n in [3, 1, 2, 4]) {
+        final episode = EpisodeId.trusted('$id-$n');
+        library.episodes.upsert(
+          EpisodeRecord(
+            id: episode,
+            workId: work,
+            seasonNumber: 1,
+            episodeNumber: n,
+            category: n == 2 ? EpisodeCategory.extra : EpisodeCategory.main,
+            deletedAtMs: n == 4 ? 1 : null,
+          ),
+        );
+        library.mediaVariants.upsert(
+          MediaVariantRecord(
+            id: VariantId.trusted('$id-$n'),
+            workId: work,
+            episodeId: episode,
+            sourceId: source,
+            relativePath: '$id/$n.mkv',
+            fileName: '$n.mkv',
+            fileSize: 12345,
+            deletedAtMs: n == 4 ? 1 : null,
+          ),
+        );
+      }
+    }
+    final empty = await repository.getLibrarySlice([]);
+    expect(empty.works, isEmpty);
+    expect(empty.variants, isEmpty);
+    expect(empty.mainIdsByWork, isEmpty);
+    final slice = await repository.getLibrarySlice([
+      'b',
+      'removed',
+      for (var i = 0; i < 1100; i++) 'missing-$i',
+      'a',
+      'b',
+      'c',
+    ]);
+    final works = (await repository.getAllWorks()).where((w) => w.id != 'other').toList();
+    final variants = await repository.getAllVariants();
+    final main = await repository.getMainEpisodeIdsByWork();
+    expect(slice.works.map((w) => w.id), ['c', 'a', 'b']);
+    expect(slice.variants, hasLength(9));
+    expect(slice.mainIdsByWork.keys, unorderedEquals(['a', 'b', 'c']));
+    for (final (index, work) in works.indexed) {
+      expect(slice.works[index].hasSameScrapeState(work), isTrue);
+      expect(slice.mainIdsByWork[work.id], orderedEquals(main[work.id]!));
+      expect(
+        slice.variants.where((v) => v.workId == work.id).map((v) => v.id),
+        orderedEquals(variants.where((v) => v.workId == work.id).map((v) => v.id)),
+      );
+    }
+  });
+
+  test('海报墙分批读取可预览事务内徽标，外部读取等待回滚且不泄漏临时状态', () async {
+    final (:bundle, :repository) = openTestScrapeDatabase();
+    final reader = StorageScrapeRepository(bundle);
+    const original = Work(id: 'a', title: '原作品', logoNegativeMask: 1);
+    await repository.upsertWork(original);
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    final rollback = expectLater(
+      repository.runInTransaction(() async {
+        await repository.upsertWork(original.copyWith(title: '暂存', logoNegativeMask: 3));
+        final preview = await repository.getLibrarySlice(['a']);
+        entered.complete();
+        expect(preview.works.single.logoNegativeMask, 3);
+        await release.future;
+        throw StateError('回滚');
+      }),
+      throwsStateError,
+    );
+    await entered.future;
+    final pending = reader.getLibrarySlice(['a']);
+    release.complete();
+    await rollback;
+    expect((await pending).works.single.hasSameScrapeState(original), isTrue);
   });
 }

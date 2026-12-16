@@ -299,6 +299,9 @@ void main() {
     addTearDown(controller.dispose);
 
     final workEvents = <LibraryWorkChangedEvent>[];
+    final updates = <String?>[];
+    final progress = LibraryScanBatch(db).updates.listen(updates.add);
+    addTearDown(progress.cancel);
     final sub = eventBus.on<LibraryWorkChangedEvent>().listen(workEvents.add);
     addTearDown(() => unawaited(sub.cancel()));
 
@@ -321,6 +324,8 @@ void main() {
     );
     expect(SourceScopePrefs.readLastScannedAt(prefs, source.id)?.millisecondsSinceEpoch, 88000);
     expect(workEvents.any((e) => e.workId.value == 'w_bocchi'), isTrue);
+    expect(updates, ['w_bocchi', null]);
+    expect(LibraryScanBatch(db).active, isFalse);
   });
 
   test('主动取消扫描会标记 cancelRequested 并落入 ScrapeCancelledPhase', () async {
@@ -365,6 +370,7 @@ void main() {
 
     final scanFuture = controller.scanSource(source, scanRootsOverride: const ['2024']);
     await enteredScrape.future;
+    expect(LibraryScanBatch(db).active, isTrue);
 
     controller.cancelActiveScan();
     expect(controller.phase.cancelRequested, isTrue);
@@ -372,6 +378,7 @@ void main() {
     allowFinish.complete();
     final terminal = await scanFuture;
     expect(terminal, isA<ScrapeCancelledPhase>());
+    expect(LibraryScanBatch(db).active, isFalse);
   });
 
   test('本源待复核保留原排序和首个文件，文件单独提交也要更新订阅', () async {

@@ -70,6 +70,12 @@ class _Library extends ChangeNotifier implements LibraryController {
   @override
   _Queue reviewWorks;
   int reloads = 0;
+  bool reviewVisible = false;
+  @override
+  void setCatalogVisible(bool visible, {bool review = false}) {
+    if (review) reviewVisible = visible;
+  }
+
   @override
   Future<void> reload() async {
     reloads++;
@@ -568,6 +574,7 @@ void main() {
       final management = _Management()..gate = gate;
       await _open(tester, library, management);
       expect(management.loads, 1);
+      expect(library.reviewVisible, isTrue);
       if (close) {
         await tester.tap(find.text('关闭'));
         expect(find.text('待复核队列'), findsOneWidget);
@@ -581,6 +588,7 @@ void main() {
       expect(management.variants, close ? 0 : 2);
       expect(management.candidates, close ? 0 : 2);
       expect(management.loads, close ? 1 : 2);
+      expect(library.reviewVisible, !close);
       if (!close) {
         expect(find.textContaining('新条目0'), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());

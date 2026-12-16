@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import '../scraping/match_difficulty_classifier.dart';
 import 'scrape_performance.dart';
 
@@ -118,28 +120,36 @@ abstract class ScrapeSnapshot {
 
   static final RegExp _edgeSlashes = RegExp(r'^/+|/+$');
 
+  static String _normalizeFolder(String path) {
+    final trimmed = path.trim();
+    if (!trimmed.contains('\\') && !trimmed.startsWith('/') && !trimmed.endsWith('/')) return trimmed;
+    return trimmed.replaceAll('\\', '/').replaceAll(_edgeSlashes, '');
+  }
+
+  /// 冻结一次目录计数。排序及统计跟随这份副本，后续作品进度和界面阶段可共享。
+  static Map<String, int> freezeFolderVideoCounts(Map<String, int> counts) => _FrozenFolderCounts(counts);
+
   /// 按目录层级排序后的已遍历目录路径列表。
   List<String> get visitedFolders {
-    final list = folderVideoCounts.keys.toList()..sort();
-    return list;
+    if (folderVideoCounts case final _FrozenFolderCounts counts) return counts.sorted;
+    return folderVideoCounts.keys.toList()..sort();
   }
 
   /// 本次扫描已发现的纯视频文件总数。
   int get totalVideos {
-    var sum = 0;
-    for (final v in folderVideoCounts.values) {
-      sum += v;
-    }
-    return sum;
+    if (folderVideoCounts case final _FrozenFolderCounts counts) return counts.total;
+    return folderVideoCounts.values.fold(0, (sum, count) => sum + count);
   }
 
   /// 统计指定勾选子目录树下累计发现的视频文件数。
   int videosUnderRoot(String root) {
-    final norm = root.trim().replaceAll('\\', '/').replaceAll(_edgeSlashes, '');
+    final norm = _normalizeFolder(root);
     if (norm.isEmpty) return totalVideos;
+    if (folderVideoCounts case final _FrozenFolderCounts counts) return counts.subtree[norm] ?? 0;
+    // 外部传入的 Map 可能被原地修改，只读视图的底层也可能改变。
     var sum = 0;
     folderVideoCounts.forEach((folder, count) {
-      final f = folder.trim().replaceAll('\\', '/').replaceAll(_edgeSlashes, '');
+      final f = _normalizeFolder(folder);
       if (f == norm || f.startsWith('$norm/')) {
         sum += count;
       }
@@ -152,6 +162,27 @@ abstract class ScrapeSnapshot {
 
   /// 百分比计算在总数未知时从零开始。
   double get fraction => progressRatio ?? 0.0;
+}
+
+final class _FrozenFolderCounts extends UnmodifiableMapView<String, int> {
+  _FrozenFolderCounts(Map<String, int> source) : super(Map.of(source));
+
+  late final sorted = List<String>.unmodifiable(keys.toList()..sort());
+  late final total = values.fold<int>(0, (sum, count) => sum + count);
+  late final subtree = _countSubtrees();
+
+  // 每条路径只归一化一次，沿分隔符累加，避免为每个勾选目录重复遍历整棵树。
+  Map<String, int> _countSubtrees() {
+    final totals = <String, int>{};
+    forEach((folder, count) {
+      final path = ScrapeSnapshot._normalizeFolder(folder);
+      for (var end = path.length; end > 0; end = path.lastIndexOf('/', end - 1)) {
+        final key = path.substring(0, end);
+        totals[key] = (totals[key] ?? 0) + count;
+      }
+    });
+    return totals;
+  }
 }
 
 /// 强类型刮削进度状态快照。

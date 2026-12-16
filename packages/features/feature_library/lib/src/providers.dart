@@ -86,6 +86,7 @@ final libraryControllerProvider = Provider<LibraryController>((ref) {
     eventBus: deps.domainEventBus,
     diagnosticLog: deps.diagnosticLog,
   );
+  ref.onCancel(() => controller.setCatalogVisible(false));
   ref.onDispose(controller.dispose);
   return controller;
 });

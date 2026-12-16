@@ -6,7 +6,10 @@ import 'package:flutter/foundation.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
+import 'scrape_task_phase.dart';
+import 'source_catalog_watch.dart';
 import 'source_scope_prefs.dart';
+import 'source_scrape_controller.dart';
 
 /// 识别旧版从光鸭账号地址提取的自动名称。
 bool isLegacyCloudSourceLabel(MediaSource source) =>
@@ -203,13 +206,16 @@ class SourcesController extends ChangeNotifier {
   }
 
   /// 实时监听各媒体源关联的作品数、视频数与待复核计数统计快照。
-  Stream<Map<String, SourceLibraryStats>> watchSourceStats() {
+  Stream<Map<String, SourceLibraryStats>> watchSourceStats({SourceScrapeController? scanner}) {
     final engine = databases.library.engine;
     Object? snapshot;
     Map<String, SourceLibraryStats>? previous;
-    return engine.watchQuery<Map<String, SourceLibraryStats>>(
-      tables: const <String>{MediaVariantsSchema.table, WorksSchema.table},
-      query: (_) {
+    return watchSourceCatalog(
+      engine: engine,
+      progress: scanner,
+      isScanning: () => scanner?.phase is ScrapeRunningPhase,
+      interval: const Duration(seconds: 5),
+      read: () async {
         // 多次提交排队时保留每次通知，同一稳定快照只统计一次。事务中的通知等提交或回滚后再查询。
         final before = engine.readSnapshotToken;
         final cached = previous;
@@ -219,8 +225,8 @@ class SourcesController extends ChangeNotifier {
         previous = null;
         // 先按来源和路径排列，减少两次路径去重时的随机插入。作品按表内唯一行号去重，
         // 同一路径可属于多个作品，视频与全部文件的路径集合仍须分别统计。
-        final rs = engine.selectRepeated(
-          '''
+        const sql =
+            '''
 SELECT source_id, COUNT(DISTINCT work_row) AS work_count,
        COUNT(DISTINCT work_row) FILTER (WHERE status = ? OR (status = ? AND manual = 0 AND kind = ?)) AS review_count,
        COUNT(DISTINCT path) FILTER (WHERE kind = ?) AS video_count,
@@ -239,14 +245,16 @@ FROM (
   ORDER BY source_id, path
 )
 GROUP BY source_id;
-''',
-          <Object?>[
-            ScrapeStatus.needsReview.name,
-            ScrapeStatus.unmatched.name,
-            AssetKind.video.name,
-            AssetKind.video.name,
-          ],
-        );
+''';
+        final args = <Object?>[
+          ScrapeStatus.needsReview.name,
+          ScrapeStatus.unmatched.name,
+          AssetKind.video.name,
+          AssetKind.video.name,
+        ];
+        final rs = scanner != null && engine.filePath != null
+            ? await engine.selectInBackground(sql, args)
+            : engine.selectRepeated(sql, args);
         final map = <String, SourceLibraryStats>{};
         for (final row in rs) {
           final sid = row['source_id'] as String?;
@@ -264,7 +272,8 @@ GROUP BY source_id;
             cached != null && cached.length == map.length && map.keys.every((id) => map[id]!._sameCounts(cached[id]))
             ? cached
             : Map<String, SourceLibraryStats>.unmodifiable(map);
-        if (before != null && before == engine.readSnapshotToken) {
+        // 后台读取期间可能有新提交，只有前后快照一致时才允许下一次复用。
+        if (before != null && !engine.isClosed && before == engine.readSnapshotToken) {
           snapshot = before;
           previous = result;
         }

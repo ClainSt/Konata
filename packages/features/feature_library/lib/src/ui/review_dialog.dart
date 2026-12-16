@@ -9,6 +9,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 
 import '../data/library_models.dart';
 import '../providers.dart';
+import '../state/library_controller.dart';
 import 'review_work_item_card.dart';
 
 /// 弹出待复核中心对话框，集中核对模糊匹配、跨季歧义及网络波动条目。
@@ -73,12 +74,14 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
   bool _batchRetrying = false;
   final _batchDone = ValueNotifier<int>(0);
   int _batchTotal = 0;
+  LibraryController? _controller;
 
   @override
   void dispose() {
     _refreshTimer?.cancel();
     _pathChanges?.cancel();
     _candidateChanges?.cancel();
+    _controller?.setCatalogVisible(false, review: true);
     _batchDone.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -398,6 +401,8 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
     final hasWorkDialogs = ref.watch(workManageDialogPortProvider) != null;
     final p = context.palette;
     final controller = ref.watch(libraryControllerProvider);
+    _controller = controller;
+    controller.setCatalogVisible(TickerMode.valuesOf(context).enabled, review: true);
     final dialogMaxHeight = MediaQuery.sizeOf(context).height * 0.84;
 
     // 同一轮构建只响应复核队列替换。弹窗自身状态或主题、视口变化会重新创建此闭包。

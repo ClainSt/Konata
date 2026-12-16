@@ -60,6 +60,15 @@ class LibraryController extends ChangeNotifier {
   StreamSubscription<LibraryWorkChangedEvent>? _workEventSub;
   StreamSubscription<MediaSourceChangedEvent>? _sourceEventSub;
 
+  late final _scan = LibraryScanBatch(databases);
+  StreamSubscription<String?>? _scanSub;
+  Timer? _previewTimer;
+  final _changedIds = <String>{};
+  bool _scanDirty = false;
+  bool _previewRequested = false;
+  bool _wallVisible = true;
+  bool _reviewVisible = false;
+
   LibraryPrefsState _prefs;
   String _searchQuery = '';
   bool _isLoading = true;
@@ -135,15 +144,76 @@ class LibraryController extends ChangeNotifier {
 
   /// 开始监听本地数据库与领域事件总线，并立即执行首轮数据加载。
   void startWatching() {
-    _worksSub ??= databases.library.works.watchChanges().listen((_) => unawaited(reload()));
-    _workEventSub ??= eventBus.on<LibraryWorkChangedEvent>().listen((_) => unawaited(reload()));
-    _sourceEventSub ??= eventBus.on<MediaSourceChangedEvent>().listen((_) => unawaited(reload()));
+    _worksSub ??= databases.library.works.watchChanges().listen((_) => _onChange());
+    _workEventSub ??= eventBus.on<LibraryWorkChangedEvent>().listen((event) {
+      if (event.reason == 'scraped' || event.reason == 'ongoing_auto_sync') {
+        _onChange(event.workId.value);
+      } else if (event.reason == 'scrape_batch_finished') {
+        _onChange();
+      } else {
+        unawaited(reload());
+      }
+    });
+    _sourceEventSub ??= eventBus.on<MediaSourceChangedEvent>().listen((event) {
+      if (event.reason == 'scan_completed' || event.reason == 'scan_cancelled') {
+        _onChange();
+      } else {
+        unawaited(reload());
+      }
+    });
+    _scanSub ??= _scan.updates.listen((id) {
+      if (id != null || _scanDirty) _onChange(id);
+    });
     unawaited(reload());
+  }
+
+  /// 海报墙休眠时跳过中途预览。独立复核窗口仍需跟随入库变化。
+  void setCatalogVisible(bool visible, {bool review = false}) {
+    if (_disposed || (review ? _reviewVisible : _wallVisible) == visible) return;
+    if (review) {
+      _reviewVisible = visible;
+    } else {
+      _wallVisible = visible;
+    }
+    if (!_scanDirty) return;
+    if (!_wallVisible && !_reviewVisible) {
+      _cancelPreview();
+    } else if (_previewTimer == null) {
+      _requestPreview();
+    }
+  }
+
+  void _onChange([String? workId]) {
+    if (_disposed) return;
+    if (!_scan.active) {
+      unawaited(reload());
+      return;
+    }
+    _scanDirty = true;
+    if (workId != null) _changedIds.add(workId);
+    if (_wallVisible || _reviewVisible) {
+      // 只从本窗口的第一次提交开始计时，连续入库不会推迟到整个任务结束。
+      _previewTimer ??= Timer(const Duration(milliseconds: 500), _requestPreview);
+    }
+  }
+
+  void _cancelPreview() {
+    _previewTimer?.cancel();
+    _previewTimer = null;
+    _previewRequested = false;
+  }
+
+  void _requestPreview() {
+    _previewTimer = null;
+    if (_disposed || _reloadRequested) return;
+    _previewRequested = true;
+    _reloadFuture ??= Future<void>.microtask(_drainReloads);
   }
 
   /// 核对存储变更，必要时重算可见作品墙与待复核列表。
   Future<void> reload() {
     if (_disposed) return Future<void>.value();
+    _cancelPreview();
     _reloadRequested = true;
     // 同一轮请求共享一次加载；加载期间的新变更必须在下一轮重新读取。
     return _reloadFuture ??= Future<void>.microtask(_drainReloads);
@@ -154,9 +224,15 @@ class LibraryController extends ChangeNotifier {
 
   Future<void> _drainReloads() async {
     try {
-      while (_reloadRequested && !_disposed) {
+      while ((_reloadRequested || _previewRequested) && !_disposed) {
+        final preview = _previewRequested && _scan.active && _hasSuccessfulRead && _readFailure == null;
+        final scan = _scanDirty || _scan.active;
+        final ids = preview ? Set<String>.of(_changedIds) : null;
+        _changedIds.clear();
         _reloadRequested = false;
-        await _reloadOnce();
+        _previewRequested = false;
+        if (!_scan.active) _scanDirty = false;
+        await _reloadOnce(scan: scan, changedIds: ids);
       }
     } finally {
       _reloadFuture = null;
@@ -188,7 +264,7 @@ class LibraryController extends ChangeNotifier {
     }
   }
 
-  Future<void> _reloadOnce() async {
+  Future<void> _reloadOnce({required bool scan, required Set<String>? changedIds}) async {
     if (_disposed) return;
     try {
       final before = _readSnapshot();
@@ -208,70 +284,77 @@ class LibraryController extends ChangeNotifier {
         }
       }
       _loadedSnapshot = null;
-      final results = await Future.wait<Object>(<Future<Object>>[
-        _repository.getAllWorks(),
-        _repository.getAllVariants(),
-        _repository.getMainEpisodeIdsByWork(),
-        _repository.getMediaSources(),
-      ]);
+      final orderMetadata = await _repository.readCommitted(databases.library.works.listOrderMetadata);
+      final updated = {for (final rec in orderMetadata) rec.id.value: rec.updatedAtMs};
+      final sources = await _repository.getMediaSources();
       if (_disposed) return;
-
-      final allWorks = results[0] as List<Work>;
-      final allVariants = results[1] as List<MediaVariant>;
-      final mainIdsByWork = results[2] as Map<String, Set<String>>;
-      final sources = results[3] as List<MediaSource>;
-      final orderMetadata = databases.library.works.listOrderMetadata();
-      if (!ReleaseGroups.isLoaded && allVariants.any((variant) => variant.assetKind == AssetKind.video)) {
-        await ReleaseGroups.prepare();
-        if (_disposed) return;
-      }
-
       final sourcesById = <String, MediaSource>{for (final s in sources) s.id: s};
-      final variantsByWork = <String, List<MediaVariant>>{};
-      for (final variant in allVariants) {
-        variantsByWork.putIfAbsent(variant.workId, () => <MediaVariant>[]).add(variant);
-      }
       final rawWall = <WorkLibraryItem>[];
-      for (final work in allWorks) {
-        final eligible = work.scrapeStatus == ScrapeStatus.matched || work.isManualLocked;
-        if (!eligible) continue;
-
-        final workVariants = variantsByWork[work.id] ?? const <MediaVariant>[];
-        rawWall.add(
-          _buildLibraryItem(
-            work: work,
-            variants: workVariants,
-            mainEpisodeIds: mainIdsByWork[work.id] ?? const <String>{},
-            sourcesById: sourcesById,
-          ),
-        );
+      final review = <Work>[];
+      if (changedIds != null) {
+        // 拆分与合并可能同时改变其他作品，时间戳相同的覆盖写由提交回调补足。
+        for (final entry in updated.entries) {
+          if (_updatedAtByWorkId[entry.key] != entry.value) changedIds.add(entry.key);
+        }
+        bool keep(String id) => updated.containsKey(id) && !changedIds.contains(id);
+        for (final item in _allVisibleItems) {
+          if (!keep(item.work.id)) continue;
+          rawWall.add(item.crossSourceBadgeLabel == null ? item : item.withCrossSourceBadge(null));
+        }
+        review.addAll(_reviewWorks.where((work) => keep(work.id)));
       }
-
+      if (scan) {
+        // 收尾必须覆盖没有单部通知的版本移动和删除。分批让出事件循环，最后一次性发布。
+        final ids = (changedIds ?? updated.keys).toList(growable: false);
+        const step = 12;
+        final budget = Stopwatch()..start();
+        for (var i = 0; i < ids.length; i += step) {
+          if (i > 0 && budget.elapsedMilliseconds >= 4) {
+            await Future<void>.delayed(Duration.zero);
+            if (_disposed) return;
+            budget.reset();
+          }
+          final slice = await _repository.getLibrarySlice(ids.sublist(i, (i + step).clamp(0, ids.length)));
+          if (_disposed) return;
+          await _appendWorks(slice.works, slice.variants, slice.mainIdsByWork, sourcesById, rawWall, review);
+          if (_disposed) return;
+        }
+        rawWall.sort((a, b) {
+          final time = (updated[b.work.id] ?? 0).compareTo(updated[a.work.id] ?? 0);
+          return time != 0 ? time : a.work.id.compareTo(b.work.id);
+        });
+      } else {
+        final (works, variants, mainIds) = await (
+          _repository.getAllWorks(),
+          _repository.getAllVariants(),
+          _repository.getMainEpisodeIdsByWork(),
+        ).wait;
+        if (_disposed) return;
+        await _appendWorks(works, variants, mainIds, sourcesById, rawWall, review);
+      }
+      if (_disposed) return;
       if (!ChinesePinyinCollator.isLoaded &&
-          (_hasPinyinTitles(allWorks) ||
-              rawWall.any((item) => item.releaseGroups.any(ChinesePinyinCollator.needsTable)))) {
+          (rawWall.any(
+                (item) =>
+                    ChinesePinyinCollator.needsTable(item.work.title) ||
+                    item.releaseGroups.any(ChinesePinyinCollator.needsTable),
+              ) ||
+              review.any((work) => ChinesePinyinCollator.needsTable(work.title)))) {
         await ChinesePinyinCollator.prepare();
         if (_disposed) return;
       }
-      final reviewWorks = _sortWorksByTitle(
-        allWorks.where(
-          (w) =>
-              !w.isManualLocked &&
-              (w.scrapeStatus == ScrapeStatus.needsReview ||
-                  (w.scrapeStatus == ScrapeStatus.unmatched &&
-                      (variantsByWork[w.id]?.any((item) => item.assetKind == AssetKind.video) ?? false))),
-        ),
-      );
+      final reviewWorks = _sortWorksByTitle(review);
       final visibleItems = annotateCrossSourceBadges(rawWall);
       _insertionOrder = {for (var i = 0; i < orderMetadata.length; i++) orderMetadata[i].id.value: i};
-      _updatedAtByWorkId = <String, int>{for (final rec in orderMetadata) rec.id.value: rec.updatedAtMs};
+      _updatedAtByWorkId = updated;
       _sources = List<MediaSource>.unmodifiable(sources);
       _reviewWorks = reviewWorks;
       _allVisibleItems = List<WorkLibraryItem>.unmodifiable(visibleItems);
       _cachedYears = null;
       _cachedReleaseGroups = null;
       _recomputeDisplayedItems();
-      if (before != null && before == _readSnapshot()) _loadedSnapshot = before;
+      // 预览未重读未变作品的版本和徽标，不能用它代替完整快照。
+      if (changedIds == null && before != null && before == _readSnapshot()) _loadedSnapshot = before;
       _hasSuccessfulRead = true;
       _readFailure = null;
     } catch (error) {
@@ -513,6 +596,40 @@ class LibraryController extends ChangeNotifier {
     return ChinesePinyinCollator.compareNames(a.work.title, b.work.title);
   }
 
+  Future<void> _appendWorks(
+    List<Work> works,
+    List<MediaVariant> variants,
+    Map<String, Set<String>> mainIds,
+    Map<String, MediaSource> sources,
+    List<WorkLibraryItem> wall,
+    List<Work> review,
+  ) async {
+    if (!ReleaseGroups.isLoaded && variants.any((v) => v.assetKind == AssetKind.video)) {
+      await ReleaseGroups.prepare();
+      if (_disposed) return;
+    }
+    final byWork = <String, List<MediaVariant>>{};
+    for (final variant in variants) {
+      (byWork[variant.workId] ??= []).add(variant);
+    }
+    for (final work in works) {
+      final files = byWork[work.id] ?? const <MediaVariant>[];
+      if (work.scrapeStatus == ScrapeStatus.matched || work.isManualLocked) {
+        wall.add(
+          _buildLibraryItem(
+            work: work,
+            variants: files,
+            mainEpisodeIds: mainIds[work.id] ?? const <String>{},
+            sourcesById: sources,
+          ),
+        );
+      } else if (work.scrapeStatus == ScrapeStatus.needsReview ||
+          (work.scrapeStatus == ScrapeStatus.unmatched && files.any((v) => v.assetKind == AssetKind.video))) {
+        review.add(work);
+      }
+    }
+  }
+
   WorkLibraryItem _buildLibraryItem({
     required Work work,
     required List<MediaVariant> variants,
@@ -606,12 +723,11 @@ class LibraryController extends ChangeNotifier {
     return List<Work>.unmodifiable(list);
   }
 
-  static bool _hasPinyinTitles(List<Work> works) =>
-      works.length > 1 && works.any((work) => ChinesePinyinCollator.needsTable(work.title));
-
   @override
   void dispose() {
     _disposed = true;
+    _cancelPreview();
+    unawaited(_scanSub?.cancel());
     unawaited(_worksSub?.cancel());
     unawaited(_workEventSub?.cancel());
     unawaited(_sourceEventSub?.cancel());

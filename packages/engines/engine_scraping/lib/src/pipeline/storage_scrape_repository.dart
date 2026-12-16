@@ -890,6 +890,34 @@ WHERE w.${WorksSchema.colDeletedAtMs} IS NULL AND (w.$type IS NULL OR w.$type <>
     return <Work>[for (final rec in records) _mapWork(rec, negByWork[rec.id.value])];
   });
 
+  /// 在同一次已提交读取中取回海报墙变更项，避免逐部落库时解码整库文件和字幕。
+  Future<({List<Work> works, List<MediaVariant> variants, Map<String, Set<String>> mainIdsByWork})> getLibrarySlice(
+    Iterable<String> workIds,
+  ) {
+    final ids = workIds.toList(growable: false);
+    return readCommitted(() {
+      // 只用主键查找，再剔除墓碑，避免多值查询改走全库可见性索引。
+      final rows = _lib.works.findByIds(ids.map(WorkId.trusted), includeDeleted: true);
+      final records = rows.values.where((row) => !row.isDeleted).toList()
+        ..sort((a, b) {
+          final updated = b.updatedAtMs.compareTo(a.updatedAtMs);
+          return updated != 0 ? updated : a.id.value.compareTo(b.id.value);
+        });
+      final negatives = _loadLogoNegatives(ids);
+      final variants = <MediaVariant>[];
+      final mainIdsByWork = <String, Set<String>>{};
+      for (final batch in _idBatches(ids)) {
+        variants.addAll(_readLibraryVariants(batch));
+        mainIdsByWork.addAll(_readMainEpisodeIds(batch));
+      }
+      return (
+        works: [for (final row in records) _mapWork(row, negatives[row.id.value])],
+        variants: variants,
+        mainIdsByWork: mainIdsByWork,
+      );
+    });
+  }
+
   /// 主库未变化时，只返回徽标负缓存与现有快照不一致的作品。
   Map<String, Work> changedLogoNegatives(Iterable<Work> works) {
     final negatives = _loadLogoNegatives();
@@ -1011,10 +1039,14 @@ WHERE w.${WorksSchema.colDeletedAtMs} IS NULL AND (w.$type IS NULL OR w.$type <>
   });
 
   /// 海报墙只需正片归属和标识，不读取简介、剧照及集名，也不需要按季集排序。
-  Future<Map<String, Set<String>>> getMainEpisodeIdsByWork() => readCommitted(() {
+  Future<Map<String, Set<String>>> getMainEpisodeIdsByWork() => readCommitted(_readMainEpisodeIds);
+
+  Map<String, Set<String>> _readMainEpisodeIds([List<String> workIds = const []]) {
     final rows = _lib.engine.selectRepeated(
       'SELECT ${EpisodesSchema.colWorkId}, ${EpisodesSchema.colId}, ${EpisodesSchema.colCategory} '
-      'FROM ${EpisodesSchema.table} WHERE ${EpisodesSchema.colDeletedAtMs} IS NULL;',
+      'FROM ${EpisodesSchema.table} WHERE ${EpisodesSchema.colDeletedAtMs} IS NULL'
+      '${_libraryWorkFilter(EpisodesSchema.colWorkId, workIds)};',
+      workIds,
     );
     final ids = <String, Set<String>>{};
     for (final row in rows) {
@@ -1023,7 +1055,7 @@ WHERE w.${WorksSchema.colDeletedAtMs} IS NULL AND (w.$type IS NULL OR w.$type <>
       }
     }
     return ids;
-  });
+  }
 
   @override
   Future<List<Episode>> getAllEpisodes() => readCommitted(() {
@@ -1237,8 +1269,15 @@ WHERE w.${WorksSchema.colDeletedAtMs} IS NULL AND (w.$type IS NULL OR w.$type <>
     String sourceId, {
     bool includeUnmatched = false,
   }) {
-    // 同一来源的有效记录按行号遍历。先按作品选出首行，再回表取路径，
-    // 避免把字典序最小的文件误当首个文件，也无需读取所有版本的编码和字幕。
+    // 大源按待复核作品查文件，避免每次刷新都遍历全源。仅在来源索引中探测前 4096 条，
+    // 小源保留原查询计划，避免其他来源的大量待复核作品反过来拖慢当前源。
+    final largeSource = _lib.engine.selectRepeated(
+      'SELECT 1 FROM ${MediaVariantsSchema.table} WHERE ${MediaVariantsSchema.colSourceId} = ? '
+      'AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL LIMIT 1 OFFSET 4095;',
+      [sourceId],
+    ).isNotEmpty;
+    final index = largeSource ? 'INDEXED BY idx_media_variants_work' : '';
+    // 按入库行序回表取首条路径，不能用字典序最小的文件替代。
     final rows = _lib.engine.selectRepeated(
       '''
 SELECT w.*, summary.variant_count, v.${MediaVariantsSchema.colRelativePath} AS sample_path
@@ -1246,7 +1285,7 @@ FROM (
   SELECT ${MediaVariantsSchema.colWorkId} AS owner,
          MAX(${MediaVariantsSchema.colAssetKind}=?) AS has_video,
          COUNT(*) AS variant_count, MIN(rowid) AS first_id
-  FROM ${MediaVariantsSchema.table}
+  FROM ${MediaVariantsSchema.table} $index
   WHERE ${MediaVariantsSchema.colSourceId} = ?
     AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL
     AND ${MediaVariantsSchema.colWorkId} IN (
@@ -1424,7 +1463,14 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL
   });
 
   @override
-  Future<List<MediaVariant>> getAllVariants() => readCommitted(() {
+  Future<List<MediaVariant>> getAllVariants() => readCommitted(_readLibraryVariants);
+
+  // 分批时沿作品索引读取，同部文件按入库行序排列，避免主媒体源变化或为全批文件另建排序表。
+  static String _libraryWorkFilter(String column, List<String> workIds) => workIds.isEmpty
+      ? ' ORDER BY rowid'
+      : ' AND $column IN (${List.filled(workIds.length, '?').join(',')}) ORDER BY $column, rowid';
+
+  List<MediaVariant> _readLibraryVariants([List<String> workIds = const []]) {
     // 只读取领域对象需要的列。默认值由 _mapVariantRow 还原，避免为每条
     // 普通视频跨 SQLite 边界重复分配枚举名、解析空字幕数组。
     final rs = _lib.engine.select(
@@ -1442,12 +1488,12 @@ SELECT ${MediaVariantsSchema.colId}, ${MediaVariantsSchema.colWorkId},
        NULLIF(${MediaVariantsSchema.colAssetScope}, ?) AS ${MediaVariantsSchema.colAssetScope},
        ${MediaVariantsSchema.colScopeLocked}
 FROM ${MediaVariantsSchema.table}
-WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
+WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL${_libraryWorkFilter(MediaVariantsSchema.colWorkId, workIds)};
 ''',
-      [AssetKind.video.name, SupplementaryAssetScope.workExclusive.name],
+      [AssetKind.video.name, SupplementaryAssetScope.workExclusive.name, ...workIds],
     );
     return <MediaVariant>[for (final row in rs) _mapVariantRow(row)];
-  });
+  }
 
   // 待复核候选与源条目修剪实现。
 

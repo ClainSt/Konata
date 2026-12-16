@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:engine_scraping/engine_scraping.dart';
+import 'package:engine_sources/engine_sources.dart' show SourceCredentialStore;
 import 'package:feature_sources/feature_sources.dart';
 import 'package:feature_sources/src/providers.dart' show ignoredFolderIndexStreamProvider, sourceMetadataProvider;
 import 'package:feature_sources/src/ui/source_card.dart';
@@ -314,8 +315,8 @@ Future<void> _captureScanResult(WidgetTester tester, String name) async {
   });
 }
 
-FeatureSourcesDependencies _scanDependencies() {
-  final db = KonataDatabaseBundle.openInMemory();
+FeatureSourcesDependencies _scanDependencies([KonataDatabaseBundle? databases]) {
+  final db = databases ?? KonataDatabaseBundle.openInMemory();
   addTearDown(db.close);
   final bus = InMemoryDomainEventBus();
   addTearDown(bus.dispose);
@@ -340,7 +341,7 @@ FeatureSourcesDependencies _scanDependencies() {
 }
 
 class _ReviewProgressController extends SourceScrapeController {
-  _ReviewProgressController(FeatureSourcesDependencies deps)
+  _ReviewProgressController(FeatureSourcesDependencies deps, {this.liveReviews = false})
     : super(
         databases: deps.databases,
         storageRoot: deps.storageRoot,
@@ -349,6 +350,7 @@ class _ReviewProgressController extends SourceScrapeController {
         httpClient: deps.httpClient,
         gatewayFactory: deps.gatewayFactory,
       );
+  final bool liveReviews;
   final requests = <({String id, StreamController<List<SourcePendingReviewWork>> stream})>[];
   ScrapeTaskPhase _current = const ScrapeIdlePhase();
 
@@ -357,6 +359,11 @@ class _ReviewProgressController extends SourceScrapeController {
 
   void finish(String id) {
     _current = ScrapeCompletedPhase(sourceId: id, sourceLabel: id);
+    notifyListeners();
+  }
+
+  void scraping(String id, {int count = 0}) {
+    _current = ScrapeRunningPhase(sourceId: id, sourceLabel: id, processedWorks: count, totalWorks: 10);
     notifyListeners();
   }
 
@@ -370,6 +377,7 @@ class _ReviewProgressController extends SourceScrapeController {
   @override
   Stream<List<SourcePendingReviewWork>> watchNeedsReviewForSource(String sourceId, {bool includeUnmatched = false}) {
     expect(includeUnmatched, isTrue);
+    if (liveReviews) return super.watchNeedsReviewForSource(sourceId, includeUnmatched: includeUnmatched);
     final stream = StreamController<List<SourcePendingReviewWork>>();
     addTearDown(() => stream.close());
     requests.add((id: sourceId, stream: stream));
@@ -658,6 +666,124 @@ void main() {
     await _pumpFrames(tester);
     expect(find.text('1 部 · 3 视频'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  test('文件库来源统计读取期间提交的变更会刷新，连接关闭前可取消后续读取', () async {
+    final temp = await Directory.systemTemp.createTemp('konata_source_stats_');
+    addTearDown(() => temp.delete(recursive: true));
+    final db = await KonataDatabaseBundle.openFromStorageRoot(PortableStorageRootService(overrideRootPath: temp.path));
+    final deps = _scanDependencies(db);
+    final container = ProviderContainer(overrides: [featureSourcesDependenciesProvider.overrideWithValue(deps)]);
+    addTearDown(container.dispose);
+    const source = SourceId.trusted('a');
+    const work = WorkId.trusted('work');
+    db.library.mediaSources.upsert(
+      const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '测试', location: 'D:/Fixture'),
+    );
+    db.library.works.upsert(const WorkRecord(id: work, title: '作品', scrapeStatus: ScrapeStatus.needsReview));
+    final loaded = Completer<SourceLibraryStats>();
+    final sub = container.listen(sourceStatsStreamProvider, (_, value) {
+      if (loaded.isCompleted) return;
+      if (value.hasError) loaded.completeError(value.error!, value.stackTrace);
+      if (value.value?['a'] case final stats?) loaded.complete(stats);
+    });
+    await Future<void>.delayed(Duration.zero);
+    db.library.mediaVariants.upsert(
+      const MediaVariantRecord(
+        id: VariantId.trusted('v'),
+        workId: work,
+        sourceId: source,
+        relativePath: '01.mkv',
+        fileName: '01.mkv',
+        fileSize: 100,
+      ),
+    );
+    final result = await loaded.future.timeout(const Duration(seconds: 5));
+    expect(result.videoCount, 1);
+    expect(result.reviewCount, 1);
+    db.library.works.upsert(const WorkRecord(id: work, title: '已复核', scrapeStatus: ScrapeStatus.matched));
+    await Future<void>.delayed(Duration.zero);
+    sub.close();
+    await container.pump();
+    expect(container.read(sourceStatsStreamProvider.exists), isFalse);
+  });
+
+  testWidgets('扫描时合并来源统计与待复核读取，连续写入仍会刷新，终态和普通编辑立即更新', (tester) async {
+    final deps = _scanDependencies();
+    final library = deps.databases.library;
+    final controller = _ReviewProgressController(deps, liveReviews: true)..scraping('a');
+    addTearDown(controller.dispose);
+    final sources = SourcesController(
+      databases: deps.databases,
+      credentialStore: SourceCredentialStore(storage: deps.secureStorage),
+      gatewayFactory: deps.gatewayFactory,
+      eventBus: deps.domainEventBus,
+    );
+    addTearDown(sources.dispose);
+    const source = SourceId.trusted('a');
+    library.mediaSources.upsert(
+      const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '测试', location: 'D:/Fixture'),
+    );
+    void addWork(int id) {
+      final work = WorkId.trusted('work$id');
+      library.works.upsert(WorkRecord(id: work, title: '作品$id', scrapeStatus: ScrapeStatus.needsReview));
+      library.mediaVariants.upsert(
+        MediaVariantRecord(
+          id: VariantId.trusted('video$id'),
+          workId: work,
+          sourceId: source,
+          relativePath: '$id.mkv',
+          fileName: '$id.mkv',
+          fileSize: 1024,
+        ),
+      );
+    }
+
+    addWork(0);
+    final counts = <int>[];
+    final queue = <int>[];
+    final stats = sources.watchSourceStats(scanner: controller).listen((next) => counts.add(next['a']!.reviewCount));
+    final reviews = controller
+        .watchNeedsReviewForSource('a', includeUnmatched: true)
+        .listen((items) => queue.add(items.length));
+    await tester.pump();
+    expect(counts, [1]);
+    expect(queue, [1]);
+    for (var i = 1; i <= 6; i++) {
+      addWork(i);
+      controller.scraping('a', count: i);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(counts, [1, 2]);
+    expect(queue, [1, 2]);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(queue, [1, 2, 7]);
+    await tester.pump(const Duration(seconds: 3));
+    expect(counts, [1, 2, 7]);
+
+    addWork(7);
+    await tester.pump();
+    controller.finish('a');
+    await tester.pump();
+    expect(counts, [1, 2, 7, 8]);
+    expect(queue, [1, 2, 7, 8]);
+    library.works.upsert(
+      const WorkRecord(id: WorkId.trusted('work7'), title: '已复核', scrapeStatus: ScrapeStatus.matched),
+    );
+    await tester.pump();
+    expect(counts.last, 7);
+    expect(queue.last, 7);
+    controller.scraping('a');
+    addWork(8);
+    await tester.pump();
+    addWork(9);
+    await tester.pump();
+    unawaited(reviews.cancel());
+    unawaited(stats.cancel());
+    await tester.pump(const Duration(seconds: 6));
+    expect(counts.last, 8);
+    expect(queue.last, 8);
   });
 
   testWidgets('查看另一来源的复核列表时不能取消当前扫描', (tester) async {

@@ -293,6 +293,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   Widget build(BuildContext context) {
     final deps = ref.watch(featureLibraryDependenciesProvider);
     final controller = ref.watch(libraryControllerProvider);
+    controller.setCatalogVisible(TickerMode.valuesOf(context).enabled);
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < KonataAdaptiveTokens.compactContentWidth;

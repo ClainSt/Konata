@@ -66,6 +66,7 @@ export 'src/parsing/title_normalizer_tables.dart';
 export 'src/pipeline/clear_logo_resolver.dart';
 export 'src/pipeline/hard_work_rescue_engine.dart';
 export 'src/pipeline/library_repository.dart';
+export 'src/pipeline/library_scan_batch.dart';
 export 'src/pipeline/manual_work_binding.dart';
 export 'src/pipeline/manual_work_transfer.dart';
 export 'src/pipeline/ongoing_work_auto_sync.dart';

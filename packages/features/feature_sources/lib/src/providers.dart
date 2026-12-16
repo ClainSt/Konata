@@ -132,7 +132,7 @@ final mediaSourcesStreamProvider = StreamProvider<List<MediaSource>>((ref) {
 /// 实时订阅各媒体源关联作品与物理文件统计摘要的响应式流 `Provider`。
 final sourceStatsStreamProvider = StreamProvider.autoDispose<Map<String, SourceLibraryStats>>((ref) {
   final controller = ref.watch(sourcesControllerProvider);
-  return controller.watchSourceStats();
+  return controller.watchSourceStats(scanner: ref.watch(sourceScrapeControllerProvider));
 });
 
 final _sourceMetadataStreamProvider = StreamProvider.autoDispose<Map<String, SourceScopeMetadata>>((ref) {

@@ -6,6 +6,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 import 'scrape_task_phase.dart';
+import 'source_catalog_watch.dart';
 import 'source_scope_prefs.dart';
 
 /// 扫库弹窗「本源待复核」标签页展示用的轻量条目前端投影。
@@ -119,37 +120,40 @@ class SourceScrapeController extends ChangeNotifier {
       final pipeline =
           pipelineBuilder?.call(repository: _repository, mappingIndex: mappingIndex) ??
           _buildDefaultPipeline(mappingIndex: mappingIndex);
-      for (var i = 0; i < targetIds.length; i++) {
-        if (_isRunning) break;
-        final workId = targetIds[i];
-        try {
-          final result = await pipeline.syncSingleWorkDirectory(workId, isCancelled: () => _isRunning);
-          if (result.changed) {
-            changedWorks++;
-            eventBus.publish(
-              LibraryWorkChangedEvent(
-                workId: WorkId.trusted(workId),
-                reason: 'ongoing_auto_sync',
-                occurredAtMs: _nowMs(),
-              ),
+      await LibraryScanBatch(databases).run((persisted) async {
+        for (var i = 0; i < targetIds.length; i++) {
+          if (_isRunning) break;
+          final workId = targetIds[i];
+          try {
+            final result = await pipeline.syncSingleWorkDirectory(workId, isCancelled: () => _isRunning);
+            if (result.changed) {
+              changedWorks++;
+              persisted(workId);
+              eventBus.publish(
+                LibraryWorkChangedEvent(
+                  workId: WorkId.trusted(workId),
+                  reason: 'ongoing_auto_sync',
+                  occurredAtMs: _nowMs(),
+                ),
+              );
+            }
+          } catch (error, stackTrace) {
+            diagnosticLog?.logError(
+              subsystem: DiagnosticSubsystem.scraper,
+              code: 'ONGOING_AUTO_SYNC_WORK_SKIPPED',
+              message: '后台追更巡检单部作品失败，已跳过继续',
+              error: error,
+              stackTrace: stackTrace,
+              severity: DiagnosticSeverity.warn,
+              source: 'SourceScrapeController.runOngoingWorksAutoSyncIfDue',
+              context: <String, Object?>{'workId': workId},
             );
           }
-        } catch (error, stackTrace) {
-          diagnosticLog?.logError(
-            subsystem: DiagnosticSubsystem.scraper,
-            code: 'ONGOING_AUTO_SYNC_WORK_SKIPPED',
-            message: '后台追更巡检单部作品失败，已跳过继续',
-            error: error,
-            stackTrace: stackTrace,
-            severity: DiagnosticSeverity.warn,
-            source: 'SourceScrapeController.runOngoingWorksAutoSyncIfDue',
-            context: <String, Object?>{'workId': workId},
-          );
+          if (i + 1 < targetIds.length && !_isRunning) {
+            await Future<void>.delayed(OngoingWorkAutoSyncConfig.betweenWorksPacing);
+          }
         }
-        if (i + 1 < targetIds.length && !_isRunning) {
-          await Future<void>.delayed(OngoingWorkAutoSyncConfig.betweenWorksPacing);
-        }
-      }
+      });
       _lastOngoingAutoSyncAt = DateTime.fromMillisecondsSinceEpoch(_nowMs());
       return changedWorks;
     } catch (error, stackTrace) {
@@ -184,7 +188,9 @@ class SourceScrapeController extends ChangeNotifier {
     _isRunning = true;
     _cancelRequested = false;
     try {
-      return await _runSingleSource(source, scanRootsOverride: scanRootsOverride);
+      return await LibraryScanBatch(
+        databases,
+      ).run((persisted) => _runSingleSource(source, scanRootsOverride: scanRootsOverride, persisted: persisted));
     } finally {
       _isRunning = false;
     }
@@ -221,12 +227,16 @@ class SourceScrapeController extends ChangeNotifier {
 
   /// 作品匹配状态、版本归属和软删除都能改变当前来源的待复核队列。
   Stream<List<SourcePendingReviewWork>> watchNeedsReviewForSource(String sourceId, {bool includeUnmatched = false}) {
-    // 多次提交可能在同一轮事件里依次送达。每次都通知，但同一订阅只读取一次稳定快照。
+    // 同一轮事件里依次送达的多次刷新，只读取一次稳定快照。
     Object? snapshot;
     List<SourcePendingReviewWork>? previous;
-    return databases.library.engine.watchQuery(
-      tables: const {WorksSchema.table, MediaVariantsSchema.table},
-      query: (_) {
+    return watchSourceCatalog(
+      engine: databases.library.engine,
+      progress: this,
+      // 小批量的人工复核需要即时反馈，批量刮削时合并重复读取。
+      isScanning: () => phase is ScrapeRunningPhase && phase.totalWorks > 8,
+      interval: const Duration(seconds: 2),
+      read: () {
         final before = _reviewSnapshot();
         final cached = previous;
         if (before != null && before == snapshot && cached != null) {
@@ -270,7 +280,11 @@ class SourceScrapeController extends ChangeNotifier {
     );
   }
 
-  Future<ScrapeTaskPhase> _runSingleSource(MediaSource source, {required List<String> scanRootsOverride}) async {
+  Future<ScrapeTaskPhase> _runSingleSource(
+    MediaSource source, {
+    required List<String> scanRootsOverride,
+    required void Function(String) persisted,
+  }) async {
     final roots = scanRootsOverride;
     _setPhase(ScrapeCheckingIndexPhase(sourceId: source.id, sourceLabel: source.label, statusMessage: '正在载入离线映射索引…'));
 
@@ -308,6 +322,7 @@ class SourceScrapeController extends ChangeNotifier {
           }
         },
         onWorkPersisted: (workId, status, displayTitle) {
+          persisted(workId);
           final now = _nowMs();
           if (now - _lastWorkEventMs >= 400) {
             _lastWorkEventMs = now;

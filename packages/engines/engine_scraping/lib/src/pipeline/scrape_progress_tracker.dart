@@ -53,7 +53,7 @@ class ScrapeProgressTracker {
   // 目录遍历完成后每部作品只更新计数，不再重复复制整棵目录树。
   Map<String, int>? _counts;
   Set<String>? _finished;
-  Map<String, int> get _folderSnapshot => _counts ??= Map.unmodifiable(_folderVideos);
+  Map<String, int> get _folderSnapshot => _counts ??= ScrapeSnapshot.freezeFolderVideoCounts(_folderVideos);
   Set<String> get _finishedSnapshot => _finished ??= Set.unmodifiable(_completedFolders);
 
   /// 获取最新只读快照。
@@ -61,8 +61,10 @@ class ScrapeProgressTracker {
 
   /// 记录单个目录的遍历状态与视频数。
   void recordFolderVisited(String folder, int videoCount, bool completed) {
-    _counts = null;
-    _folderVideos[folder] = videoCount;
+    if (_folderVideos[folder] != videoCount) {
+      _counts = null;
+      _folderVideos[folder] = videoCount;
+    }
     if (completed) {
       if (_completedFolders.add(folder)) _finished = null;
     }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
@@ -60,6 +61,81 @@ void main() {
     expect(last.folderVideoCounts, {'a': 1, 'b': 2});
     expect(first.folderVideoCounts, {'a': 1});
     expect(first.completedFolders, {'a'});
+    expect(next.visitedFolders, same(first.visitedFolders));
+    expect(first.visitedFolders.clear, throwsUnsupportedError);
+    expect(last.visitedFolders, ['a', 'b']);
+    expect(first.visitedFolders, ['a']);
+  });
+
+  test('目录计数冻结后复用排序与子树统计，完成标记和同名路径更新分别处理', () {
+    final tracker = ScrapeProgressTracker(sourceId: 'src', sourceLabel: '来源', selectedRoots: ['TV', 'TV/A']);
+    final counts = {'TV/A/第二季': 3, 'TV/A': 2, r' TV\A\第一季\ ': 4, 'TV/AB': 5, 'TV': 1, '': 7};
+    final first = tracker.advance(folderVideoCounts: counts);
+    final sorted = first.visitedFolders;
+    counts.clear();
+    expect(sorted, first.folderVideoCounts.keys.toList()..sort());
+    expect(first.folderVideoCounts.clear, throwsUnsupportedError);
+    expect(first.totalVideos, 22);
+    expect(first.videosUnderRoot('/'), 22);
+    expect(first.videosUnderRoot(' TV/ '), 15);
+    expect(first.videosUnderRoot(r'\TV\A\'), 9);
+    expect(first.videosUnderRoot('TV/a'), 0);
+    tracker.recordFolderVisited('TV/A', 2, true);
+    final completed = tracker.advance(phase: ScrapePhase.scraping);
+    expect(completed.completedFolders, contains('TV/A'));
+    expect(completed.visitedFolders, same(sorted));
+    expect(completed.copyWith(processedWorks: 1).visitedFolders, same(sorted));
+    tracker.recordFolderVisited('TV/A', 8, true);
+    final next = tracker.advance(processedWorks: 2);
+    expect(next.totalVideos, 28);
+    expect(next.videosUnderRoot('TV/A'), 15);
+    expect(first.videosUnderRoot('TV/A'), 9);
+  });
+
+  test('外部可变目录表原地更改或等长替换时不能复用旧统计', () {
+    final counts = {'TV/A': 1, 'TV/AB': 5};
+    final state = ScrapeProgress(folderVideoCounts: UnmodifiableMapView(counts));
+    expect(state.visitedFolders, ['TV/A', 'TV/AB']);
+    expect(state.totalVideos, 6);
+    expect(state.videosUnderRoot('TV/A'), 1);
+    counts['TV/A'] = 7;
+    expect(state.totalVideos, 12);
+    expect(state.videosUnderRoot('TV/A'), 7);
+    counts.remove('TV/A');
+    counts['TV/B'] = 7;
+    expect(state.visitedFolders, ['TV/AB', 'TV/B']);
+    expect(state.videosUnderRoot('TV/A'), 0);
+    expect(state.videosUnderRoot('TV/B'), 7);
+  });
+
+  test('703 个目录和 21 个扫描根在 84 次作品进度更新中保持逐次统计结果', () {
+    final roots = [for (var i = 0; i < 21; i++) '番剧/系列$i'];
+    final counts = {for (var i = 702; i >= 0; i--) '${roots[i % 21]}/作品$i/正片': i % 6};
+    final tracker = ScrapeProgressTracker(sourceId: 'src', sourceLabel: '来源', selectedRoots: roots);
+    final frozen = tracker.advance(phase: ScrapePhase.scraping, folderVideoCounts: counts);
+    final live = frozen.copyWith(folderVideoCounts: counts);
+    final expected = [for (final root in roots) live.videosUnderRoot(root)];
+    expect([for (final root in roots) frozen.videosUnderRoot(root)], expected);
+    expect(frozen.visitedFolders, live.visitedFolders);
+
+    (int, int) measure(ScrapeProgress seed) {
+      final watch = Stopwatch()..start();
+      var sum = 0;
+      for (var i = 1; i <= 84; i++) {
+        final next = seed.copyWith(processedWorks: i);
+        sum += next.visitedFolders[i].length + next.totalVideos;
+        for (final root in next.selectedRoots) {
+          sum += next.videosUnderRoot(root);
+        }
+      }
+      return (sum, watch.elapsedMicroseconds);
+    }
+
+    final baseline = measure(live);
+    // 使用未触发惰性统计的新快照，将第一次排序及建立子树计数的成本一并计入。
+    final cached = measure(tracker.advance(folderVideoCounts: counts));
+    expect(cached.$1, baseline.$1);
+    stdout.writeln('84 次目录排序与计数（微秒）逐次计算 ${baseline.$2}，复用快照 ${cached.$2}');
   });
 
   test('详情、分集、图集和独立艺术图分开计时，重复查询只计入缓存', () async {

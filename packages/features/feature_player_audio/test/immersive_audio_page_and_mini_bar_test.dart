@@ -754,7 +754,7 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('空闲音频安全弹窗显示检测拒绝和重新锁定结果', (tester) async {
+  testWidgets('空闲时不提供限幅开关，从其他入口打开的核验弹窗仍能安全拒绝和重新锁定', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1280, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final h = createHarness();
@@ -766,8 +766,13 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
       ),
     );
     await tester.pump();
-    await tester.tap(find.text('硬件核验与解锁'));
+    final row = find.byKey(const ValueKey('audio_safety_status'));
+    expect(find.text('未播放'), findsOneWidget);
+    expect(find.descendant(of: row, matching: find.byType(KonataSwitch)), findsNothing);
+    expect(tester.widget<KonataListTile>(row).onTap, isNull);
+    unawaited(showAudiophileSafetyDialog(tester.element(row), h.controller));
     await tester.pumpAndSettle();
+    expect(find.text('未开始音频播放'), findsOneWidget);
     final unlock = find.widgetWithText(KonataPillButton, '解锁当次会话满幅输出');
     expect(tester.widget<KonataPillButton>(unlock).onPressed, isNull);
     final feedback = find.byKey(const ValueKey('audio_safety_action_feedback'));
@@ -781,6 +786,36 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     expect(tester.widget<KonataPillButton>(unlock).onPressed, isNull);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('共享输出、正向增益及源码透传状态与音频滤镜一致', (tester) async {
+    final h = createHarness();
+    await playSample(h.controller);
+    await tester.pumpWidget(
+      _wrapWithApp(
+        SingleChildScrollView(
+          child: SettingsAudioPanel(preferences: h.prefsRepo, controller: h.controller),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('audio_safety_status'));
+    final client = h.clients.single;
+    expect(tester.widget<KonataListTile>(row).onTap, isNull);
+    expect(find.text('共享输出'), findsOneWidget);
+    expect(client.currentAf, isEmpty);
+    h.prefsRepo.update((prefs) => prefs.copyWith(replayGainPreampDb: 3));
+    await h.controller.syncPreferencesFromStore();
+    await tester.pumpAndSettle();
+    expect(find.text('已配置限幅'), findsOneWidget);
+    expect(client.currentAf, contains(AudiophileSafetyPolicy.postDspSafetyLimiterFilter));
+    h.prefsRepo.update((prefs) => prefs.copyWith(exclusiveAudioOutput: true, bitstreamPassthrough: true));
+    await h.controller.syncPreferencesFromStore();
+    await tester.pumpAndSettle();
+    expect(find.text('源码透传'), findsOneWidget);
+    expect(tester.widget<KonataListTile>(row).onTap, isNull);
+    expect(client.currentAf, isEmpty);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('模拟独占输出的安全弹窗检测、解锁与重锁均反馈实际滤镜状态', (tester) async {
@@ -797,6 +832,7 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
       ),
     );
     await tester.pump();
+    expect(find.text('满幅锁定'), findsOneWidget);
     await tester.tap(find.text('硬件核验与解锁'));
     await tester.pumpAndSettle();
     final unlock = find.widgetWithText(KonataPillButton, '解锁当次会话满幅输出');
@@ -812,15 +848,18 @@ ${mismatched ? 'FILE "other.flac" WAVE' : ''}
     await tester.tap(find.text('检测当前硬件直通链路'));
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(feedback).data, contains('已有独立电平核验'));
+    expect(find.text('待确认'), findsOneWidget);
     expect(tester.widget<KonataPillButton>(unlock).onPressed, isNotNull);
     await tester.tap(unlock);
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(feedback).data, contains('本次会话已解锁'));
+    expect(find.text('已解锁'), findsOneWidget);
     expect(mpv.currentAf, isEmpty);
     expect(h.prefsRepo.read().audiophileSafetyLimiterEnabled, isTrue);
     await tester.tap(find.text('恢复并重新锁定 -12 dBFS 安全天花板'));
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(feedback).data, contains('安全门锁已恢复'));
+    expect(find.text('满幅锁定'), findsOneWidget);
     expect(mpv.currentAf, contains(AudiophileSafetyPolicy.postDspSafetyLimiterFilter));
     expect(tester.widget<KonataPillButton>(unlock).onPressed, isNull);
     expect(tester.takeException(), isNull);
@@ -1757,6 +1796,7 @@ FILE "album.flac" WAVE
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.byType(KonataSettingsDivider), findsNWidgets(6));
     final rows = <(Finder, Finder)>[
       (find.text('重采样精度'), find.byKey(const ValueKey('audio_resampler_precision'))),
       (find.text('回放增益'), find.byKey(const ValueKey('audio_replay_gain'))),
@@ -2225,6 +2265,14 @@ FILE "album.flac" WAVE
     await tester.tap(menu);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('audio_unified_menu_overlay')), findsOneWidget);
+    final chain = find.byKey(const ValueKey('audio_lossless_chain_card'));
+    expect(find.descendant(of: chain, matching: find.text('共享输出')), findsOneWidget);
+    expect(find.text('直通未限幅'), findsNothing);
+    h.prefsRepo.update((p) => p.copyWith(replayGainPreampDb: 3));
+    await h.controller.syncPreferencesFromStore();
+    await tester.pump();
+    expect(find.descendant(of: chain, matching: find.text('已配置限幅')), findsOneWidget);
+    expect(find.descendant(of: chain, matching: find.textContaining('-12 dBFS 末级限幅')), findsOneWidget);
     final menuPanel = tester.widget<KonataGlassPanel>(
       find
           .descendant(

@@ -39,6 +39,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final card = find.ancestor(of: find.text('播放设置'), matching: find.byType(KonataSurfaceCard)).first;
+      final lines = find.descendant(of: card, matching: find.byType(KonataSettingsDivider));
+      expect(lines, findsNWidgets(platform == KonataPlatform.windows ? 6 : 5));
+      for (final line in tester.widgetList<KonataSettingsDivider>(lines)) {
+        expect(line.indent, 0);
+      }
       for (final (label, control) in [
         ('画质档位', find.byType(KonataDropdown<VideoQualityPreset>)),
         ('音频输出模式', find.byKey(const ValueKey('video_audio_route_mode'))),

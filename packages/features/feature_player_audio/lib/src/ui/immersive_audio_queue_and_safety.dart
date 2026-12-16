@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:engine_playback/engine_playback.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -9,6 +8,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 import '../data/audio_playback_models.dart';
 import '../data/audio_playback_queue_builder.dart';
 import '../state/audio_playback_controller.dart';
+import 'audio_output_status.dart';
 import 'audio_playing_bars.dart';
 
 /// 缺少组件时由用户明确确认不带进度同步的单向播放。
@@ -255,19 +255,10 @@ Future<void> showAudiophileSafetyDialog(
             builder: (context, _) {
               final snap = controller.snapshot;
               final p = context.palette;
-              final plan = snap.audiophilePlan;
               final safety = snap.audiophileSafetyState;
-              final direct =
-                  plan.routeMode == AudioOutputRouteMode.exclusiveAudioOutput ||
-                  plan.routeMode == AudioOutputRouteMode.androidBitPerfectUsb;
-              final canUnlock =
-                  snap.isActive && direct && safety.isBackendMeterVerified && !safety.allowFullScaleBypass;
-              final routeLabel = switch (plan.routeMode) {
-                AudioOutputRouteMode.sharedResampled => '系统共享重采样',
-                AudioOutputRouteMode.exclusiveAudioOutput => '桌面独占直通',
-                AudioOutputRouteMode.bitstreamPassthrough => 'HDMI / S/PDIF 透传',
-                AudioOutputRouteMode.androidBitPerfectUsb => 'USB DAC 逐位直通',
-              };
+              final direct = snap.directOutputRequested;
+              final ready = snap.outputReady;
+              final canUnlock = ready && direct && safety.isBackendMeterVerified && !safety.allowFullScaleBypass;
 
               return KonataGlassDialog(
                 title: '音频安全设置',
@@ -281,24 +272,24 @@ Future<void> showAudiophileSafetyDialog(
                         spacing: 8,
                         runSpacing: 6,
                         children: [
-                          KonataSpecBadge(label: routeLabel, icon: Icons.surround_sound_outlined),
+                          if (ready) KonataSpecBadge(label: snap.outputRouteLabel, icon: Icons.surround_sound_outlined),
                           KonataSpecBadge(
-                            label: !snap.isActive
+                            label: !ready
                                 ? '未开始音频播放'
-                                : plan.safetyLimiterEngaged
-                                ? '-12 dBFS 限幅保护生效中'
+                                : snap.limiterConfigured
+                                ? '已配置 -12 dBFS 限幅'
                                 : safety.allowFullScaleBypass && direct
                                 ? '本次会话已解锁'
                                 : '未挂接末级限幅',
-                            highlighted: plan.safetyLimiterEngaged,
-                            icon: Icons.verified_user_outlined,
+                            highlighted: snap.limiterConfigured,
+                            icon: Icons.info_outline_rounded,
                           ),
                         ],
                       ),
-                      if (plan.fullScaleLockNotice != null) ...[
+                      if (ready && direct) ...[
                         const SizedBox(height: 12),
                         Text(
-                          !direct ? '当前不是独占或逐位直通模式。满幅解锁不适用于此输出模式。' : '直通链路检测读取软件及系统后端状态，不代表外部物理电平仪测量。',
+                          '链路检测只读取播放器和系统状态。满幅输出还需独立的物理电平核验及本次会话确认。',
                           style: TextStyle(color: p.textSecondary, fontSize: 12.5, height: 1.45),
                         ),
                       ],
@@ -354,7 +345,7 @@ Future<void> showAudiophileSafetyDialog(
                                   if (!latest.isActive) {
                                     return '安全门锁已恢复，将用于后续播放。';
                                   }
-                                  return latest.audiophilePlan.safetyLimiterEngaged
+                                  return latest.limiterConfigured
                                       ? '安全门锁已恢复，-12 dBFS 末级限幅已配置。'
                                       : '安全门锁已恢复，当前输出模式不挂接末级限幅。';
                                 }),
@@ -363,11 +354,11 @@ Future<void> showAudiophileSafetyDialog(
                       if (!canUnlock && !safety.allowFullScaleBypass) ...[
                         const SizedBox(height: 8),
                         Text(
-                          !snap.isActive
+                          !ready
                               ? '请先播放音频，再检测并确认解锁。'
                               : !direct
                               ? '请先开启独占或逐位直通输出。'
-                              : '请先完成直通链路检测。',
+                              : '当前设备缺少物理电平核验，无法解锁满幅输出。',
                           style: TextStyle(color: p.textSecondary, fontSize: 12),
                         ),
                       ],

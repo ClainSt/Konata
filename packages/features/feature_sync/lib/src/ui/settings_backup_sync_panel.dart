@@ -7,6 +7,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 import '../data/sync_models.dart';
 import '../providers.dart';
 import '../state/sync_backup_controller.dart';
+import 'webdav_sync_items.dart';
 
 /// 设置页“备份与同步”功能面板（仅依赖基础 UI 与 `konata_design_system`，零默认组件库导入）。
 class SettingsBackupSyncPanel extends ConsumerStatefulWidget {
@@ -253,9 +254,6 @@ class _SettingsBackupSyncPanelState extends ConsumerState<SettingsBackupSyncPane
     SyncBackupState state,
     KonataPalette palette,
   ) {
-    final activeWebDavSliceIds = _webDavSliceIds == null
-        ? state.availableSlices.map((s) => s.sliceId).toSet()
-        : _webDavSliceIds!;
     final successColor = palette.isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D);
     final dangerColor = palette.isDark ? const Color(0xFFF87171) : const Color(0xFFB91C1C);
 
@@ -327,7 +325,7 @@ class _SettingsBackupSyncPanelState extends ConsumerState<SettingsBackupSyncPane
             onChanged: state.isBusy ? null : (value) => setState(() => _webDavEnabled = value),
             palette: palette,
           ),
-          const SizedBox(height: 14),
+          const KonataSettingsDivider(gap: 10),
           LayoutBuilder(
             builder: (context, constraints) {
               final urlField = AbsorbPointer(
@@ -405,36 +403,29 @@ class _SettingsBackupSyncPanelState extends ConsumerState<SettingsBackupSyncPane
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   urlField,
-                  const SizedBox(height: 12),
+                  const KonataSettingsDivider(gap: 8),
                   dirField,
-                  const SizedBox(height: 12),
+                  const KonataSettingsDivider(gap: 8),
                   userField,
-                  const SizedBox(height: 12),
+                  const KonataSettingsDivider(gap: 8),
                   pwdRow,
                 ],
               );
             },
           ),
-          const SizedBox(height: 16),
-          KonataListTile(
+          const KonataSettingsDivider(gap: 10),
+          WebDavSyncItems(
             key: const Key('webdav_sync_items'),
-            title: '同步项目',
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            estimatedTrailingWidth: 96,
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '已选 ${state.availableSlices.where((s) => activeWebDavSliceIds.contains(s.sliceId)).length} / ${state.availableSlices.length}',
-                  style: TextStyle(fontSize: 12, color: palette.textSecondary),
-                ),
-                const SizedBox(width: 4),
-                Icon(Icons.chevron_right_rounded, size: 20, color: palette.textMuted),
-              ],
-            ),
-            onTap: state.isBusy ? null : () => _selectWebDavItems(context, controller),
+            slices: state.availableSlices,
+            selectedIds: _webDavSliceIds,
+            onChanged: state.isBusy
+                ? null
+                : (ids) {
+                    if (!mounted || !identical(controller, _boundController) || controller.state.isBusy) return;
+                    setState(() => _webDavSliceIds = ids);
+                  },
           ),
-          const SizedBox(height: 14),
+          const KonataSettingsDivider(gap: 10),
           _SettingsSwitchRow(
             switchKey: const Key('webdav_startup_sync_switch'),
             title: '启动时自动同步',
@@ -443,7 +434,7 @@ class _SettingsBackupSyncPanelState extends ConsumerState<SettingsBackupSyncPane
             onChanged: state.isBusy ? null : (value) => setState(() => _autoSyncOnStartup = value),
             palette: palette,
           ),
-          const SizedBox(height: 10),
+          const KonataSettingsDivider(gap: 10),
           _SettingsSwitchRow(
             switchKey: const Key('webdav_stop_playback_sync_switch'),
             title: '停播后自动上传',
@@ -452,7 +443,7 @@ class _SettingsBackupSyncPanelState extends ConsumerState<SettingsBackupSyncPane
             onChanged: state.isBusy ? null : (value) => setState(() => _autoSyncOnPlaybackStop = value),
             palette: palette,
           ),
-          const SizedBox(height: 12),
+          const KonataSettingsDivider(gap: 10),
           LayoutBuilder(
             builder: (context, constraints) {
               final narrow = constraints.maxWidth < 460;
@@ -551,62 +542,6 @@ class _SettingsBackupSyncPanelState extends ConsumerState<SettingsBackupSyncPane
     );
   }
 
-  Future<void> _selectWebDavItems(BuildContext context, SyncBackupController controller) async {
-    final slices = controller.state.availableSlices;
-    final selected = slices
-        .where((s) => _webDavSliceIds == null || _webDavSliceIds!.contains(s.sliceId))
-        .map((s) => s.sliceId)
-        .toSet();
-    final confirmed = await showKonataGlassDialog<Set<String>>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, update) => KonataGlassDialog(
-          title: '同步项目',
-          width: 480,
-          actions: [
-            KonataPillButton.ghost(
-              key: const Key('webdav_items_cancel'),
-              label: '取消',
-              onPressed: () => Navigator.of(dialogContext).pop(),
-            ),
-            KonataPillButton.primary(
-              key: const Key('webdav_items_confirm'),
-              label: '确定',
-              onPressed: selected.isEmpty ? null : () => Navigator.of(dialogContext).pop(Set<String>.of(selected)),
-            ),
-          ],
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final slice in slices) ...[
-                  _SettingsSwitchRow(
-                    switchKey: Key('webdav_slice_${slice.sliceId}'),
-                    title: slice.displayName,
-                    subtitle: '',
-                    value: selected.contains(slice.sliceId),
-                    onChanged: (enabled) => update(() {
-                      if (enabled) {
-                        selected.add(slice.sliceId);
-                      } else {
-                        selected.remove(slice.sliceId);
-                      }
-                    }),
-                    palette: context.palette,
-                  ),
-                  const SizedBox(height: 8),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    if (!mounted || confirmed == null || controller.state.isBusy) return;
-    setState(() => _webDavSliceIds = confirmed);
-  }
-
   Future<void> _handleExportPressed(BuildContext context, SyncBackupController controller) async {
     final slices = controller.state.availableSlices;
     final selected = slices.map((s) => s.sliceId).toSet();
@@ -635,7 +570,8 @@ class _SettingsBackupSyncPanelState extends ConsumerState<SettingsBackupSyncPane
               children: [
                 Text('选择需要备份的数据（已选 ${selected.length} / ${slices.length}）'),
                 const SizedBox(height: 12),
-                for (final slice in slices) ...[
+                for (final (index, slice) in slices.indexed) ...[
+                  if (index > 0) const KonataSettingsDivider(gap: 8),
                   _SettingsSwitchRow(
                     switchKey: Key('export_slice_${slice.sliceId}'),
                     title: slice.displayName,
@@ -650,7 +586,6 @@ class _SettingsBackupSyncPanelState extends ConsumerState<SettingsBackupSyncPane
                     }),
                     palette: context.palette,
                   ),
-                  const SizedBox(height: 8),
                 ],
               ],
             ),

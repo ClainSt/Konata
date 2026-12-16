@@ -178,7 +178,7 @@ class SettingsPhotosStorageCard extends ConsumerWidget {
                           _CategoryStatChip(label: _categoryTitle(sub), stat: stats?.byCategory[sub]),
                       ],
                     ),
-                    const SizedBox(height: 14),
+                    const KonataSettingsDivider(gap: 8),
                     AdaptiveResponsiveRow(
                       estimatedTrailingWidth: showWindowsOpenFolder ? 250 : 112,
                       minLeadingWidth: 140,

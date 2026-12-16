@@ -108,8 +108,24 @@ class WorkDetailBundle {
   late final (String, String) portraitArtwork = SeriesSeasonFormatter.portraitArtwork(work, seriesMembers);
 
   /// 一次解析本作横图，分集卡片复用结果，避免逐卡扫描同系列和正片列表。
-  late final ({String path, String ownerWorkId, bool isShared})? effectiveHeroBackdrop =
-      SeriesSeasonFormatter.resolveEffectiveHeroBackdrop(work: work, seriesMembers: seriesMembers, episodes: episodes);
+  late final _localHeroBackdrop = SeriesSeasonFormatter.resolveEffectiveHeroBackdrop(
+    work: work,
+    seriesMembers: seriesMembers,
+    episodes: episodes,
+  );
+
+  ({String path, String ownerWorkId, bool isShared})? _seriesBackdrop;
+
+  /// 后台分配的横图仅供本次展示，不修改媒体库中的原图或锁定标记。
+  bool applySeriesBackdrop(String path) {
+    if (work.backdropLocked || path.isEmpty || effectiveHeroBackdropPath == path) return false;
+    _seriesBackdrop = (path: path, ownerWorkId: work.id, isShared: false);
+    return true;
+  }
+
+  /// 远端候选就绪前使用已有剧照，不阻塞首屏。
+  ({String path, String ownerWorkId, bool isShared})? get effectiveHeroBackdrop =>
+      _seriesBackdrop ?? _localHeroBackdrop;
 
   /// 详情页实际展示的 `16:9` 横版背景路径。
   String? get effectiveHeroBackdropPath => effectiveHeroBackdrop?.path;

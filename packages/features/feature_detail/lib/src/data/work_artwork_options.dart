@@ -102,6 +102,98 @@ final class WorkArtworkOptionsService {
   /// 查询当前 Fanart.tv 中继健康快照。
   FanartRelayHealthSnapshot get fanartRelayHealth => circuitBreaker?.snapshot() ?? FanartRelayHealthSnapshot.ok;
 
+  final _seriesImages = <int, ({DateTime expires, Future<List<String>> paths})>{};
+
+  /// 相同剧名的连续季共用整剧横图时，按季号分配未被占用的候选。不同名的续作仍用各自剧照。
+  Future<String?> resolveSeriesBackdrop(Work work, List<Work> members) async {
+    final id = work.tmdbId;
+    final own = work.backdropPath?.trim() ?? '';
+    if (id == null ||
+        id <= 0 ||
+        work.tmdbMediaType != TmdbMediaType.tv ||
+        work.backdropLocked ||
+        members.length < 2 ||
+        (work.seriesId?.isEmpty ?? true) ||
+        ArtworkRefCodec.inferRemoteSource(own) == null) {
+      return null;
+    }
+    final key = ArtworkRefCodec.imageKey(own);
+    final series = members.where((m) => m.seriesId == work.seriesId).toList();
+    final repeated = series.where((m) => ArtworkRefCodec.imageKey(m.backdropPath) == key).toList();
+    if (repeated.length < 2) return null;
+
+    String base(Work item) => SeasonNumberParser.splitSeasonSuffix(item.title).title.trim().toLowerCase();
+    final title = base(work);
+    final season = SeriesSeasonFormatter.displaySeason(work);
+    if (title.isEmpty || season == null || season <= 0) return null;
+    final seasons = <int>{};
+    for (final member in repeated) {
+      if (member.tmdbId != id ||
+          member.tmdbMediaType != TmdbMediaType.tv ||
+          SeriesSeasonFormatter.classifyMember(member) != SeriesMemberKind.tvSeason ||
+          base(member) != title) {
+        return null;
+      }
+      final number = SeriesSeasonFormatter.displaySeason(member);
+      if (number == null || number < 1 || !seasons.add(number)) return null;
+    }
+    // 手选图先占位，只有首季可以沿用未锁定的原图。相同母剧内的其他冲突也按季号预留位置。
+    if (season == 1 && !repeated.any((m) => m.backdropLocked)) return own;
+    final counts = <String, int>{};
+    final locked = <String>{};
+    for (final member in series) {
+      final image = ArtworkRefCodec.imageKey(member.backdropPath);
+      if (image.isEmpty) continue;
+      if (member.backdropLocked) locked.add(image);
+      counts[image] = (counts[image] ?? 0) + 1;
+    }
+    var index = 0;
+    for (final member in series) {
+      if (member.tmdbId != id || member.tmdbMediaType != TmdbMediaType.tv || member.backdropLocked) continue;
+      final image = ArtworkRefCodec.imageKey(member.backdropPath);
+      if ((counts[image] ?? 0) < 2) continue;
+      final number = SeriesSeasonFormatter.displaySeason(member);
+      if (number == null || (number == 1 && !locked.contains(image))) continue;
+      if (number < season || (number == season && member.id.compareTo(work.id) < 0)) index++;
+    }
+    final config = _httpClient.config;
+    if (config.credential.trim().isEmpty) return null;
+    final now = DateTime.now();
+    _seriesImages.removeWhere((_, value) => !value.expires.isAfter(now));
+    if (!_seriesImages.containsKey(id) && _seriesImages.length >= 32) _seriesImages.remove(_seriesImages.keys.first);
+    final entry = _seriesImages.putIfAbsent(
+      id,
+      () => (expires: now.add(const Duration(minutes: 15)), paths: _fetchSeriesImages(id)),
+    );
+    final paths = await entry.paths;
+    if (paths.isEmpty && _seriesImages[id] == entry) _seriesImages.remove(id);
+    final occupied = counts.keys.toSet();
+    for (final path in paths) {
+      if (!occupied.add(ArtworkRefCodec.imageKey(path))) continue;
+      if (index == 0) return path;
+      index--;
+    }
+    return null;
+  }
+
+  Future<List<String>> _fetchSeriesImages(int id) async {
+    try {
+      final detail = await _tmdbService.getWorkDetail(id, TmdbMediaType.tv);
+      if (detail == null) return const [];
+      return [
+        for (final item in mergeBackdropOptions(tmdbDetail: detail))
+          if (item.langTag == null &&
+              (item.width ?? 0) >= 1280 &&
+              (item.height ?? 0) >= 720 &&
+              ArtworkRanker.isStandard16x9Aspect(item.width, item.height))
+            item.filePath,
+      ];
+    } catch (error) {
+      developer.log('系列横图候选不可用，保留本作剧照', name: 'konata.work_artwork_options', error: error);
+      return const [];
+    }
+  }
+
   /// 拉取作品对应 Bangumi、TMDB 与 Fanart.tv 候选图像集合。
   Future<WorkArtworkOptions> fetchForWork(Work work, {bool includeLogos = false}) async {
     final logos = <WorkArtworkOption>[];

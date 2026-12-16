@@ -559,6 +559,20 @@ void main() {
         expect(font, inInclusiveRange(16.5, 18.0), reason: '统一分区标题语义');
         expect(tester.takeException(), isNull);
       }
+      final lines = find.byType(KonataSettingsDivider);
+      final fanart = find.byKey(const ValueKey('settings_network_fanart_card'));
+      final advancedLines = find.descendant(of: fanart, matching: lines);
+      expect(lines, findsNWidgets(2));
+      expect(advancedLines, findsNothing);
+      for (final action in ['高级设置与连接测试', '收起高级设置与连接测试']) {
+        final button = find.text(action);
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(advancedLines, action.startsWith('收起') ? findsNothing : findsNWidgets(3));
+        expect(tester.takeException(), isNull);
+      }
     });
   }
   testWidgets('网络密钥读取故障可重试、明确清除且不改健康密钥', (tester) async {
@@ -736,6 +750,8 @@ void main() {
     expect(find.text('云母变体'), findsNothing);
     expect(find.text('流光氛围画布'), findsOneWidget);
     expect(materials, isEmpty);
+    final lines = find.byType(KonataSettingsDivider);
+    expect(find.descendant(of: find.byType(SettingsAppearancePanel), matching: lines), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('settings_ambient_canvas_switch')));
     await tester.pumpAndSettle();
@@ -746,6 +762,7 @@ void main() {
     expect(find.text('扩展面板标题'), findsNothing);
     expect(find.text('显示扩展内容'), findsOneWidget);
     expect(find.text('本地图片存储'), findsOneWidget);
+    expect(find.descendant(of: find.byType(SettingsPhotosStorageCard), matching: lines), findsOneWidget);
 
     // 切换至外部注入面板。
     await tester.tap(find.text('外部播放器（仅桌面）'));
@@ -758,6 +775,11 @@ void main() {
     expect(find.textContaining('Schema v3'), findsNothing);
     expect(find.text('供开发者排查问题'), findsOneWidget);
     expect(find.text('版本 1.0.0'), findsOneWidget);
+    final aboutLines = find.descendant(of: find.byType(SettingsAboutPanel), matching: lines);
+    expect(aboutLines, findsNWidgets(4));
+    for (final line in tester.widgetList<KonataSettingsDivider>(aboutLines)) {
+      expect(line.indent, 18);
+    }
     await tester.tap(find.text('导出日志（JSON）'));
     await tester.pumpAndSettle();
     expect(backupPort.savedFiles.length, equals(1));

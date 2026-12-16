@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
+import 'package:konata_design_system/konata_design_system.dart' show KonataSettingsDivider;
 import 'package:konata_storage/konata_storage.dart';
 
 import 'support/lyrics_test_helpers.dart';
@@ -373,6 +374,11 @@ void main() {
 
       expect(prefsStore.read().qqEnabled, isFalse);
       expect(prefsStore.read().showRomaji, isFalse);
+      final lines = find.byType(KonataSettingsDivider);
+      expect(lines, findsNWidgets(5));
+      for (final line in tester.widgetList<KonataSettingsDivider>(lines)) {
+        expect(line.indent, 18);
+      }
 
       // 1. 开启罗马音开关立即持久化生效。
       final romajiSwitch = find.byKey(const ValueKey('settings_lyric_show_romaji_switch'));

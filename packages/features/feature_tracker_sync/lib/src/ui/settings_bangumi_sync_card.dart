@@ -333,100 +333,112 @@ class _SettingsBangumiSyncCardState extends ConsumerState<SettingsBangumiSyncCar
                 ),
                 const SizedBox(height: 14),
               ],
-              if (coordinator.oauthAvailable) ...[
-                if (coordinator.localCredentialUnavailable)
-                  KonataPillButton.ghost(
-                    label: '重新读取本机凭据',
-                    compact: true,
-                    onPressed: isBusy ? null : coordinator.reload,
-                  ),
-                if (coordinator.localOAuthSetupRequired || _editingLocalApp) ...[
-                  Text('开发验收模式：请先配置本机应用凭据。仅保存在本机，不参与同步。', style: TextStyle(color: tokens.textSecondary, fontSize: 12)),
-                  const SizedBox(height: 8),
-                  KonataSoftTextField(
-                    controller: _localAppController,
-                    hintText: 'App Secret',
-                    obscureText: true,
-                    keyboardType: TextInputType.visiblePassword,
-                    prefixIcon: Icons.vpn_key_outlined,
-                  ),
-                  const SizedBox(height: 8),
-                  KonataPillButton.secondary(
-                    label: '保存本机应用配置',
-                    compact: true,
-                    onPressed: isBusy ? null : _onConfigureLocalOAuth,
-                  ),
-                  if (!coordinator.localOAuthSetupRequired)
-                    KonataPillButton.ghost(
-                      label: '取消修改',
-                      compact: true,
-                      onPressed: isBusy
-                          ? null
-                          : () {
-                              _localAppController.clear();
-                              setState(() => _editingLocalApp = false);
-                            },
-                    ),
-                ] else if (coordinator.localOAuthConfigurable)
-                  KonataPillButton.ghost(
-                    label: '修改本机应用配置',
-                    compact: true,
-                    onPressed: isBusy ? null : () => setState(() => _editingLocalApp = true),
-                  ),
-                if (coordinator.isOAuthAuthorizing || coordinator.isVerifyingOAuthAccount)
-                  Text(
-                    coordinator.isAwaitingOAuthBrowser ? '请在系统浏览器完成授权，然后返回 Konata。' : '正在验证 Bangumi 账号。',
-                    style: TextStyle(color: tokens.textSecondary, fontSize: 12),
-                  ),
-                if (coordinator.hasPendingOAuth &&
-                    !coordinator.isOAuthAuthorizing &&
-                    !coordinator.isVerifyingOAuthAccount)
-                  Text('授权已保存，等待验证账号。', style: TextStyle(color: tokens.textSecondary, fontSize: 12)),
-                const SizedBox(height: 8),
-                Wrap(
+              if (coordinator.oauthAvailable)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 8,
-                  runSpacing: 8,
                   children: [
-                    if (coordinator.isAwaitingOAuthBrowser)
-                      KonataPillButton.secondary(
-                        label: '取消授权',
-                        compact: true,
-                        onPressed: coordinator.cancelOAuthAuthorization,
-                      )
-                    else if (coordinator.hasPendingOAuth) ...[
-                      KonataPillButton.primary(
-                        label: '重试账号验证',
-                        compact: true,
-                        onPressed: isBusy ? null : () => _onOAuth(retry: true),
-                      ),
+                    if (coordinator.localCredentialUnavailable)
                       KonataPillButton.ghost(
-                        label: '取消待验证授权',
+                        label: '重新读取本机凭据',
                         compact: true,
-                        onPressed: isBusy ? null : _onDiscardPending,
+                        onPressed: isBusy ? null : coordinator.reload,
                       ),
-                    ] else if (!coordinator.hasOAuthSession || coordinator.authInvalid)
-                      KonataPillButton.primary(
-                        label: coordinator.authInvalid ? '重新登录 Bangumi' : '登录 Bangumi',
-                        icon: Icons.open_in_new_rounded,
-                        compact: true,
-                        onPressed:
-                            isBusy ||
-                                coordinator.localCredentialUnavailable ||
-                                coordinator.localOAuthSetupRequired ||
-                                _editingLocalApp
-                            ? null
-                            : _onOAuth,
+                    if (coordinator.localOAuthSetupRequired || _editingLocalApp) ...[
+                      Text(
+                        '开发验收模式：请先配置本机应用凭据。仅保存在本机，不参与同步。',
+                        style: TextStyle(color: tokens.textSecondary, fontSize: 12),
                       ),
-                    if (coordinator.hasToken)
+                      KonataSoftTextField(
+                        controller: _localAppController,
+                        hintText: 'App Secret',
+                        obscureText: true,
+                        keyboardType: TextInputType.visiblePassword,
+                        prefixIcon: Icons.vpn_key_outlined,
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          KonataPillButton.secondary(
+                            label: '保存本机应用配置',
+                            compact: true,
+                            onPressed: isBusy ? null : _onConfigureLocalOAuth,
+                          ),
+                          if (!coordinator.localOAuthSetupRequired)
+                            KonataPillButton.ghost(
+                              label: '取消修改',
+                              compact: true,
+                              onPressed: isBusy
+                                  ? null
+                                  : () {
+                                      _localAppController.clear();
+                                      setState(() => _editingLocalApp = false);
+                                    },
+                            ),
+                        ],
+                      ),
+                    ] else if (coordinator.localOAuthConfigurable)
                       KonataPillButton.ghost(
-                        label: '退出登录',
-                        icon: Icons.link_off_rounded,
+                        label: '修改本机应用配置',
                         compact: true,
-                        onPressed: isBusy ? null : _onUnbind,
+                        onPressed: isBusy ? null : () => setState(() => _editingLocalApp = true),
                       ),
+                    if (coordinator.isOAuthAuthorizing || coordinator.isVerifyingOAuthAccount)
+                      Text(
+                        coordinator.isAwaitingOAuthBrowser ? '请在系统浏览器完成授权，然后返回 Konata。' : '正在验证 Bangumi 账号。',
+                        style: TextStyle(color: tokens.textSecondary, fontSize: 12),
+                      ),
+                    if (coordinator.hasPendingOAuth &&
+                        !coordinator.isOAuthAuthorizing &&
+                        !coordinator.isVerifyingOAuthAccount)
+                      Text('授权已保存，等待验证账号。', style: TextStyle(color: tokens.textSecondary, fontSize: 12)),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (coordinator.isAwaitingOAuthBrowser)
+                          KonataPillButton.secondary(
+                            label: '取消授权',
+                            compact: true,
+                            onPressed: coordinator.cancelOAuthAuthorization,
+                          )
+                        else if (coordinator.hasPendingOAuth) ...[
+                          KonataPillButton.primary(
+                            label: '重试账号验证',
+                            compact: true,
+                            onPressed: isBusy ? null : () => _onOAuth(retry: true),
+                          ),
+                          KonataPillButton.ghost(
+                            label: '取消待验证授权',
+                            compact: true,
+                            onPressed: isBusy ? null : _onDiscardPending,
+                          ),
+                        ] else if (!coordinator.hasOAuthSession || coordinator.authInvalid)
+                          KonataPillButton.primary(
+                            label: coordinator.authInvalid ? '重新登录 Bangumi' : '登录 Bangumi',
+                            icon: Icons.open_in_new_rounded,
+                            compact: true,
+                            onPressed:
+                                isBusy ||
+                                    coordinator.localCredentialUnavailable ||
+                                    coordinator.localOAuthSetupRequired ||
+                                    _editingLocalApp
+                                ? null
+                                : _onOAuth,
+                          ),
+                        if (coordinator.hasToken)
+                          KonataPillButton.ghost(
+                            label: '退出登录',
+                            icon: Icons.link_off_rounded,
+                            compact: true,
+                            onPressed: isBusy ? null : _onUnbind,
+                          ),
+                      ],
+                    ),
                   ],
-                ),
-              ] else ...[
+                )
+              else ...[
                 Row(
                   children: [
                     Expanded(
@@ -482,9 +494,7 @@ class _SettingsBangumiSyncCardState extends ConsumerState<SettingsBangumiSyncCar
                   ],
                 ),
               ],
-              const SizedBox(height: 16),
-              Divider(height: 1, color: tokens.hairline),
-              const SizedBox(height: 14),
+              const KonataSettingsDivider(gap: 14),
               IgnorePointer(
                 ignoring: progress != null,
                 child: Column(
@@ -499,7 +509,7 @@ class _SettingsBangumiSyncCardState extends ConsumerState<SettingsBangumiSyncCar
                         coordinator.updateConfig(cfg.copyWith(enabled: value));
                       },
                     ),
-                    const SizedBox(height: 12),
+                    const KonataSettingsDivider(gap: 8),
                     _SwitchRow(
                       title: '单集完播后自动同步',
                       subtitle: '完播事件自动进入离线防丢队列并按指数退避推送',
@@ -509,7 +519,7 @@ class _SettingsBangumiSyncCardState extends ConsumerState<SettingsBangumiSyncCar
                         coordinator.updateConfig(cfg.copyWith(autoSyncOnEpisodeComplete: value));
                       },
                     ),
-                    const SizedBox(height: 12),
+                    const KonataSettingsDivider(gap: 8),
                     _SwitchRow(
                       title: '全部正片看完后自动标记「看过」',
                       subtitle: '全集同步完成时将条目收藏状态提升为看过',
@@ -519,7 +529,7 @@ class _SettingsBangumiSyncCardState extends ConsumerState<SettingsBangumiSyncCar
                         coordinator.updateConfig(cfg.copyWith(autoMarkCollectionCompleted: value));
                       },
                     ),
-                    const SizedBox(height: 16),
+                    const KonataSettingsDivider(gap: 8),
                     Text(
                       '同步策略模式',
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: tokens.textPrimary),
@@ -545,9 +555,7 @@ class _SettingsBangumiSyncCardState extends ConsumerState<SettingsBangumiSyncCar
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
-              Divider(height: 1, color: tokens.hairline),
-              const SizedBox(height: 14),
+              const KonataSettingsDivider(gap: 14),
               Row(
                 children: [
                   Expanded(
@@ -954,12 +962,14 @@ class _SyncSummaryState extends State<_SyncSummary> {
               const SizedBox(height: 6),
               for (final error in errors.take(expanded ? errors.length : 1))
                 Text(error, style: TextStyle(color: tokens.danger)),
-              if (errors.length > 1)
+              if (errors.length > 1) ...[
+                const SizedBox(height: 8),
                 KonataPillButton.ghost(
                   label: expanded ? '收起失败明细' : '查看全部 ${errors.length} 条失败明细',
                   compact: true,
                   onPressed: () => setState(() => expanded = !expanded),
                 ),
+              ],
             ],
           ],
         ),

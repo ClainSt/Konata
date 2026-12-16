@@ -8,6 +8,7 @@ import '../data/smart_cover_alignment.dart';
 import '../state/audio_playback_controller.dart';
 import 'audio_aurora_backdrop.dart';
 import 'audio_lyrics_slot.dart';
+import 'audio_output_status.dart';
 import 'immersive_audio_queue_and_safety.dart';
 
 // 单栏与双栏均从可容纳倒影的净边长等比留白，不缩小外部舞台和交互热区。
@@ -376,7 +377,7 @@ class AudioTrackHeading extends StatelessWidget {
                 child: KonataSpecBadge(
                   key: const ValueKey('audio_portrait_format_badge'),
                   label: spec,
-                  highlighted: snapshot.audiophilePlan.safetyLimiterEngaged,
+                  highlighted: snapshot.limiterConfigured,
                 ),
               ),
             ),

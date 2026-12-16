@@ -455,6 +455,14 @@ void main() {
 
     expect(find.text('鉴权失效需重绑'), findsOneWidget);
     expect(find.textContaining('401'), findsOneWidget);
+    final lines = find.descendant(
+      of: find.byType(SettingsBangumiSyncCard),
+      matching: find.byType(KonataSettingsDivider),
+    );
+    expect(lines, findsNWidgets(5));
+    final subtitle = tester.getRect(find.text('完播事件自动进入离线防丢队列并按指数退避推送'));
+    expect(tester.getRect(lines.at(1)).bottom, lessThanOrEqualTo(subtitle.top));
+    expect(tester.getRect(lines.at(2)).top, greaterThanOrEqualTo(subtitle.bottom));
   });
   testWidgets('窄屏网页授权可取消、暂存重试、登录并退出', (tester) async {
     final db = KonataDatabaseBundle.openInMemory();

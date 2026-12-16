@@ -158,7 +158,7 @@ class SettingsAboutPanel extends ConsumerWidget {
                       onChanged: effectiveController.setDiagnosticVerbose,
                     ),
                   ),
-                  Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
+                  const KonataSettingsDivider(indent: 18),
                   KonataListTile(
                     key: const ValueKey('settings_export_diagnostics_txt'),
                     title: '导出日志（TXT）',
@@ -169,7 +169,7 @@ class SettingsAboutPanel extends ConsumerWidget {
                         ? null
                         : () => _exportReport(context, effectiveController, asJson: false),
                   ),
-                  Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
+                  const KonataSettingsDivider(indent: 18),
                   KonataListTile(
                     key: const ValueKey('settings_export_diagnostics_json'),
                     title: '导出日志（JSON）',
@@ -180,7 +180,7 @@ class SettingsAboutPanel extends ConsumerWidget {
                         ? null
                         : () => _exportReport(context, effectiveController, asJson: true),
                   ),
-                  Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
+                  const KonataSettingsDivider(indent: 18),
                   KonataListTile(
                     key: const ValueKey('settings_copy_diagnostic_summary'),
                     title: '复制问题摘要',
@@ -189,7 +189,7 @@ class SettingsAboutPanel extends ConsumerWidget {
                     onTap: () => _copyDiagnosticSummary(context, effectiveController),
                   ),
                   if (hasLogs) ...[
-                    Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
+                    const KonataSettingsDivider(indent: 18),
                     KonataListTile(
                       key: const ValueKey('settings_clear_diagnostics'),
                       title: '清空日志',
@@ -220,7 +220,7 @@ class SettingsAboutPanel extends ConsumerWidget {
                     trailing: Icon(Icons.chevron_right_rounded, size: 20, color: p.textMuted),
                     onTap: () => effectiveController.openExternalUrl(_githubRepoUri),
                   ),
-                  Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
+                  const KonataSettingsDivider(indent: 18),
                   KonataListTile(
                     key: const ValueKey('settings_about_tmdb_tile'),
                     title: 'TMDB',

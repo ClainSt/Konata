@@ -8,6 +8,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 
 import '../data/audio_playback_models.dart';
 import '../state/audio_playback_controller.dart';
+import 'audio_output_status.dart';
 
 part 'audio_playback_progress.dart';
 
@@ -333,7 +334,7 @@ class AudioPlaybackCapsule extends StatelessWidget {
                                 child: KonataSpecBadge(
                                   key: const ValueKey('audio_format_badge'),
                                   label: spec,
-                                  highlighted: snapshot.audiophilePlan.safetyLimiterEngaged,
+                                  highlighted: snapshot.limiterConfigured,
                                 ),
                               ),
                             ),

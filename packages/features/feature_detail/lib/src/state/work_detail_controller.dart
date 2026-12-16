@@ -246,6 +246,22 @@ final class WorkDetailController extends ChangeNotifier {
   void _refreshBackground() {
     if (_disposed || !autoStartWarmupAndBackfill) return;
     _background.refresh(_bundle, _displayPreferences, selectingFrames: _frameSelections > 0);
+    final current = _bundle;
+    if (current != null && current.seriesMembers.length > 1 && _displayPreferences.showMainHeroBackdrop) {
+      unawaited(_resolveSeriesBackdrop(current, _catalogGeneration));
+    }
+  }
+
+  Future<void> _resolveSeriesBackdrop(WorkDetailBundle target, int generation) async {
+    final path = await _artworkOptionsService.resolveSeriesBackdrop(target.work, target.seriesMembers);
+    if (_disposed ||
+        !identical(_bundle, target) ||
+        generation != _catalogGeneration ||
+        !_displayPreferences.showMainHeroBackdrop ||
+        path == null) {
+      return;
+    }
+    if (target.applySeriesBackdrop(path)) notifyListeners();
   }
 
   /// 在需要时触发正片单集自动剧照补图（仅对 `EpisodeCategory.main` 正片执行，绝不抽特典）。

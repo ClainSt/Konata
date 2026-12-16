@@ -980,6 +980,17 @@ void main() {
     expect(auth.isAuthorized(endpoint), isFalse);
     expect(find.text('待本机授权'), findsOneWidget);
     final grant = find.text('本机授权');
+    final field = find.byKey(const ValueKey('settings_cloud_subset_endpoint'));
+    final button = find.byKey(const ValueKey('settings_cloud_subset_authorize_button'));
+    final reset = find.byKey(const ValueKey('settings_cloud_subset_reset_default_button'));
+    expect(tester.getCenter(reset).dy, closeTo(tester.getCenter(button).dy, 1));
+    expect(tester.getCenter(reset).dy, closeTo(tester.getCenter(field).dy, 1));
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(reset).dy - tester.getBottomLeft(field).dy, closeTo(12, 1));
+    expect(tester.getCenter(reset).dy, closeTo(tester.getCenter(button).dy, 1));
+    tester.view.physicalSize = const Size(1280, 900);
+    await tester.pumpAndSettle();
     await tester.ensureVisible(grant);
     await tester.tap(grant);
     await tester.pumpAndSettle();
@@ -991,7 +1002,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(auth.isAuthorized(endpoint), isFalse);
     expect(h.preferencesStore.read().authorizedCloudSubsetOrigins, isEmpty);
-    final reset = find.byKey(const ValueKey('settings_cloud_subset_reset_default_button'));
     await tester.ensureVisible(reset);
     await tester.tap(reset);
     await tester.pumpAndSettle();
@@ -1046,6 +1056,9 @@ void main() {
       expect(find.text('外部视频播放器与热接力'), findsOneWidget);
       expect(find.text('外部音频播放器'), findsOneWidget);
       expect(find.text('待配置 foobar2000 路径'), findsOneWidget);
+      final tools = find.byKey(const ValueKey('settings_external_tools_panel'));
+      final lines = find.descendant(of: tools, matching: find.byType(KonataSettingsDivider));
+      expect(lines, findsNWidgets(4));
       expect(find.text('浏览'), findsNWidgets(3));
       final portField = find.byKey(const ValueKey('settings_foobar_beefweb_port_field'));
       await tester.ensureVisible(portField);
@@ -1065,6 +1078,11 @@ void main() {
       await tester.tap(probeFinder);
       await tester.pumpAndSettle();
       expect(find.text('已连接 foo_beefweb (8880)'), findsOneWidget);
+      final audioField = find.descendant(of: tools, matching: find.byType(EditableText)).at(2);
+      await tester.enterText(audioField, r'C:\Programs\other.exe');
+      await tester.pumpAndSettle();
+      expect(guide, findsNothing);
+      expect(lines, findsNWidgets(2));
       tester.view.physicalSize = const Size(640, 700);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

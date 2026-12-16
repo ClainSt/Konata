@@ -310,6 +310,30 @@ class _KonataListTileState extends State<KonataListTile> {
   }
 }
 
+/// 同一设置卡片内相邻项目的分隔线，随主题调整明暗。
+class KonataSettingsDivider extends StatelessWidget {
+  /// 已有卡片内边距时无需再次缩进。
+  const KonataSettingsDivider({super.key, this.indent = 0, this.gap = 0});
+
+  /// 左右两端的缩进。
+  final double indent;
+
+  /// 分隔线上下各自保留的间距。
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Divider(
+      height: 1 + gap * 2,
+      thickness: 1,
+      indent: indent,
+      endIndent: indent,
+      color: p.isDark ? p.hairline : p.textPrimary.withValues(alpha: 0.10),
+    );
+  }
+}
+
 /// 表单/列表分组区标题。
 class KonataSectionLabel extends StatelessWidget {
   /// 创建分组标题。

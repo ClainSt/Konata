@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
 
 import 'package:feature_settings/feature_settings.dart';
+import 'package:feature_sync/feature_sync.dart' show syncBackupControllerProvider;
 import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart' show RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata/bootstrap/app_bootstrap.dart';
 import 'package:konata/bootstrap/feature_runtime_wiring.dart';
@@ -82,12 +85,31 @@ Future<void> _openSettings(
     bootstrap.scopedPrefs,
     HostAppearanceState(themeMode: brightness == Brightness.light ? ThemeMode.light : ThemeMode.dark),
   );
-  await tester.pumpWidget(
-    RepaintBoundary(
-      key: _captureKey,
-      child: KonataBootstrapApp(bootstrap: bootstrap, platformLabel: android ? 'Android' : 'Windows'),
-    ),
-  );
+  // 宿主首次挂载会读取配置文件锁，使用真实异步域等待读取结束，避免未完成的操作阻塞下个用例。
+  await tester.runAsync(() async {
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: _captureKey,
+        child: KonataBootstrapApp(bootstrap: bootstrap, platformLabel: android ? 'Android' : 'Windows'),
+      ),
+    );
+    final scope = ProviderScope.containerOf(tester.element(find.byType(KonataAdaptiveShell)), listen: false);
+    final controller = scope.read(syncBackupControllerProvider);
+    final ready = Completer<void>();
+    void observe() {
+      final state = controller.state;
+      if (!ready.isCompleted && (state.webDavConfigAvailable || state.webDavConfigError != null)) ready.complete();
+    }
+
+    controller.addListener(observe);
+    try {
+      observe();
+      await ready.future.timeout(const Duration(seconds: 5));
+      expect(controller.state.webDavConfigError, isNull);
+    } finally {
+      controller.removeListener(observe);
+    }
+  });
   await _frames(tester);
   await tester.tap(find.byKey(ValueKey('${android ? 'capsule' : 'desktop'}_nav_settings')));
   await _frames(tester);
@@ -123,6 +145,68 @@ bool _categoryHasKeyboardFocus(WidgetTester tester, String id) {
 }
 
 void main() {
+  for (final (platform, size, scale, brightness, name) in const [
+    (KonataPlatform.windows, Size(1280, 800), 1.0, Brightness.dark, 'windows'),
+    (KonataPlatform.androidPhone, Size(390, 844), 1.0, Brightness.light, 'phone'),
+    (KonataPlatform.androidPhone, Size(320, 640), 2.0, Brightness.dark, 'narrow'),
+    (KonataPlatform.androidPhone, Size(780, 360), 1.0, Brightness.light, 'landscape'),
+    (KonataPlatform.androidTablet, Size(1024, 768), 1.0, Brightness.light, 'tablet'),
+  ]) {
+    testWidgets('云字幕地址操作区根据可用宽度换行并保留间距 $name', (tester) async {
+      await _openSettings(tester, platform, size, scale, brightness);
+      await _select(tester, 'playback_settings');
+      final field = find.byKey(const Key('settings_cloud_subset_endpoint'));
+      await Scrollable.ensureVisible(tester.element(field), alignment: 0.6);
+      await _frames(tester);
+      final input = tester.getRect(field);
+      final reset = tester.getRect(find.byKey(const Key('settings_cloud_subset_reset_default_button')));
+      final grant = tester.getRect(find.byKey(const Key('settings_cloud_subset_authorize_button')));
+      if (size.width <= 390) {
+        expect(reset.top - input.bottom, closeTo(12, 1));
+      } else if (platform == KonataPlatform.windows) {
+        expect(reset.center.dy, closeTo(input.center.dy, 1));
+      }
+      if (reset.bottom <= grant.top) {
+        expect(grant.top - reset.bottom, closeTo(8, 1));
+      } else {
+        expect(grant.left - reset.right, closeTo(8, 1));
+        expect(grant.center.dy, closeTo(reset.center.dy, 1));
+      }
+      await _capture(tester, 'subtitle-$name');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _frames(tester);
+    });
+    testWidgets('同步项目入口与分项选择保留滚动和确认操作 $name', (tester) async {
+      await _openSettings(tester, platform, size, scale, brightness);
+      await _select(tester, 'backup_sync');
+      final items = find.byKey(const Key('webdav_sync_items'));
+      await Scrollable.ensureVisible(tester.element(items), alignment: 0.5);
+      await _frames(tester);
+      expect(find.descendant(of: items, matching: find.textContaining('歌词修正')), findsOneWidget);
+      await _capture(tester, 'sync-$name');
+      await tester.tap(find.descendant(of: items, matching: find.text('同步项目')));
+      await _frames(tester);
+      final dialog = find.byType(KonataGlassDialog);
+      expect(find.descendant(of: dialog, matching: find.byType(KonataSwitch)), findsNWidgets(4));
+      await _capture(tester, 'sync-$name-items');
+      final lyrics = find.text('歌词覆盖与时间轴偏移');
+      await tester.ensureVisible(lyrics);
+      await _frames(tester);
+      await tester.tap(lyrics);
+      await _frames(tester);
+      expect(find.descendant(of: dialog, matching: find.text('已选 3 / 4')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('webdav_items_confirm')));
+      await _frames(tester);
+      expect(dialog, findsNothing);
+      expect(find.descendant(of: items, matching: find.textContaining('歌词修正')), findsNothing);
+      expect(find.descendant(of: items, matching: find.text('已选 3 / 4')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _frames(tester);
+    });
+  }
+
   testWidgets('真实设置桌面分类可由键盘聚焦激活，缩放往返保留选中项', (tester) async {
     await _openSettings(tester, KonataPlatform.windows, const Size(1440, 900), 1, Brightness.dark);
     for (var i = 0; i < 60 && !_categoryHasKeyboardFocus(tester, 'network'); i++) {

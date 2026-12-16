@@ -99,7 +99,6 @@ class SettingsLyricsCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
               KonataListTile(
                 key: const ValueKey('settings_lyric_source_netease'),
                 title: '网易云音乐歌词',
@@ -110,7 +109,7 @@ class SettingsLyricsCard extends StatelessWidget {
                   onChanged: preferencesStore.setNeteaseEnabled,
                 ),
               ),
-              Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
+              const KonataSettingsDivider(indent: 18),
               KonataListTile(
                 key: const ValueKey('settings_lyric_source_amll'),
                 title: 'AMLL 开源逐字歌词',
@@ -121,7 +120,7 @@ class SettingsLyricsCard extends StatelessWidget {
                   onChanged: preferencesStore.setAmllEnabled,
                 ),
               ),
-              Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
+              const KonataSettingsDivider(indent: 18),
               KonataListTile(
                 key: const ValueKey('settings_lyric_source_lrclib'),
                 title: 'LRCLIB 开源歌词库',
@@ -132,7 +131,7 @@ class SettingsLyricsCard extends StatelessWidget {
                   onChanged: preferencesStore.setLrclibEnabled,
                 ),
               ),
-              Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
+              const KonataSettingsDivider(indent: 18),
               KonataListTile(
                 key: const ValueKey('settings_lyric_source_qq'),
                 title: 'QQ 音乐歌词（非官方接口）',
@@ -143,7 +142,7 @@ class SettingsLyricsCard extends StatelessWidget {
                   onChanged: (v) => unawaited(_handleQqToggle(context, prefs, v)),
                 ),
               ),
-              Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
+              const KonataSettingsDivider(indent: 18),
               KonataListTile(
                 key: const ValueKey('settings_lyric_show_translation'),
                 title: '显示双语歌词译文',
@@ -154,7 +153,7 @@ class SettingsLyricsCard extends StatelessWidget {
                   onChanged: preferencesStore.setShowTranslation,
                 ),
               ),
-              Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
+              const KonataSettingsDivider(indent: 18),
               KonataListTile(
                 key: const ValueKey('settings_lyric_show_romaji'),
                 title: '显示歌词罗马音注音',

@@ -1,5 +1,7 @@
 import 'package:konata_contracts/konata_contracts.dart';
 
+import 'fanart_models.dart';
+
 /// 作品艺术图路径与强类型 [ArtworkRef] 的双向映射工具。
 ///
 /// 统一处理 TMDB 相对路径/URL、Bangumi 封面 URL、Fanart 高清图 URL
@@ -61,6 +63,19 @@ abstract final class ArtworkRefCodec {
       logoPath: toPath(logoRef),
       logoLocked: logoRef?.locked ?? false,
     );
+  }
+
+  /// 仅比较图片身份，保留实际加载路径。不同尺寸的同一张原图共用标识。
+  static String imageKey(String? path) {
+    final raw = path?.trim() ?? '';
+    if (!raw.startsWith('http')) return raw;
+    final uri = Uri.tryParse(raw);
+    if (uri == null) return raw;
+    if (uri.host == 'image.tmdb.org' && uri.path.startsWith('/t/p/') && uri.pathSegments.length == 4) {
+      return '/${uri.pathSegments.last}';
+    }
+    if (uri.host.endsWith('.fanart.tv') || uri.host == 'fanart.tv') return FanartUrlHelper.toOriginalUrl(raw);
+    return raw;
   }
 
   /// 根据路径前缀或域名推断远程艺术图来源；非远端路径返回 `null`。

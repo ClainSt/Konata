@@ -296,7 +296,7 @@ class _SettingsExternalToolsPanelState extends ConsumerState<SettingsExternalToo
                   },
                 ),
               ),
-              const SizedBox(height: 16),
+              const KonataSettingsDivider(gap: 8),
               _ExternalPathFieldRow(
                 controller: _mpvController,
                 label: 'MPV 可执行文件路径',
@@ -307,7 +307,7 @@ class _SettingsExternalToolsPanelState extends ConsumerState<SettingsExternalToo
                 onSubmitted: (_) => unawaited(_persistNow()),
                 onBrowse: () => unawaited(_browseExeFor(_mpvController, '选择 MPV 可执行文件')),
               ),
-              const SizedBox(height: 16),
+              const KonataSettingsDivider(gap: 8),
               _ExternalPathFieldRow(
                 controller: _potController,
                 label: 'PotPlayer 可执行文件路径',
@@ -330,6 +330,7 @@ class _SettingsExternalToolsPanelState extends ConsumerState<SettingsExternalToo
                 estimatedTrailingWidth: 190,
                 minLeadingWidth: 180,
                 horizontalGap: 16,
+                verticalGap: showFoobarSection ? 8 : 0,
                 stackedTrailingAlignment: Alignment.centerLeft,
                 leading: const _CardHeaderBlock(
                   title: '外部音频播放器',
@@ -354,10 +355,7 @@ class _SettingsExternalToolsPanelState extends ConsumerState<SettingsExternalToo
                 onBrowse: () => unawaited(_browseExeFor(_audioController, '选择外部音频播放器可执行文件')),
               ),
               if (showFoobarSection) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  child: Divider(height: 1, thickness: 1, color: p.hairline),
-                ),
+                const KonataSettingsDivider(gap: 8),
                 AdaptiveResponsiveRow(
                   estimatedTrailingWidth: 404,
                   minLeadingWidth: 210,
@@ -426,6 +424,7 @@ class _SettingsExternalToolsPanelState extends ConsumerState<SettingsExternalToo
                   ),
                 ),
                 const SizedBox(height: 8),
+                const KonataSettingsDivider(),
                 AdaptiveSettingTile(
                   title: '跳过 Beefweb 未安装引导弹窗',
                   subtitle: '未安装组件时不再显示播放前提醒',

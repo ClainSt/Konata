@@ -62,7 +62,8 @@ class VideoAudioRouteControls extends StatelessWidget {
           Text('请求压缩码流透传，与软件 DSP 互斥；需兼容功放及音轨。', style: KonataTheme.captionStyle(context.palette)),
         if (direct) ...[
           Text('请求独占或逐位输出；未核验并解锁前保留安全限幅。', style: KonataTheme.captionStyle(context.palette)),
-          if (coordinator case final safety?)
+          if (coordinator case final safety?) ...[
+            const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerLeft,
               child: KonataPillButton.secondary(
@@ -73,6 +74,7 @@ class VideoAudioRouteControls extends StatelessWidget {
                 onPressed: () => unawaited(showVideoAudioUnlockDialog(context, store, safety)),
               ),
             ),
+          ],
         ],
       ],
     );

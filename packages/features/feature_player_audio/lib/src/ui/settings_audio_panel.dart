@@ -4,8 +4,10 @@ import 'package:engine_playback/engine_playback.dart';
 import 'package:flutter/widgets.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
+import '../data/audio_playback_models.dart';
 import '../data/audio_playback_preferences.dart';
 import '../state/audio_playback_controller.dart';
+import 'audio_output_status.dart';
 import 'immersive_audio_queue_and_safety.dart';
 
 /// 音频播放、发烧直通 `-12 dBFS` 安全保护、回放增益与桌面外部转发设置面板。
@@ -61,8 +63,9 @@ class SettingsAudioPanel extends StatelessWidget {
             ListenableBuilder(
               listenable: controller?.stageListenable ?? const AlwaysStoppedAnimation(0),
               builder: (context, _) {
-                final active = controller?.snapshot;
-                final unlocked = active?.isActive == true && active!.audiophileSafetyState.allowFullScaleBypass;
+                final snapshot = controller?.snapshot ?? const AudioPlaybackSnapshot();
+                final safety = snapshot.safetyStatus;
+                final inspect = snapshot.outputReady && snapshot.directOutputRequested;
                 return KonataSurfaceCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -76,59 +79,28 @@ class SettingsAudioPanel extends StatelessWidget {
                             ),
                           ),
                           KonataSpecBadge(
-                            label: unlocked ? '已解锁' : '保护中',
-                            highlighted: !unlocked,
-                            icon: Icons.verified_user_outlined,
+                            label: safety.badge,
+                            highlighted: inspect,
+                            icon: inspect ? Icons.shield_outlined : Icons.info_outline_rounded,
                           ),
                         ],
                       ),
                       const SizedBox(height: 8),
-                      AdaptiveSettingTile(
-                        title: '-12 dBFS 安全限幅',
-                        subtitle: '更换设备或未经核验时自动限幅。',
-                        trailing: KonataSwitch(
-                          value: !unlocked,
-                          semanticLabel: '安全限幅',
-                          onChanged: (val) {
-                            final ctrl = controller;
-                            if (!val) {
-                              if (ctrl != null) {
-                                unawaited(showAudiophileSafetyDialog(context, ctrl));
-                              } else {
-                                showKonataToast(context, '请先启动音频播放并核验直通链路。', isError: true);
-                              }
-                              return;
-                            }
-                            if (ctrl != null) {
-                              unawaited(
-                                ctrl
-                                    .setAudiophileSafetyLimiterEnabled(true)
-                                    .then((_) {
-                                      if (context.mounted) {
-                                        showKonataToast(context, '安全门锁已恢复');
-                                      }
-                                    })
-                                    .catchError((Object error) {
-                                      if (context.mounted) {
-                                        showKonataToast(context, '恢复安全门锁失败', isError: true);
-                                      }
-                                    }),
-                              );
-                            } else {
-                              preferences.update((p) => p.copyWith(audiophileSafetyLimiterEnabled: true));
-                            }
-                          },
-                        ),
+                      KonataListTile(
+                        key: const ValueKey('audio_safety_status'),
+                        title: inspect ? '硬件核验与解锁' : '-12 dBFS 安全限幅',
+                        subtitle: safety.detail,
+                        subtitleMaxLines: null,
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        estimatedTrailingWidth: 24,
+                        keyboardActivation: inspect,
+                        trailing: inspect
+                            ? Icon(Icons.chevron_right_rounded, size: 20, color: palette.textMuted)
+                            : null,
+                        onTap: inspect ? () => unawaited(showAudiophileSafetyDialog(context, controller!)) : null,
                       ),
-                      if (controller != null)
-                        KonataListTile(
-                          title: '硬件核验与解锁',
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          estimatedTrailingWidth: 24,
-                          trailing: Icon(Icons.chevron_right_rounded, size: 20, color: palette.textMuted),
-                          onTap: () => unawaited(showAudiophileSafetyDialog(context, controller!)),
-                        ),
-                      if (isDesktopPlatform)
+                      if (isDesktopPlatform) ...[
+                        const KonataSettingsDivider(),
                         AdaptiveSettingTile(
                           title: '默认 CD 音频引擎',
                           estimatedTrailingWidth: 300,
@@ -143,8 +115,11 @@ class SettingsAudioPanel extends StatelessWidget {
                             onChanged: (e) => _updateAndSync((p) => p.copyWith(preferredAudioEngine: e)),
                           ),
                         ),
+                      ],
+                      const KonataSettingsDivider(),
                       AdaptiveSettingTile(
                         title: '重采样精度',
+                        subtitle: '下次启动内置音频会话时应用。',
                         minLeadingWidth: compact ? 112 : 140,
                         estimatedTrailingWidth: precisionWidth,
                         trailing: SizedBox(
@@ -165,32 +140,36 @@ class SettingsAudioPanel extends StatelessWidget {
                         ),
                       ),
                       if (isDesktopPlatform) ...[
+                        const KonataSettingsDivider(),
                         AdaptiveSettingTile(
                           title: 'WASAPI 独占输出',
-                          subtitle: '绕过系统混音器，独占声卡。',
+                          subtitle: '下次启动内置音频会话时请求独占声卡。',
                           trailing: KonataSwitch(
                             value: prefs.exclusiveAudioOutput,
                             onChanged: (val) => _updateAndSync((p) => p.copyWith(exclusiveAudioOutput: val)),
                           ),
                         ),
+                        const KonataSettingsDivider(),
                         AdaptiveSettingTile(
                           title: 'HDMI / S/PDIF 源码透传',
-                          subtitle: '与软件 DSP 互斥。',
+                          subtitle: '优先采用源码透传，停用软件滤镜。',
                           trailing: KonataSwitch(
                             value: prefs.bitstreamPassthrough,
                             onChanged: (val) => _updateAndSync((p) => p.copyWith(bitstreamPassthrough: val)),
                           ),
                         ),
                       ],
-                      if (isAndroidPlatform)
+                      if (isAndroidPlatform) ...[
+                        const KonataSettingsDivider(),
                         AdaptiveSettingTile(
                           title: 'USB DAC 逐位直通',
-                          subtitle: '需 Android 14+ 及兼容设备。',
+                          subtitle: '向 Android 14 及以上系统请求直通，需设备支持。',
                           trailing: KonataSwitch(
                             value: prefs.androidBitPerfectUsb,
                             onChanged: (val) => _updateAndSync((p) => p.copyWith(androidBitPerfectUsb: val)),
                           ),
                         ),
+                      ],
                     ],
                   ),
                 );
@@ -235,6 +214,7 @@ class SettingsAudioPanel extends StatelessWidget {
                       ),
                     ),
                   ),
+                  const KonataSettingsDivider(),
                   AdaptiveSettingTile(
                     title: '前置增益 (${prefs.replayGainPreampDb.toStringAsFixed(1)} dB)',
                     subtitle: '受安全限幅保护（启用时）。',
@@ -252,6 +232,7 @@ class SettingsAudioPanel extends StatelessWidget {
                       ),
                     ),
                   ),
+                  const KonataSettingsDivider(),
                   AdaptiveSettingTile(
                     title: '起播音量 (${prefs.defaultVolume.round()}%)',
                     minLeadingWidth: compact ? 112 : 140,
@@ -268,6 +249,7 @@ class SettingsAudioPanel extends StatelessWidget {
                       ),
                     ),
                   ),
+                  const KonataSettingsDivider(),
                   AdaptiveSettingTile(
                     title: '变速保持音高',
                     trailing: KonataSwitch(
@@ -275,6 +257,7 @@ class SettingsAudioPanel extends StatelessWidget {
                       onChanged: (val) => _updateAndSync((p) => p.copyWith(keepPitch: val)),
                     ),
                   ),
+                  const KonataSettingsDivider(),
                   AdaptiveSettingTile(
                     title: '页内音频小窗',
                     trailing: KonataSwitch(

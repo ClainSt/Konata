@@ -45,7 +45,7 @@ class DetailDisplaySettingsPanel extends ConsumerWidget {
               ),
             ),
           ),
-          Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
+          const KonataSettingsDivider(indent: 18),
           KonataListTile(
             title: '作品简介',
             leading: Icon(Icons.subject_rounded, size: 20, color: p.textSecondary),
@@ -55,7 +55,7 @@ class DetailDisplaySettingsPanel extends ConsumerWidget {
               onChanged: store.setShowOverview,
             ),
           ),
-          Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
+          const KonataSettingsDivider(indent: 18),
           KonataListTile(
             title: '原始视频文件名',
             leading: Icon(Icons.subtitles_outlined, size: 20, color: p.textSecondary),
@@ -65,7 +65,7 @@ class DetailDisplaySettingsPanel extends ConsumerWidget {
               onChanged: store.setShowRawVideoFilename,
             ),
           ),
-          Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
+          const KonataSettingsDivider(indent: 18),
           KonataListTile(
             title: '「CD」分类页签',
             leading: Icon(Icons.album_outlined, size: 20, color: p.textSecondary),
@@ -75,7 +75,7 @@ class DetailDisplaySettingsPanel extends ConsumerWidget {
               onChanged: store.setShowCdTab,
             ),
           ),
-          Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
+          const KonataSettingsDivider(indent: 18),
           KonataListTile(
             title: '「Scan」分类页签',
             leading: Icon(Icons.photo_library_outlined, size: 20, color: p.textSecondary),

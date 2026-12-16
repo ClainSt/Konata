@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:engine_playback/engine_playback.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -13,6 +12,7 @@ import '../data/smart_cover_alignment.dart';
 import '../state/audio_playback_controller.dart';
 import 'audio_aurora_backdrop.dart';
 import 'audio_lyrics_slot.dart';
+import 'audio_output_status.dart';
 import 'audio_playback_capsule.dart';
 import 'immersive_audio_queue_and_safety.dart';
 import 'immersive_audio_stages.dart';
@@ -490,7 +490,7 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                   ),
                 ),
               ),
-              if (snap.audiophilePlan.safetyLimiterEngaged)
+              if (snap.limiterConfigured)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: GestureDetector(
@@ -774,14 +774,6 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
     required double viewportW,
     required double viewportH,
   }) {
-    final plan = snap.audiophilePlan;
-    final routeLabel = switch (plan.routeMode) {
-      AudioOutputRouteMode.sharedResampled => '系统共享重采样',
-      AudioOutputRouteMode.exclusiveAudioOutput => '桌面独占直通',
-      AudioOutputRouteMode.bitstreamPassthrough => 'HDMI / S/PDIF 透传',
-      AudioOutputRouteMode.androidBitPerfectUsb => 'USB DAC 逐位直通',
-    };
-
     final menuBody = SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
       child: Column(
@@ -806,8 +798,8 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                       ),
                     ),
                     KonataSpecBadge(
-                      label: plan.safetyLimiterEngaged ? '-12 dBFS 已保护' : '直通未限幅',
-                      highlighted: plan.safetyLimiterEngaged,
+                      label: snap.safetyStatus.badge,
+                      highlighted: snap.limiterConfigured,
                       darkOverlay: true,
                     ),
                   ],
@@ -816,9 +808,14 @@ class _ImmersiveAudioPageState extends State<ImmersiveAudioPage> {
                 ListenableBuilder(
                   listenable: widget.controller.stageListenable,
                   builder: (_, _) {
-                    final spec = widget.controller.snapshot.audioSpecDescription;
+                    final current = widget.controller.snapshot;
+                    final spec = current.audioSpecDescription;
                     return Text(
-                      [if (spec.isNotEmpty) spec, '输出模式：$routeLabel（当前策略）'].join(' · '),
+                      [
+                        if (spec.isNotEmpty) spec,
+                        if (current.outputReady) '输出模式：${current.outputRouteLabel}（当前策略）',
+                        if (current.limiterConfigured) '-12 dBFS 末级限幅',
+                      ].join(' · '),
                       style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 12.5),
                     );
                   },

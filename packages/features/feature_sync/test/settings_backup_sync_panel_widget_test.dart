@@ -645,6 +645,7 @@ void main() {
           findsNothing,
         );
         expect(find.textContaining('本机设备：'), findsNothing);
+        expect(find.descendant(of: cards.last, matching: find.byType(KonataSettingsDivider)), findsNWidgets(8));
         final items = find.byKey(const Key('webdav_sync_items'));
         expect(find.descendant(of: items, matching: find.byType(KonataPillButton)), findsNothing);
         expect(find.descendant(of: items, matching: find.byIcon(Icons.chevron_right_rounded)), findsOneWidget);
@@ -652,6 +653,10 @@ void main() {
         await tester.tap(find.descendant(of: items, matching: find.text('同步项目')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('webdav_items_confirm')), findsOneWidget);
+        expect(
+          find.descendant(of: find.byType(KonataGlassDialog), matching: find.byType(KonataSettingsDivider)),
+          findsNWidgets(3),
+        );
         await tester.tap(find.byKey(const Key('webdav_items_cancel')));
         await tester.pumpAndSettle();
 
@@ -811,8 +816,17 @@ void main() {
       await tester.ensureVisible(items);
       await tester.tap(find.descendant(of: items, matching: find.text('已选 4 / 4')));
       await tester.pumpAndSettle();
-      await tester.tap(catalog);
+      final confirm = find.byKey(const Key('webdav_items_confirm'));
+      for (final id in ['prefs_slice', 'playback_history_slice', 'library_catalog_slice', 'lyric_overrides_slice']) {
+        await tester.tap(find.byKey(Key('webdav_slice_$id')));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('至少选择一项'), findsOneWidget);
+      expect(tester.widget<KonataPillButton>(confirm).onPressed, isNull);
+      await tester.tap(find.text('歌词人工修正'));
       await tester.pumpAndSettle();
+      expect(tester.widget<KonataPillButton>(confirm).onPressed, isNotNull);
+      expect(find.text('已选 1 / 4'), findsOneWidget);
       await tester.tap(find.byKey(const Key('webdav_items_cancel')));
       await tester.pumpAndSettle();
       expect(catalog, findsNothing);
@@ -825,6 +839,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(catalog, findsNothing);
       expect(find.text('已选 3 / 4'), findsOneWidget);
+      expect(find.descendant(of: items, matching: find.textContaining('媒体库')), findsNothing);
+      expect(find.descendant(of: items, matching: find.textContaining('播放记录')), findsOneWidget);
       final testBtn = find.byKey(const Key('webdav_test_button'));
       await tester.ensureVisible(testBtn);
       await tester.tap(testBtn);

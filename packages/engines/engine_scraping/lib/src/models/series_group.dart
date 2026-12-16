@@ -179,11 +179,12 @@ abstract final class SeriesSeasonFormatter {
         ArtworkRefCodec.inferRemoteSource(path) == null) {
       return false;
     }
+    final key = ArtworkRefCodec.imageKey(path);
     return members.any(
       (m) =>
           m.id != work.id &&
           m.seriesId == work.seriesId &&
-          imageOf(m)?.trim() == path &&
+          ArtworkRefCodec.imageKey(imageOf(m)) == key &&
           (m.tmdbMediaType != work.tmdbMediaType ||
               m.tmdbId != work.tmdbId ||
               m.matchedSeason != work.matchedSeason ||
@@ -229,7 +230,8 @@ abstract final class SeriesSeasonFormatter {
       if (ep.workId != work.id || ep.category != EpisodeCategory.main || ep.seasonNumber <= 0) continue;
       if (season != null && ep.seasonNumber != season && ep.seasonNumber != work.matchedSeason) continue;
       final path = ep.stillPath?.trim() ?? '';
-      if (path.isEmpty || path == own || ArtworkRefCodec.inferRemoteSource(path) == null) continue;
+      if (path.isEmpty || ArtworkRefCodec.inferRemoteSource(path) == null) continue;
+      if (ArtworkRefCodec.imageKey(path) == ArtworkRefCodec.imageKey(own)) continue;
       if (first == null || (ep.episodeNumber ?? 0x7fffffff) < (first.episodeNumber ?? 0x7fffffff)) first = ep;
     }
     if (first != null) return (path: first.stillPath!.trim(), ownerWorkId: work.id, isShared: false);
@@ -245,7 +247,12 @@ abstract final class SeriesSeasonFormatter {
         }
         final path = parent.backdropPath?.trim() ?? '';
         if (path.isEmpty || VideoFrameSamplePlan.isLegacyAutoBackdropPath(path)) continue;
-        if (seriesMembers.any((m) => sibling(m) && m.id != parent.id && m.backdropPath?.trim() == path)) continue;
+        final key = ArtworkRefCodec.imageKey(path);
+        if (seriesMembers.any(
+          (m) => sibling(m) && m.id != parent.id && ArtworkRefCodec.imageKey(m.backdropPath) == key,
+        )) {
+          continue;
+        }
         return (path: path, ownerWorkId: parent.id, isShared: true);
       }
     }

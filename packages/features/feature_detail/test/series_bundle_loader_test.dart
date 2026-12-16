@@ -96,6 +96,17 @@ void main() {
       final special = sequel.copyWith(matchedSeason: 0, clearBackdropPath: true);
       expect(bundle(special, sibling: first, episodes: const []).effectiveHeroBackdropOwnerId, first.id);
       expect(bundle(special, sibling: first.copyWith(tmdbId: 8), episodes: const []).effectiveHeroBackdrop, isNull);
+      const duplicate = Work(
+        id: 'third',
+        title: '另一部续作',
+        seriesId: 'flcl-all',
+        matchedSeason: 3,
+        backdropPath: 'https://image.tmdb.org/t/p/w780/show.jpg',
+      );
+      expect(
+        SeriesSeasonFormatter.resolveEffectiveHeroBackdrop(work: special, seriesMembers: [special, first, duplicate]),
+        isNull,
+      );
     });
   });
 

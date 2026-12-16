@@ -446,7 +446,7 @@ final class WorkDetailController extends ChangeNotifier {
     return _navigator.openAudioPlayer(workId: owner, variantId: variantId);
   }
 
-  /// 在详情页内就地切换同系列作品成员。
+  /// 从拆分或迁移弹窗打开目标作品，保留仍有效的来源页面。
   Future<void> switchSeriesMember(WorkId targetWorkId) => _navigator.openWorkDetail(targetWorkId);
 
   /// 返回上一页面。

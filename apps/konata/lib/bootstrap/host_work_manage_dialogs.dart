@@ -88,6 +88,8 @@ final class HostWorkManageDialogs implements WorkManageDialogPort {
     open,
   ) async {
     if (!context.mounted) return false;
+    final sourceRoute = ModalRoute.of(context);
+    if (sourceRoute?.isCurrent == false) return false;
     final container = ProviderScope.containerOf(context, listen: false);
     final subscription = container.listen(detail.workDetailControllerProvider(workId), (_, _) {});
     try {
@@ -107,7 +109,8 @@ final class HostWorkManageDialogs implements WorkManageDialogPort {
           controller.removeListener(completeWhenReady);
         }
       }
-      if (!context.mounted) return false;
+      // 冷加载期间可能已打开别的弹窗，旧请求不可再覆盖当前页面。
+      if (!context.mounted || sourceRoute?.isCurrent == false) return false;
       final bundle = controller.bundle;
       if (bundle == null) {
         showKonataToast(context, '无法加载作品信息', isError: true);

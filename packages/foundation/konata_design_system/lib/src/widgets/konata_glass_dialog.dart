@@ -36,6 +36,15 @@ Future<T?> showKonataGlassDialog<T>({
   );
 }
 
+/// 仅当前弹层能消费选择并继续跳转，忽略退场动画或新页面覆盖期间的重复回调。
+bool dismissCurrentKonataPopup(BuildContext context) {
+  if (!context.mounted) return false;
+  final route = ModalRoute.of(context);
+  if (route is! PopupRoute<Object?> || !route.isCurrent) return false;
+  route.navigator!.pop();
+  return true;
+}
+
 /// 异步操作只结束发起它的弹窗。被新页面覆盖时定向移除原弹窗并交还结果。
 void completeKonataDialog(BuildContext context, [Object? result]) {
   if (!context.mounted) return;

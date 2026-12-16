@@ -13,6 +13,7 @@ import 'package:konata_storage/konata_storage.dart';
 
 final class _VideoRelay implements DesktopRelayGateway {
   final requests = <({EpisodeId episode, VariantId variant, int position})>[];
+  Completer<void>? pending;
   bool configured = true;
   @override
   Future<List<RelayTargetDescriptor>> listVideoTargets() async => configured
@@ -32,6 +33,7 @@ final class _VideoRelay implements DesktopRelayGateway {
     PlaybackProgressCallback? onProgressUpdate,
   }) async {
     requests.add((episode: episode.id, variant: variant.id, position: startSeconds));
+    await pending?.future;
     return const LaunchPlaybackResult(launched: true, message: '测试外部播放器已启动');
   }
 
@@ -114,6 +116,7 @@ void main() {
     prefs.setPreferredEngine(PreferredPlaybackEngine.desktopRelay);
     final manager = container.read(activeVideoSessionManagerProvider);
     unawaited(navigator.openVideoPlayer(workId: work, episodeId: ep, variantId: variant, initialPositionSeconds: 18));
+    unawaited(navigator.openVideoPlayer(workId: work, episodeId: ep, variantId: variant, initialPositionSeconds: 18));
     await frames();
     expect(relay.requests.single, (episode: ep, variant: variant, position: 18));
     expect(manager.hasActiveSession, isFalse);
@@ -130,6 +133,43 @@ void main() {
     await frames();
     expect(relay.requests.length, 2);
     expect(manager.hasActiveSession, isFalse);
+    relay.configured = true;
+    relay.pending = Completer<void>();
+    final nav = navigator.navigatorKey.currentState!;
+    final source = CupertinoPageRoute<void>(builder: (_) => const SizedBox.shrink());
+    unawaited(nav.push<void>(source));
+    await frames();
+    var exited = false;
+    unawaited(navigator.openVideoPlayer(workId: work).then((_) => exited = true));
+    await frames();
+    expect(relay.requests.length, 3);
+    final attempts = <bool>[];
+    unawaited(
+      showKonataGlassDialog<void>(
+        context: nav.overlay!.context,
+        builder: (_) => PopScope<void>(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) => attempts.add(didPop),
+          child: const SizedBox.shrink(),
+        ),
+      ),
+    );
+    await frames();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(attempts, [false]);
+    expect(exited, isFalse);
+    nav.pop();
+    await frames();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(exited, isTrue);
+    // 播放器仍在退出动画中，此时到达的接力结果不能弹出来源页。
+    relay.pending!.complete();
+    await frames();
+    expect(source.isCurrent, isTrue);
+    nav.pop();
+    await frames();
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await frames();

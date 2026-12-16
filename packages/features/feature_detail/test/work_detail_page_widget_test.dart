@@ -374,6 +374,75 @@ void _registerK431SurfaceTests() {
 
 void main() {
   _registerK431SurfaceTests();
+  for (final (platform, size) in const [
+    (KonataPlatform.windows, Size(1440, 900)),
+    (KonataPlatform.androidPhone, Size(390, 844)),
+    (KonataPlatform.androidTablet, Size(1280, 800)),
+  ]) {
+    testWidgets('系列反复切换只需一次返回并保留列表位置 $platform', (tester) async {
+      debugDefaultTargetPlatformOverride = platform == KonataPlatform.windows
+          ? TargetPlatform.windows
+          : TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final harness = (await tester.runAsync(() async {
+        final harness = await DetailTestHarness.create();
+        await _seedRichWork(harness);
+        return harness;
+      }))!;
+      final list = ScrollController();
+      addTearDown(list.dispose);
+      await tester.pumpWidget(
+        wrapDetailTestApp(
+          materialHost: true,
+          dependencies: harness.buildDependencies(platform: platform),
+          child: ListView.builder(
+            controller: list,
+            itemCount: 50,
+            itemExtent: 60,
+            itemBuilder: (_, index) => Text('作品 $index'),
+          ),
+        ),
+      );
+      list.jumpTo(360);
+      await tester.pump();
+      final nav = Navigator.of(tester.element(find.byType(ListView)));
+      var returned = false;
+      final opened = nav
+          .push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  WorkDetailPage(workId: const WorkId.trusted('w_ui_1'), imageLoaderOverride: createStubImageLoader()),
+            ),
+          )
+          .then((_) => returned = true);
+      await tester.pumpAndSettle();
+      for (final id in ['w_ui_2', 'w_ui_1', 'w_ui_1', 'w_ui_2']) {
+        final capsule = find.byKey(const Key('series_switcher_capsule'));
+        final reopen = tester.widget<GestureDetector>(capsule).onTap!;
+        await tester.tap(capsule);
+        reopen();
+        await tester.pumpAndSettle();
+        final member = find.byKey(ValueKey('series_member_item_$id'));
+        final reselect = tester.widget<GestureDetector>(member).onTap!;
+        await tester.tap(member);
+        reselect();
+        await tester.pumpAndSettle();
+        expect(harness.navigator.workDetailCalls, isEmpty);
+        expect(tester.widget<DetailHeroInfo>(find.byType(DetailHeroInfo)).bundle.work.id, id);
+        expect(find.byType(WorkDetailPage, skipOffstage: false), findsOneWidget);
+        expect(returned, isFalse);
+      }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(returned, isTrue);
+      await opened;
+      expect(nav.canPop(), isFalse);
+      expect(list.offset, 360);
+    });
+  }
   for (final (name, viewport, platform, scale, dark) in const [
     ('390-2x', Size(390, 844), KonataPlatform.androidPhone, 2.0, true),
     ('320-1x', Size(320, 700), KonataPlatform.androidPhone, 1.0, false),
@@ -2084,7 +2153,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('series_member_item_g_02')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
-      expect(desktopHarness.navigator.workDetailCalls.map((c) => c.workId), contains(const WorkId.trusted('g_02')));
+      await tester.pumpAndSettle();
+      expect(desktopHarness.navigator.workDetailCalls, isEmpty);
+      expect(tester.widget<DetailHeroInfo>(find.byType(DetailHeroInfo)).bundle.work.id, 'g_02');
     });
 
     testWidgets('Android 手机竖屏展示 portraitBackdropRef 溶底、横向选集卡与底部系列抽屉，空时回退海报绝不强裁 16:9 横图', (tester) async {

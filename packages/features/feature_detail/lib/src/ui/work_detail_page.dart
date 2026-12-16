@@ -74,14 +74,14 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
   @override
   Widget build(BuildContext context) {
     final current = _replacement ?? widget.workId;
-    // 原作已移出时在当前路由重建详情，返回键无需再次经过失效作品。
+    // 切换系列成员或原作品被合并时只重建详情内容，保留进入详情前的返回路径。
     return _WorkDetailContent(
       key: ValueKey(current),
       workId: current,
       initialTabId: _replacement == null ? widget.initialTabId : null,
-      controllerOverride: _replacement == null ? widget.controllerOverride : null,
+      controllerOverride: current == widget.workId ? widget.controllerOverride : null,
       imageLoaderOverride: widget.imageLoaderOverride,
-      onRetired: (target) {
+      onReplaceWork: (target) {
         if (!mounted || current != (_replacement ?? widget.workId) || current == target) {
           return;
         }
@@ -100,13 +100,13 @@ class _WorkDetailContent extends ConsumerStatefulWidget {
     required this.initialTabId,
     required this.controllerOverride,
     required this.imageLoaderOverride,
-    required this.onRetired,
+    required this.onReplaceWork,
   });
   final WorkId workId;
   final String? initialTabId;
   final WorkDetailController? controllerOverride;
   final ManagedImageLoader? imageLoaderOverride;
-  final ValueChanged<WorkId> onRetired;
+  final ValueChanged<WorkId> onReplaceWork;
 
   @override
   ConsumerState<_WorkDetailContent> createState() => _WorkDetailContentState();
@@ -161,8 +161,9 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
   }
 
   Future<void> _handleBack(WorkDetailController controller) async {
+    if (ModalRoute.isCurrentOf(context) == false) return;
     final popped = await controller.navigateBack();
-    if (!popped && mounted) {
+    if (!popped && mounted && ModalRoute.isCurrentOf(context) != false) {
       Navigator.of(context).maybePop();
     }
   }
@@ -313,7 +314,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
       context: context,
       barrierDismissible: false,
       builder: (_) => WorkManualEditDialog(
-        onRetired: widget.onRetired,
+        onRetired: widget.onReplaceWork,
         controller: controller,
         bundle: bundle,
         imageLoader: imageLoader,
@@ -340,22 +341,22 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
           imageLoader: imageLoader,
           displayPreferences: prefs,
           onTapEpisode: (ep) {
-            Navigator.of(dialogCtx).pop();
+            if (!dismissCurrentKonataPopup(dialogCtx)) return;
             unawaited(_handleTapEpisode(controller, bundle, ep));
           },
           onTapCdVariant: (variant) {
-            Navigator.of(dialogCtx).pop();
+            if (!dismissCurrentKonataPopup(dialogCtx)) return;
             unawaited(_handleTapCdVariant(controller, variant));
           },
           onInspectEpisodeInfo: (ep) => _handleInspectEpisodeInfo(bundle, ep),
           onPlayExternalEpisode: ref.read(detailExternalVideoProvider) == null
               ? null
               : (ep) {
-                  Navigator.of(dialogCtx).pop();
+                  if (!dismissCurrentKonataPopup(dialogCtx)) return;
                   unawaited(_handlePlayExternalEpisode(bundle, ep));
                 },
           onAdjustEpisodeMapping: (ep) {
-            Navigator.of(dialogCtx).pop();
+            if (!dismissCurrentKonataPopup(dialogCtx)) return;
             unawaited(_handleAdjustEpisodeMapping(controller, bundle, imageLoader, ep));
           },
           onMarkEpisodeWatched: (ep) => _handleMarkEpisodeWatched(controller, bundle, ep),
@@ -377,7 +378,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
           if (ModalRoute.of(context)?.isCurrent ?? true) {
             showKonataToast(context, result.message, isError: result.hasWarning);
           }
-          widget.onRetired(result.redirectedWorkId!);
+          widget.onReplaceWork(result.redirectedWorkId!);
         }
       case DetailBuiltInGearAction.editPoster:
         await showKonataGlassDialog<bool>(
@@ -417,7 +418,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
           context: context,
           barrierDismissible: false,
           builder: (_) => WorkManualEditDialog(
-            onRetired: widget.onRetired,
+            onRetired: widget.onReplaceWork,
             controller: controller,
             bundle: bundle,
             imageLoader: imageLoader,
@@ -453,7 +454,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
           ),
         );
         if (outcome != null && outcome.sourceWorkDeleted && mounted) {
-          widget.onRetired(WorkId.trusted(outcome.targetWork.id));
+          widget.onReplaceWork(WorkId.trusted(outcome.targetWork.id));
         }
       case DetailBuiltInGearAction.deleteFromLibrary:
         await _confirmAndDeleteWork(controller, bundle);
@@ -520,7 +521,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
           await _handleBuiltInAction(controller, bundle, imageLoader, DetailBuiltInGearAction.manualMatch);
         case _ReviewAction.files:
           await showSourceFilesReviewDialog(
-            onRetired: widget.onRetired,
+            onRetired: widget.onReplaceWork,
             context: context,
             controller: controller,
             bundle: bundle,
@@ -530,7 +531,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
           final result = await controller.rematchReviewWork(expectedWork: displayed);
           if (!mounted) return;
           if (result.outcome == RematchWorkOutcome.autoMerged && result.work != null) {
-            widget.onRetired(WorkId.trusted(result.work!.id));
+            widget.onReplaceWork(WorkId.trusted(result.work!.id));
           } else if (result.outcome == RematchWorkOutcome.networkError) {
             showKonataToast(context, '重新匹配失败，请检查网络后重试', isError: true);
           } else if (result.outcome == RematchWorkOutcome.unmatched) {
@@ -778,8 +779,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
                       onBack: () => unawaited(_handleBack(controller)),
                       onDrawerExpandedChanged: (next) => setState(() => _drawerExpanded = next),
                       onPlayPrimary: () => unawaited(_handlePlayPrimary(controller, bundle)),
-                      onSelectSeriesWork: (targetId) =>
-                          unawaited(controller.switchSeriesMember(WorkId.trusted(targetId))),
+                      onSelectSeriesWork: (targetId) => widget.onReplaceWork(WorkId.trusted(targetId)),
                       onDismissRescrape: controller.dismissRescrapeStatus,
                       onBuiltInAction: (action) =>
                           unawaited(_handleBuiltInAction(controller, bundle, imageLoader, action)),

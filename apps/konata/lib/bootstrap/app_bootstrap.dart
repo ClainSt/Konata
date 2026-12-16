@@ -410,9 +410,7 @@ final class _KonataBootstrapRootState extends ConsumerState<_KonataBootstrapRoot
                 registry,
                 videoStageOpen: widget.videoStageOpen.value,
                 audioStageOpen: widget.audioStageOpen.value,
-                onPopCurrentRoute: () {
-                  unawaited(widget.hostNavigator.pop());
-                },
+                onPopCurrentRoute: widget.hostNavigator.playerBackAction,
               ),
               child: ValueListenableBuilder<HostAppearanceState>(
                 valueListenable: widget.appearanceNotifier,
@@ -437,7 +435,7 @@ final class _KonataBootstrapRootState extends ConsumerState<_KonataBootstrapRoot
                           platform: platform,
                           audioStageOpen: widget.audioStageOpen,
                           onExpandAudioStage: () => unawaited(widget.hostNavigator.expandActiveAudioStage()),
-                          onCloseAudioStage: () => unawaited(widget.hostNavigator.pop()),
+                          onCloseAudioStage: () => widget.hostNavigator.playerBackAction?.call(),
                           child: KonataNavigationRefractionScope(
                             enabled: KonataNavigationRefractionScope.prototypeEnabled,
                             demandActivated: true,

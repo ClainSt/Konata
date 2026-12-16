@@ -20,6 +20,10 @@ Future<void> showSeriesSelectorModal(
   if (members.isEmpty) return Future<void>.value();
 
   final title = _resolveModalTitle(seriesGroup: seriesGroup, members: members);
+  void dismiss(BuildContext dialogCtx, [String? id]) {
+    if (!dismissCurrentKonataPopup(dialogCtx)) return;
+    if (id != null && context.mounted) onSelectWork(id);
+  }
 
   if (useBottomSheet) {
     final screenH = MediaQuery.sizeOf(context).height;
@@ -40,7 +44,7 @@ Future<void> showSeriesSelectorModal(
           surfaceKey: const Key('series_selector_bottom_sheet'),
           height: sheetHeight,
           maxHeight: screenH * 0.86,
-          onDismiss: () => Navigator.of(dialogCtx).pop(),
+          onDismiss: () => dismiss(dialogCtx),
           headerBuilder: (ctx) => Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: Row(
@@ -60,7 +64,7 @@ Future<void> showSeriesSelectorModal(
                 const SizedBox(width: 8),
                 _SeriesCountBadge(count: members.length),
                 const SizedBox(width: 8),
-                KonataGlassCloseButton(onPressed: () => Navigator.of(dialogCtx).pop()),
+                KonataGlassCloseButton(onPressed: () => dismiss(dialogCtx)),
               ],
             ),
           ),
@@ -72,10 +76,7 @@ Future<void> showSeriesSelectorModal(
                 members: members,
                 activeWork: activeWork,
                 imageLoader: imageLoader,
-                onSelectWork: (id) {
-                  Navigator.of(dialogCtx).pop();
-                  onSelectWork(id);
-                },
+                onSelectWork: (id) => dismiss(dialogCtx, id),
               ),
             ),
           ),
@@ -101,16 +102,13 @@ Future<void> showSeriesSelectorModal(
           padding: const EdgeInsets.only(left: 10),
           child: _SeriesCountBadge(count: members.length),
         ),
-        onClose: () => Navigator.of(dialogCtx).pop(),
+        onClose: () => dismiss(dialogCtx),
         child: _SeriesSelectorBody(
           seriesGroup: seriesGroup,
           members: members,
           activeWork: activeWork,
           imageLoader: imageLoader,
-          onSelectWork: (id) {
-            Navigator.of(dialogCtx).pop();
-            onSelectWork(id);
-          },
+          onSelectWork: (id) => dismiss(dialogCtx, id),
         ),
       );
     },

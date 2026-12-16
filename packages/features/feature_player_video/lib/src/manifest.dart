@@ -26,7 +26,7 @@ final FeatureManifest featurePlayerVideoManifest = FeatureManifest(
       id: 'external_tools',
       title: '外部调用',
       subtitle: '配置桌面端外部播放器路径与远程进度同步服务',
-      iconKey: 'tune',
+      iconKey: 'external_tools',
       order: 40,
       supportedPlatforms: <KonataPlatform>{KonataPlatform.windows},
       viewBuilder: (slot) => const SettingsExternalToolsPanel(key: ValueKey('manifest_settings_external_tools_panel')),

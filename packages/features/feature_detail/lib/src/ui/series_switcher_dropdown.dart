@@ -115,6 +115,7 @@ class SeriesSwitcherDropdown extends StatelessWidget {
           key: const Key('series_switcher_capsule'),
           behavior: HitTestBehavior.opaque,
           onTap: () {
+            if (ModalRoute.of(context)?.isCurrent == false) return;
             unawaited(
               showSeriesSelectorModal(
                 context,

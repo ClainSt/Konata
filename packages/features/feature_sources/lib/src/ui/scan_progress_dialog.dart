@@ -124,7 +124,7 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
       width: 780,
       maxHeight: 640,
       title: '扫描与刮削进度$titleSuffix',
-      onClose: () => Navigator.of(context).pop(),
+      onClose: () => dismissCurrentKonataPopup(context),
       actions: [
         if (phase.isActive)
           KonataPillButton.ghost(
@@ -137,7 +137,7 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
                     if (scrapeController.phase.sourceId == phase.sourceId) scrapeController.cancelActiveScan();
                   },
           ),
-        KonataPillButton.secondary(label: '关闭', compact: true, onPressed: () => Navigator.of(context).pop()),
+        KonataPillButton.secondary(label: '关闭', compact: true, onPressed: () => dismissCurrentKonataPopup(context)),
       ],
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -181,11 +181,11 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
                   : ScanPendingReviewTab(
                       items: reviewItems,
                       onOpenWorkDetail: (workId) {
-                        Navigator.of(context).pop();
+                        if (!dismissCurrentKonataPopup(context)) return;
                         navigator.openWorkDetail(WorkId.trusted(workId));
                       },
                       onGoToLibrary: () {
-                        Navigator.of(context).pop();
+                        if (!dismissCurrentKonataPopup(context)) return;
                         navigator.switchNavSection('library');
                       },
                     ),

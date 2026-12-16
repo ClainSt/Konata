@@ -34,12 +34,18 @@ class VariantPickerDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    void select(MediaVariant variant) {
+      if (dismissCurrentKonataPopup(context)) onSelectVariant(variant);
+    }
+
     return KonataGlassDialog(
       width: 520,
       maxHeight: 480,
       title: isDiscMenu ? '选择光盘菜单 · $episodeTitle' : '选择播放版本 · $episodeTitle',
-      onClose: () => Navigator.of(context).pop(),
-      actions: [KonataPillButton.ghost(label: '取消', compact: true, onPressed: () => Navigator.of(context).pop())],
+      onClose: () => dismissCurrentKonataPopup(context),
+      actions: [
+        KonataPillButton.ghost(label: '取消', compact: true, onPressed: () => dismissCurrentKonataPopup(context)),
+      ],
       child: KonataDraggableScrollbar(
         builder: (_, controller) => ListView.separated(
           controller: controller,
@@ -60,10 +66,7 @@ class VariantPickerDialog extends StatelessWidget {
 
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () {
-                Navigator.of(context).pop();
-                onSelectVariant(variant);
-              },
+              onTap: () => select(variant),
               child: KonataSurfaceCard(
                 enableHover: true,
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -105,10 +108,7 @@ class VariantPickerDialog extends StatelessWidget {
                       label: '播放',
                       icon: Icons.play_arrow_rounded,
                       compact: true,
-                      onPressed: () {
-                        Navigator.of(context).pop();
-                        onSelectVariant(variant);
-                      },
+                      onPressed: () => select(variant),
                     ),
                   ],
                 ),

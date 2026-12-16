@@ -26,6 +26,7 @@ abstract final class KonataIconRegistry {
       'tracker' || 'bangumi' => Icons.track_changes_rounded,
       'lyrics' || 'subtitles' => Icons.subtitles_outlined,
       'player' || 'video_stage' => Icons.smart_display_outlined,
+      'external_tools' => Icons.open_in_new_rounded,
       'audio_stage' || 'headphones' => Icons.headphones_rounded,
       'appearance' || 'palette' => Icons.palette_outlined,
       'network' || 'cloud' => Icons.cloud_outlined,

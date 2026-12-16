@@ -13,14 +13,15 @@ import 'package:konata_storage/konata_storage.dart';
 import 'feature_manifest_registry.dart';
 import 'host_video_surface.dart';
 
-/// 尝试将当前全屏视频舞台切入跨页悬浮小窗或优雅退场（供 Android 根返回门控调用）。
+/// 仅在当前播放器可以直接退出时接管系统返回，否则交给上层弹窗或侧栏。
 Future<bool> handleFullscreenMediaBackIntercept(
   WidgetRef ref,
   FeatureRegistry registry, {
   required bool videoStageOpen,
   required bool audioStageOpen,
-  required VoidCallback onPopCurrentRoute,
+  required VoidCallback? onPopCurrentRoute,
 }) async {
+  if (onPopCurrentRoute == null) return false;
   if (videoStageOpen && registry.containsFeature('feature_player_video')) {
     final manager = ref.read(activeVideoSessionManagerProvider);
     if (await manager.closeActiveSession()) onPopCurrentRoute();
@@ -142,6 +143,9 @@ final class _HostVideoStageRouteState extends ConsumerState<_HostVideoStageRoute
   }
 
   Future<void> _openSession() async {
+    // 退出动画中组件仍挂载，已弹出的路由不能再启动播放或弹出提示。
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
     try {
       final request = widget.request;
       final deps = ref.read(featurePlayerVideoDependenciesProvider);
@@ -157,7 +161,7 @@ final class _HostVideoStageRouteState extends ConsumerState<_HostVideoStageRoute
         final bundle = cached != null && cached.work.id == request.workId
             ? cached
             : await VideoBundleLoader.load(databases: deps.databases, workId: request.workId);
-        if (!mounted) return;
+        if (!mounted || !route.isActive) return;
         if (service == null || bundle == null || bundle.variants.isEmpty) {
           showKonataToast(context, '外部播放器不可用或没有可播放的视频，请检查设置', isError: true);
           widget.onClosePage();
@@ -176,7 +180,7 @@ final class _HostVideoStageRouteState extends ConsumerState<_HostVideoStageRoute
           variantId: target.variant.id,
           initialPositionSeconds: request.initialPositionSeconds,
         );
-        if (mounted) {
+        if (mounted && route.isActive) {
           showKonataToast(context, result.message, isError: !result.launched);
           widget.onClosePage();
         }
@@ -185,15 +189,15 @@ final class _HostVideoStageRouteState extends ConsumerState<_HostVideoStageRoute
       if (widget.hasAudioFeature) {
         await ref.read(audioPlaybackControllerProvider).pauseForVideoSession();
       }
-      if (!mounted) return;
+      if (!mounted || !route.isActive) return;
       final controller = await _sessionManager.openOrReuseSession(widget.request, routeOwner: _routeOwner);
-      if (!mounted) {
+      if (!mounted || !route.isActive) {
         _sessionManager.handleStageRoutePopped(_routeOwner);
         return;
       }
       setState(() => _controller = controller);
     } catch (_) {
-      if (mounted) {
+      if (mounted && route.isActive) {
         showKonataToast(context, '无法打开播放器，请重试', isError: true);
         widget.onClosePage();
       }
@@ -281,6 +285,8 @@ final class _HostAudioStageRouteState extends ConsumerState<_HostAudioStageRoute
   }
 
   Future<void> _startAudioSession() async {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
     final targetWorkId = widget.workId;
     if (targetWorkId == null) return;
     final deps = ref.read(featurePlayerAudioDependenciesProvider);
@@ -299,7 +305,7 @@ final class _HostAudioStageRouteState extends ConsumerState<_HostAudioStageRoute
         }
       }
     }
-    if (!mounted) return;
+    if (!mounted || !route.isActive) return;
     // 历史续播不应在目标文件失效时把旧断点应用到其它曲目。
     if ((widget.variantId != null || widget.initialPositionSeconds != null || widget.initialCueTrackIndex != null) &&
         (initialVariant == null || initialVariant.isDeleted || initialVariant.assetKind != AssetKind.cdAlbum)) {
@@ -314,7 +320,7 @@ final class _HostAudioStageRouteState extends ConsumerState<_HostAudioStageRoute
         if (!await videoMgr.closeActiveSession()) return;
       }
     }
-    if (!mounted) return;
+    if (!mounted || !route.isActive) return;
     final controller = ref.read(audioPlaybackControllerProvider);
     if (deps.platform == KonataPlatform.windows &&
         ref.read(audioPlaybackPrefsRepoProvider).read().preferredAudioEngine == PreferredPlaybackEngine.desktopRelay) {
@@ -330,22 +336,22 @@ final class _HostAudioStageRouteState extends ConsumerState<_HostAudioStageRoute
               allowWithoutBeefweb: allowWithoutBeefweb,
             );
         var result = await launch();
-        if (!mounted) return;
+        if (!mounted || !route.isActive) return;
         if (result?.requiresBeefwebPrompt == true) {
           final proceed = await confirmFoobarWithoutBeefweb(context);
-          if (!mounted) return;
+          if (!mounted || !route.isActive) return;
           if (proceed != true) {
             widget.onClosePage();
             return;
           }
           result = await launch(allowWithoutBeefweb: true);
         }
-        if (mounted) {
+        if (mounted && route.isActive) {
           showKonataToast(context, result?.message ?? '外部播放器不可用', isError: result?.launched != true);
           widget.onClosePage();
         }
       } catch (_) {
-        if (mounted) {
+        if (mounted && route.isActive) {
           showKonataToast(context, '外部音频启动失败，请检查播放器配置', isError: true);
           widget.onClosePage();
         }

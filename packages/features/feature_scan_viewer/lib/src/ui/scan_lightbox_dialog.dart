@@ -54,6 +54,7 @@ Future<void> showScanLightboxDialog(
   ScanWindowFullscreenPort? windowFullscreen,
   DiagnosticLogPort? diagnosticLog,
 }) {
+  if (!context.mounted || ModalRoute.isCurrentOf(context) == false) return Future<void>.value();
   final isAndroid = platform != null ? platform != KonataPlatform.windows : KonataAdaptiveTokens.isAndroid;
   Widget buildViewer(BuildContext _) => ScanLightboxDialog(
     workId: workId,

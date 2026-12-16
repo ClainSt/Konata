@@ -249,6 +249,7 @@ void main() {
     testWidgets('真实设置首页分类与详情几何 $name', (tester) async {
       await _openSettings(tester, platform, size, scale, brightness);
       final container = _container(tester);
+      expect(container.categories.any((item) => item.value == 'external_tools'), platform == KonataPlatform.windows);
       final longest = container.categories.reduce((a, b) => a.title.length >= b.title.length ? a : b);
       final target = _category(longest.value);
       await tester.ensureVisible(target);
@@ -274,6 +275,9 @@ void main() {
         expect(rect.height, greaterThanOrEqualTo(48));
         expect(tester.renderObject<RenderParagraph>(text).didExceedMaxLines, isFalse);
         final icons = find.descendant(of: item, matching: find.byType(Icon));
+        if (category.value == 'external_tools') {
+          expect(find.descendant(of: item, matching: find.byIcon(Icons.open_in_new_rounded)), findsOneWidget);
+        }
         for (var i = 0; i < icons.evaluate().length; i++) {
           expect(textRect.overlaps(tester.getRect(icons.at(i))), isFalse);
         }

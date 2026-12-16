@@ -567,6 +567,7 @@ void main() {
                 home: Scaffold(
                   body: Builder(
                     builder: (context) => GestureDetector(
+                      key: const Key('open_scan_lightbox'),
                       onTap: () => unawaited(
                         showScanLightboxDialog(
                           context,
@@ -590,8 +591,12 @@ void main() {
             );
             galleryCtrl.dispose();
             await tester.pump();
-            await tester.tap(find.text('打开画册'));
+            final entry = find.byKey(const Key('open_scan_lightbox'));
+            final repeat = tester.widget<GestureDetector>(entry).onTap!;
+            await tester.tap(entry);
+            repeat();
             await tester.pump();
+            expect(find.byType(ScanLightboxDialog, skipOffstage: false), findsOneWidget);
             await tester.pump(const Duration(milliseconds: 400));
             final viewer = find.byType(ScanLightboxDialog);
             expect(viewer, findsOneWidget);

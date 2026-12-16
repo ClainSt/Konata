@@ -40,6 +40,7 @@ void main() {
         unawaited(nav.push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => const Scaffold(body: Text('上层页面')))));
         await tester.pumpAndSettle();
       }
+      if (status != '当前') expect(dismissCurrentKonataPopup(dialog), isFalse);
       completeKonataDialog(dialog, true);
       await tester.pumpAndSettle();
       expect(await result, status == '当前' || status == '被覆盖');
@@ -85,12 +86,16 @@ void main() {
       },
     );
     await tester.pumpAndSettle();
+    expect(dismissCurrentKonataPopup(page), isFalse);
     completeKonataDialog(page);
     await tester.pumpAndSettle();
     expect(find.text('确认'), findsOneWidget);
+    expect(dismissCurrentKonataPopup(dialog), isTrue);
+    expect(dismissCurrentKonataPopup(dialog), isFalse);
     completeKonataDialog(dialog);
     await tester.pumpAndSettle();
     expect(find.text('设置页'), findsOneWidget);
+    expect(dismissCurrentKonataPopup(page), isFalse);
     expect(find.text('确认'), findsNothing);
     await done;
     expect(tester.takeException(), isNull);

@@ -42,7 +42,7 @@ class VideoPlaybackCapsule extends StatefulWidget {
     this.progressSource,
     this.onOpenScreenshotMenu,
     this.thumbnailService,
-    this.onVolumePopupActiveChanged,
+    this.onVolumePopupPointer,
     this.onUserInteraction,
     this.volumeRevealPulse = 0,
     this.showDesktopControls = true,
@@ -152,8 +152,8 @@ class VideoPlaybackCapsule extends StatefulWidget {
   /// 可选原画截图菜单入口，由舞台统一管理菜单和播放器生命周期。
   final ValueChanged<BuildContext>? onOpenScreenshotMenu;
 
-  /// 音量竖条弹出交互锁回调。
-  final ValueChanged<bool>? onVolumePopupActiveChanged;
+  /// 浮窗位于播放舞台之外，单独转发指针操作。
+  final ValueChanged<PointerEvent>? onVolumePopupPointer;
 
   /// 播控组件操作发生时通知外层重置隐藏倒计时。
   final VoidCallback? onUserInteraction;
@@ -545,7 +545,7 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
                 widget.onUserInteraction?.call();
                 widget.onToggleMute();
               },
-              onPopupActiveChanged: widget.onVolumePopupActiveChanged,
+              onPopupPointer: widget.onVolumePopupPointer,
               externalRevealPulse: widget.volumeRevealPulse,
             ),
             KonataCapsuleIconButton(

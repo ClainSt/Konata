@@ -15,7 +15,7 @@ import 'video_side_sheet.dart';
 
 /// 内置全屏视频播放舞台的顶底单层毛玻璃浮层、字幕底栏避让与快捷键、滚轮调音协调组件。
 ///
-/// 在播放暂停或三秒无操作隐藏控制栏时立即取消定时倒计时，并卸除底部高频进度监听组件树，
+/// 暂停时保留控制栏，播放中空闲时收起并卸除底部高频进度监听组件树，
 /// 同时同步恢复 `libmpv` 字幕原始定位，确保全屏稳态观看期间零后台定时器与零进度重绘开销。
 class EmbeddedVideoOverlays extends StatefulWidget {
   /// 创建视频舞台交互浮层。
@@ -44,7 +44,7 @@ class EmbeddedVideoOverlays extends StatefulWidget {
   /// 外部业务包声明并待挂载的视频扩展侧栏贡献列表。
   final List<PlayerSidePanelContribution> playerSidePanels;
 
-  /// 控制条无操作自动隐藏倒计时（默认 3 秒）。
+  /// 控制条无操作自动隐藏倒计时。
   final Duration autoHideDelay;
 
   /// 当前是否按触屏密度与交互习惯渲染控件。
@@ -76,7 +76,8 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
   Timer? _autoHideTimer;
   Timer? _wheelOsdTimer;
   bool _hudVisible = true;
-  bool _volumePopupActive = false;
+  final _pressedPointers = <int>{};
+  Offset? _lastHoverPosition;
   bool _screenshotMenuOpen = false;
   bool _wheelOsdVisible = false;
   int _volumeRevealPulse = 0;
@@ -112,18 +113,21 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
   @override
   void didUpdateWidget(covariant EmbeddedVideoOverlays oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
+    final changedController = oldWidget.controller != widget.controller;
+    final changedLock = oldWidget.screenLocked != widget.screenLocked;
+    if (changedController) {
       oldWidget.controller.removeListener(_onControllerChanged);
       widget.controller.addListener(_onControllerChanged);
       _lastIsPlaying = widget.controller.state.isPlaying;
-      _scheduleHudVisibilitySync();
-      _syncSubtitleHudLift();
-      _syncAutoHideTimer();
     }
-    if (oldWidget.screenLocked != widget.screenLocked) {
+    if (changedController || changedLock) {
+      _pressedPointers.clear();
+      _lastHoverPosition = null;
       _lastReportedHudVisible = _effectiveHudVisible;
       _scheduleHudVisibilitySync();
       _syncSubtitleHudLift();
+    }
+    if (changedController || changedLock || oldWidget.autoHideDelay != widget.autoHideDelay) {
       _syncAutoHideTimer();
     }
   }
@@ -218,23 +222,19 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
     }
   }
 
+  bool get _canAutoHide =>
+      _effectiveHudVisible &&
+      widget.controller.state.isPlaying &&
+      _activeSheetTab == null &&
+      _pressedPointers.isEmpty &&
+      !_screenshotMenuOpen;
+
   void _syncAutoHideTimer() {
     _autoHideTimer?.cancel();
     _autoHideTimer = null;
-
-    if (!_effectiveHudVisible ||
-        !widget.controller.state.isPlaying ||
-        _activeSheetTab != null ||
-        _volumePopupActive ||
-        _screenshotMenuOpen) {
-      return;
-    }
-
+    if (!_canAutoHide) return;
     _autoHideTimer = Timer(widget.autoHideDelay, () {
-      if (!mounted) return;
-      if (widget.controller.state.isPlaying && _activeSheetTab == null && !_volumePopupActive && !_screenshotMenuOpen) {
-        _setHudVisible(false);
-      }
+      if (mounted && _canAutoHide) _setHudVisible(false);
     });
   }
 
@@ -244,12 +244,8 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
     widget.controller.setHudVisible(_effectiveHudVisible);
     _syncSubtitleHudLift();
     _notifyHudVisibilityChanged();
-    if (!_effectiveHudVisible) {
-      _autoHideTimer?.cancel();
-      _autoHideTimer = null;
-    } else {
-      _syncAutoHideTimer();
-    }
+    if (!_effectiveHudVisible) _pressedPointers.clear();
+    _syncAutoHideTimer();
   }
 
   void _revealHud() {
@@ -267,15 +263,21 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
     _setHudVisible(!_hudVisible);
   }
 
-  /// 供宿主画布在鼠标悬停时唤醒控制层并重置隐藏倒计时。
-  void notifyPointerHover() {
-    if (widget.isTouchPlatform || widget.screenLocked) return;
-    _revealHud();
-  }
-
-  /// 供宿主画布转发鼠标滚轮音量调节信号。
-  void handlePointerWheel(double scrollDeltaY) {
-    _handleMouseWheelScroll(scrollDeltaY);
+  /// 画布和音量浮窗共用一次倒计时。按住进度条或音量条时暂停，最后一个指针松开后重新计时。
+  void _onHudPointer(PointerEvent event) {
+    if (widget.screenLocked) return;
+    if (event is PointerHoverEvent) {
+      if (widget.isTouchPlatform || event.synthesized) return;
+      // 相对上次有效移动累计位移，过滤微小抖动的同时保留慢速移动。
+      final last = _lastHoverPosition;
+      if (last != null && (event.position - last).distanceSquared < 4) return;
+      _lastHoverPosition = event.position;
+      _revealHud();
+    } else if (event is PointerDownEvent) {
+      if (_effectiveHudVisible && _pressedPointers.add(event.pointer)) _syncAutoHideTimer();
+    } else if (_pressedPointers.remove(event.pointer)) {
+      _syncAutoHideTimer();
+    }
   }
 
   void _openSheet(VideoSideSheetTab tab) {
@@ -305,6 +307,7 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
     }
     final step = scrollDeltaY < 0 ? KonataPlaybackTokens.wheelVolumeStep : -KonataPlaybackTokens.wheelVolumeStep;
     widget.controller.setVolume(widget.controller.state.volume + step);
+    _syncAutoHideTimer();
     _wheelOsdTimer?.cancel();
     setState(() {
       _wheelOsdVisible = true;
@@ -436,9 +439,12 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
       child: MouseRegion(
         hitTestBehavior: HitTestBehavior.translucent,
         cursor: showDesktopCursor ? SystemMouseCursors.basic : SystemMouseCursors.none,
-        onHover: widget.isTouchPlatform ? null : (_) => _revealHud(),
+        onHover: _onHudPointer,
         child: Listener(
           behavior: HitTestBehavior.translucent,
+          onPointerDown: _onHudPointer,
+          onPointerUp: _onHudPointer,
+          onPointerCancel: _onHudPointer,
           onPointerSignal: (signal) => KonataWheel.vertical(signal, _handleMouseWheelScroll),
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -566,12 +572,7 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
                                     enableBackdropBlur: !widget.isTouchPlatform || state.audioOnlyMode,
                                     isTouchPlatform: widget.isTouchPlatform,
                                     onUserInteraction: _revealHud,
-                                    onVolumePopupActiveChanged: (active) {
-                                      if (_volumePopupActive != active) {
-                                        setState(() => _volumePopupActive = active);
-                                        _syncAutoHideTimer();
-                                      }
-                                    },
+                                    onVolumePopupPointer: _onHudPointer,
                                     onTogglePlayPause: () => unawaited(widget.controller.togglePlayPause()),
                                     onSeek: (sec) {
                                       // 控制器切换后到下一帧之间，旧轨道可能仍收到松手事件。

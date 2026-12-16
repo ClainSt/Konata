@@ -293,8 +293,8 @@ abstract final class KonataPlaybackTokens {
   static const double skipPillRightOffset = 24.0;
   static const Duration skipPillAutoFadeDuration = Duration(milliseconds: 4000);
 
-  /// 极简隐身 HUD 定时阈值（播放无操作满 3 秒平滑隐藏并退订进度界面监听）。
-  static const Duration cursorIdleFadeDelay = Duration(milliseconds: 3000);
+  /// 播放中上下控制栏从最后一次操作开始共用的空闲时间。
+  static const Duration cursorIdleFadeDelay = Duration(milliseconds: 1500);
   static const Duration hudFadeDuration = Duration(milliseconds: 95);
   static const Duration pauseBadgeDisplayDuration = Duration(milliseconds: 800);
   static const Duration wheelVolumeOsdDuration = Duration(milliseconds: 1200);

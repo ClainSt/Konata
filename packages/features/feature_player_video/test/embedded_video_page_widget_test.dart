@@ -565,6 +565,8 @@ void main() {
     await tester.pump();
     expect(top, findsNothing);
     expect(controller.currentSubtitleHudLiftPercent, 0);
+    await tester.pump(const Duration(seconds: 2));
+    expect(lock, findsOneWidget, reason: '缩短上下胶囊的空闲时间不能缩短解锁按钮的操作时间');
     client.setPropertyInt64('video-params/w', 1280);
     await tester.tap(lock);
     await tester.pump();

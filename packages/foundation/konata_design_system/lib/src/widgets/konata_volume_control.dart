@@ -19,7 +19,7 @@ class KonataVolumeControl extends StatefulWidget {
     required this.isMuted,
     required this.onVolumeChanged,
     required this.onToggleMute,
-    this.onPopupActiveChanged,
+    this.onPopupPointer,
     this.allowPopover = true,
     this.externalRevealPulse = 0,
   });
@@ -36,8 +36,8 @@ class KonataVolumeControl extends StatefulWidget {
   /// 点击切换静音回调。
   final VoidCallback onToggleMute;
 
-  /// 纵向音量浮层激活态变更回调（供视频页锁定底栏不提前淡出）。
-  final ValueChanged<bool>? onPopupActiveChanged;
+  /// 将浮窗内的指针操作转交宿主，静止悬停不会阻止控制栏收起。
+  final ValueChanged<PointerEvent>? onPopupPointer;
 
   /// 宿主当前是否允许保持或展示纵向音量浮层。
   final bool allowPopover;
@@ -62,7 +62,6 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
   bool _isDragging = false;
   bool _showVolumeNumber = false;
   bool _wheelHoldOpen = false;
-  bool _lastNotifiedPopupActive = false;
 
   @override
   void didUpdateWidget(covariant KonataVolumeControl oldWidget) {
@@ -86,7 +85,6 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
         if (_overlayController.isShowing) {
           _overlayController.hide();
         }
-        _notifyPopupActiveState();
       });
       return;
     }
@@ -151,7 +149,6 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
           _overlayController.hide();
         }
       }
-      _notifyPopupActiveState();
     });
   }
 
@@ -168,20 +165,12 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
     _hideTimer = null;
   }
 
-  void _notifyPopupActiveState() {
-    final active = _overlayController.isShowing || _anchorHovered || _popoverHovered || _isDragging || _wheelHoldOpen;
-    if (_lastNotifiedPopupActive == active) return;
-    _lastNotifiedPopupActive = active;
-    widget.onPopupActiveChanged?.call(active);
-  }
-
   void _showPopoverIfPossible() {
     if (!widget.allowPopover) return;
     _cancelHide();
     if (!_overlayController.isShowing && Overlay.maybeOf(context) != null) {
       _overlayController.show();
     }
-    _notifyPopupActiveState();
   }
 
   void _scheduleHideIfIdle() {
@@ -200,7 +189,6 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
       if (_overlayController.isShowing) {
         _overlayController.hide();
       }
-      _notifyPopupActiveState();
     });
   }
 
@@ -217,7 +205,6 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
       _cancelHide();
       _adjustIdleTimer?.cancel();
     }
-    _notifyPopupActiveState();
   }
 
   void _finishDrag() {
@@ -264,12 +251,15 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
           child: Material(
             type: MaterialType.transparency,
             child: Listener(
+              onPointerHover: widget.onPopupPointer,
+              onPointerDown: widget.onPopupPointer,
+              onPointerUp: widget.onPopupPointer,
+              onPointerCancel: widget.onPopupPointer,
               onPointerSignal: (event) => KonataWheel.vertical(event, _adjustVolumeByWheel),
               child: MouseRegion(
                 onEnter: (_) {
                   setState(() => _popoverHovered = true);
                   _cancelHide();
-                  _notifyPopupActiveState();
                 },
                 onExit: (_) {
                   setState(() {

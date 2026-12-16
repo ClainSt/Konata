@@ -50,7 +50,7 @@ class EmbeddedVideoPage extends ConsumerStatefulWidget {
   /// 切换入悬浮小窗模式回调（未传时默认调用控制器内部小窗切换状态）。
   final VoidCallback? onEnterMiniPlayer;
 
-  /// 交互浮层无操作自动隐藏延时（默认 3 秒）。
+  /// 播放中上下控制栏的空闲隐藏延时。
   final Duration autoHideDelay;
 
   @override
@@ -94,15 +94,12 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
     super.dispose();
   }
 
-  void _toggleScreenLock() {
+  void _setLockButtonPeek(bool visible) {
     _lockPeekTimer?.cancel();
-    final nextLocked = !_screenLocked;
-    setState(() {
-      _screenLocked = nextLocked;
-      _lockButtonPeek = nextLocked;
-    });
-    if (nextLocked) {
-      _lockPeekTimer = Timer(widget.autoHideDelay, () {
+    _lockButtonPeek = visible;
+    if (visible) {
+      // 锁屏后保留原有的解锁操作时间，与播放控制栏的空闲倒计时独立。
+      _lockPeekTimer = Timer(const Duration(seconds: 3), () {
         if (mounted) {
           setState(() => _lockButtonPeek = false);
         }
@@ -110,18 +107,16 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
     }
   }
 
+  void _toggleScreenLock() {
+    setState(() {
+      _screenLocked = !_screenLocked;
+      _setLockButtonPeek(_screenLocked);
+    });
+  }
+
   void _handleCanvasSingleTap() {
     if (_screenLocked) {
-      _lockPeekTimer?.cancel();
-      final nextPeek = !_lockButtonPeek;
-      setState(() => _lockButtonPeek = nextPeek);
-      if (nextPeek) {
-        _lockPeekTimer = Timer(widget.autoHideDelay, () {
-          if (mounted) {
-            setState(() => _lockButtonPeek = false);
-          }
-        });
-      }
+      setState(() => _setLockButtonPeek(!_lockButtonPeek));
       return;
     }
     final overlayState = _overlaysKey.currentState;
@@ -201,94 +196,74 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
               (controller.systemPipActive ||
                   (viewportSize.width > 0 && (viewportSize.width < 320 || viewportSize.height < 180)));
 
-          return MouseRegion(
-            hitTestBehavior: HitTestBehavior.translucent,
-            onHover: isTouchPlatform
-                ? null
-                : (_) {
-                    final overlayState = _overlaysKey.currentState;
-                    if (overlayState != null) {
-                      (overlayState as dynamic).notifyPointerHover();
-                    }
-                  },
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerSignal: (signal) => KonataWheel.vertical(signal, (dy) {
-                final overlayState = _overlaysKey.currentState;
-                if (overlayState != null) {
-                  (overlayState as dynamic).handlePointerWheel(dy);
-                }
-              }),
-              child: KonataNavigationRefractionScope(
-                enabled: KonataNavigationRefractionScope.prototypeEnabled && (!isTouchPlatform || state.audioOnlyMode),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Padding(
-                      padding: compactSystemSurface ? EdgeInsets.zero : cutoutPadding,
-                      child: _buildVideoStage(context, state, controller, compactSystemSurface: compactSystemSurface),
-                    ),
-                    if (!compactSystemSurface && state.windowBrightness < 0.99 && !state.audioOnlyMode)
-                      IgnorePointer(
-                        child: ColoredBox(
-                          color: Colors.black.withValues(alpha: (1.0 - state.windowBrightness.clamp(0.15, 1.0)) * 0.65),
-                        ),
-                      ),
-                    if (!compactSystemSurface)
-                      Positioned.fill(
-                        child: VideoTouchGestureLayer(
-                          isPlaying: state.isPlaying,
-                          durationSeconds: state.durationSeconds,
-                          readPositionSeconds: controller.readSeekOriginSeconds,
-                          currentVolume: state.volume,
-                          currentBrightness: state.windowBrightness,
-                          enableTouchGestures: isTouchPlatform,
-                          screenLocked: _screenLocked,
-                          showLockButton: _screenLocked ? _lockButtonPeek : _hudVisible,
-                          onToggleScreenLock: _toggleScreenLock,
-                          onSingleTap: _handleCanvasSingleTap,
-                          onDoubleTapCenter: () => unawaited(controller.togglePlayPause()),
-                          onDoubleTapLeftSeek: () => unawaited(controller.seekRelativeSeconds(-10)),
-                          onDoubleTapRightSeek: () => unawaited(controller.seekRelativeSeconds(10)),
-                          onLongPressBoostStart: () => controller.setTemporarySpeedBoost(true),
-                          onLongPressBoostEnd: () => controller.setTemporarySpeedBoost(false),
-                          onSeekCommitted: (sec) => unawaited(controller.seekToSeconds(sec)),
-                          onVolumeChanged: controller.setVolume,
-                          onBrightnessChanged: controller.setWindowBrightness,
-                        ),
-                      ),
-                    if (!compactSystemSurface)
-                      Positioned.fill(
-                        child: EmbeddedVideoOverlays(
-                          key: _overlaysKey,
-                          controller: controller,
-                          playerSidePanels: sidePanels,
-                          autoHideDelay: widget.autoHideDelay,
-                          isTouchPlatform: isTouchPlatform,
-                          screenLocked: _screenLocked,
-                          probeCutoutPadding: cutoutPadding,
-                          onHudVisibilityChanged: (visible) {
-                            if (_hudVisible != visible && mounted) {
-                              setState(() => _hudVisible = visible);
-                            }
-                          },
-                          onExitRequested: () => _handleExit(controller),
-                          onEnterMiniRequested:
-                              widget.onEnterMiniPlayer ??
-                              () => unawaited(controller.enterMiniPlayer(desktopAlwaysOnTop: false)),
-                        ),
-                      ),
-                    if (!compactSystemSurface && state.errorMessage != null && state.errorMessage!.isNotEmpty)
-                      Center(
-                        child: _FatalStageCard(
-                          message: state.errorMessage!,
-                          onRetry: () => unawaited(controller.retryPlayback()),
-                          onClose: () => _handleExit(controller),
-                        ),
-                      ),
-                  ],
+          return KonataNavigationRefractionScope(
+            enabled: KonataNavigationRefractionScope.prototypeEnabled && (!isTouchPlatform || state.audioOnlyMode),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Padding(
+                  padding: compactSystemSurface ? EdgeInsets.zero : cutoutPadding,
+                  child: _buildVideoStage(context, state, controller, compactSystemSurface: compactSystemSurface),
                 ),
-              ),
+                if (!compactSystemSurface && state.windowBrightness < 0.99 && !state.audioOnlyMode)
+                  IgnorePointer(
+                    child: ColoredBox(
+                      color: Colors.black.withValues(alpha: (1.0 - state.windowBrightness.clamp(0.15, 1.0)) * 0.65),
+                    ),
+                  ),
+                if (!compactSystemSurface)
+                  Positioned.fill(
+                    child: VideoTouchGestureLayer(
+                      isPlaying: state.isPlaying,
+                      durationSeconds: state.durationSeconds,
+                      readPositionSeconds: controller.readSeekOriginSeconds,
+                      currentVolume: state.volume,
+                      currentBrightness: state.windowBrightness,
+                      enableTouchGestures: isTouchPlatform,
+                      screenLocked: _screenLocked,
+                      showLockButton: _screenLocked ? _lockButtonPeek : _hudVisible,
+                      onToggleScreenLock: _toggleScreenLock,
+                      onSingleTap: _handleCanvasSingleTap,
+                      onDoubleTapCenter: () => unawaited(controller.togglePlayPause()),
+                      onDoubleTapLeftSeek: () => unawaited(controller.seekRelativeSeconds(-10)),
+                      onDoubleTapRightSeek: () => unawaited(controller.seekRelativeSeconds(10)),
+                      onLongPressBoostStart: () => controller.setTemporarySpeedBoost(true),
+                      onLongPressBoostEnd: () => controller.setTemporarySpeedBoost(false),
+                      onSeekCommitted: (sec) => unawaited(controller.seekToSeconds(sec)),
+                      onVolumeChanged: controller.setVolume,
+                      onBrightnessChanged: controller.setWindowBrightness,
+                    ),
+                  ),
+                if (!compactSystemSurface)
+                  Positioned.fill(
+                    child: EmbeddedVideoOverlays(
+                      key: _overlaysKey,
+                      controller: controller,
+                      playerSidePanels: sidePanels,
+                      autoHideDelay: widget.autoHideDelay,
+                      isTouchPlatform: isTouchPlatform,
+                      screenLocked: _screenLocked,
+                      probeCutoutPadding: cutoutPadding,
+                      onHudVisibilityChanged: (visible) {
+                        if (_hudVisible != visible && mounted) {
+                          setState(() => _hudVisible = visible);
+                        }
+                      },
+                      onExitRequested: () => _handleExit(controller),
+                      onEnterMiniRequested:
+                          widget.onEnterMiniPlayer ??
+                          () => unawaited(controller.enterMiniPlayer(desktopAlwaysOnTop: false)),
+                    ),
+                  ),
+                if (!compactSystemSurface && state.errorMessage != null && state.errorMessage!.isNotEmpty)
+                  Center(
+                    child: _FatalStageCard(
+                      message: state.errorMessage!,
+                      onRetry: () => unawaited(controller.retryPlayback()),
+                      onClose: () => _handleExit(controller),
+                    ),
+                  ),
+              ],
             ),
           );
         },

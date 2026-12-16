@@ -169,10 +169,15 @@ void main() {
           try {
             await until(() => firstFrame.isCompleted, '视频首帧失败 $name');
             videoUs = await firstFrame.future;
+            // 慢启动时控制栏可能已隐藏，界面退订后改读当前会话时钟，并独立核验原生解码进度。
+            final client = bootstrap.playbackEngine.activeNativeClient!;
             await until(
-              () => (sessions.controller?.positionNotifier.value.inMilliseconds ?? 0) > 100,
+              () =>
+                  (sessions.controller?.readSeekOriginSeconds() ?? 0) > .1 &&
+                  (client.getPropertyDouble('time-pos') ?? 0) > .1,
               '视频解码时钟未推进 $name',
             );
+            expect(bootstrap.playbackEngine.activeNativeClient, same(client));
             expect(sessions.controller!.state.currentVariant.id, variant);
             final backend = sessions.controller!.state.renderBackend;
             expect(backend, isNotEmpty);

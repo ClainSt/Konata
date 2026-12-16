@@ -80,6 +80,9 @@ void main() {
     await start(_ordinary);
     expect(observing(), isFalse);
     client.properties['time-pos'] = 345.75;
+    expect(controller.readSeekOriginSeconds(), 345.75);
+    expect(controller.positionNotifier.value, const Duration(seconds: 123));
+    expect(observing(), isFalse);
     controller.setHudVisible(true);
     expect(observing(), isTrue);
     expect(controller.positionNotifier.value, const Duration(milliseconds: 345750));

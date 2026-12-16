@@ -53,7 +53,9 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
           }
           final active = _client;
           if (active != null && !active.isDisposed && active.isInitialized) {
-            if (wasGpuNextUnderlay || _useAndroidSurfaceSession) {
+            if (_useAndroidSurfaceSession) {
+              _detachAndroidOutputForClose(active);
+            } else if (wasGpuNextUnderlay) {
               active.setPropertyString('vo', 'null');
               active.setPropertyString('wid', '0');
             }
@@ -411,20 +413,44 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     }
     client.setPropertyFlag('pause', true);
     client.setPropertyFlag('mute', true);
-    if (_useAndroidSurfaceSession || _usingGpuNextUnderlay) {
+    if (_useAndroidSurfaceSession) {
+      _detachAndroidOutputForClose(client);
+    } else if (_usingGpuNextUnderlay) {
       client.setPropertyString('vo', 'null');
       client.setPropertyString('wid', '0');
-      _boundAndroidWid = 0;
-      _boundAndroidWidth = 0;
-      _boundAndroidHeight = 0;
-      _boundAndroidHdrPeak = -1;
     }
+  }
+
+  // 带着活动视频轨切换输出会让播放器在关闭期间重新申请解码器。仅在终止会话时先撤销视频轨。
+  void _detachAndroidOutputForClose(LibMpvClient client) {
+    if (_boundAndroidWid == 0) return;
+    client.setPropertyString('vid', 'no');
+    _clearAndroidOutput(client);
+  }
+
+  bool _clearAndroidOutput(LibMpvClient client) {
+    final vo = client.setPropertyString('vo', 'null');
+    final rc = vo < 0 ? vo : client.setPropertyString('wid', '0');
+    if (rc < 0) {
+      PlaybackLogHelper.record(logStore, 'mpv-surface', '解绑窗口失败：${client.errorString(rc)}', isError: true);
+      return false;
+    }
+    _boundAndroidWid = 0;
+    _boundAndroidWidth = 0;
+    _boundAndroidHeight = 0;
+    _boundAndroidHdrPeak = -1;
+    return true;
   }
 
   /// Android 画中画退出或回前台时按需重绑当前底层 `Surface`（不重建解码器与播放会话）。
   Future<void> rebindCurrentAndroidSurface() async {
     final surf = _androidSurface;
-    if (_disposed || !_useAndroidSurfaceSession || !_videoTrackEnabled || surf == null || surf.isDisposed) {
+    if (_disposed ||
+        _closingSilenced ||
+        !_useAndroidSurfaceSession ||
+        !_videoTrackEnabled ||
+        surf == null ||
+        surf.isDisposed) {
       return;
     }
     final desc = await surf.queryCurrent();
@@ -434,7 +460,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
 
   /// Android 运行期间动态接入或热重绑硬件视频表面，避免路由或容器变更后丢帧黑屏。
   Future<void> attachOrRebindAndroidSurface(AndroidVideoSurfacePort ctrl) async {
-    if (_disposed || !_useAndroidSurfaceSession || ctrl.isDisposed) return;
+    if (_disposed || _closingSilenced || !_useAndroidSurfaceSession || ctrl.isDisposed) return;
     if (identical(_androidSurface, ctrl)) {
       final desc = await ctrl.queryCurrent();
       if (_disposed || desc == null) return;
@@ -442,8 +468,6 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       return;
     }
 
-    await _androidSurfaceSub?.cancel();
-    _androidSurfaceSub = null;
     final previous = _androidSurface;
     _bindAndroidSurfaceController(ctrl);
 
@@ -452,22 +476,24 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     if (previous != null && !previous.isDisposed && !identical(previous, androidSurfacePort)) {
       await previous.detachWithoutClearingChannel();
     }
-    if (_disposed || ctrl.isDisposed) return;
+    await _awaitAndroidSurface(ctrl, const Duration(milliseconds: 2500));
+  }
 
+  Future<void> _awaitAndroidSurface(AndroidVideoSurfacePort ctrl, Duration timeout) async {
+    bool active() => !_disposed && !_closingSilenced && !ctrl.isDisposed && identical(ctrl, _androidSurface);
+    bool valid(AndroidSurfaceDescriptor? e) => e != null && e.wid > 0 && e.width > 0 && e.height > 0;
+    if (!active()) return;
     var desc = await ctrl.queryCurrent();
-    if (desc == null || desc.wid <= 0 || desc.width <= 0 || desc.height <= 0) {
-      try {
-        desc = await ctrl.surfaceChanges
-            .where((e) => e != null && e.wid > 0 && e.width > 0 && e.height > 0)
-            .cast<AndroidSurfaceDescriptor>()
-            .first
-            .timeout(const Duration(milliseconds: 2500));
-      } on TimeoutException {
-        desc = ctrl.current;
+    if (!active()) return;
+    if (!valid(desc)) {
+      // 超时直接结束订阅，避免无画面期间每次重绑都留下等待首帧的监听器。
+      await for (final next in ctrl.surfaceChanges.where(valid).timeout(timeout, onTimeout: (sink) => sink.close())) {
+        desc = next;
+        break;
       }
+      if (!valid(desc)) desc = ctrl.current;
     }
-    if (_disposed || desc == null) return;
-    await _enqueueAndroidSurfaceUpdate(desc, sourceCtrl: ctrl);
+    if (active() && valid(desc)) await _enqueueAndroidSurfaceUpdate(desc, sourceCtrl: ctrl);
   }
 
   void _bindAndroidSurfaceController(AndroidVideoSurfacePort ctrl) {
@@ -482,11 +508,16 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
   Future<void> _enqueueAndroidSurfaceUpdate(
     AndroidSurfaceDescriptor? desc, {
     AndroidVideoSurfacePort? sourceCtrl,
-    bool forceRebind = false,
+    bool Function()? shouldForceRebind,
     bool coalesceResize = false,
   }) {
     final canCoalesce =
-        coalesceResize && !forceRebind && desc != null && desc.wid > 0 && desc.width > 0 && desc.height > 0;
+        coalesceResize &&
+        shouldForceRebind == null &&
+        desc != null &&
+        desc.wid > 0 &&
+        desc.width > 0 &&
+        desc.height > 0;
     final pending = _pendingAndroidResize;
     if (canCoalesce && pending != null && pending.matches(desc, sourceCtrl)) {
       pending.desc = desc;
@@ -498,7 +529,12 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       if (identical(_pendingAndroidResize, queued)) {
         _pendingAndroidResize = null;
       }
-      await _applyAndroidSurfaceUpdate(queued?.desc ?? desc, sourceCtrl: sourceCtrl, forceRebind: forceRebind);
+      if (shouldForceRebind != null && !shouldForceRebind()) return;
+      await _applyAndroidSurfaceUpdate(
+        queued?.desc ?? desc,
+        sourceCtrl: sourceCtrl,
+        forceRebind: shouldForceRebind != null,
+      );
     });
     if (queued != null) queued.operation = op;
     _androidSurfaceSerial = op.catchError((Object e, StackTrace _) {
@@ -526,7 +562,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       !_disposed &&
       !_closingSilenced &&
       identical(client, _client) &&
-      (sourceCtrl == null || identical(sourceCtrl, _androidSurface)) &&
+      (sourceCtrl == null || (!sourceCtrl.isDisposed && identical(sourceCtrl, _androidSurface))) &&
       !client.isDisposed &&
       client.isInitialized;
 
@@ -586,19 +622,14 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
         if (!_isCurrentAndroidSurfaceClient(client, sourceCtrl) || !_videoTrackEnabled) {
           return;
         }
-        if (vo != _activeAndroidVo) _applyAndroidVo(client);
+        if (_activeAndroidVo.isEmpty || vo != _activeAndroidVo) _applyAndroidVo(client);
       }
       return;
     }
 
     // 更换或卸载 Surface 前必须先置空 vo=null 与 wid=0 安全释放旧 EGLSurface
     final previousWid = _boundAndroidWid;
-    client.setPropertyString('vo', 'null');
-    client.setPropertyString('wid', '0');
-    _boundAndroidWid = 0;
-    _boundAndroidWidth = 0;
-    _boundAndroidHeight = 0;
-    _boundAndroidHdrPeak = -1;
+    if (!_clearAndroidOutput(client)) return;
 
     if (previousWid != 0 && previousWid != nextWid) {
       await (sourceCtrl ?? _androidSurface)?.releaseReference(previousWid);
@@ -610,11 +641,17 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     }
 
     client.setPropertyString('android-hdr-peak', '$hdrPeak');
-    client.setPropertyString('android-surface-size', '${width}x$height');
-    client.setPropertyString('wid', '$nextWid');
+    final size = client.setPropertyString('android-surface-size', '${width}x$height');
+    final wid = client.setPropertyString('wid', '$nextWid');
+    if (wid < 0) {
+      PlaybackLogHelper.record(logStore, 'mpv-surface', '绑定窗口失败：${client.errorString(wid)}', isError: true);
+      return;
+    }
     _boundAndroidWid = nextWid;
-    _boundAndroidWidth = width;
-    _boundAndroidHeight = height;
+    if (size >= 0) {
+      _boundAndroidWidth = width;
+      _boundAndroidHeight = height;
+    }
     _boundAndroidHdrPeak = hdrPeak;
 
     if (_videoTrackEnabled) {
@@ -635,8 +672,11 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     if (rc >= 0) {
       _activeAndroidVo = MpvQualityProfile.androidVideoDriver;
     } else {
-      client.setPropertyString('vo', MpvQualityProfile.androidLegacyVideoDriver);
-      _activeAndroidVo = MpvQualityProfile.androidLegacyVideoDriver;
+      final fallback = client.setPropertyString('vo', MpvQualityProfile.androidLegacyVideoDriver);
+      _activeAndroidVo = fallback >= 0 ? MpvQualityProfile.androidLegacyVideoDriver : '';
+      if (fallback < 0) {
+        PlaybackLogHelper.record(logStore, 'mpv-surface', '视频输出启动失败：${client.errorString(fallback)}', isError: true);
+      }
     }
     _setRenderBackend(_activeAndroidVo);
   }
@@ -649,15 +689,18 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
 
   Future<void> _verifyFirstFrameRenderedOrRecover(int generation) async {
     final client = _client;
-    if (_disposed ||
-        generation != _loadGeneration ||
-        !_videoTrackEnabled ||
-        _hasRestartedFirstFrame ||
-        client == null ||
-        client.isDisposed ||
-        !client.isInitialized) {
-      return;
-    }
+    if (client == null) return;
+    final surf = _androidSurface;
+    final timer = _firstFrameWatchdogTimer;
+    // 查询窗口或排队重绑期间可能已切集、换窗或出帧，旧检查不得重载当前分集。
+    bool waiting() =>
+        generation == _loadGeneration &&
+        identical(timer, _firstFrameWatchdogTimer) &&
+        identical(surf, _androidSurface) &&
+        _isCurrentAndroidSurfaceClient(client, surf) &&
+        _videoTrackEnabled &&
+        !_hasRestartedFirstFrame;
+    if (!waiting()) return;
     // 像素表面句柄有效但解码器持续未产出首帧像素格式，说明硬件解码器卡死，直接切软解。
     if (_boundAndroidWid > 0 && !_hasDecodedVideoFrame() && !_hwdecFallbackAttempted && _hwdecWasEnabled) {
       _triggerSoftwareDecodeFallback();
@@ -665,17 +708,16 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     }
     if (!_firstFrameWatchdogReboundOnce) {
       _firstFrameWatchdogReboundOnce = true;
-      final surf = _androidSurface;
       if (surf != null && !surf.isDisposed) {
         final desc = await surf.queryCurrent();
-        if (desc != null &&
-            desc.wid > 0 &&
-            desc.width > 0 &&
-            desc.height > 0 &&
-            !_disposed &&
-            generation == _loadGeneration) {
-          await _enqueueAndroidSurfaceUpdate(desc, sourceCtrl: surf, forceRebind: true);
-          _scheduleFirstFrameWatchdog();
+        if (!waiting()) return;
+        if (desc != null && desc.wid > 0 && desc.width > 0 && desc.height > 0) {
+          await _enqueueAndroidSurfaceUpdate(
+            desc,
+            sourceCtrl: surf,
+            shouldForceRebind: () => waiting() && identical(surf.current, desc),
+          );
+          if (waiting()) _scheduleFirstFrameWatchdog();
           return;
         }
       }

@@ -26,6 +26,8 @@ final class AndroidVideoSurfaceAdapter implements AndroidVideoSurfacePort {
   AndroidSurfaceDescriptor? _current;
   bool _disposed = false;
   bool _shown = false;
+  int _surfaceRevision = 0;
+  int _viewportRevision = 0;
   int? _lastLeftPx;
   int? _lastTopPx;
   int? _lastRightPx;
@@ -54,10 +56,12 @@ final class AndroidVideoSurfaceAdapter implements AndroidVideoSurfacePort {
   bool get isDisposed => _disposed;
 
   Future<Object?> _onMethodCall(MethodCall call) async {
+    if (_disposed) return null;
     switch (call.method) {
       case 'changed':
         final args = call.arguments;
         if (args is Map) {
+          _surfaceRevision++;
           final wid = (args['wid'] as num?)?.toInt() ?? 0;
           final width = (args['width'] as num?)?.toInt() ?? 0;
           final height = (args['height'] as num?)?.toInt() ?? 0;
@@ -74,6 +78,7 @@ final class AndroidVideoSurfaceAdapter implements AndroidVideoSurfacePort {
           }
         }
       case 'lost':
+        _surfaceRevision++;
         _current = null;
         if (!_surfaceChanges.isClosed) {
           _surfaceChanges.add(null);
@@ -106,6 +111,7 @@ final class AndroidVideoSurfaceAdapter implements AndroidVideoSurfacePort {
     _lastBottomPx = bottomPx;
     _lastRadiusPx = cornerRadiusPx;
     final method = _shown ? 'setRect' : 'show';
+    final revision = ++_viewportRevision;
     _shown = true;
     try {
       await _channel.invokeMethod<Object?>(method, <String, Object>{
@@ -115,22 +121,34 @@ final class AndroidVideoSurfaceAdapter implements AndroidVideoSurfacePort {
         'bottomPx': bottomPx,
         'radiusPx': cornerRadiusPx,
       });
+      return;
     } on MissingPluginException {
       // 无 Android 原生表面通道时静默忽略。
     } on PlatformException catch (error) {
       developer.log('Android 表面视口同步异常', name: 'konata.android_surface', error: error);
     }
+    if (revision == _viewportRevision) {
+      _lastRadiusPx = null;
+      if (method == 'show') _shown = false;
+    }
   }
 
-  @override
-  Future<void> hideViewport() async {
-    if (_disposed || !_shown) return;
+  void _resetViewport() {
+    _viewportRevision++;
+    _surfaceRevision++;
+    _current = null;
     _shown = false;
     _lastLeftPx = null;
     _lastTopPx = null;
     _lastRightPx = null;
     _lastBottomPx = null;
     _lastRadiusPx = null;
+  }
+
+  @override
+  Future<void> hideViewport() async {
+    if (_disposed || !_shown) return;
+    _resetViewport();
     try {
       await _channel.invokeMethod<void>('hide');
     } on MissingPluginException {
@@ -142,9 +160,13 @@ final class AndroidVideoSurfaceAdapter implements AndroidVideoSurfacePort {
 
   @override
   Future<AndroidSurfaceDescriptor?> queryCurrent() async {
+    if (_disposed) return null;
+    final revision = ++_surfaceRevision;
     try {
       final result = await _channel.invokeMapMethod<String, Object?>('current');
-      if (result == null) return null;
+      // 查询返回时原窗口可能已经销毁，不能用旧句柄覆盖新事件。
+      if (_disposed || revision != _surfaceRevision) return _current;
+      if (result == null) return _current = null;
       final wid = (result['wid'] as num?)?.toInt() ?? 0;
       final width = (result['width'] as num?)?.toInt() ?? 0;
       final height = (result['height'] as num?)?.toInt() ?? 0;
@@ -180,12 +202,8 @@ final class AndroidVideoSurfaceAdapter implements AndroidVideoSurfacePort {
 
   @override
   Future<void> releaseSurface() async {
-    _shown = false;
-    _lastLeftPx = null;
-    _lastTopPx = null;
-    _lastRightPx = null;
-    _lastBottomPx = null;
-    _lastRadiusPx = null;
+    if (_disposed) return;
+    _resetViewport();
     try {
       await _channel.invokeMethod<void>('releaseAll');
     } on MissingPluginException {
@@ -193,12 +211,12 @@ final class AndroidVideoSurfaceAdapter implements AndroidVideoSurfacePort {
     } on PlatformException {
       // 忽略关闭期异常。
     }
-    _current = null;
   }
 
   @override
   Future<void> detachWithoutClearingChannel() async {
     if (_disposed) return;
+    _resetViewport();
     _disposed = true;
     if (!_surfaceChanges.isClosed) {
       await _surfaceChanges.close();
@@ -208,6 +226,7 @@ final class AndroidVideoSurfaceAdapter implements AndroidVideoSurfacePort {
   @override
   Future<void> dispose() async {
     if (_disposed) return;
+    _resetViewport();
     _disposed = true;
     _channel.setMethodCallHandler(null);
     if (!_surfaceChanges.isClosed) {

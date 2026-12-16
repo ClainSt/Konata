@@ -10,6 +10,20 @@ import 'package:test/test.dart';
 
 import '../support/playback_test_fixtures.dart';
 
+class _DelayedSurface extends FakeAndroidVideoSurfacePort {
+  _DelayedSurface() : super(const AndroidSurfaceDescriptor(wid: 62, width: 1280, height: 720, hdrPeak: 0));
+
+  final queried = Completer<void>();
+  final reply = Completer<AndroidSurfaceDescriptor?>();
+
+  @override
+  Future<AndroidSurfaceDescriptor?> queryCurrent() async {
+    if (current != null) return current;
+    if (!queried.isCompleted) queried.complete();
+    return reply.future;
+  }
+}
+
 class _FailOnReleaseSurface extends FakeAndroidVideoSurfacePort {
   _FailOnReleaseSurface() : super(const AndroidSurfaceDescriptor(wid: 62, width: 1280, height: 720, hdrPeak: 0));
 
@@ -574,6 +588,7 @@ void main() {
       expect(client.options['egl-output-format'], 'auto');
       expect(client.stringProps['vo'], 'gpu-next');
       expect(client.stringProps['wid'], '88');
+      client.propWrites.clear();
       surface.pushDescriptor(const AndroidSurfaceDescriptor(wid: 88, width: 640, height: 360, hdrPeak: 0));
       session.silenceAndDetachForClose();
       surface.pushDescriptor(const AndroidSurfaceDescriptor(wid: 99, width: 960, height: 540, hdrPeak: 0));
@@ -581,6 +596,50 @@ void main() {
       expect(client.stringProps['wid'], '0');
       expect(client.stringProps['vo'], 'null');
       expect(client.boolProps['mute'], isTrue);
+      await session.dispose();
+      expect(client.propWrites, [
+        (name: 'pause', value: true),
+        (name: 'mute', value: true),
+        (name: 'vid', value: 'no'),
+        (name: 'vo', value: 'null'),
+        (name: 'wid', value: '0'),
+      ]);
+    });
+
+    test('切集后旧首帧检查返回空窗口，不得重载新分集或误切软解', () async {
+      final client = FakeLibMpvClient();
+      final surface = _DelayedSurface();
+      addTearDown(surface.dispose);
+      final session = EmbeddedMpvSession(
+        storageRoot: PortableStorageRootService(overrideRootPath: tempRoot.path),
+        streamBridge: FakeLocalStreamBridge(),
+        clientFactory: () => client,
+        isWindowsOverride: false,
+        isAndroidOverride: true,
+        androidSurfacePort: surface,
+      );
+      addTearDown(session.dispose);
+      EmbeddedVideoLoadRequest episode(int n) => EmbeddedVideoLoadRequest(
+        workId: 'watchdog',
+        variant: MediaVariantRecord(
+          id: VariantId.trusted('episode$n'),
+          workId: const WorkId.trusted('watchdog'),
+          sourceId: const SourceId.trusted('local'),
+          relativePath: '$n.mkv',
+          fileName: '$n.mkv',
+          fileSize: 2048,
+        ),
+      );
+      await session.initializeAndLoad(request: episode(1), qualityConfig: const PlaybackQualityConfig());
+      surface.pushDescriptor(null);
+      client.emitEvent(const MpvFileLoadedEvent());
+      client.emitEvent(const MpvPlaybackRestartEvent());
+      await surface.queried.future.timeout(const Duration(seconds: 4));
+      await session.loadMediaVariant(episode(2));
+      surface.reply.complete(null);
+      await Future<void>.delayed(Duration.zero);
+      expect(client.commands.where((cmd) => cmd.first == 'loadfile'), hasLength(2));
+      expect(session.isUsingSoftwareFallback, isFalse);
     });
 
     test('原生异步尺寸请求合并、失败重试、表面替换及关闭顺序', () async {
@@ -644,7 +703,30 @@ void main() {
       expect(client.stringProps['wid'], '99');
       expect(client.stringProps['android-surface-size'], '960x360');
       expect(surface.releasedWids, contains(88));
-      surface.pushDescriptor(descriptor(99, 1024));
+      client.failStringAssignments.add('wid=0');
+      surface.pushDescriptor(descriptor(101, 960));
+      await flush();
+      expect(surface.releasedWids, isNot(contains(99)));
+      expect(client.stringProps['wid'], '99');
+      client.failStringAssignments
+        ..clear()
+        ..add('wid=101');
+      surface.pushDescriptor(descriptor(101, 960));
+      await flush();
+      expect(surface.releasedWids.where((wid) => wid == 99), hasLength(1));
+      expect(client.stringProps['wid'], '0');
+      client.failStringAssignments
+        ..clear()
+        ..addAll(['vo=gpu-next', 'vo=gpu']);
+      surface.pushDescriptor(descriptor(101, 960));
+      await flush();
+      expect(client.stringProps['wid'], '101');
+      expect(session.renderBackend, isEmpty);
+      client.failStringAssignments.clear();
+      surface.pushDescriptor(descriptor(101, 960));
+      await flush();
+      expect(session.renderBackend, 'gpu-next');
+      surface.pushDescriptor(descriptor(101, 1024));
       await flush();
       expect(client.sizes.last, '1024x360');
       session.silenceAndDetachForClose();
@@ -670,13 +752,17 @@ void main() {
         fileName: '01.mkv',
         fileSize: 2048,
       );
-      for (var i = 0; i < 2; i++) {
+      for (final evict in [false, true]) {
         surface.pushDescriptor(descriptor);
         final client = FakeLibMpvClient();
+        Future<void> Function()? releaseForNextSession;
         final session = EmbeddedMpvSession(
           storageRoot: storage,
           streamBridge: bridge,
-          clientFactory: () => client,
+          nativeClientAcquirer: ({onEvicted}) async {
+            releaseForNextSession = onEvicted;
+            return client;
+          },
           isWindowsOverride: false,
           isAndroidOverride: true,
           androidSurfacePort: surface,
@@ -686,7 +772,14 @@ void main() {
           qualityConfig: const PlaybackQualityConfig(),
         );
         expect(client.stringProps['vo'], 'gpu-next');
+        client.propWrites.clear();
+        if (evict) {
+          await releaseForNextSession!();
+          expect(client.stringProps['wid'], '0');
+        }
         await session.dispose();
+        expect(client.propWrites.map((entry) => entry.name), ['vid', 'vo', 'wid']);
+        expect(client.stringProps['vid'], 'no');
         expect(surface.isDisposed, isFalse);
         expect(surface.current, isNull);
       }

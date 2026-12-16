@@ -588,22 +588,8 @@ class EmbeddedMpvSession {
 
     if (ctrl != null) {
       _bindAndroidSurfaceController(ctrl);
-      var desc = await ctrl.queryCurrent();
-      if (desc == null || desc.wid <= 0 || desc.width <= 0 || desc.height <= 0) {
-        try {
-          desc = await ctrl.surfaceChanges
-              .where((AndroidSurfaceDescriptor? e) => e != null && e.wid > 0 && e.width > 0 && e.height > 0)
-              .cast<AndroidSurfaceDescriptor>()
-              .first
-              .timeout(const Duration(milliseconds: 350));
-        } on TimeoutException {
-          desc = ctrl.current;
-        }
-      }
-      if (_disposed) return;
-      if (desc != null && desc.wid > 0 && desc.width > 0 && desc.height > 0) {
-        await _enqueueAndroidSurfaceUpdate(desc, sourceCtrl: ctrl);
-      }
+      await _awaitAndroidSurface(ctrl, const Duration(milliseconds: 350));
+      if (_disposed || _closingSilenced) return;
     }
     // 原生句柄创建早于渲染表面、安全音量链和事件监听，三者就绪后才能复用。
     _nativeReady = true;
@@ -1370,15 +1356,8 @@ class EmbeddedMpvSession {
       });
       final activeClient = _client;
       if (activeClient != null && !activeClient.isDisposed && activeClient.isInitialized) {
-        await clean(() {
-          activeClient.setPropertyString('vo', 'null');
-          activeClient.setPropertyString('wid', '0');
-        });
+        await clean(() => _detachAndroidOutputForClose(activeClient));
       }
-      _boundAndroidWid = 0;
-      _boundAndroidWidth = 0;
-      _boundAndroidHeight = 0;
-      _boundAndroidHdrPeak = -1;
     }
 
     final client = _client ?? _retiringClient;

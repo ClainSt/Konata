@@ -169,10 +169,15 @@ class MainActivity : FlutterActivity() {
         flutterSurfaceView.holder.setFormat(PixelFormat.TRANSLUCENT)
     }
 
-    /// 识别联发科 / Mali 平台：Flutter 3.50 Release 模式会静默忽略 `ImpellerBackend=opengles` 并强启 Vulkan，
-    /// 在联发科 Mali（如 mt6989 + libged）与 libmpv OpenGL ES 并发渲染时会触发 BLASTBufferQueue 耗尽与 fdsan 闪退。
     private fun shouldDisableImpellerForCurrentDevice(): Boolean {
         val hardware = Build.HARDWARE.orEmpty().lowercase()
+        // 转译 ARM64 的模拟器上，Impeller 与视频表面并用可能导致宿主软件渲染器退出。
+        // 仅切换 Flutter 界面渲染，保留原生视频表面与硬件解码。
+        if (hardware == "ranchu" && Build.SUPPORTED_64_BIT_ABIS.firstOrNull() == "x86_64" &&
+            "arm64-v8a" in Build.SUPPORTED_64_BIT_ABIS
+        ) return true
+
+        // 联发科设备上 Vulkan 与原生视频渲染并发时可能耗尽缓冲区。
         val board = Build.BOARD.orEmpty().lowercase()
         val socManufacturer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Build.SOC_MANUFACTURER.orEmpty().lowercase()
@@ -193,7 +198,6 @@ class MainActivity : FlutterActivity() {
     override fun getFlutterEngineFlags(): List<String> {
         val flags = super.getFlutterEngineFlags().toMutableList()
         if (shouldDisableImpellerForCurrentDevice()) {
-            // 联发科/Mali 机型显式关闭 Impeller，统一落回 OpenGL ES 避免与 libmpv/libged 争抢 Vulkan 栅栏句柄。
             if (flags.none { it.startsWith("--enable-impeller") }) {
                 flags.add("--enable-impeller=false")
             }

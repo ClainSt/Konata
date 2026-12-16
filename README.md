@@ -130,15 +130,13 @@ dart run tool/verify.dart changed
 # 阶段合入：串行执行 guard -> analyze -> test -> Windows Debug 构建
 dart run tool/verify.dart all
 
-# 手动发布构建（在 apps/konata 目录下执行）
-cd apps/konata
-flutter build windows --release
-flutter build apk --release -t lib/main_android.dart --target-platform android-arm64 --split-per-abi
+# 在仓库根目录发布双端正式版，由密钥持有人在本机窗口输入签名密码
+pwsh -NoProfile -File tool/build_dual_release.ps1
 ```
 
-Windows 发布构建也可直接运行 `tool/build_windows_release.ps1`，调试符号会自动剥离到 `build/symbols/windows/`。
+双端正式版输出到仓库同级的 `Konata-builds`。脚本校验 Windows 压缩包、Android 签名和版本、两端调试符号后更新本机 `release/latest-build.json`，再按上一版记录中的路径和 SHA-256 回收旧 ZIP 和 APK。历史符号单独归档。构建或校验失败时保留上一版。
 
-Android 正式签名需本机发布密钥及 `KONATA_SIGNING_PASSWORD` 环境变量，可运行 `tool/build_signed_android.ps1`。
+单端构建可运行 `tool/build_windows_release.ps1` 或 `tool/build_signed_android.ps1`，均不清理双端交付目录。
 
 ## 许可证与版权说明
 

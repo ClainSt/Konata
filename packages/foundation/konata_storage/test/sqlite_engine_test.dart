@@ -41,6 +41,42 @@ void main() {
       expect(() => read('a'), throwsStateError);
     });
 
+    test('文件库后台聚合使用只读连接，事务读取自己的修改，退出等待查询释放文件', () async {
+      final temp = await Directory.systemTemp.createTemp('konata_stats_');
+      addTearDown(() => temp.delete(recursive: true));
+      final engine = KonataSqliteEngine.openFile(
+        filePath: p.join(temp.path, 'stats.db'),
+        databaseName: 'stats',
+        migrations: const [],
+      );
+      addTearDown(engine.close);
+      engine.execute('CREATE TABLE sample (n INTEGER); INSERT INTO sample VALUES (10),(20);');
+      const sql = 'SELECT SUM(n) AS total, (SELECT query_only FROM pragma_query_only) AS ro FROM sample WHERE n >= ?';
+      final before = engine.readSnapshotToken;
+      expect((await engine.selectInBackground(sql, [15])).single, {'total': 20, 'ro': 1});
+      expect(engine.readSnapshotToken, before);
+      engine.execute('BEGIN; INSERT INTO sample VALUES (30);');
+      try {
+        expect((await engine.selectInBackground(sql, [10])).single, {'total': 60, 'ro': 0});
+      } finally {
+        engine.execute('ROLLBACK');
+      }
+      await expectLater(engine.selectInBackground('SELECT 1; DELETE FROM sample'), throwsArgumentError);
+      await expectLater(engine.selectInBackground('DELETE FROM sample'), throwsArgumentError);
+      await expectLater(engine.selectInBackground(sql), throwsArgumentError);
+      final pending = engine.selectInBackground(sql, [10]);
+      await engine.close();
+      expect((await pending).single, {'total': 30, 'ro': 1});
+      await expectLater(engine.selectInBackground(sql, [10]), throwsStateError);
+    });
+
+    test('后台查询在内存库中读取同一连接', () async {
+      final engine = KonataSqliteEngine.openInMemory(databaseName: 'memory', migrations: const []);
+      addTearDown(engine.close);
+      engine.execute('CREATE TABLE local (n INTEGER); INSERT INTO local VALUES (12);');
+      expect((await engine.selectInBackground('SELECT n FROM local')).single['n'], 12);
+    });
+
     test('独立 PRAGMA user_version 多步迁移与外键/超时配置生效', () async {
       final engine = KonataSqliteEngine.openInMemory(
         databaseName: 'test_engine',

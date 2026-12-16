@@ -10,6 +10,7 @@
 ## 核心导出符号
 - **响应式 SQLite 引擎**：`KonataSqliteEngine`、`SqliteTransaction`、`SqliteMigration`、`TableChangeBus`、`KonataDatabaseBundle`。
 - `readSnapshotToken` 用于核对同一连接两次读取之间的数据与结构变更。仅读取前后均为相同的非空值时方可复用该库的只读结果，事务中或后台写入中禁止复用。此值不覆盖其他数据库或业务扩展的状态。
+- `selectInBackground` 用独立只读连接执行少量结果的聚合查询。内存库和当前事务仍读原连接，关闭文件库前等待在途只读任务结束。
 - **媒体资产库（`library.db`）**：`LibraryDatabase`、`MediaSourceDao`、`SeriesGroupDao`、`WorkDao`、`EpisodeDao`、`MediaVariantDao`、`IgnoredFolderDao`、`StorageLibraryReadAdapter` 及全部独立 `*_schema.dart` 列常量与记录模型。
 - `MediaVariantDao.listByWork` 可按资产分类读取，保留默认版本顺序和未知类型的视频回退。批量扫图查询只取有效共享资源，`includeExclusiveFor` 可同时纳入指定成员的独享资源。存在性、来源路径与完整记录使用相同的过滤条件。
 - `MediaVariantDao.hasVisibleScansForWork` 直接判断有效作品是否有扫图。当季命中即返回，未命中时只纳入同系列其他有效成员的共享扫图，排除编号非空且编号、类型和季号均相同的重复作品。

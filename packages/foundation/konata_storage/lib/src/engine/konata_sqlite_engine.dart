@@ -156,6 +156,8 @@ final class KonataSqliteEngine {
   bool _recoveryRequired = false;
   bool _pairActive = false;
   int _pendingBackgroundWrites = 0;
+  int _pendingBackgroundReads = 0;
+  Completer<void>? _readersDrained;
   int _savepointSeq = 0;
   Set<String>? _activeTxDirtyTables;
 
@@ -227,6 +229,46 @@ final class KonataSqliteEngine {
     }
     return _selectRepeated(sql, parameters);
   }
+
+  /// 耗时聚合查询在独立只读连接执行，只返回少量结果行。内存库和当前事务仍由原连接读取。
+  Future<List<Map<String, Object?>>> selectInBackground(String sql, [List<Object?> parameters = const []]) async {
+    _ensureOpen();
+    if (!sql.startsWith('SELECT ')) throw ArgumentError('仅允许后台只读查询');
+    final path = filePath;
+    if (path == null || !_db.autocommit) return selectRepeated(sql, parameters);
+    _pendingBackgroundReads++;
+    try {
+      return await _selectReadOnly(path, sql, parameters, cacheSizeKib, busyTimeoutMs);
+    } finally {
+      if (--_pendingBackgroundReads == 0) _readersDrained?.complete();
+    }
+  }
+
+  // 静态入口不捕获原连接、预编译语句或监听器。
+  static Future<List<Map<String, Object?>>> _selectReadOnly(
+    String path,
+    String sql,
+    List<Object?> parameters,
+    int cacheKib,
+    int timeoutMs,
+  ) => Isolate.run(() {
+    final reader = sqlite3.open(path, mode: OpenMode.readOnly);
+    try {
+      reader.execute('PRAGMA query_only = ON;');
+      reader.execute('PRAGMA busy_timeout = $timeoutMs;');
+      reader.execute('PRAGMA temp_store = MEMORY;');
+      reader.execute('PRAGMA cache_size = -$cacheKib;');
+      final statement = reader.prepare(sql, checkNoTail: true);
+      try {
+        if (!statement.isReadOnly) throw ArgumentError('仅允许后台只读查询');
+        return [for (final row in statement.select(parameters)) Map<String, Object?>.of(row)];
+      } finally {
+        statement.close();
+      }
+    } finally {
+      reader.close();
+    }
+  });
 
   ResultSet _selectRepeated(String sql, List<Object?> parameters) {
     // 执行中先移出，重入同一查询时不能重置尚在读取的游标。
@@ -486,6 +528,8 @@ final class KonataSqliteEngine {
     }
     _readStatements.clear();
     await _changeBus.dispose();
+    // 保留主连接直到只读任务释放文件，避免退出时 WAL 被过早清理。
+    if (_pendingBackgroundReads > 0) await (_readersDrained ??= Completer<void>()).future;
     _db.close();
   }
 

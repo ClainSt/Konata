@@ -91,7 +91,7 @@ class ThumbnailBucketCache {
 
 /// 面向当前播放源的按需惰性后台缩略图解码服务。
 ///
-/// 正常播片期间不常驻后台解码实例，仅在进度条悬停或拖拽时预热并采用最新意图优先策略按时间桶抽帧，
+/// 本地媒体预热章节，远端仅在进度条悬停或拖拽时建立预览流，优先抽取最新目标时间桶。
 /// 空闲超时后自动销毁辅助实例与网络流租约，同时保留最近最少使用内存位图缓存。
 class MpvThumbnailService extends ChangeNotifier {
   /// 创建后台缩略图服务实例。
@@ -186,7 +186,7 @@ class MpvThumbnailService extends ChangeNotifier {
   /// 当前等待抽取的最新用户悬停目标时间桶。
   double? get pendingUserBucket => _pendingUserBucket;
 
-  /// 惰性预热指定物理版本及媒体源的后台缩略图解码会话。
+  /// 绑定播放源。远端首次请求预览前不占用第二路连接或解码器。
   Future<void> warmUp({
     required MediaVariantRecord variant,
     MediaSourceView? source,
@@ -204,19 +204,21 @@ class MpvThumbnailService extends ChangeNotifier {
 
     final reset = _resetSessionOnly(clearCache: !preserveCache);
     final gen = _generation;
-    await reset;
-    if (_disposed || gen != _generation) return;
-
-    _isWarmingUp = true;
+    // 在首次异步等待前完成绑定，切集后立刻悬停也能命中新源，连续移动只启动一次。
     _boundVariant = variant;
     _boundSource = source;
     _boundChapters = chapters;
-    _isRemote = source != null && !MediaSourceLocation.usesDirectPath(source.kind, source.location);
+    _isRemote = source != null && source.kind != MediaSourceKind.local;
     _durationSeconds = durationSeconds;
     if (savedPendingBucket != null) {
       _pendingUserBucket = _quantize(savedPendingBucket);
       _isUserHovering = savedHovering;
     }
+    if (_isRemote && _pendingUserBucket == null) return reset;
+
+    _isWarmingUp = true;
+    await reset;
+    if (_disposed || gen != _generation) return;
 
     MediaSourceGateway? pendingGateway;
     try {
@@ -299,7 +301,7 @@ class MpvThumbnailService extends ChangeNotifier {
 
       if (_disposed || gen != _generation || _client == null) return;
       _isWarmedUp = true;
-      updateChapters(chapters, durationSeconds: durationSeconds);
+      updateChapters(_boundChapters);
       unawaited(_pumpQueue());
     } catch (error, stack) {
       PlaybackLogHelper.record(logStore, 'mpv-thumb', '缩略图预热失败', isError: true, error: error, stackTrace: stack);
@@ -353,13 +355,15 @@ class MpvThumbnailService extends ChangeNotifier {
     }
   }
 
-  /// 更新视频章节标记列表并将未缓存时间点加入空闲预取队列。
+  /// 更新媒体信息，只为本地源预取章节，避免远端连续跳转抢占主播放带宽。
   void updateChapters(List<PlaybackChapter> chapters, {double? durationSeconds}) {
     if (_disposed) return;
+    _boundChapters = chapters;
     if (durationSeconds != null && durationSeconds > 0) {
       _durationSeconds = durationSeconds;
     }
     _chapterPrefetchQueue.clear();
+    if (_isRemote) return;
     final seenBuckets = <int>{};
     for (final ch in chapters) {
       if (ch.startSeconds < 0) continue;
@@ -381,7 +385,10 @@ class MpvThumbnailService extends ChangeNotifier {
     if (targetSeconds == null || !targetSeconds.isFinite) {
       _isUserHovering = false;
       _pendingUserBucket = null;
-      if (_isWarmedUp && !_isExtracting && _chapterPrefetchQueue.isNotEmpty) {
+      if (_isRemote && _isWarmingUp && !_isWarmedUp) {
+        // 注册尚未返回时也立即作废本次请求，迟到的网关或租约由原任务回收。
+        unawaited(_resetSessionOnly(clearCache: false));
+      } else if (_isWarmedUp && !_isExtracting && _chapterPrefetchQueue.isNotEmpty) {
         unawaited(_pumpQueue());
       } else {
         _scheduleIdleRelease();

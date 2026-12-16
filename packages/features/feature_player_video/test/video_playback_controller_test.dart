@@ -2080,7 +2080,66 @@ void main() {
       expect(controller.state.activeSkipWindow, isNull);
     });
 
-    test('底栏呼出临时启用等倍率 scale 抬升字幕且隐藏后恢复保真模式', () async {
+    test('控制栏已显示时，首播、切集和调整字号不会先把字幕放回底边', () async {
+      final (:harness, :seeded) = await seedVideoTest();
+      final client = FakeLibMpvClient();
+      final controller = harness.createController(libMpvClientFactory: () => client, enablePeriodicTimers: false);
+      controller.updateHudSubtitleLift(hudVisible: true, bottomCapsuleOccupiedHeight: 72, viewportHeight: 720);
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      expect(client.subtitlePositions, [90]);
+      await controller.switchEpisode(seeded.ep2);
+      expect(client.subtitlePositions, [90]);
+      controller.env.preferencesStore.updateQualityConfig((q) => q.copyWith(subFontSize: 62));
+      await Future<void>.delayed(Duration.zero);
+      expect(client.subtitlePositions, [90, 90]);
+      controller.updateHudSubtitleLift(hudVisible: false, bottomCapsuleOccupiedHeight: 72, viewportHeight: 720);
+      expect(client.subtitlePositions, [90, 90, 100]);
+    });
+
+    test('连续调音量、静音或改倍速不切换输出设备、重建字幕、轮询轨道或重载着色器', () async {
+      final (:harness, :seeded) = await seedVideoTest();
+      final client = FakeLibMpvClient();
+      final controller = harness.createController(libMpvClientFactory: () => client, enablePeriodicTimers: false);
+      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      client.emitEvent(const MpvFileLoadedEvent());
+      client.emitEvent(const MpvPlaybackRestartEvent());
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      client.stringWrites.clear();
+      final reads = client.trackReads;
+      controller.setVolume(37);
+      controller.toggleMute();
+      controller.setPlaybackSpeed(1.5);
+      controller.env.preferencesStore.update((p) => p.copyWith(autoPlayNextEpisode: false));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(client.properties['speed'], 1.5);
+      expect(client.properties['mute'], true);
+      expect(client.properties['volume'], 37);
+      expect(client.stringWrites, isEmpty);
+      expect(client.trackReads, reads);
+
+      controller.updateHudSubtitleLift(hudVisible: true, bottomCapsuleOccupiedHeight: 72, viewportHeight: 720);
+      controller.env.preferencesStore.updateQualityConfig((q) => q.copyWith(subFontSize: 60));
+      await Future<void>.delayed(Duration.zero);
+      expect(client.properties['sub-font-size'], 60);
+      expect(client.properties['sub-pos'], 90);
+      expect(client.stringWrites.any((w) => {'audio-device', 'af', 'glsl-shaders', 'hwdec'}.contains(w.$1)), isFalse);
+      client.stringWrites.clear();
+      controller.env.preferencesStore.updateQualityConfig((q) => q.copyWith(debandEnabled: true));
+      await Future<void>.delayed(Duration.zero);
+      expect(client.properties['deband'], true);
+      expect(client.stringWrites, isEmpty);
+      for (var i = 0; i < 4; i++) {
+        client.emitEvent(const MpvPlaybackRestartEvent());
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(client.trackReads, reads);
+      await controller.selectAudioDevice('test-device');
+      await Future<void>.delayed(Duration.zero);
+      expect(client.stringWrites.where((w) => w.$1 == 'audio-device'), hasLength(1));
+      expect(client.stringWrites.where((w) => w.$1 == 'af'), hasLength(1));
+    });
+
+    test('底栏显隐只调节字幕位置，内封 ASS 保持等倍率且不重绑解码器', () async {
       final (:harness, :seeded) = await seedVideoTest();
 
       final fakeClient = FakeLibMpvClient();
@@ -2088,14 +2147,25 @@ void main() {
 
       await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
       expect(controller.currentSubtitleHudLiftPercent, 0.0);
-      expect(fakeClient.options['sub-ass-override'], 'no');
+      expect(fakeClient.options['sub-ass-override'], 'scale');
       expect(fakeClient.options['secondary-sid'], 'no');
       final baselineSubPos = fakeClient.properties['sub-pos'] as double?;
       expect(baselineSubPos, 100.0);
       fakeClient.trackList = const [
         MpvTrackInfo(id: 7, type: MpvTrackType.subtitle, codec: 'ass', selected: true),
         MpvTrackInfo(id: 8, type: MpvTrackType.subtitle, codec: 'subrip'),
+        MpvTrackInfo(
+          id: 9,
+          type: MpvTrackType.subtitle,
+          codec: 'ass',
+          isExternal: true,
+          externalFilename: 'memory://subset',
+        ),
+        MpvTrackInfo(id: 10, type: MpvTrackType.subtitle, codec: 'ssa', isExternal: true, externalFilename: 'show.ssa'),
+        MpvTrackInfo(id: 11, type: MpvTrackType.subtitle, codec: 'hdmv_pgs_subtitle'),
+        MpvTrackInfo(id: 12, type: MpvTrackType.subtitle, codec: 'ass', isExternal: true, externalFilename: 'show.ass'),
       ];
+      final readsBefore = fakeClient.trackReads;
       fakeClient.properties['sid'] = '7';
       fakeClient.stringWrites.clear();
       final commandsBefore = fakeClient.commands.length;
@@ -2112,14 +2182,14 @@ void main() {
       expect(lifted, closeTo(expectedPercent, 0.05));
       expect(controller.currentSubtitleHudLiftPercent, closeTo(expectedPercent, 0.05));
       expect(fakeClient.properties['sub-pos'] as double, closeTo(100.0 - expectedPercent, 0.1));
-      // 原始启动偏好保持 no；运行时临时 scale，倍率保持 1.0。
-      expect(fakeClient.options['sub-ass-override'], 'no');
+      // 抬升、改变高度和复位均不重新初始化 libass。
+      expect(fakeClient.options['sub-ass-override'], 'scale');
       expect(fakeClient.options['secondary-sid'], 'no');
       expect(fakeClient.properties['sub-ass-override'], 'scale');
       expect(fakeClient.properties['sub-scale'], 1.0);
-      expect(sidWrites(), ['no', '7']);
+      expect(sidWrites(), isEmpty);
       controller.updateHudSubtitleLift(hudVisible: true, bottomCapsuleOccupiedHeight: 96, viewportHeight: 720);
-      expect(sidWrites(), ['no', '7']);
+      expect(sidWrites(), isEmpty);
 
       // OSD 隐藏瞬间抬升量归零，字幕复原到 100.0。
       final restored = controller.updateHudSubtitleLift(
@@ -2129,19 +2199,24 @@ void main() {
       );
       expect(restored, 0.0);
       expect(controller.currentSubtitleHudLiftPercent, 0.0);
-      expect(fakeClient.properties['sub-ass-override'], 'no');
+      expect(fakeClient.properties['sub-ass-override'], 'scale');
       expect(fakeClient.properties['sub-pos'] as double, closeTo(100.0, 0.01));
-      expect(sidWrites(), ['no', '7', 'no', '7']);
+      expect(sidWrites(), isEmpty);
+      expect(fakeClient.stringWrites.where((entry) => entry.$1 == 'sub-ass-override'), isEmpty);
       expect(fakeClient.properties['sid'], '7');
       expect(fakeClient.commands.length, commandsBefore);
       // 图形、普通文本和关闭字幕均不能被 HUD 强制切轨。
-      for (final sid in ['8', 'no']) {
+      for (final sid in ['8', '9', '10', '11', '12', 'no']) {
         fakeClient.properties['sid'] = sid;
         fakeClient.stringWrites.clear();
         controller.updateHudSubtitleLift(hudVisible: true, bottomCapsuleOccupiedHeight: 88, viewportHeight: 720);
         controller.updateHudSubtitleLift(hudVisible: false, bottomCapsuleOccupiedHeight: 88, viewportHeight: 720);
         expect(sidWrites(), isEmpty);
         expect(fakeClient.properties['sid'], sid);
+        expect(fakeClient.properties['sub-pos'], 100.0);
+        expect(fakeClient.stringWrites, isEmpty);
+        expect(fakeClient.commands.length, commandsBefore);
+        expect(fakeClient.trackReads, readsBefore);
       }
     });
   });

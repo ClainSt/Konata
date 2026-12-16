@@ -354,7 +354,7 @@ void main() {
     addTearDown(port.dispose);
     final controller = harness.createController(androidSurfacePort: port, enablePeriodicTimers: false);
     final request = VideoLaunchRequest(workId: seeded.work.id);
-    await controller.initialize(request);
+    await awaitPlaybackIo(tester, controller.initialize(request));
     await tester.pumpWidget(
       wrapVideoTestApp(
         child: EmbeddedVideoPage(request: request, controller: controller),
@@ -411,7 +411,7 @@ void main() {
       },
     );
     final request = VideoLaunchRequest(workId: seeded.work.id);
-    await controller.initialize(request);
+    await awaitPlaybackIo(tester, controller.initialize(request));
     await tester.pumpWidget(
       wrapVideoTestApp(
         child: EmbeddedVideoPage(
@@ -531,7 +531,7 @@ void main() {
       },
       enablePeriodicTimers: false,
     );
-    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: seeded.work.id)));
     await tester.pump();
     for (final thumbnail in clients.skip(1)) {
       thumbnail.emitEvent(const MpvFileLoadedEvent());
@@ -598,7 +598,7 @@ void main() {
       },
     );
     final request = VideoLaunchRequest(workId: s1.work.id);
-    await controller.initialize(request);
+    await awaitPlaybackIo(tester, controller.initialize(request));
     await tester.pumpWidget(
       wrapVideoTestApp(
         child: EmbeddedVideoPage(
@@ -622,7 +622,7 @@ void main() {
     expect(find.byKey(const ValueKey('video_hardware_underlay')), findsOneWidget);
     final loadsBefore = clients.first.commands.where((c) => c.first == 'loadfile').length;
 
-    await controller.switchSeriesWork(s2.work.id);
+    await awaitPlaybackIo(tester, controller.switchSeriesWork(s2.work.id));
     await tester.pump();
     clients.last.emitEvent(const MpvFileLoadedEvent());
     await tester.pump();
@@ -665,7 +665,7 @@ void main() {
       library.mediaVariants.softDelete(variant.id, deletedAtMs: 1);
     }
     final controller = harness.createController(enablePeriodicTimers: true, libMpvClientFactory: FakeLibMpvClient.new);
-    await controller.initialize(VideoLaunchRequest(workId: current.work.id));
+    await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: current.work.id)));
     await controller.setPlaying(true);
     final episodeId = controller.state.currentEpisode.id;
     final records = harness.databases.userState.playbackRecords;

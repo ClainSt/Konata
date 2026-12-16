@@ -76,12 +76,16 @@ class SubtitleFontPoolManager {
   List<String> get activeLeaseHashes => List<String>.unmodifiable(_leaseOrder);
 
   /// 优先原位只读检测本地视频同级或上级目录的 `Fonts/` 目录（O(1) 精准探测，0 拷贝直挂，不改动刮削目录扫描规则）。
-  Future<ResolvedSubtitleFontSet?> resolveInPlaceSiblingFontsDir(String localVideoAbsolutePath) async {
+  /// 起播时只需要目录路径，可用 [firstValidOnly] 在验证首个有效字体后停止计数。
+  Future<ResolvedSubtitleFontSet?> resolveInPlaceSiblingFontsDir(
+    String localVideoAbsolutePath, {
+    bool firstValidOnly = false,
+  }) async {
     final trimmed = localVideoAbsolutePath.trim();
     if (trimmed.isEmpty || !p.isAbsolute(trimmed)) return null;
     try {
       final videoDir = Directory(p.dirname(trimmed));
-      if (!videoDir.existsSync()) return null;
+      if (!await _isDirectory(videoDir)) return null;
       final searchParents = <Directory>[videoDir, if (videoDir.parent.path != videoDir.path) videoDir.parent];
 
       const directNames = ['Fonts', 'fonts', 'Font', 'font'];
@@ -89,13 +93,13 @@ class SubtitleFontPoolManager {
         for (final parent in searchParents)
           for (final name in directNames) Directory(p.join(parent.path, name)),
       ];
-      final existsList = <bool>[for (final dir in candidates) dir.existsSync()];
+      final existsList = await Future.wait(candidates.map(_isDirectory));
       final seenPaths = <String>{};
       for (var i = 0; i < candidates.length; i++) {
         if (!existsList[i]) continue;
         final candidate = candidates[i];
         if (!seenPaths.add(candidate.path.toLowerCase())) continue;
-        final validCount = await _countValidFontsInDirectory(candidate);
+        final validCount = await _countValidFontsInDirectory(candidate, firstValidOnly: firstValidOnly);
         if (validCount > 0) {
           return ResolvedSubtitleFontSet(
             directoryPath: candidate.path,
@@ -221,17 +225,18 @@ class SubtitleFontPoolManager {
   }
 
   static Future<int> _writeFontEntriesAtomically(Directory setDir, Map<String, Uint8List> entries) async {
-    setDir.createSync(recursive: true);
+    await setDir.create(recursive: true);
     var written = 0;
     for (final entry in entries.entries) {
       final destFile = File(p.join(setDir.path, entry.key));
-      if (!destFile.existsSync() || destFile.lengthSync() != entry.value.length) {
+      final stat = await FileStat.stat(destFile.path);
+      if (stat.type != FileSystemEntityType.file || stat.size != entry.value.length) {
         final partFile = File('${destFile.path}.part.${DateTime.now().microsecondsSinceEpoch}');
         try {
           await partFile.writeAsBytes(entry.value, flush: false);
           await AtomicFileWriter.replaceFile(partFile, destFile, expectedLength: entry.value.length);
         } finally {
-          if (partFile.existsSync()) {
+          if ((await FileStat.stat(partFile.path)).type == FileSystemEntityType.file) {
             await partFile.delete().catchError((_) => partFile);
           }
         }
@@ -273,11 +278,26 @@ class SubtitleFontPoolManager {
     if (validMap.isEmpty) {
       throw const FormatException('远程字体包中未包含合法 SFNT 字体');
     }
-    final setHash = _computeEntriesSetHash(validMap);
+    final totalBytes = validMap.values.fold<int>(0, (total, bytes) => total + bytes.length);
+    if (totalBytes > maxTotalExtractBytes) throw const FormatException('远程字体包总体积超出上限');
+    final setHash = totalBytes < _isolateOffloadBytes
+        ? _computeEntriesSetHash(validMap)
+        : await _hashRemoteFontsInWorker(validMap);
     final cached = await _tryReuseHotLease(setHash);
     if (cached != null) return cached;
 
     return _commitFontEntriesToPool(setHash: setHash, entries: validMap);
+  }
+
+  static Future<String> _hashRemoteFontsInWorker(Map<String, Uint8List> entries) {
+    final buffers = {
+      for (final entry in entries.entries) entry.key: TransferableTypedData.fromList([entry.value]),
+    };
+    return Isolate.run(
+      () => _computeEntriesSetHash({
+        for (final entry in buffers.entries) entry.key: entry.value.materialize().asUint8List(),
+      }),
+    );
   }
 
   /// 单次按需读取字体 `cmap` 表的安全上限（4 MiB），避免将数十 MB 整本字库读入内存。
@@ -307,7 +327,7 @@ class SubtitleFontPoolManager {
     final seenPaths = <String>{};
 
     for (final root in roots) {
-      if (!root.existsSync()) continue;
+      if (!await _isDirectory(root)) continue;
       try {
         await for (final entity in root.list(followLinks: true)) {
           if (entity is! File) continue;
@@ -337,7 +357,7 @@ class SubtitleFontPoolManager {
   }) async {
     RandomAccessFile? raf;
     try {
-      final fileLen = file.lengthSync();
+      final fileLen = await file.length();
       if (fileLen < 16) return false;
       raf = await file.open();
       final header = await raf.read(16);
@@ -375,7 +395,7 @@ class SubtitleFontPoolManager {
   Future<ResolvedSubtitleFontSet?> _tryReuseHotLease(String setHash) async {
     final poolRoot = await PlaybackStoragePaths.ensureFontPoolDir(_storageRoot);
     final setDir = Directory(p.join(poolRoot.path, setHash));
-    if (!setDir.existsSync()) {
+    if (!await _isDirectory(setDir)) {
       _hotLeaseCache.remove(setHash);
       _leaseOrder.remove(setHash);
       return null;
@@ -440,7 +460,7 @@ class SubtitleFontPoolManager {
       final evictedHash = _leaseOrder.removeAt(0);
       _hotLeaseCache.remove(evictedHash);
       final evictedDir = Directory(p.join(poolRoot.path, evictedHash));
-      if (evictedDir.existsSync()) {
+      if (await _isDirectory(evictedDir)) {
         await evictedDir.delete(recursive: true).catchError((_) => evictedDir);
       }
     }
@@ -640,16 +660,20 @@ class SubtitleFontPoolManager {
     return baseScore;
   }
 
-  static Future<int> _countValidFontsInDirectory(Directory dir) async {
+  static Future<bool> _isDirectory(Directory dir) async =>
+      (await FileStat.stat(dir.path)).type == FileSystemEntityType.directory;
+
+  static Future<int> _countValidFontsInDirectory(Directory dir, {bool firstValidOnly = false}) async {
     var count = 0;
     try {
-      for (final entity in dir.listSync(followLinks: false)) {
+      await for (final entity in dir.list(followLinks: false)) {
         if (entity is! File) continue;
         if (!AssUueFontDecoder.isSupportedFontFileName(p.basename(entity.path))) {
           continue;
         }
         if (await _hasValidFontHeader(entity)) {
           count += 1;
+          if (firstValidOnly) break;
         }
       }
     } catch (error) {

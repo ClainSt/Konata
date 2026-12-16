@@ -20,8 +20,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
 
   /// 按底部播控胶囊真实占高同步 `libmpv` 字幕垂直上抬比例，隐藏瞬间立即归零复原。
   ///
-  /// 底层在保真模式临时使用等倍率 scale 使 sub-pos 生效，
-  /// 隐藏时恢复用户模式，不强制覆盖原 ASS 样式。
+  /// 保真模式全程使用等倍率，仅移动常规字幕，保留 ASS 显式定位。
   double updateHudSubtitleLift({
     required bool hudVisible,
     required double bottomCapsuleOccupiedHeight,
@@ -114,25 +113,64 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     }
   }
 
-  Future<void> _ingestAssEmbeddedFontsIfPresent(String assContent) async {
+  CloudSubsetTrackMemory? _subsetTracks({bool create = false}) {
+    final media = _watchMedia;
+    if (media == null || !_matchesWatchMedia(media)) return null;
+    return env.cloudSubsetCoordinator?.tracksFor(media.episodeId, media.variantId, create: create);
+  }
+
+  Future<CachedSubtitleVariant?> _readCachedSubtitle(String path, String text) async {
+    final media = _watchMedia;
+    final tracks = _subsetTracks();
+    final client = env.cloudSubsetCoordinator?.cloudClient;
+    if (media == null || tracks == null || client == null || !tracks.contains(path)) return null;
+    final uri = await _resolveAuthorizedCloudSubsetEndpoint();
+    if (uri == null || !_matchesWatchMedia(media)) return null;
+    final origin = CloudSubsetOrigin.fromUri(uri);
+    bool valid() {
+      if (!_matchesWatchMedia(media) || !client.authorizationStore.isAuthorized(uri)) return false;
+      final prefs = env.preferencesStore.read();
+      final raw = prefs.fontInAssEndpoint.trim();
+      return prefs.enableCloudSubset &&
+          Uri.tryParse(raw) == uri &&
+          (prefs.authorizedCloudSubsetOrigins.contains(origin.key) || prefs.authorizedCloudSubsetOrigins.contains(raw));
+    }
+
+    final cached = await client.readCachedSubset(endpointUri: uri, originalAssContent: text);
+    if (cached == null || !valid()) return null;
+    final content = cached.subsettedAssContent;
+    final dir = await _extractAssFonts(content);
+    return (content: content, fontsDir: dir, selected: tracks.selected(path), isValid: valid);
+  }
+
+  Future<String?> _extractAssFonts(String assContent) async {
     try {
       final pool =
           env.fontPoolManager ?? (_ownedFontPoolManager ??= SubtitleFontPoolManager(storageRoot: env.storageRoot));
       final resolved = await pool.ingestAssEmbeddedFonts(assContent);
       if (resolved != null && !_disposed && !_closing) {
-        if (_state.isApplyingCloudSubset) {
-          _lastIngestedCloudSubsetFontsDir = resolved.directoryPath;
-        } else {
-          _session?.applySubFontsDir(resolved.directoryPath, isCloudSubsetOverride: false);
-        }
         PlaybackLogHelper.record(
           env.diagnosticLog,
           'mpv-fonts',
           '字幕内嵌字库入池成功（${resolved.fontCount} 个字体，复用=${resolved.reusedFromLease}）',
         );
+        return resolved.directoryPath;
       }
     } on Object catch (error) {
       PlaybackLogHelper.record(env.diagnosticLog, 'mpv-fonts', '提取内嵌字库忽略：$error');
+    }
+    return null;
+  }
+
+  Future<void> _ingestAssEmbeddedFontsIfPresent(String assContent) async {
+    final media = _watchMedia;
+    final isSubset = _state.isApplyingCloudSubset;
+    final dir = await _extractAssFonts(assContent);
+    if (dir == null || media == null || !_matchesWatchMedia(media)) return;
+    if (isSubset) {
+      _lastIngestedCloudSubsetFontsDir = dir;
+    } else {
+      _session?.applySubFontsDir(dir, isCloudSubsetOverride: false);
     }
   }
 
@@ -152,6 +190,8 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
       textSubtitlePaths: textSubtitlePaths,
       trackMemory: trackMemory,
       trackPreferences: trackPreferences,
+      readCachedSubset: _subsetTracks() == null ? null : _readCachedSubtitle,
+      applyCachedFonts: (dir) => _session?.applySubFontsDir(dir, isCloudSubsetOverride: true),
     );
     if (_disposed || _closing || !res.applied || res.staleAborted) return;
     _setState(
@@ -176,6 +216,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
         ),
       );
       if (_disposed || _closing || !res.applied || res.staleAborted) return;
+      _subsetTracks()?.select(null);
       _setState(
         _state.copyWith(
           trackMemory: CrossEpisodeTrackMemory(
@@ -231,6 +272,10 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
       ),
     );
     if (_disposed || _closing || !res.applied || res.staleAborted) return;
+    final trackId = res.primaryTrackId;
+    _subsetTracks()?.select(
+      trackId != null && engine.isCloudSubsetTrackId(trackId) ? engine.lookupSourcePathForTrackId(trackId) : null,
+    );
     _setState(
       _state.copyWith(
         trackMemory: nextMemory,
@@ -273,6 +318,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
       ),
     );
     if (_disposed || _closing || !res.applied || res.staleAborted) return;
+    _subsetTracks()?.select(null);
     _setState(
       _state.copyWith(
         subtitleOpenCcMode: mode,
@@ -314,6 +360,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
       ),
     );
     if (_disposed || _closing || !res.applied || res.staleAborted) return;
+    _subsetTracks()?.select(null);
     _setState(_state.copyWith(subtitleDelaySeconds: res.zeroedInstantSubDelay ? 0.0 : _state.subtitleDelaySeconds));
     showTransientNotice('已生成时间轴校准后的内存字幕');
   }
@@ -359,6 +406,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
       );
       if (!_disposed && !_closing && res.applied && !res.staleAborted) {
         if (res.cloudSubsetApplied) {
+          _subsetTracks(create: true)?.select(rawSourcePath);
           showTransientNotice('云端字体子集化轨道已挂载并激活');
         } else {
           showTransientNotice('当前字幕未触发云端子集化或已保留原字库');
@@ -394,6 +442,9 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     // 切集或后续选轨会作废在途读取，按路径回退会绕过字幕引擎的取消判定。
     if (res.staleAborted || !stillCurrent()) return;
     if (res.applied) {
+      _subsetTracks(create: true)
+        ?..markManual(trimmed)
+        ..select(null);
       showTransientNotice('已载入外挂字幕：${p.basename(trimmed)}');
     } else {
       media.session.addExternalSubtitleFile(trimmed);
@@ -445,9 +496,10 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
   /// 热切换桌面音频输出设备并持久化写入偏好切片。
   Future<void> selectAudioDevice(String deviceName) async {
     final trimmed = deviceName.trim();
-    if (trimmed.isEmpty) return;
+    if (trimmed.isEmpty || trimmed == env.preferencesStore.read().qualityConfig.audioDevice) return;
     env.preferencesStore.updateQualityConfig((q) => q.copyWith(audioDevice: trimmed));
-    await env.audiophileCoordinator.reapplyAll(env.preferencesStore.read().audiophilePreferences);
+    // 偏好订阅负责向当前会话下发新设备及保护链。
+    env.playbackEngine.advanceAudioOutputRoute();
   }
 
   /// 切换视频画面填充与比例模式。
@@ -468,8 +520,6 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
   /// 热切换单个自定义着色器脚本的启用状态并即时生效。
   void toggleShaderPath(String shaderPath, bool enabled) {
     env.preferencesStore.toggleShaderPath(shaderPath, enabled);
-    final updatedConfig = env.preferencesStore.read().qualityConfig;
-    _session?.applyLiveQualityConfig(updatedConfig);
   }
 
   /// 触发当前播放画面无界面原画截图落盘。

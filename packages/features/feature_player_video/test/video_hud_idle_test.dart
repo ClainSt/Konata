@@ -17,7 +17,7 @@ Future<VideoPlaybackController> _playVideo(WidgetTester tester, {FakeLibMpvClien
     libMpvClientFactory: client == null ? null : () => client,
   );
   final request = VideoLaunchRequest(workId: seeded.work.id);
-  await controller.initialize(request);
+  await awaitPlaybackIo(tester, controller.initialize(request));
   client?.emitEvent(const MpvStartFileEvent(1));
   client?.emitEvent(const MpvFileLoadedEvent());
   controller.handleDurationUpdate(1200);

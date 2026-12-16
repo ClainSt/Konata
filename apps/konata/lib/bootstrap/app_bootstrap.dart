@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -281,7 +282,15 @@ final class _KonataBootstrapRootState extends ConsumerState<_KonataBootstrapRoot
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
       _trimImageCaches();
+    } else if (state == AppLifecycleState.detached) {
+      unawaited(widget.bootstrap.closeCloudSubsetSession());
     }
+  }
+
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    await widget.bootstrap.closeCloudSubsetSession();
+    return AppExitResponse.exit;
   }
 
   @override

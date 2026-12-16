@@ -857,41 +857,19 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
   }
 
   /// 运行中更新画质配置时对 Android 硬软解切换施加 `vo=null` 隔离保护。
-  void _applyLiveQualityWithAndroidSurfaceGuard(
-    LibMpvClient client, {
-    required PlaybackQualityConfig config,
-    required List<String> verifiedShaders,
-  }) {
-    final nextHwdec = MpvQualityProfile.resolveHwdecValue(
-      config: config,
-      isWindows: _isWindows,
-      isAndroid: _useAndroidSurfaceSession,
-      desktopDelegate: desktopProfileDelegate,
-    );
-    final currentHwdec = client.getPropertyString('hwdec') ?? '';
-    _hwdecWasEnabled = nextHwdec != 'no';
+  void _updateLiveHardwareDecode(LibMpvClient client, PlaybackQualityConfig config) {
+    final target = _hwdecFallbackAttempted
+        ? 'no'
+        : MpvQualityProfile.resolveHwdecValue(
+            config: config,
+            isWindows: _isWindows,
+            isAndroid: _useAndroidSurfaceSession,
+            desktopDelegate: desktopProfileDelegate,
+          );
+    _hwdecWasEnabled = target != 'no';
     _usingSoftwareFallback = !_hwdecWasEnabled;
-    final needAndroidVoGuard =
-        _useAndroidSurfaceSession && _boundAndroidWid > 0 && _videoTrackEnabled && nextHwdec != currentHwdec;
-    final wasPaused = needAndroidVoGuard ? (client.getPropertyFlag('pause') ?? false) : false;
-    if (needAndroidVoGuard) {
-      client.setPropertyFlag('pause', true);
-      client.setPropertyString('vo', 'null');
-    }
-    MpvQualityProfile.applyLiveQualityUpdate(
-      client,
-      config: config,
-      isHdrSource: _lastDynamicHdrActive ?? false,
-      isWindowsOverride: _isWindows,
-      isAndroidOverride: _useAndroidSurfaceSession,
-      desktopDelegate: desktopProfileDelegate,
-      verifiedShaderPaths: verifiedShaders,
-      onExclusiveFallbackNotice: onNotice,
-      logStore: logStore,
-    );
-    if (needAndroidVoGuard && !_disposed && !_closingSilenced && !client.isDisposed) {
-      _applyAndroidVo(client);
-      client.setPropertyFlag('pause', wasPaused);
+    if (target != client.getPropertyString('hwdec')) {
+      _setHwdecWithAndroidVoGuard(client, target);
     }
   }
 

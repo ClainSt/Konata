@@ -113,7 +113,7 @@ class VideoPlaybackController extends ChangeNotifier {
   StreamSubscription<String>? _renderBackendSub;
   StreamSubscription<String>? _adapterNameSub;
   StreamSubscription<VideoPlaybackPreferences>? _prefsSub;
-  VideoPlaybackPreferences? _lastCloudPrefs;
+  VideoPlaybackPreferences? _lastPlaybackPrefs;
 
   bool _disposed = false;
   bool _closing = false;
@@ -196,7 +196,7 @@ class VideoPlaybackController extends ChangeNotifier {
 
   void _bindEnvironmentListeners() {
     env.shaderDiscoveryService.addListener(_onShadersChanged);
-    _lastCloudPrefs = env.preferencesStore.read();
+    _lastPlaybackPrefs = env.preferencesStore.read();
     _prefsSub = env.preferencesStore.watch().listen(_onPreferencesChanged);
   }
 
@@ -209,8 +209,8 @@ class VideoPlaybackController extends ChangeNotifier {
 
   void _onPreferencesChanged(VideoPlaybackPreferences nextPrefs) {
     if (_disposed || _closing) return;
-    final previous = _lastCloudPrefs;
-    _lastCloudPrefs = nextPrefs;
+    final previous = _lastPlaybackPrefs;
+    _lastPlaybackPrefs = nextPrefs;
     if (!nextPrefs.autoPlayNextEpisode) _cancelAutoNext();
     final cloud = env.cloudSubsetCoordinator;
     if (previous != null && cloud != null) {
@@ -227,7 +227,12 @@ class VideoPlaybackController extends ChangeNotifier {
         }
       }
     }
-    _session?.applyLiveQualityConfig(nextPrefs.qualityConfig);
+    _session?.applyLiveQualityConfig(
+      nextPrefs.qualityConfig,
+      audioRouteChanged:
+          previous?.bitstreamPassthrough != nextPrefs.bitstreamPassthrough ||
+          previous?.androidBitPerfectUsb != nextPrefs.androidBitPerfectUsb,
+    );
     final normVol = (nextPrefs.volume.clamp(0.0, 1.0)) * 100.0;
     if ((normVol - _state.volume).abs() > 0.5 || nextPrefs.isMuted != _state.isMuted) {
       _microFadeDriver.cancel();
@@ -508,10 +513,6 @@ class VideoPlaybackController extends ChangeNotifier {
         return;
       }
       _warmUpThumbnails(variant, source);
-      if (_currentSubtitleHudLiftPercent > 0.0) {
-        existingSession.setSubtitleHudLiftPercent(0.0);
-        existingSession.setSubtitleHudLiftPercent(_currentSubtitleHudLiftPercent);
-      }
       return;
     }
 
@@ -548,6 +549,8 @@ class VideoPlaybackController extends ChangeNotifier {
     final media = _watchMedia;
 
     session.setMute(_state.isMuted);
+    // 首次载入前传入已有布局，后续切集沿用有效位置，避免首帧复位再抬升。
+    session.setSubtitleHudLiftPercent(_currentSubtitleHudLiftPercent);
     try {
       await session.initializeAndLoad(
         request: loadReq,
@@ -564,9 +567,6 @@ class VideoPlaybackController extends ChangeNotifier {
 
     if (media == null || !_matchesWatchMedia(media) || _state.errorMessage != null) {
       return;
-    }
-    if (_currentSubtitleHudLiftPercent > 0.0) {
-      session.setSubtitleHudLiftPercent(_currentSubtitleHudLiftPercent);
     }
     _warmUpThumbnails(variant, source);
   }
@@ -893,7 +893,7 @@ class VideoPlaybackController extends ChangeNotifier {
       }
     };
     session.onFirstFrameRendered = () {
-      env.playbackEngine.recordEffectiveProgress();
+      env.playbackEngine.recordEffectiveProgress(firstFrameRendered: true);
       if (!_disposed && !_closing && !_state.hasFirstFrame) {
         _setState(_state.copyWith(hasFirstFrame: true, isBuffering: false));
       }
@@ -916,6 +916,7 @@ class VideoPlaybackController extends ChangeNotifier {
     session.mountedSubtitleSourcePathsReader = _readMountedSubtitleSourcePaths;
     session.mountedCloudSubsetTrackIdsReader = _readMountedCloudSubsetTrackIds;
     session.onMountExternalTextSubtitles = _mountDiscoveredExternalTextSubtitles;
+    session.rememberedSubtitlePaths = () => _subsetTracks()?.manuallyAdded ?? const <String>[];
   }
 
   /// 处理高频播放位置推进事件（仅更新叶子监听器，避免刷新整棵视图树）。
@@ -1084,6 +1085,14 @@ class VideoPlaybackController extends ChangeNotifier {
     required List<MpvAudioDevice> audioDevices,
   }) {
     if (_disposed || _closing) return;
+    final prior = _state.chapters;
+    var chaptersChanged = prior.length != chapters.length;
+    for (var i = 0; !chaptersChanged && i < chapters.length; i++) {
+      final a = prior[i];
+      final b = chapters[i];
+      chaptersChanged =
+          a.index != b.index || a.startSeconds != b.startSeconds || a.endSeconds != b.endSeconds || a.title != b.title;
+    }
     _setState(
       _state.copyWith(
         subtitles: subtitles,
@@ -1092,7 +1101,7 @@ class VideoPlaybackController extends ChangeNotifier {
         availableAudioDevices: audioDevices,
       ),
     );
-    refreshProbeOnce();
+    if (!chaptersChanged) return;
     _recomputeChapterSkipPlan();
     thumbnailService.updateChapters(
       chapters,

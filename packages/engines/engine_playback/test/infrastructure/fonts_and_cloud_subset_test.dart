@@ -88,9 +88,31 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,测试字幕
       expect(p.canonicalize(resolved.directoryPath), p.canonicalize(siblingFontsDir.path));
       expect(resolved.fontCount, 1);
 
+      await validFont.copy(p.join(siblingFontsDir.path, 'Second.ttf'));
+      final fast = await pool.resolveInPlaceSiblingFontsDir(videoFile.path, firstValidOnly: true);
+      expect(fast?.directoryPath, resolved.directoryPath);
+      expect(fast?.fontCount, 1);
+      expect((await pool.resolveInPlaceSiblingFontsDir(videoFile.path))?.fontCount, 2);
+
       final cacheRoot = await storageRoot.resolveCacheRootPath();
       final poolDir = Directory(p.join(cacheRoot, StoragePathNames.fontPoolSubdir));
       expect(poolDir.existsSync(), isFalse);
+    });
+
+    test('远程散装大字体后台计算哈希，忽略无效字体，异序重传复用原有租约', () async {
+      final pool = SubtitleFontPoolManager(storageRoot: storageRoot);
+      final small = PlaybackTestFixtures.generateMinimalDualGlyphTtf();
+      final large = Uint8List(96 * 1024)..setAll(0, small);
+      final first = await pool.ingestRemoteFontFiles({
+        'large.ttf': large,
+        'bad.ttf': Uint8List(12),
+        'extra.ttf': small,
+      });
+      expect(first.fontCount, 2);
+      expect(await File(p.join(first.directoryPath, 'large.ttf')).readAsBytes(), equals(large));
+      final next = await pool.ingestRemoteFontFiles({'extra.ttf': small, 'large.ttf': large});
+      expect(next.setHash, first.setHash);
+      expect(next.reusedFromLease, isTrue);
     });
 
     test('Fonts.zip 拦截 Zip-Slip、支持后台 Isolate 解压复用并严格执行 3 集合 LRU 驱逐', () async {
@@ -281,6 +303,7 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\\an8\\pos(640,120)}第一行
       );
       await authStore.ensureHydrated();
       final client = FontInAssCloudClient(authorizationStore: authStore, storageRoot: storageRoot);
+      addTearDown(client.disposeSessionCache);
 
       await expectLater(
         client.requestSubset(endpointUri: endpoint, originalAssContent: originalAss),
@@ -334,6 +357,185 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\\an8\\pos(640,120)}第一行
       expect(requestCount, 3);
     });
 
+    const subtitle = '[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,测试\n';
+
+    FontInAssCloudClient newClient(Uri endpoint, {int limit = 512}) {
+      final client = FontInAssCloudClient(
+        authorizationStore: CloudSubsetAuthorizationStore()..grant(endpoint),
+        storageRoot: storageRoot,
+        maxResponseBytes: limit,
+      );
+      addTearDown(client.disposeSessionCache);
+      return client;
+    }
+
+    Future<Uri> serve(FutureOr<void> Function() onRequest, {String response = subtitle}) async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((req) async {
+        await req.drain<void>();
+        await onRequest();
+        req.response.add(utf8.encode(response));
+        await req.response.close();
+      });
+      return Uri.parse('http://127.0.0.1:${server.port}/subset?a=1');
+    }
+
+    test('只读命中不联网，端点路径、查询参数、原文和授权必须匹配，损坏后可重新生成', () async {
+      var requests = 0;
+      final endpoint = await serve(() {
+        requests++;
+      });
+      final client = newClient(endpoint);
+      Future<CloudSubsetResult?> read([Uri? uri, String? text]) =>
+          client.readCachedSubset(endpointUri: uri ?? endpoint, originalAssContent: text ?? subtitle);
+      expect(await read(), isNull);
+      final result = await client.requestSubset(endpointUri: endpoint, originalAssContent: subtitle);
+      final cached = await read();
+      expect(cached!.fromLocalCache, isTrue);
+      expect(cached.verification.verifiedEventCount, 1);
+      expect(cached.cachedFilePath, result.cachedFilePath);
+      expect(await read(endpoint.replace(path: '/other')), isNull);
+      expect(await read(endpoint.replace(query: 'a=2')), isNull);
+      expect(await read(endpoint, '$subtitle\n'), isNull);
+      client.authorizationStore.revoke(endpoint);
+      expect(await read(), isNull);
+      client.authorizationStore.grant(endpoint);
+      final file = File(result.cachedFilePath);
+      for (final damage in [
+        utf8.encode('$subtitle\n;非本次写入'),
+        [0xff],
+        List.filled(513, 65),
+        <int>[],
+      ]) {
+        await file.writeAsBytes(damage);
+        expect(await read(), isNull);
+      }
+      expect(requests, 1);
+      final repaired = await client.requestSubset(endpointUri: endpoint, originalAssContent: subtitle);
+      expect(repaired.fromLocalCache, isFalse);
+      expect((await read())!.subsettedAssContent, subtitle);
+      expect(requests, 2);
+    });
+
+    test('大字幕经后台校验后复用原始字节，命中时仍拦截篡改与撤权', () async {
+      final original = '${';原始字幕\n' * 16000}$subtitle';
+      final response = '${';子集字幕\n' * 20000}$subtitle';
+      var requests = 0;
+      final endpoint = await serve(() {
+        requests++;
+      }, response: response);
+      final client = newClient(endpoint, limit: 1024 * 1024);
+      final result = await client.requestSubset(endpointUri: endpoint, originalAssContent: original);
+      final file = File(result.cachedFilePath);
+      expect(await file.readAsString(), response);
+      Future<CloudSubsetResult?> read() => client.readCachedSubset(endpointUri: endpoint, originalAssContent: original);
+      final cached = await read();
+      expect(cached!.verification.verifiedEventCount, 1);
+      expect(cached.subsettedAssContent, response);
+      expect(cached.sourceSha1, result.sourceSha1);
+      final pending = read();
+      client.authorizationStore.revoke(endpoint);
+      expect(await pending, isNull);
+      client.authorizationStore.grant(endpoint);
+      await file.writeAsString(response.replaceFirst('子集字幕', '非法改动'));
+      expect(await read(), isNull);
+      expect(requests, 1);
+      await expectLater(
+        client.requestSubset(endpointUri: endpoint, originalAssContent: original.replaceFirst('测试', '不同内容')),
+        throwsA(isA<CloudSubsetSemanticRejectedException>()),
+      );
+      expect(requests, 2);
+    });
+
+    test('同一进程的并行实例相互隔离，退出只清本实例，重新启动不复用旧结果', () async {
+      final endpoint = await serve(() {});
+      final a = newClient(endpoint);
+      final b = newClient(endpoint);
+      await Future.wait([a.initializeSessionCache(), a.initializeSessionCache()]);
+      final first = await a.requestSubset(endpointUri: endpoint, originalAssContent: subtitle);
+      expect(await b.readCachedSubset(endpointUri: endpoint, originalAssContent: subtitle), isNull);
+      final second = await b.requestSubset(endpointUri: endpoint, originalAssContent: subtitle);
+      expect(File(first.cachedFilePath).existsSync(), isTrue);
+      expect(first.cachedFilePath, isNot(second.cachedFilePath));
+      await Future.wait([a.disposeSessionCache(), a.disposeSessionCache()]);
+      expect(File(first.cachedFilePath).parent.existsSync(), isFalse);
+      expect(await a.readCachedSubset(endpointUri: endpoint, originalAssContent: subtitle), isNull);
+      expect((await b.readCachedSubset(endpointUri: endpoint, originalAssContent: subtitle))!.fromLocalCache, isTrue);
+      await b.disposeSessionCache();
+      expect(File(second.cachedFilePath).parent.existsSync(), isFalse);
+    });
+
+    test('启动回收旧格式与崩溃遗留，只清理可确认归属的普通文件，不跟随目录链接', () async {
+      final base = Directory(p.join(await storageRoot.resolveCacheRootPath(), 'cloud_subset'))
+        ..createSync(recursive: true);
+      final old = '${'a' * 12}_${'b' * 40}.ass';
+      final current = '${'a' * 64}.ass';
+      final dir = Directory(p.join(base.path, 'fontinass-stale001'))..createSync();
+      File(p.join(dir.path, '.konata-fontinass.lock')).writeAsBytesSync([1]);
+      final other = Directory(p.join(tempRoot.path, 'other'))..createSync();
+      File(p.join(other.path, '.konata-fontinass.lock')).writeAsBytesSync([1]);
+      await Link(p.join(base.path, 'fontinass-linked01')).create(other.path);
+      final remove = [
+        File(p.join(base.path, old)),
+        File(p.join(base.path, '$old.part.123')),
+        File(p.join(dir.path, current)),
+        File(p.join(dir.path, '$current.part.456')),
+        File(p.join(dir.path, '$current.bak.789_0')),
+      ];
+      final keep = [
+        File(p.join(base.path, '$old.copy')),
+        File(p.join(base.path, current)),
+        File(p.join(dir.path, '个人字幕.ass')),
+        File(p.join(other.path, current)),
+      ];
+      for (final file in [...remove, ...keep]) {
+        await file.writeAsString(subtitle);
+      }
+      final client = newClient(Uri.parse('https://example.invalid'));
+      await client.initializeSessionCache();
+      await client.disposeSessionCache();
+      expect(remove.where((file) => file.existsSync()), isEmpty);
+      expect(keep.where((file) => file.readAsStringSync() == subtitle), hasLength(keep.length));
+    });
+
+    test('缓存根目录为链接时拒绝访问，恢复普通目录后可重试初始化', () async {
+      final endpoint = await serve(() {});
+      final client = newClient(endpoint);
+      final cache = Directory(await storageRoot.resolveCacheRootPath())..createSync(recursive: true);
+      final foreign = Directory(p.join(tempRoot.path, 'foreign'))..createSync();
+      final other = File(p.join(foreign.path, '${'a' * 12}_${'b' * 40}.ass'))..writeAsStringSync(subtitle);
+      final link = Link(p.join(cache.path, 'cloud_subset'));
+      await link.create(foreign.path);
+      expect(await client.readCachedSubset(endpointUri: endpoint, originalAssContent: subtitle), isNull);
+      expect(foreign.listSync().single.path, other.path);
+      await link.delete();
+      final file = await client.requestSubset(endpointUri: endpoint, originalAssContent: subtitle);
+      expect(File(file.cachedFilePath).existsSync(), isTrue);
+      await client.disposeSessionCache();
+      expect(other.readAsStringSync(), subtitle);
+    });
+
+    test('清理时旧请求尚未返回，新会话不会收到迟到结果', () async {
+      final arrived = Completer<void>();
+      final release = Completer<void>();
+      final endpoint = await serve(() {
+        arrived.complete();
+        return release.future;
+      });
+      final client = newClient(endpoint);
+      final pending = client.requestSubset(endpointUri: endpoint, originalAssContent: subtitle);
+      await arrived.future;
+      await client.disposeSessionCache();
+      await client.initializeSessionCache();
+      release.complete();
+      await expectLater(pending, throwsA(isA<CloudSubsetCancelledException>()));
+      expect(await client.readCachedSubset(endpointUri: endpoint, originalAssContent: subtitle), isNull);
+      await client.disposeSessionCache();
+      final base = Directory(p.join(await storageRoot.resolveCacheRootPath(), 'cloud_subset'));
+      expect(base.listSync(), isEmpty);
+    });
+
     test('在途撤权通过 CloudSubsetCoordinator 即时中止连接且不误杀其余三域任务', () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       final arrived = Completer<void>();
@@ -358,6 +560,7 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\\an8\\pos(640,120)}第一行
         requestTimeout: const Duration(seconds: 5),
       );
       final coordinator = CloudSubsetCoordinator(playbackEngine: engine, cloudClient: client);
+      addTearDown(client.disposeSessionCache);
 
       final endpoint = Uri.parse('http://127.0.0.1:${server.port}/api/subset');
       coordinator.authorizeOrigin(endpoint);

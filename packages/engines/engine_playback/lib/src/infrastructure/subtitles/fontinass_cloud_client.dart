@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -11,6 +12,8 @@ import 'package:path/path.dart' as p;
 
 import '../../domain/playback/ass_semantic_verifier.dart';
 import '../playback_storage_paths.dart';
+
+part 'fontinass_session_cache.dart';
 
 /// 未授权 Origin 访问云端子集化服务时抛出的安全异常。
 class CloudSubsetUnauthorizedException implements Exception {
@@ -262,6 +265,73 @@ class FontInAssCloudClient {
   /// 云端返回子集化字幕体积上限（48 MiB，含内嵌 UUE 字体）。
   final int maxResponseBytes;
 
+  _SubsetSessionCache? _session;
+  Future<void>? _closing;
+  Future<_SubsetSessionCache> _openSession() async {
+    final cache = _session ??= _SubsetSessionCache(_storageRoot);
+    try {
+      await cache.directory;
+      return cache;
+    } on FileSystemException {
+      if (_session == cache) _session = null;
+      rethrow;
+    }
+  }
+
+  /// 提前回收上次异常退出的缓存。正常播放也会按需初始化。
+  Future<void> initializeSessionCache() async {
+    try {
+      await _openSession();
+    } on FileSystemException catch (error) {
+      developer.log('暂时无法初始化字幕缓存', name: 'konata.fontinass_cloud_client', error: error);
+    }
+  }
+
+  /// 使旧请求立即失效并等待本次缓存清理。再次播放会创建独立的新会话。
+  Future<void> disposeSessionCache() {
+    final cache = _session;
+    if (cache == null) return _closing ?? Future.value();
+    _session = null;
+    return _closing = Future.wait<void>([?_closing, cache.dispose()]).then((_) {});
+  }
+
+  /// 只读取本次运行中已授权且通过核验的缓存，任何情况下均不发起网络请求。
+  Future<CloudSubsetResult?> readCachedSubset({required Uri endpointUri, required String originalAssContent}) async {
+    try {
+      if (!authorizationStore.isAuthorized(endpointUri)) return null;
+      final cache = await _openSession();
+      if (!cache.hasEntries) return null;
+      final (source, _) = await _SubsetWorker.source(originalAssContent);
+      if (cache != _session || !authorizationStore.isAuthorized(endpointUri)) return null;
+      final file = await cache.fileFor(endpointUri, source);
+      final hit = await _read(cache, file, endpointUri, originalAssContent, source);
+      return cache == _session && authorizationStore.isAuthorized(endpointUri) ? hit : null;
+    } on FormatException {
+      return null;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  Future<CloudSubsetResult?> _read(
+    _SubsetSessionCache cache,
+    File file,
+    Uri endpoint,
+    String original,
+    String sha,
+  ) async {
+    final cached = await cache.read(file, maxResponseBytes, original);
+    if (cached == null || cache != _session || !cached.verification.isValid) return null;
+    return CloudSubsetResult(
+      subsettedAssContent: cached.text,
+      cachedFilePath: file.path,
+      origin: CloudSubsetOrigin.fromUri(endpoint),
+      sourceSha1: sha,
+      verification: cached.verification,
+      fromLocalCache: true,
+    );
+  }
+
   /// 执行一次受 Origin 授权、禁重定向与逐事件语义校验保护的云端子集化请求。
   Future<CloudSubsetResult> requestSubset({
     required Uri endpointUri,
@@ -275,28 +345,15 @@ class FontInAssCloudClient {
     }
     _throwIfAborted(cancellation, isTaskAlive, endpointUri);
 
-    final srcBytes = utf8.encode(originalAssContent);
-    final srcSha1 = sha1.convert(srcBytes).toString();
-    final cacheDir = await PlaybackStoragePaths.ensureCloudSubsetDir(_storageRoot);
-    final originHash = sha1.convert(utf8.encode(origin.key)).toString().substring(0, 12);
-    final cacheFile = File(p.join(cacheDir.path, '${originHash}_$srcSha1.ass'));
-
-    // 命中此前已通过语义校验并原子落盘的本地缓存时直接复用。
-    if (cacheFile.existsSync() && cacheFile.lengthSync() > 0) {
-      final cachedText = await cacheFile.readAsString();
-      final cachedVerify = AssSemanticVerifier.verify(originalAss: originalAssContent, subsettedAss: cachedText);
-      if (cachedVerify.isValid) {
-        _throwIfAborted(cancellation, isTaskAlive, endpointUri);
-        return CloudSubsetResult(
-          subsettedAssContent: cachedText,
-          cachedFilePath: cacheFile.path,
-          origin: origin,
-          sourceSha1: srcSha1,
-          verification: cachedVerify,
-          fromLocalCache: true,
-        );
-      }
-    }
+    final cache = await _openSession();
+    bool alive() => cache == _session && (isTaskAlive?.call() ?? true);
+    void check() => _throwIfAborted(cancellation, alive, endpointUri);
+    final (srcSha1, srcBytes) = await _SubsetWorker.source(originalAssContent);
+    check();
+    final cacheFile = await cache.fileFor(endpointUri, srcSha1);
+    final cached = await _read(cache, cacheFile, endpointUri, originalAssContent, srcSha1);
+    check();
+    if (cached != null) return cached;
 
     final httpClient = HttpClient()..connectionTimeout = requestTimeout;
     var abortedBySignal = false;
@@ -308,8 +365,8 @@ class FontInAssCloudClient {
     cancellation?.addCancelListener(abortHttp);
 
     try {
-      _throwIfAborted(cancellation, isTaskAlive, endpointUri);
       final req = await httpClient.postUrl(endpointUri).timeout(requestTimeout);
+      check();
       // 严禁任何自动跟随重定向，防止用户字幕正文被 307/308 转发至未授权第三方源。
       req.followRedirects = false;
       req.maxRedirects = 0;
@@ -322,7 +379,7 @@ class FontInAssCloudClient {
       req.add(srcBytes);
 
       final resp = await req.close().timeout(requestTimeout);
-      _throwIfAborted(cancellation, isTaskAlive, endpointUri);
+      check();
 
       final status = resp.statusCode;
       if (status == HttpStatus.movedPermanently ||
@@ -341,43 +398,32 @@ class FontInAssCloudClient {
         throw HttpException('云端子集化服务返回异常状态码: HTTP $status', uri: endpointUri);
       }
 
-      final builder = BytesBuilder(copy: false);
+      final chunks = <Uint8List>[];
+      var length = 0;
       await for (final chunk in resp.timeout(requestTimeout)) {
-        _throwIfAborted(cancellation, isTaskAlive, endpointUri);
-        builder.add(chunk);
-        if (builder.length > maxResponseBytes) {
+        check();
+        length += chunk.length;
+        if (length > maxResponseBytes) {
           throw const FormatException('云端子集化响应体积超出安全上限');
         }
+        chunks.add(chunk is Uint8List ? chunk : Uint8List.fromList(chunk));
       }
 
-      _throwIfAborted(cancellation, isTaskAlive, endpointUri);
-      final subsettedAss = utf8.decode(builder.takeBytes(), allowMalformed: false);
-
-      // 落盘前强制逐事件时间/图层/文本/标签语义同构 + 零字形退化核验。
-      final verification = AssSemanticVerifier.verify(originalAss: originalAssContent, subsettedAss: subsettedAss);
-      if (!verification.isValid) {
-        throw CloudSubsetSemanticRejectedException(verification.failureReason ?? '未知语义失配');
+      check();
+      final body = await _SubsetWorker.response(originalAssContent, chunks, length);
+      check();
+      if (!body.verification.isValid) {
+        throw CloudSubsetSemanticRejectedException(body.verification.failureReason ?? '未知语义失配');
       }
 
-      // 同卷 .part 临时文件校验后原子 rename 入库，严禁留下损坏缓存。
-      final partFile = File('${cacheFile.path}.part.${DateTime.now().microsecondsSinceEpoch}');
-      try {
-        await partFile.writeAsBytes(utf8.encode(subsettedAss), flush: true);
-        _throwIfAborted(cancellation, isTaskAlive, endpointUri);
-        await AtomicFileWriter.replaceFile(partFile, cacheFile);
-      } finally {
-        if (partFile.existsSync()) {
-          await partFile.delete().catchError((_) => partFile);
-        }
-      }
-
-      _throwIfAborted(cancellation, isTaskAlive, endpointUri);
+      await cache.write(cacheFile, body, check);
+      check();
       return CloudSubsetResult(
-        subsettedAssContent: subsettedAss,
+        subsettedAssContent: body.text,
         cachedFilePath: cacheFile.path,
         origin: origin,
         sourceSha1: srcSha1,
-        verification: verification,
+        verification: body.verification,
         fromLocalCache: false,
       );
     } on CloudSubsetCancelledException {
@@ -391,7 +437,7 @@ class FontInAssCloudClient {
     } catch (e) {
       if (abortedBySignal ||
           (cancellation?.isCancelled ?? false) ||
-          (isTaskAlive != null && !isTaskAlive()) ||
+          !alive() ||
           !authorizationStore.isAuthorized(endpointUri)) {
         throw const CloudSubsetCancelledException();
       }

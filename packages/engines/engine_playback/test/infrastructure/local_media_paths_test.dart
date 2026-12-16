@@ -96,6 +96,26 @@ void main() {
       );
     }
   });
+  test('本地附属文件仅枚举名称时保留相对路径，按需读取元数据且拒绝越界', () async {
+    final root = await Directory.systemTemp.createTemp('local_sidecar_names_');
+    addTearDown(() => root.delete(recursive: true));
+    final show = await Directory(p.join(root.path, ' Show')).create();
+    final subs = await Directory(p.join(show.path, 'Subs')).create();
+    await File(p.join(subs.path, 'nested.ass')).writeAsString('nested');
+    await File(p.join(show.path, ' 01.ass')).writeAsString('abc');
+    final names = await PlaybackSidecarHelpers.listLocalDirectory(root.path, ' Show/', includeMetadata: false);
+    expect(names.map((entry) => entry.relativePath), unorderedEquals([' Show/ 01.ass', ' Show/Subs']));
+    expect(names.singleWhere((entry) => entry.isDirectory).name, 'Subs');
+    expect(names.every((entry) => entry.modifiedAt == null && entry.size == 0), isTrue);
+    final metadata = await PlaybackSidecarHelpers.listLocalDirectory(root.path, ' Show');
+    final file = metadata.singleWhere((entry) => !entry.isDirectory);
+    expect(file.size, 3);
+    expect(file.modifiedAt, isNotNull);
+    await expectLater(
+      PlaybackSidecarHelpers.listLocalDirectory(root.path, ' Show/../', includeMetadata: false),
+      throwsArgumentError,
+    );
+  });
   test('本地播放保留有意义的文件名前导空格，不能误读同名字幕', () async {
     final root = await Directory.systemTemp.createTemp('local_sidecar_spaces_');
     addTearDown(() => root.delete(recursive: true));

@@ -4,9 +4,11 @@ part of 'embedded_mpv_session.dart';
 extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
   static bool _isTextSubtitlePath(String rawPath) => KonataMediaExtensions.isTextSubtitleFile(rawPath.split('?').first);
 
+  bool _isFontLoadCurrent(int generation) => !_disposed && !_closingSilenced && generation == _loadGeneration;
+
   /// 本地同级/父级 `Fonts/` 原位只读直挂极速检测（零解压、不阻塞首帧起播）。
   Future<String?> _resolveLocalInPlaceFontsDir(String localMediaAbsPath) async {
-    final inPlace = await _fontPoolManager.resolveInPlaceSiblingFontsDir(localMediaAbsPath);
+    final inPlace = await _fontPoolManager.resolveInPlaceSiblingFontsDir(localMediaAbsPath, firstValidOnly: true);
     return inPlace?.directoryPath;
   }
 
@@ -16,29 +18,29 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     if (trimmed.isEmpty || !p.isAbsolute(trimmed)) return;
     try {
       final videoDir = Directory(p.dirname(trimmed));
-      if (!videoDir.existsSync()) return;
+      if ((await FileStat.stat(videoDir.path)).type != FileSystemEntityType.directory) return;
       final parents = <Directory>[videoDir, if (videoDir.parent.path != videoDir.path) videoDir.parent];
       const directZipNames = ['Fonts.zip', 'fonts.zip', 'Font.zip', 'font.zip'];
       final candidates = <File>[
         for (final parent in parents)
           for (final zipName in directZipNames) File(p.join(parent.path, zipName)),
       ];
-      final existsList = <bool>[for (final f in candidates) f.existsSync()];
-      if (_disposed || generation != _loadGeneration) return;
+      final zipStats = await Future.wait(candidates.map((f) => FileStat.stat(f.path)));
+      if (!_isFontLoadCurrent(generation)) return;
       final seenPaths = <String>{};
       for (var i = 0; i < candidates.length; i++) {
-        if (!existsList[i]) continue;
+        if (zipStats[i].type != FileSystemEntityType.file) continue;
         final candidate = candidates[i];
         if (!seenPaths.add(candidate.path.toLowerCase())) continue;
-        final len = candidate.lengthSync();
+        final len = zipStats[i].size;
         if (len <= 22 || len > SubtitleFontPoolManager.maxTotalExtractBytes) {
           continue;
         }
         try {
           final zipBytes = await candidate.readAsBytes();
-          if (_disposed || generation != _loadGeneration) return;
+          if (!_isFontLoadCurrent(generation)) return;
           final ingested = await _fontPoolManager.ingestFontZipBytes(zipBytes);
-          if (_disposed || generation != _loadGeneration) return;
+          if (!_isFontLoadCurrent(generation)) return;
           applySubFontsDir(ingested.directoryPath);
           return;
         } on Object catch (e) {
@@ -68,13 +70,21 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
       final candidates = <String>[];
       try {
         final parentRel = SourcePathRules.parentDirOf(variant.relativePath);
-        final entries = await PlaybackSidecarHelpers.listLocalDirectory(source.location, parentRel);
+        final entries = await PlaybackSidecarHelpers.listLocalDirectory(
+          source.location,
+          parentRel,
+          includeMetadata: false,
+        );
         for (final entry in entries) {
           if (!entry.isDirectory) {
             candidates.add(entry.relativePath);
           } else if (SourcePathRules.isSidecarSubdirName(entry.name)) {
             try {
-              final subEntries = await PlaybackSidecarHelpers.listLocalDirectory(source.location, entry.relativePath);
+              final subEntries = await PlaybackSidecarHelpers.listLocalDirectory(
+                source.location,
+                entry.relativePath,
+                includeMetadata: false,
+              );
               for (final sub in subEntries) {
                 if (!sub.isDirectory) candidates.add(sub.relativePath);
               }
@@ -104,10 +114,12 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
           unverifiedSubs.add(abs);
         }
       }
-      if (unverifiedSubs.isNotEmpty) {
-        final existResults = <bool>[for (final abs in unverifiedSubs) File(abs).existsSync()];
-        for (var i = 0; i < unverifiedSubs.length; i++) {
-          if (existResults[i]) absSubs.add(unverifiedSubs[i]);
+      const batchSize = 8;
+      for (var start = 0; start < unverifiedSubs.length; start += batchSize) {
+        final paths = unverifiedSubs.getRange(start, (start + batchSize).clamp(0, unverifiedSubs.length));
+        final stats = await Future.wait(paths.map(FileStat.stat));
+        for (var i = 0; i < stats.length; i++) {
+          if (stats[i].type == FileSystemEntityType.file) absSubs.add(unverifiedSubs[start + i]);
         }
       }
 
@@ -333,6 +345,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     required String? remoteFontsDirRelPath,
     required int generation,
   }) async {
+    if (!_isFontLoadCurrent(generation)) return;
     if (remoteFontsZipRelPath != null) {
       try {
         final zipBytes = await _downloadCappedBytes(
@@ -341,8 +354,9 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
           maxBytes: SubtitleFontPoolManager.maxTotalExtractBytes,
           generation: generation,
         );
-        if (zipBytes != null && zipBytes.length > 22 && !_disposed && generation == _loadGeneration) {
+        if (zipBytes != null && zipBytes.length > 22 && _isFontLoadCurrent(generation)) {
           final resolved = await _fontPoolManager.ingestFontZipBytes(zipBytes);
+          if (!_isFontLoadCurrent(generation)) return;
           applySubFontsDir(resolved.directoryPath);
           return;
         }
@@ -351,14 +365,14 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
       }
     }
 
-    if (remoteFontsDirRelPath != null) {
+    if (remoteFontsDirRelPath != null && _isFontLoadCurrent(generation)) {
       try {
         final entries = await gateway.listDirectory(remoteFontsDirRelPath);
-        if (_disposed || generation != _loadGeneration) return;
+        if (!_isFontLoadCurrent(generation)) return;
         final fontBytesByName = <String, Uint8List>{};
         var totalBytes = 0;
         for (final entry in entries) {
-          if (_disposed || generation != _loadGeneration) return;
+          if (!_isFontLoadCurrent(generation)) return;
           if (entry.isDirectory) continue;
           if (!AssUueFontDecoder.isSupportedFontFileName(entry.name)) continue;
           if (fontBytesByName.length >= 16) break;
@@ -378,8 +392,9 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
             fontBytesByName[entry.name] = bytes;
           }
         }
-        if (fontBytesByName.isNotEmpty && !_disposed && generation == _loadGeneration) {
+        if (fontBytesByName.isNotEmpty && _isFontLoadCurrent(generation)) {
           final resolved = await _fontPoolManager.ingestRemoteFontFiles(fontBytesByName);
+          if (!_isFontLoadCurrent(generation)) return;
           applySubFontsDir(resolved.directoryPath);
         }
       } on Object catch (e) {
@@ -395,11 +410,11 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     required int generation,
   }) async {
     final len = await gateway.probeFileLength(relativePath);
-    if (len != null && len > maxBytes) return null;
+    if (!_isFontLoadCurrent(generation) || (len != null && len > maxBytes)) return null;
     final builder = BytesBuilder(copy: false);
     final stream = await gateway.openByteRange(relativePath, start: 0);
     await for (final chunk in stream) {
-      if (_disposed || generation != _loadGeneration) return null;
+      if (!_isFontLoadCurrent(generation)) return null;
       builder.add(chunk);
       if (builder.length > maxBytes) return null;
     }
@@ -478,6 +493,9 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
 
     // 若上层已挂载单一串行内存字幕引擎，全部文本外挂字幕与字幕选轨统一交由其原子提交；
     // 否则按偏好安全选轨（用于无控制器的底层会话测试）。
+    for (final path in rememberedSubtitlePaths?.call() ?? const <String>[]) {
+      if (!pendingTextSubs.contains(path)) pendingTextSubs.add(path);
+    }
     if (onMountExternalTextSubtitles != null && pendingTextSubs.isNotEmpty) {
       unawaited(onMountExternalTextSubtitles!(pendingTextSubs, _trackMemory, _trackPreferences));
     } else if (_trackMemory.subtitleDisabled) {
@@ -585,10 +603,12 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     _lastQualityConfig = config;
     final client = _client;
     if (_disposed || client == null || client.isDisposed) return;
-    MpvQualityProfile.applyLiveSubtitleStyleUpdate(client, config: config, logStore: logStore);
-    if (_subtitleHudLiftPercent > 0.0) {
-      _applyCurrentSubtitleHudLift(client);
-    }
+    MpvQualityProfile.applyLiveSubtitleStyleUpdate(
+      client,
+      config: config,
+      hudLiftPercent: _subtitleHudLiftPercent,
+      logStore: logStore,
+    );
   }
 
   /// 调整音频延迟秒数。

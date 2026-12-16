@@ -26,32 +26,31 @@ abstract final class PlaybackSidecarHelpers {
     return LocalSourceGateway.resolveWithinRoot(rootPath, relativePath) ?? (throw ArgumentError('非法的本地媒体相对路径'));
   }
 
-  /// 列举本地媒体源相对子目录下的直接文件与目录条目（仅限只读遍历）。
-  static Future<List<RemoteEntry>> listLocalDirectory(String rootPath, String dirRelativePath) async {
+  /// 仅匹配附属文件名时关闭 [includeMetadata]，避免为每个目录项再查询一次属性。
+  static Future<List<RemoteEntry>> listLocalDirectory(
+    String rootPath,
+    String dirRelativePath, {
+    bool includeMetadata = true,
+  }) async {
     final absDir = resolveLocalSafePath(rootPath, dirRelativePath);
     final dir = Directory(absDir);
-    if (!dir.existsSync()) {
-      return const <RemoteEntry>[];
-    }
-    final cleanPrefix = dirRelativePath.trim().replaceAll('\\', '/');
-    final prefix = cleanPrefix.endsWith('/') ? cleanPrefix.substring(0, cleanPrefix.length - 1) : cleanPrefix;
+    if ((await FileStat.stat(absDir)).type != FileSystemEntityType.directory) return const <RemoteEntry>[];
+    final relative = p.relative(absDir, from: rootPath);
+    final prefix = relative == '.' ? '' : '${relative.replaceAll('\\', '/')}/';
     final out = <RemoteEntry>[];
-    for (final entity in dir.listSync(followLinks: false)) {
-      final stat = entity.statSync();
-      final isDir = stat.type == FileSystemEntityType.directory;
-      final isFile = stat.type == FileSystemEntityType.file;
-      if (!isDir && !isFile) {
-        continue;
-      }
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is! Directory && entity is! File) continue;
+      final isDir = entity is Directory;
+      final stat = includeMetadata ? await FileStat.stat(entity.path) : null;
+      if (stat?.type == FileSystemEntityType.notFound) continue;
       final name = p.basename(entity.path);
-      final rel = prefix.isEmpty ? name : '$prefix/$name';
       out.add(
         RemoteEntry(
           name: name,
-          relativePath: rel,
+          relativePath: '$prefix$name',
           isDirectory: isDir,
-          size: isDir ? 0 : stat.size,
-          modifiedAt: stat.modified,
+          size: isDir ? 0 : stat?.size ?? 0,
+          modifiedAt: stat?.modified,
         ),
       );
     }

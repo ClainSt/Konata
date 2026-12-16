@@ -41,7 +41,10 @@ Future<void> runWindowsKonataApp() async {
     pickShaderFiles: filePicker.pickShaderFiles,
   );
 
-  final windowHost = WindowsWindowHost(materialController: materialController);
+  final windowHost = WindowsWindowHost(
+    materialController: materialController,
+    beforeClose: bootstrap.closeCloudSubsetSession,
+  );
   final initialAppearance = readInitialAppearancePrefs(bootstrap.scopedPrefs);
 
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {

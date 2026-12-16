@@ -97,10 +97,13 @@ final class WindowMaterialController {
 /// Windows 桌面无框窗口宿主实现（统一收口 DWM 材质、缩放节流监听、顶栏拖拽与三键控制）。
 final class WindowsWindowHost implements KonataDesktopWindowHostPort {
   /// 创建 Windows 无框窗口宿主。
-  WindowsWindowHost({WindowMaterialController? materialController})
+  WindowsWindowHost({WindowMaterialController? materialController, this.beforeClose})
     : _materialController = materialController ?? WindowMaterialController();
 
   final WindowMaterialController _materialController;
+
+  /// 进程有其他顶层窗口时，Flutter 不一定会接到退出请求。
+  final AsyncCallback? beforeClose;
 
   @override
   Future<void> applyMaterial({
@@ -168,7 +171,7 @@ final class WindowsWindowHost implements KonataDesktopWindowHostPort {
 
   @override
   Widget buildWindowControls({bool forceLightIcons = false, bool showGlassPill = false}) {
-    return WindowControls(forceLightIcons: forceLightIcons, showGlassPill: showGlassPill);
+    return WindowControls(forceLightIcons: forceLightIcons, showGlassPill: showGlassPill, beforeClose: beforeClose);
   }
 
   @override
@@ -199,7 +202,10 @@ class WindowControls extends StatefulWidget {
   ///
   /// [forceLightIcons] 用于深色原画与音视频舞台顶栏强制亮白图标；
   /// [showGlassPill] 用于全屏原画详情页（无论浅色或深色模式均包裹高对比度磨砂胶囊底座）。
-  const WindowControls({super.key, this.forceLightIcons = false, this.showGlassPill = false});
+  const WindowControls({super.key, this.forceLightIcons = false, this.showGlassPill = false, this.beforeClose});
+
+  /// 发送原生关闭消息前完成宿主清理。
+  final AsyncCallback? beforeClose;
 
   /// 是否强制使用浅色图标与暗色胶囊底座。
   final bool forceLightIcons;
@@ -214,11 +220,25 @@ class WindowControls extends StatefulWidget {
 /// 窗口控制按钮组状态（负责订阅原生窗口事件并同步最大化/还原图标与标题栏按钮隐藏）。
 class WindowControlsState extends State<WindowControls> with WidgetsBindingObserver {
   bool _isMaximized = false;
+  bool _closing = false;
   Timer? _metricsSyncTimer;
   wm.Window? _boundWindow;
   wm.ListenerId? _windowListenerId;
 
   bool get _canControlWindow => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
+  Future<void> _closeWindow() async {
+    if (_closing) return;
+    final window = _resolveNativeWindow();
+    if (window == null) return;
+    _closing = true;
+    try {
+      await widget.beforeClose?.call();
+    } finally {
+      _closing = false;
+      window.close();
+    }
+  }
 
   wm.Window? _resolveNativeWindow() {
     if (!_canControlWindow) {
@@ -387,9 +407,7 @@ class WindowControlsState extends State<WindowControls> with WidgetsBindingObser
           iconColor: iconColor,
           hoverBg: hoverBg,
           isClose: true,
-          onPressed: () {
-            _resolveNativeWindow()?.close();
-          },
+          onPressed: _closeWindow,
         ),
       ],
     );

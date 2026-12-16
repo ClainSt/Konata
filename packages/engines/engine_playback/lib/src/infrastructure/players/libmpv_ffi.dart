@@ -831,16 +831,28 @@ class FfiLibMpvClient
       final keyPtr = list.keys[i];
       if (keyPtr == nullptr) continue;
       final key = _safeReadUtf8(keyPtr);
-      out[key] = _readPrimitiveNodeValue(list.values[i]);
+      out[key] = _readPrimitiveNodeValue(list.values[i], filename: key == 'external-filename');
     }
     return out;
   }
 
-  Object? _readPrimitiveNodeValue(_MpvNodeNative node) {
+  Object? _readPrimitiveNodeValue(_MpvNodeNative node, {required bool filename}) {
     switch (node.format) {
       case MpvFormat.string:
       case MpvFormat.osdString:
-        return node.u.string == nullptr ? '' : _safeReadUtf8(node.u.string);
+        final value = node.u.string;
+        if (value == nullptr) return '';
+        // 内存字幕的伪路径可能包含整份 ASS 和内嵌字库，轨道合并只需要协议前缀。
+        if (filename) {
+          const prefix = 'memory://';
+          final bytes = value.cast<Uint8>();
+          var i = 0;
+          while (i < prefix.length && bytes[i] == prefix.codeUnitAt(i)) {
+            i++;
+          }
+          if (i == prefix.length) return prefix;
+        }
+        return _safeReadUtf8(value);
       case MpvFormat.flag:
         return node.u.flag != 0;
       case MpvFormat.int64:

@@ -223,7 +223,7 @@ void main() {
     harness.databases.library.mediaVariants.upsert(alternate);
     final controller = harness.createController(enablePeriodicTimers: false);
     final request = VideoLaunchRequest(workId: seeded.work.id);
-    await controller.initialize(request);
+    await awaitPlaybackIo(tester, controller.initialize(request));
     controller.handleDurationUpdate(1200);
     controller.handlePositionUpdate(240);
     await tester.pumpWidget(
@@ -239,7 +239,7 @@ void main() {
     await tester.pump();
     expect(bubble, findsOneWidget);
     final next = controller.state.currentVariant.id == seeded.v1.id ? alternate : seeded.v1;
-    await controller.switchVariant(next);
+    await awaitPlaybackIo(tester, controller.switchVariant(next));
     expect(controller.state.currentVariant.id, next.id);
     final preserved = controller.positionNotifier.value;
     expect(preserved.inSeconds, 240);

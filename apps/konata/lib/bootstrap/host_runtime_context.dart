@@ -307,6 +307,29 @@ final class KonataBootstrapContext {
   /// 并发退出与初始化失败共用同一资源释放顺序。
   Future<void> dispose() => _resources.dispose();
 
+  /// 系统退出请求仍可被其他观察者取消，只关闭可重新创建的字幕缓存会话。
+  Future<void> closeCloudSubsetSession() async {
+    try {
+      await _releaseCloudSubset(cloudSubsetCoordinator);
+    } catch (error) {
+      diagnosticLog.logEvent(
+        subsystem: DiagnosticSubsystem.app,
+        code: 'CLOUD_SUBSET_CACHE_CLOSE_FAILED',
+        message: '本次字幕缓存清理未完成，下次启动时重试',
+        severity: DiagnosticSeverity.warn,
+        context: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+
+  static Future<void> _releaseCloudSubset(CloudSubsetCoordinator coordinator) async {
+    try {
+      coordinator.cancelAllCloudSubsetTasks();
+    } finally {
+      await coordinator.cloudClient.disposeSessionCache();
+    }
+  }
+
   /// 生成顶层依赖注入覆写列表（将宿主底座、引擎与全部已注册业务模块装配至根容器）。
   List<Override> toProviderOverrides({
     required AppNavigator navigator,
@@ -451,7 +474,7 @@ final class KonataBootstrapContext {
         resources.acquire(_HostResource.httpClient, httpClient.close);
       }
       if (cloudSubsetCoordinator != null) {
-        resources.acquire(_HostResource.cloudSubset, cloudSubsetCoordinator.cancelAllCloudSubsetTasks);
+        resources.acquire(_HostResource.cloudSubset, () => _releaseCloudSubset(cloudSubsetCoordinator));
       }
       const assetLoader = HostAssetDataLoader();
       PlaybackTableAssets.configure(assetLoader);
@@ -563,8 +586,9 @@ final class KonataBootstrapContext {
           );
 
       if (cloudSubsetCoordinator == null) {
-        resources.acquire(_HostResource.cloudSubset, resolvedCloudSubset.cancelAllCloudSubsetTasks);
+        resources.acquire(_HostResource.cloudSubset, () => _releaseCloudSubset(resolvedCloudSubset));
       }
+      await resolvedCloudSubset.cloudClient.initializeSessionCache();
       const defaultPicker = HostFilePickerAdapter();
 
       diagnosticLog.registerSnapshotContributor(

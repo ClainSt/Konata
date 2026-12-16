@@ -153,6 +153,9 @@ class SubtitleMemoryApplyResult {
   final int elapsedMicros;
 }
 
+/// 已通过本机授权、正文校验的离线子集轨，提交前再次检查媒体与授权。
+typedef CachedSubtitleVariant = ({String content, String? fontsDir, bool selected, bool Function() isValid});
+
 class _PreparedMemorySlot {
   const _PreparedMemorySlot({
     this.existingTrackId,
@@ -318,6 +321,8 @@ class SubtitleMemoryEngine {
     required CrossEpisodeTrackMemory trackMemory,
     required TrackPreferences trackPreferences,
     bool enableCloudSubsetForSelected = false,
+    Future<CachedSubtitleVariant?> Function(String path, String text)? readCachedSubset,
+    void Function(String dir)? applyCachedFonts,
   }) async {
     final stopwatch = Stopwatch()..start();
     if (_disposed) return _staleResult(stopwatch);
@@ -330,6 +335,7 @@ class SubtitleMemoryEngine {
 
     // 1. 异步解码所有外挂文本字幕至 UTF-8（彻底杜绝 GBK/Big5/Shift-JIS 裸路径直传乱码）。
     final preparedSlots = <_PreparedMemorySlot>[];
+    final cachedSlots = <(_PreparedMemorySlot, CachedSubtitleVariant)>[];
     for (final rawPath in textSubtitlePaths) {
       if (!isStillCurrent()) return _staleResult(stopwatch);
       final trimmed = rawPath.trim();
@@ -344,6 +350,24 @@ class SubtitleMemoryEngine {
           ),
         );
         preparedSlots.add(slot);
+        // 原轨始终可用。只在用户曾主动处理过的来源上读取缓存，不触发上传。
+        if (readCachedSubset != null && !slot.cloudSubsetApplied && slot.processedContent != null && isStillCurrent()) {
+          final cached = await readCachedSubset(trimmed, slot.processedContent!);
+          if (cached == null || !isStillCurrent() || !cached.isValid()) continue;
+          final content = cached.content;
+          final digest = await _subsetDigest(content);
+          if (digest == slot.contentSha1) continue;
+          cachedSlots.add((
+            _PreparedMemorySlot(
+              sourceFilePath: trimmed,
+              displayTitle: slot.displayTitle,
+              processedContent: content,
+              contentSha1: digest,
+              cloudSubsetApplied: true,
+            ),
+            cached,
+          ));
+        }
       } on Object catch (error) {
         // 单个外挂字幕读取失败不影响其余可用字幕挂载。
         developer.log('可恢复异常已记录', name: 'konata.subtitle_memory_engine', error: error);
@@ -369,12 +393,37 @@ class SubtitleMemoryEngine {
         return;
       }
 
+      // 常规偏好只在原始轨道中选择。切回原轨后，子集轨仍保留供对比，不能抢回选择。
+      final chosenSub = trackMemory.subtitleDisabled
+          ? null
+          : trackMemory.resolveSubtitleTrack(
+              client
+                  .readTrackList()
+                  .where(
+                    (t) =>
+                        enableCloudSubsetForSelected ||
+                        t.type != MpvTrackType.subtitle ||
+                        !_cloudSubsetTrackIds.contains(t.id),
+                  )
+                  .toList(),
+              fallback: trackPreferences,
+            );
       int? selectedTrackId;
+      for (final (slot, cached) in cachedSlots) {
+        if (!cached.isValid()) continue;
+        final id = _ensureMountedTrack(client, slot)?.trackId;
+        if (id == null) continue;
+        if (cached.fontsDir case final dir?) registerCloudSubsetFontsDir(id, dir);
+        if (cached.selected && !trackMemory.subtitleDisabled) selectedTrackId = id;
+      }
       if (trackMemory.subtitleDisabled) {
         client.setPropertyString('sid', 'no');
+      } else if (selectedTrackId != null) {
+        if (lookupCloudSubsetFontsDirForTrackId(selectedTrackId) case final dir?) applyCachedFonts?.call(dir);
+        if (client.setPropertyInt64('sid', selectedTrackId) < 0) {
+          client.setPropertyString('sid', '$selectedTrackId');
+        }
       } else {
-        final refreshed = client.readTrackList();
-        final chosenSub = trackMemory.resolveSubtitleTrack(refreshed, fallback: trackPreferences);
         if (chosenSub != null) {
           selectedTrackId = chosenSub.id;
           if (!chosenSub.selected) {
@@ -470,12 +519,15 @@ class SubtitleMemoryEngine {
         _writeSubDelay(client, intent.instantSubDelaySeconds!, refreshIfPaused: false);
       }
 
+      final rawCurrentSid = client.getPropertyString('sid')?.trim();
+      final currentSid = rawCurrentSid != null ? int.tryParse(rawCurrentSid) : null;
+      final needsSelection =
+          intent.forceRebindPrimaryDecoder ||
+          (primaryTrackId == null ? rawCurrentSid != 'no' : currentSid != primaryTrackId);
       if (primaryTrackId == null) {
-        client.setPropertyString('sid', 'no');
+        if (needsSelection) client.setPropertyString('sid', 'no');
         intent.beforeSelectPrimary?.call(null);
-      } else {
-        final rawCurrentSid = client.getPropertyString('sid')?.trim();
-        final currentSid = rawCurrentSid != null ? int.tryParse(rawCurrentSid) : null;
+      } else if (needsSelection) {
         final crossesCloudSubset =
             (preparedPrimary?.cloudSubsetApplied ?? false) ||
             (currentSid != primaryTrackId &&
@@ -494,7 +546,8 @@ class SubtitleMemoryEngine {
         }
       }
 
-      if (client.getPropertyFlag('pause') ?? false) {
+      if ((needsSelection || hasRemappedTrack || intent.instantSubDelaySeconds != null) &&
+          (client.getPropertyFlag('pause') ?? false)) {
         client.command(['seek', '0', 'relative', 'exact']);
       }
 
@@ -604,6 +657,9 @@ class SubtitleMemoryEngine {
     );
   }
 
+  static Future<String> _subsetDigest(String content) =>
+      Isolate.run(() => sha1.convert(utf8.encode(content)).toString());
+
   Future<_PreparedMemorySlot> _prepareSlot(SubtitleSlotRequest request) async {
     if (request.existingTrackId != null) {
       return _PreparedMemorySlot(existingTrackId: request.existingTrackId, displayTitle: request.displayTitle);
@@ -687,7 +743,7 @@ class SubtitleMemoryEngine {
     final decoded = await MultibyteTextDecoder.decodeWithInfoAsync(
       rawBytes,
       legacyDecoder: legacyCodePageDecoder,
-      offload: useIsolate && legacyCodePageDecoder == null,
+      offload: useIsolate,
     );
     var workingText = decoded.text;
     var cloudApplied = false;
@@ -712,7 +768,8 @@ class SubtitleMemoryEngine {
     final openCcMode = request.openCcMode;
     final forceOverride = request.forceOverrideSubsetGuard;
     final transform = request.timelineTransform;
-    final out = useIsolate
+    // 小字幕经云端补入嵌入字体后可能扩展到数十 MiB。
+    final out = useIsolate || textForWorker.length >= _isolateOffloadBytes
         ? await Isolate.run(
             () => _processAndRemapText(
               workingText: textForWorker,

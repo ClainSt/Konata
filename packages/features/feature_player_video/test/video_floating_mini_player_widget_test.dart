@@ -15,7 +15,7 @@ void main() {
       final (:harness, :seeded) = await seedVideoTest();
       final controller = harness.createController(enablePeriodicTimers: false);
 
-      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: seeded.work.id)));
       controller.handleDurationUpdate(1000.0);
       controller.handlePositionUpdate(250.0);
 
@@ -111,7 +111,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final (:harness, :seeded) = await seedVideoTest();
       final controller = harness.createController(enablePeriodicTimers: false);
-      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: seeded.work.id)));
       final offset = ValueNotifier<Offset>(const Offset(350, 180));
       addTearDown(offset.dispose);
       await tester.pumpWidget(

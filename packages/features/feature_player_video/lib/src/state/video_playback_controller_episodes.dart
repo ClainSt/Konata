@@ -340,6 +340,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
   /// 调整长期默认播放倍速（非临时长按加速状态）。
   void setPlaybackSpeed(double speed) {
     final clamped = speed.clamp(0.25, 4.0).toDouble();
+    if (clamped == _state.speed && !_state.isSpeedBoostActive) return;
     _speedBeforeBoost = clamped;
     _session?.setSpeed(clamped);
     _setState(_state.copyWith(speed: clamped, isSpeedBoostActive: false));
@@ -364,6 +365,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
   void setVolume(double volume100) {
     final clamped = volume100.clamp(0.0, 100.0).toDouble();
     final muted = clamped <= 0.001 ? _state.isMuted : false;
+    if (clamped == _state.volume && muted == _state.isMuted) return;
     _microFadeDriver.cancel();
     _session?.setVolume(clamped * _audioFocusGain);
     if (muted != _state.isMuted) {

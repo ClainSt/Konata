@@ -79,7 +79,7 @@ void main() {
         enablePeriodicTimers: false,
       );
       final request = VideoLaunchRequest(workId: seeded.work.id);
-      await controller.initialize(request);
+      await awaitPlaybackIo(tester, controller.initialize(request));
       controller.handleDurationUpdate(1200);
       controller.handlePositionUpdate(65);
       await tester.pumpWidget(

@@ -465,11 +465,16 @@ final class InMemoryExternalPlayerStore implements DesktopExternalPlayerStore {
 
 /// 纯内存无原生库的客户端测试替身，便于验证选项下发与事件监听。
 final class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
+  /// 需要验证命令执行结果时，可同步更新替身轨道列表。
+  FakeLibMpvClient({this.onCommand});
+
+  final void Function(FakeLibMpvClient client, List<String> args)? onCommand;
   final StreamController<MpvClientEvent> _events = StreamController<MpvClientEvent>.broadcast();
 
   final Map<String, String> options = <String, String>{};
   final Map<String, Object?> properties = <String, Object?>{};
   final List<(String, String)> stringWrites = [];
+  final List<double> subtitlePositions = [];
   final List<List<String>> commands = <List<String>>[];
   int seekResult = 0;
   int lastSeekId = 0;
@@ -526,6 +531,7 @@ final class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
 
   @override
   int setPropertyDouble(String name, double value) {
+    if (name == 'sub-pos') subtitlePositions.add(value);
     properties[name] = value;
     return 0;
   }
@@ -547,7 +553,12 @@ final class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
   double? getPropertyDouble(String name) => properties[name] as double?;
 
   @override
-  List<MpvTrackInfo> readTrackList() => trackList;
+  List<MpvTrackInfo> readTrackList() {
+    trackReads++;
+    return trackList;
+  }
+
+  int trackReads = 0;
 
   @override
   List<PlaybackChapter> readChapterList({double? totalDurationSeconds}) => chapterList;
@@ -576,6 +587,7 @@ final class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
   @override
   int command(List<String> args) {
     commands.add(args);
+    onCommand?.call(this, args);
     return 0;
   }
 
@@ -619,6 +631,33 @@ Future<({VideoTestHarness harness, SampleAnime seeded})> seedVideoTest({
   final harness = await VideoTestHarness.create(platform: platform);
   addTearDown(harness.dispose);
   return (harness: harness, seeded: await harness.seedSampleAnime());
+}
+
+/// 控制器的租约和计时器留在组件测试时钟中，等真实目录读取时放行系统事件循环。
+Future<void> awaitPlaybackIo(WidgetTester tester, Future<void> operation) async {
+  var done = false;
+  Object? failure;
+  StackTrace? trace;
+  unawaited(
+    operation.then<void>(
+      (_) {
+        done = true;
+      },
+      onError: (Object error, StackTrace stack) {
+        failure = error;
+        trace = stack;
+        done = true;
+      },
+    ),
+  );
+  final clock = Stopwatch()..start();
+  while (!done) {
+    await tester.idle();
+    if (done) break;
+    if (clock.elapsed > const Duration(seconds: 10)) throw TimeoutException('等待本地播放文件探测超时');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
+  }
+  if (failure != null) Error.throwWithStackTrace(failure!, trace!);
 }
 
 /// 完整装配内存数据库、事件总线与可观察替身端口的包级测试台架。
@@ -732,6 +771,7 @@ final class VideoTestHarness {
   /// 默认跟随测试销毁。由会话管理器持有或需要在循环内释放时由调用方管理。
   VideoPlaybackController createController({
     LibMpvClient Function()? libMpvClientFactory,
+    CloudSubsetCoordinator? cloudSubsetCoordinator,
     AndroidVideoSurfacePort? androidSurfacePort,
     KonataVideoTextureBridge? desktopSurfaceBridge,
     bool enablePeriodicTimers = true,
@@ -749,6 +789,7 @@ final class VideoTestHarness {
         shaderDiscoveryService: shaderService,
         pipRecoveryStore: pipStore,
         playbackEngine: engine,
+        cloudSubsetCoordinator: cloudSubsetCoordinator,
         audiophileCoordinator: audiophileCoordinator,
         platform: platform,
         navigator: navigator,

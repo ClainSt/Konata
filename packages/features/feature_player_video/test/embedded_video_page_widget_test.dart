@@ -597,7 +597,7 @@ void main() {
       },
       enablePeriodicTimers: false,
     );
-    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: seeded.work.id)));
     final client = clients.first;
     client.trackList = [
       for (var i = 0; i < 30; i++)
@@ -651,7 +651,7 @@ void main() {
       final (:harness, :seeded) = await seedVideoTest();
       final controller = harness.createController(enablePeriodicTimers: false);
 
-      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: seeded.work.id)));
       controller.handleDurationUpdate(1000.0);
 
       await tester.pumpWidget(
@@ -685,7 +685,7 @@ void main() {
       final (:harness, :seeded) = await seedVideoTest();
       final controller = harness.createController(enablePeriodicTimers: false);
 
-      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: seeded.work.id)));
       controller.handleDurationUpdate(1000.0);
 
       await tester.pumpWidget(
@@ -736,7 +736,7 @@ void main() {
           return client;
         },
       );
-      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: seeded.work.id)));
       controller.handleDurationUpdate(1200);
       controller.handlePositionUpdate(320);
       final mpv = clients.first;
@@ -809,7 +809,7 @@ void main() {
       final (:harness, :seeded) = await seedVideoTest();
       final controller = harness.createController(enablePeriodicTimers: false);
 
-      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: seeded.work.id)));
 
       final videoContrib = PlayerSidePanelContribution(
         id: 'mock_video_danmaku',
@@ -910,7 +910,7 @@ void main() {
       },
       enablePeriodicTimers: false,
     );
-    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: seeded.work.id)));
     await tester.pumpWidget(
       wrapVideoTestApp(
         child: Stack(
@@ -968,6 +968,7 @@ void main() {
       playbackEngine: h.engine,
       cloudClient: FontInAssCloudClient(authorizationStore: auth, storageRoot: h.storageRoot),
     );
+    addTearDown(coordinator.cloudClient.disposeSessionCache);
     final endpoint = Uri.parse('http://127.0.0.1:54321/api/subset');
     final origin = CloudSubsetOrigin.fromUri(endpoint).key;
     h.preferencesStore.updateCloudSubsetSettings(enabled: true, endpointUrl: endpoint.toString());
@@ -1103,7 +1104,7 @@ void main() {
       libMpvClientFactory: () => created++ == 0 ? client : FakeLibMpvClient(),
       enablePeriodicTimers: false,
     );
-    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: seeded.work.id)));
     controller.handleDurationUpdate(1200);
     await tester.pumpWidget(
       wrapVideoTestApp(
@@ -1166,7 +1167,7 @@ void main() {
         enablePeriodicTimers: false,
       );
 
-      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: seeded.work.id)));
       controller.handleDurationUpdate(1200.0);
 
       bool? capturedForceLightIcons;
@@ -1275,7 +1276,7 @@ void main() {
       const expectedLift = (20.0 + 60.0 + 16.0) / 720.0 * 100.0;
       expect(controller.currentSubtitleHudLiftPercent, closeTo(expectedLift, 0.25));
       expect(fakeClient.properties['sub-pos'] as double, closeTo(100.0 - expectedLift, 0.35));
-      expect(fakeClient.options['sub-ass-override'], 'no');
+      expect(fakeClient.options['sub-ass-override'], 'scale');
       expect(fakeClient.properties['sub-ass-override'], 'scale');
 
       // 播放后经过 3 秒自动隐藏控制层，字幕抬升立即归零复原。
@@ -1286,7 +1287,7 @@ void main() {
       expect(find.byKey(const ValueKey('embedded_video_bottom_capsule')), findsNothing);
       expect(controller.currentSubtitleHudLiftPercent, 0.0);
       expect(fakeClient.properties['sub-pos'] as double, closeTo(100.0, 0.05));
-      expect(fakeClient.properties['sub-ass-override'], 'no');
+      expect(fakeClient.properties['sub-ass-override'], 'scale');
 
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();
@@ -1302,7 +1303,7 @@ void main() {
       final (:harness, :seeded) = await seedVideoTest();
       final controller = harness.createController(enablePeriodicTimers: false);
 
-      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: seeded.work.id)));
       controller.handleDurationUpdate(1200.0);
       controller.handlePositionUpdate(240.0);
 
@@ -1428,7 +1429,7 @@ void main() {
         final harness = await VideoTestHarness.create(platform: entry.platform);
         final seeded = await harness.seedSampleAnime();
         final controller = harness.createController(enablePeriodicTimers: false, disposeWithTest: false);
-        await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+        await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: seeded.work.id)));
         controller.handleDurationUpdate(1000.0);
 
         await tester.pumpWidget(

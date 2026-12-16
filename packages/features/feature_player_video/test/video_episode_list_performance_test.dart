@@ -50,7 +50,10 @@ void main() {
     final (:harness, :seeded) = await seedVideoTest();
     harness.databases.library.mediaVariants.upsert(_file(seeded.ep1, seeded.v1.sourceId, 'extra'));
     final controller = harness.createController(enablePeriodicTimers: false);
-    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id, episodeId: seeded.ep1.id));
+    await awaitPlaybackIo(
+      tester,
+      controller.initialize(VideoLaunchRequest(workId: seeded.work.id, episodeId: seeded.ep1.id)),
+    );
     await tester.pumpWidget(
       wrapVideoTestApp(
         child: VideoSideSheet(controller: controller, initialTab: VideoSideSheetTab.episodes, onClose: () {}),
@@ -147,7 +150,7 @@ void main() {
         }
       });
       final controller = harness.createController(enablePeriodicTimers: false);
-      await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+      await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: seeded.work.id)));
       await tester.pumpWidget(
         wrapVideoTestApp(
           child: VideoSideSheet(controller: controller, initialTab: VideoSideSheetTab.episodes, onClose: () {}),

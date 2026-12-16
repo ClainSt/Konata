@@ -1,10 +1,13 @@
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_sources/engine_sources.dart';
 import 'package:feature_settings/feature_settings.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata/bootstrap/app_bootstrap.dart';
+import 'package:konata/bootstrap/feature_manifest_registry.dart';
 import 'package:konata/bootstrap/feature_runtime_wiring.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
@@ -136,10 +139,60 @@ void main() {
     expect(client.closeCount, 1);
   });
 
+  testWidgets('切后台保留本次字幕，系统退出先取消请求并等待清理，直接分离也会清理', (tester) async {
+    final root = Directory.systemTemp.createTempSync('konata_subset_lifecycle_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final engine = UnifiedPlaybackEngine();
+    final token = engine.acquireTaskToken(PlaybackTaskDomain.cloudSubset);
+    final client = _SessionProbe(() => engine.isTaskAlive(token));
+    final boot = (await tester.runAsync(
+      () => KonataBootstrapContext.initialize(
+        platform: KonataPlatform.windows,
+        storageRoot: PortableStorageRootService(overrideRootPath: root.path),
+        secureStorage: InMemorySecureStorage(),
+        cloudSubsetCoordinator: CloudSubsetCoordinator(playbackEngine: engine, cloudClient: client),
+        featureRegistry: FeatureRegistry([]),
+        useInMemoryDatabases: true,
+        autoStartDetailWarmupAndBackfill: false,
+        autoStartOngoingWorksSync: false,
+      ),
+    ))!;
+    addTearDown(() => tester.runAsync(boot.dispose));
+    await tester.pumpWidget(KonataBootstrapApp(bootstrap: boot, platformLabel: 'Windows'));
+    final transition = tester.binding.handleAppLifecycleStateChanged;
+    transition(AppLifecycleState.hidden);
+    transition(AppLifecycleState.paused);
+    transition(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(client.events, ['open']);
+    expect(engine.isTaskAlive(token), isTrue);
+
+    AppExitResponse? response;
+    final exit = tester.binding.handleRequestAppExit().then((value) => response = value);
+    await tester.pump();
+    expect(client.events, ['open', 'cancelled']);
+    expect(response, isNull);
+    await tester.pump(const Duration(milliseconds: 10));
+    await exit;
+    expect(response, AppExitResponse.exit);
+    expect(client.events.last, 'closed');
+    expect(boot.databases.userState.engine.isClosed, isFalse);
+    // 模拟系统退出被其他观察者取消后，又收到独立的宿主分离通知。
+    client.events.clear();
+    transition(AppLifecycleState.detached);
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(client.events, ['cancelled', 'closed']);
+    transition(AppLifecycleState.resumed);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final platform in KonataPlatform.values) {
-    test('宿主 ${platform.name} 退出后释放共享 WebDAV 连接池', () async {
+    test('宿主 ${platform.name} 启动回收旧字幕，退出清理本次字幕并释放共享 WebDAV 连接池', () async {
       final root = Directory.systemTemp.createTempSync('konata_host_release_');
       addTearDown(() => root.deleteSync(recursive: true));
+      final cache = Directory('${root.path}/cache/cloud_subset')..createSync(recursive: true);
+      final old = File('${cache.path}/${'a' * 12}_${'b' * 40}.ass')..writeAsStringSync('old');
+      final original = File('${cache.path}/original.ass')..writeAsStringSync('original');
       final boot = await KonataBootstrapContext.initialize(
         platform: platform,
         storageRoot: PortableStorageRootService(overrideRootPath: root.path),
@@ -150,16 +203,41 @@ void main() {
       );
       final pool = boot.webDavPool;
       final origin = Uri.parse('https://dav.example.invalid/');
+      late final File current;
       try {
+        expect(old.existsSync(), isFalse);
+        final session = cache.listSync().whereType<Directory>().single;
+        current = File('${session.path}/${'c' * 64}.ass')..writeAsStringSync('current');
+        boot.cloudSubsetCoordinator.cancelAllCloudSubsetTasks();
+        expect(current.existsSync(), isTrue);
         pool.acquireClient(rootUri: origin);
         expect(pool.activeHostCount, 1);
         expect(boot.databases.isCacheOpen, isFalse);
       } finally {
         await boot.dispose();
       }
+      expect(current.existsSync(), isFalse);
+      expect(original.readAsStringSync(), 'original');
       expect(pool.activeHostCount, 0);
       expect(() => pool.acquireClient(rootUri: origin), throwsStateError);
     });
+  }
+}
+
+final class _SessionProbe extends FontInAssCloudClient {
+  _SessionProbe(this.isActive) : super(authorizationStore: CloudSubsetAuthorizationStore());
+
+  final bool Function() isActive;
+  final events = <String>[];
+
+  @override
+  Future<void> initializeSessionCache() async => events.add('open');
+
+  @override
+  Future<void> disposeSessionCache() async {
+    events.add(isActive() ? 'active' : 'cancelled');
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    events.add('closed');
   }
 }
 

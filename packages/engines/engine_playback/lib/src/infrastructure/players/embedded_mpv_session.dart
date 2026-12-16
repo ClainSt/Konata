@@ -289,6 +289,9 @@ class EmbeddedMpvSession {
   )?
   onMountExternalTextSubtitles;
 
+  /// 用户在本次应用内为当前版本手动添加且已子集化的原字幕路径。
+  Iterable<String> Function()? rememberedSubtitlePaths;
+
   /// 读取已挂载 `memory://` 内存字幕轨道 ID 到真实原始文件路径映射的回调（供轨道合并去重与组名提炼）。
   Map<int, String> Function()? mountedSubtitleSourcePathsReader;
 
@@ -560,6 +563,7 @@ class EmbeddedMpvSession {
     MpvQualityProfile.applyPostInitVideoProperties(
       client,
       config: effectiveQualityConfig,
+      hudLiftPercent: _subtitleHudLiftPercent,
       isWindowsOverride: useDesktopSurface,
       desktopDelegate: desktopProfileDelegate,
       onExclusiveFallbackNotice: onNotice,
@@ -840,6 +844,12 @@ class EmbeddedMpvSession {
             if (_positionObserved) onPositionChanged?.call(position);
           }
         }
+        // 每次跳转和缓冲恢复都会发 restart。轨道、设备和硬解变化均有独立观察事件。
+        if (_hasRestartedFirstFrame) {
+          _suppressBufferingUntil = null;
+          onBufferingChanged?.call(false);
+          return;
+        }
         if (_hasDecodedVideoFrame()) {
           _hasRestartedFirstFrame = true;
           _firstFrameWatchdogTimer?.cancel();
@@ -935,7 +945,7 @@ class EmbeddedMpvSession {
         }
       case _propDuration:
         final dur = e.doubleValue;
-        if (dur != null && dur.isFinite && dur > 0) {
+        if (dur != null && dur.isFinite && dur > 0 && dur != _totalDurationSeconds) {
           _totalDurationSeconds = dur;
           onDurationChanged?.call(dur);
           _scheduleMediaMetadataSnapshot();
@@ -972,7 +982,7 @@ class EmbeddedMpvSession {
           final devices = client.readAudioDeviceList();
           final currentDev = client.getPropertyString('audio-device');
           onAudioDeviceListChanged?.call(devices, currentDev);
-          _emitMediaMetadataSnapshot();
+          _scheduleMediaMetadataSnapshot();
         }
     }
   }
@@ -1114,78 +1124,85 @@ class EmbeddedMpvSession {
   /// 当前由底部播控胶囊触发的字幕上抬百分比（`0.0` 表示恢复用户原始基线位置）。
   double get subtitleHudLiftPercent => _subtitleHudLiftPercent;
 
-  /// 按底部播控胶囊与视频显示矩形的重叠百分比动态抬升常规字幕（`sub-pos`），
-  /// 保真模式仅在 HUD 显示期间临时启用等倍率 scale，隐藏后恢复 no 与原始位置。
-  /// 原生渲染验证：no 模式忽略 sub-pos，而 scale 模式可保留显式定位。
+  /// 显隐控制栏只更新常规对白的位置，不切换 ASS 覆写模式或重新加载字幕轨。
   void setSubtitleHudLiftPercent(double liftPercent) {
     final normalized = liftPercent.isFinite ? liftPercent.clamp(0.0, 45.0).toDouble() : 0.0;
     if ((_subtitleHudLiftPercent - normalized).abs() < 0.05) return;
     _subtitleHudLiftPercent = normalized;
     final client = _client;
-    if (_disposed || _closingSilenced || client == null || client.isDisposed) {
-      return;
-    }
-    _applyCurrentSubtitleHudLift(client);
+    if (_disposed || _closingSilenced || client == null || client.isDisposed || !client.isInitialized) return;
+    final params = MpvQualityProfile.resolveSubtitleParameters(_lastQualityConfig, hudLiftPercent: normalized);
+    MpvSafePropertySetter(logStore: logStore).setDouble(client, 'sub-pos', params.subPos);
   }
 
-  void _applyCurrentSubtitleHudLift(LibMpvClient client) {
-    final subParams = MpvQualityProfile.resolveSubtitleParameters(_lastQualityConfig);
-    final liftedPrimary = (subParams.subPos - _subtitleHudLiftPercent).clamp(15.0, 100.0).toDouble();
-    final hudAssOverride = _subtitleHudLiftPercent > 0.0 && subParams.assOverride == 'no'
-        ? 'scale'
-        : subParams.assOverride;
-    // 保真模式的基线缩放为 1.0，不使用 force/yes 强制覆盖原 ASS 样式。
-    // 覆写模式切换会令原生字幕解码器丢失已生效的长时 ASS 事件。
-    // 仅在模式实际改变时重新绑定原轨，不新增内存轨或主动跳转播放位置。
-    final setter = MpvSafePropertySetter(logStore: logStore);
-    final changed = client.getPropertyString('sub-ass-override') != hudAssOverride;
-    final sid = changed ? int.tryParse(client.getPropertyString('sid') ?? '') : null;
-    final needsRebind =
-        sid != null &&
-        sid > 0 &&
-        client.readTrackList().any(
-          (track) =>
-              track.id == sid &&
-              track.type == MpvTrackType.subtitle &&
-              const {'ass', 'ssa'}.contains(track.codec.toLowerCase()),
-        );
-    final applied = changed && setter.setString(client, 'sub-ass-override', hudAssOverride);
-    setter.setDouble(client, 'sub-pos', liftedPrimary);
-    if (applied && needsRebind && setter.setString(client, 'sid', 'no')) {
-      if (!setter.setString(client, 'sid', '$sid')) {
-        setter.setInt(client, 'sid', sid);
-      }
-    }
-  }
-
-  /// 应用播放/画质/字幕/着色器/音频设备实时更新（异步校验着色器路径，避免主线程同步盘检）。
-  void applyLiveQualityConfig(PlaybackQualityConfig config) {
+  /// 偏好观察包含音量、字幕授权等变化，只下发有差异的播放参数。
+  void applyLiveQualityConfig(PlaybackQualityConfig config, {bool audioRouteChanged = false}) {
+    final previous = _lastQualityConfig;
     _lastQualityConfig = config;
     final client = _client;
-    if (_disposed || client == null || client.isDisposed) return;
-    unawaited(_applyLiveQualityAsync(client, config));
+    if (_disposed || _closingSilenced || client == null || client.isDisposed || !client.isInitialized) return;
+
+    if (previous.preset != config.preset || previous.hardwareDecode != config.hardwareDecode) {
+      _updateLiveHardwareDecode(client, config);
+    }
+    final audioChanged =
+        previous.audioDevice != config.audioDevice ||
+        previous.exclusiveAudioOutput != config.exclusiveAudioOutput ||
+        previous.audioResamplerPrecision != config.audioResamplerPrecision;
+    if (audioChanged ||
+        previous.preset != config.preset ||
+        previous.debandEnabled != config.debandEnabled ||
+        previous.keepPitch != config.keepPitch) {
+      MpvQualityProfile.applyLiveQualityUpdate(
+        client,
+        config: config,
+        previous: previous,
+        isHdrSource: _lastDynamicHdrActive ?? false,
+        isWindowsOverride: _isWindows,
+        desktopDelegate: desktopProfileDelegate,
+        onExclusiveFallbackNotice: onNotice,
+        logStore: logStore,
+      );
+    }
+    if (audioChanged || audioRouteChanged) {
+      onApplyAudiophileSafetyChain?.call(client);
+      _scheduleMediaMetadataSnapshot();
+    }
+    if (previous.subOverrideMode != config.subOverrideMode ||
+        previous.subFontSize != config.subFontSize ||
+        previous.subBottomMargin != config.subBottomMargin ||
+        previous.subColorHex != config.subColorHex ||
+        previous.subFontName != config.subFontName) {
+      applyLiveSubtitleStyle(config);
+    }
+    if (!_sameShaderPaths(previous.activeShaderPaths, config.activeShaderPaths)) {
+      unawaited(_updateLiveShaders(client, config.activeShaderPaths, ++_shaderRevision));
+    }
   }
 
-  Future<void> _applyLiveQualityAsync(LibMpvClient client, PlaybackQualityConfig config) async {
-    final verifiedShaders = await MpvQualityProfile.filterExistingShaderPaths(config.activeShaderPaths);
+  int _shaderRevision = 0;
+
+  static bool _sameShaderPaths(List<String> a, List<String> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  Future<void> _updateLiveShaders(LibMpvClient client, List<String> paths, int revision) async {
+    final verified = await MpvQualityProfile.filterExistingShaderPaths(paths);
     if (_disposed ||
         _closingSilenced ||
         client.isDisposed ||
         !identical(client, _client) ||
-        !identical(config, _lastQualityConfig)) {
+        revision != _shaderRevision ||
+        !_sameShaderPaths(paths, _lastQualityConfig.activeShaderPaths)) {
       return;
     }
-    // 校验着色器期间可能已切片或触发运行时软解回退，按当前文件最终状态下发。
-    _applyLiveQualityWithAndroidSurfaceGuard(
-      client,
-      config: _hwdecFallbackAttempted ? config.copyWith(hardwareDecode: false) : config,
-      verifiedShaders: verifiedShaders,
-    );
-    if (_subtitleHudLiftPercent > 0.0) {
-      _applyCurrentSubtitleHudLift(client);
-    }
-    onApplyAudiophileSafetyChain?.call(client);
-    _emitMediaMetadataSnapshot();
+    final shaders = MpvQualityProfile.encodeShaderPaths(verified, isWindows: _isWindows, alreadyVerified: true);
+    MpvSafePropertySetter(logStore: logStore).setString(client, 'glsl-shaders', shaders);
   }
 
   /// 同步播放控制与轨道操作封装（恢复播放时施加 S 型微淡入斜坡防爆音）。

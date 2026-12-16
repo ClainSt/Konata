@@ -2,6 +2,24 @@ import '../../domain/playback/ass_semantic_verifier.dart';
 import '../../infrastructure/subtitles/fontinass_cloud_client.dart';
 import 'unified_playback_engine.dart';
 
+/// 同一次应用启动中记住用户处理过的字幕来源和最后选中的子集轨，不跨播放复用原生轨道 ID。
+final class CloudSubsetTrackMemory {
+  final _sources = <String>{};
+  final _added = <String>{};
+  String? _selected;
+
+  bool contains(String path) => _sources.contains(path);
+  bool selected(String path) => path == _selected;
+  Iterable<String> get manuallyAdded => _added.where(contains);
+
+  void markManual(String path) => _added.add(path);
+
+  void select(String? path) {
+    if (path != null) _sources.add(path);
+    _selected = path;
+  }
+}
+
 /// 云端子集化按域编排协调器（严格绑定 `PlaybackTaskDomain.cloudSubset` 与逐 Origin 撤权即时中止）。
 ///
 /// 关闭开关取消整个子集化域，撤销来源只中断该来源请求，不影响其余播放任务域。
@@ -16,6 +34,13 @@ class CloudSubsetCoordinator {
   final FontInAssCloudClient cloudClient;
 
   final Map<CloudSubsetOrigin, Set<CloudSubsetCancellationHandle>> _activeHandlesByOrigin = {};
+  final _tracks = <(String, String), CloudSubsetTrackMemory>{};
+
+  /// 播放器控制器可以销毁重建，记忆只随应用级协调器存活。
+  CloudSubsetTrackMemory? tracksFor(String episodeId, String variantId, {bool create = false}) {
+    final key = (episodeId, variantId);
+    return create ? _tracks.putIfAbsent(key, CloudSubsetTrackMemory.new) : _tracks[key];
+  }
 
   /// 授权指定服务地址 Origin。
   CloudSubsetOrigin authorizeOrigin(Uri endpointUri) {

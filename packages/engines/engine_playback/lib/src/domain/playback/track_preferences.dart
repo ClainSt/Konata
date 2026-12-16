@@ -68,7 +68,7 @@ class MpvTrackInfo {
 /// 字幕样式覆盖模式（映射至 libmpv `sub-ass-override`）。
 enum SubtitleAssOverrideMode {
   /// 完整保留 ASS/SSA 原生特效与字体布局（默认高保真）。
-  preserveAss('no'),
+  preserveAss('scale'),
 
   /// 允许缩放字号但保留位置特效（`scale`）。
   scaleOnly('scale'),

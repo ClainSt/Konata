@@ -420,6 +420,7 @@ class MpvQualityProfile {
   static void applyPostInitVideoProperties(
     LibMpvClient client, {
     required PlaybackQualityConfig config,
+    double hudLiftPercent = 0,
     bool? isWindowsOverride,
     MpvPlatformProfileDelegate? desktopDelegate,
     void Function(String message)? onExclusiveFallbackNotice,
@@ -430,42 +431,45 @@ class MpvQualityProfile {
 
     setter.setDouble(client, 'speed', config.defaultSpeed);
     setter.setBool(client, 'audio-pitch-correction', config.keepPitch);
-    _applySubtitleRuntimeProperties(client, config: config, setter: setter);
+    _applySubtitleRuntimeProperties(client, config: config, setter: setter, hudLiftPercent: hudLiftPercent);
 
     if (isWindows && desktopDelegate != null) {
       desktopDelegate.applyDesktopAudioExclusivePostInit(client, setter, config, onNotice: onExclusiveFallbackNotice);
     }
   }
 
-  /// 解析当前字幕配置对应的 `libmpv` 标准参数组合（区分 `no` / `scale` / `force`）。
+  /// 以明确的倍率区分保留特效与缩放模式，强制样式单独覆写。
   static ({String assOverride, double fontSize, double scale, int marginY, double subPos}) resolveSubtitleParameters(
-    PlaybackQualityConfig config,
-  ) {
+    PlaybackQualityConfig config, {
+    double hudLiftPercent = 0,
+  }) {
     final clampedSize = config.subFontSize.clamp(24, 96);
     final clampedMargin = config.subBottomMargin.clamp(0, 120);
     final dynamicSubPos = (100.0 - clampedMargin * 0.20).clamp(70.0, 100.0);
     final baseBottomPos = config.subOverrideMode == SubtitleAssOverrideMode.preserveAss ? 100.0 : dynamicSubPos;
+    final subPos = (baseBottomPos - hudLiftPercent).clamp(15.0, 100.0).toDouble();
     return switch (config.subOverrideMode) {
       SubtitleAssOverrideMode.preserveAss => (
-        assOverride: 'no',
+        // 等倍率保留 ASS 字形与显式定位，允许控制栏单独调节常规对白的 sub-pos。
+        assOverride: config.subOverrideMode.mpvValue,
         fontSize: clampedSize.toDouble(),
         scale: 1.0,
         marginY: clampedMargin,
-        subPos: baseBottomPos,
+        subPos: subPos,
       ),
       SubtitleAssOverrideMode.scaleOnly => (
-        assOverride: 'scale',
+        assOverride: config.subOverrideMode.mpvValue,
         fontSize: PlaybackQualityConfig.defaultSubFontSize.toDouble(),
         scale: clampedSize / PlaybackQualityConfig.defaultSubFontSize,
         marginY: clampedMargin,
-        subPos: baseBottomPos,
+        subPos: subPos,
       ),
       SubtitleAssOverrideMode.forceStyle => (
-        assOverride: 'force',
+        assOverride: config.subOverrideMode.mpvValue,
         fontSize: clampedSize.toDouble(),
         scale: 1.0,
         marginY: clampedMargin,
-        subPos: baseBottomPos,
+        subPos: subPos,
       ),
     };
   }
@@ -474,8 +478,9 @@ class MpvQualityProfile {
     LibMpvClient client, {
     required PlaybackQualityConfig config,
     required MpvSafePropertySetter setter,
+    required double hudLiftPercent,
   }) {
-    final subParams = resolveSubtitleParameters(config);
+    final subParams = resolveSubtitleParameters(config, hudLiftPercent: hudLiftPercent);
     // 先写入字号、缩放倍率、垂直边距与字幕垂直定位，再同步 ASS 样式覆写并刷新即时重绘。
     setter.setDouble(client, 'sub-font-size', subParams.fontSize);
     setter.setDouble(client, 'sub-scale', subParams.scale);
@@ -503,54 +508,43 @@ class MpvQualityProfile {
   static void applyLiveSubtitleStyleUpdate(
     LibMpvClient client, {
     required PlaybackQualityConfig config,
+    double hudLiftPercent = 0,
     DiagnosticLogPort? logStore,
   }) => _applySubtitleRuntimeProperties(
     client,
+    hudLiftPercent: hudLiftPercent,
     config: config,
     setter: MpvSafePropertySetter(logStore: logStore),
   );
 
-  /// 在播放运行过程中热切换画质预设、去色带、着色器、硬解或字幕样式。
+  /// 热更新画质、去色带与音频输出。解码、着色器与字幕分别由会话处理。
   static void applyLiveQualityUpdate(
     LibMpvClient client, {
     required PlaybackQualityConfig config,
+    required PlaybackQualityConfig previous,
     bool isHdrSource = false,
     bool? isWindowsOverride,
-    bool? isAndroidOverride,
     MpvPlatformProfileDelegate? desktopDelegate,
-    List<String>? verifiedShaderPaths,
     void Function(String message)? onExclusiveFallbackNotice,
     DiagnosticLogPort? logStore,
   }) {
-    final isWindows = isWindowsOverride ?? Platform.isWindows;
-    final isAndroid = isAndroidOverride ?? Platform.isAndroid;
     final setter = MpvSafePropertySetter(logStore: logStore);
-
-    final scalers = resolveScalers(config.preset);
-    setter.setString(client, 'scale', scalers.scale);
-    setter.setString(client, 'cscale', scalers.cscale);
-    setter.setString(client, 'dscale', scalers.dscale);
-    setter.setBool(client, 'hdr-compute-peak', shouldEnableHdrComputePeak(config.preset, isHdrSource: isHdrSource));
-    setter.setBool(client, 'deband', config.debandEnabled);
-    setter.setString(
-      client,
-      'hwdec',
-      resolveHwdecValue(config: config, isWindows: isWindows, isAndroid: isAndroid, desktopDelegate: desktopDelegate),
-    );
-
-    final shaders = encodeShaderPaths(
-      verifiedShaderPaths ?? config.activeShaderPaths,
-      isWindows: isWindows,
-      alreadyVerified: verifiedShaderPaths != null,
-    );
-    setter.setString(client, 'glsl-shaders', shaders);
-
-    _applySubtitleRuntimeProperties(client, config: config, setter: setter);
-
-    if (config.audioDevice.trim().isNotEmpty) {
+    if (previous.preset != config.preset) {
+      final scalers = resolveScalers(config.preset);
+      setter.setString(client, 'scale', scalers.scale);
+      setter.setString(client, 'cscale', scalers.cscale);
+      setter.setString(client, 'dscale', scalers.dscale);
+      setter.setBool(client, 'hdr-compute-peak', shouldEnableHdrComputePeak(config.preset, isHdrSource: isHdrSource));
+    }
+    if (previous.debandEnabled != config.debandEnabled) setter.setBool(client, 'deband', config.debandEnabled);
+    if (previous.keepPitch != config.keepPitch) setter.setBool(client, 'audio-pitch-correction', config.keepPitch);
+    final deviceChanged = previous.audioDevice != config.audioDevice;
+    if (deviceChanged && config.audioDevice.trim().isNotEmpty) {
       setter.setString(client, 'audio-device', config.audioDevice);
     }
-    if (isWindows && desktopDelegate != null) {
+    if ((deviceChanged || previous.exclusiveAudioOutput != config.exclusiveAudioOutput) &&
+        (isWindowsOverride ?? Platform.isWindows) &&
+        desktopDelegate != null) {
       desktopDelegate.applyDesktopAudioExclusiveLive(client, setter, config, onNotice: onExclusiveFallbackNotice);
     }
   }

@@ -109,6 +109,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
         subtitleDelaySeconds: 0.0,
         audioDelaySeconds: 0.0,
         subtitleOpenCcMode: SubtitleOpenCcMode.none,
+        isApplyingCloudSubset: false,
         isCompletedCurrentEpisode: completed,
         hwdecForcedSoftwareReason: safety.allowHardwareDecode ? null : safety.reason,
         clearHwdecReason: safety.allowHardwareDecode,
@@ -163,6 +164,10 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
       _state.copyWith(
         currentVariant: variant,
         chapters: const <PlaybackChapter>[],
+        subtitles: const <SubtitleChoice>[],
+        clearActiveSubtitleSubsetState: true,
+        subtitleOpenCcMode: SubtitleOpenCcMode.none,
+        isApplyingCloudSubset: false,
         hwdecForcedSoftwareReason: safety.reason,
         clearHwdecReason: safety.allowHardwareDecode,
         clearSkipWindow: true,

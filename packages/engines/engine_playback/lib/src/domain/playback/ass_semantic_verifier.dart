@@ -1,4 +1,8 @@
+import 'dart:convert';
+
+import 'ass_subset_glyph_guard.dart';
 import 'ass_uue_font_decoder.dart';
+import 'subtitle_content_processor.dart';
 
 /// 云端字幕字体子集化服务的规范化 Origin（严格绑定 `scheme + host + port`）。
 class CloudSubsetOrigin {
@@ -160,6 +164,10 @@ class AssSemanticVerifier {
       }
     }
 
+    // 只校验字体文件头无法发现转换后的繁简字缺失，拒绝将不完整的子集写入缓存。
+    if (AssSubsetGlyphGuard.missingCodePoints(subsettedAss, decodedFonts: embeddedFonts).isNotEmpty) {
+      return const AssSemanticVerificationResult(isValid: false, failureReason: SubtitleContentProcessor.missingGlyphs);
+    }
     return AssSemanticVerificationResult(
       isValid: true,
       verifiedEventCount: origEvents.length,
@@ -169,7 +177,7 @@ class AssSemanticVerifier {
 
   static List<_ParsedAssDialogue> _parseDialogues(String content) {
     final result = <_ParsedAssDialogue>[];
-    for (final rawLine in content.split(RegExp(r'\r?\n'))) {
+    for (final rawLine in const LineSplitter().convert(content)) {
       final line = rawLine.trimRight();
       if (!line.startsWith('Dialogue:')) continue;
       final rest = line.substring('Dialogue:'.length);

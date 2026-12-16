@@ -336,6 +336,7 @@ class FontInAssCloudClient {
   Future<CloudSubsetResult> requestSubset({
     required Uri endpointUri,
     required String originalAssContent,
+    bool requireEmbeddedFonts = false,
     CloudSubsetCancellationHandle? cancellation,
     bool Function()? isTaskAlive,
   }) async {
@@ -353,7 +354,7 @@ class FontInAssCloudClient {
     final cacheFile = await cache.fileFor(endpointUri, srcSha1);
     final cached = await _read(cache, cacheFile, endpointUri, originalAssContent, srcSha1);
     check();
-    if (cached != null) return cached;
+    if (cached != null && (!requireEmbeddedFonts || cached.verification.verifiedEmbeddedFontCount > 0)) return cached;
 
     final httpClient = HttpClient()..connectionTimeout = requestTimeout;
     var abortedBySignal = false;
@@ -414,6 +415,10 @@ class FontInAssCloudClient {
       check();
       if (!body.verification.isValid) {
         throw CloudSubsetSemanticRejectedException(body.verification.failureReason ?? '未知语义失配');
+      }
+      // 服务找不到所需字体时可能原样回显。播放请求不能将回显当成子集占用整个会话缓存。
+      if (requireEmbeddedFonts && body.verification.verifiedEmbeddedFontCount == 0) {
+        throw const CloudSubsetSemanticRejectedException('子集化结果没有内嵌字体');
       }
 
       await cache.write(cacheFile, body, check);

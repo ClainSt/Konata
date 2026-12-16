@@ -9,7 +9,11 @@ import 'package:konata_contracts/konata_contracts.dart';
 /// 播放引擎纯 Dart 测试专用确定性夹具与替身工厂。
 abstract final class PlaybackTestFixtures {
   /// 生成满足 TrueType SFNT 规范的微型字体二进制（支持 `.notdef`、`A` 与可选 `中`）。
-  static Uint8List generateMinimalDualGlyphTtf({String familyName = 'KonataProbeFont', bool includeCjk = true}) {
+  static Uint8List generateMinimalDualGlyphTtf({
+    String familyName = 'KonataProbeFont',
+    bool includeCjk = true,
+    String extraHan = '',
+  }) {
     final tables = <String, Uint8List>{};
 
     final simpleGlyph = _buildSimpleBoxGlyph();
@@ -56,7 +60,7 @@ abstract final class PlaybackTestFixtures {
     }
     tables['hmtx'] = hmtx.buffer.asUint8List();
 
-    final mappings = <int, int>{0x0041: 1, if (includeCjk) 0x4E2D: 2};
+    final mappings = <int, int>{0x0041: 1, if (includeCjk) 0x4E2D: 2, for (final rune in extraHan.runes) rune: 2};
     tables['cmap'] = _buildCmapFormat4(mappings);
     tables['name'] = _buildNameTable(familyName);
     return _assembleSfnt(tables);

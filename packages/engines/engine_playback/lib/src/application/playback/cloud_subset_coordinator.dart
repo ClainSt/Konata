@@ -1,22 +1,27 @@
 import '../../domain/playback/ass_semantic_verifier.dart';
+import '../../domain/playback/subtitle_content_processor.dart';
 import '../../infrastructure/subtitles/fontinass_cloud_client.dart';
 import 'unified_playback_engine.dart';
 
 /// 同一次应用启动中记住用户处理过的字幕来源和最后选中的子集轨，不跨播放复用原生轨道 ID。
 final class CloudSubsetTrackMemory {
-  final _sources = <String>{};
+  final _modes = <String, SubtitleOpenCcMode>{};
   final _added = <String>{};
   String? _selected;
 
-  bool contains(String path) => _sources.contains(path);
-  bool selected(String path) => path == _selected;
+  static String _key(String path) => path.trim().replaceAll('\\', '/');
+
+  bool contains(String path) => _modes.containsKey(_key(path));
+  bool selected(String path) => _key(path) == _selected;
+  SubtitleOpenCcMode modeFor(String path) => _modes[_key(path)] ?? SubtitleOpenCcMode.none;
   Iterable<String> get manuallyAdded => _added.where(contains);
 
   void markManual(String path) => _added.add(path);
 
-  void select(String? path) {
-    if (path != null) _sources.add(path);
-    _selected = path;
+  // 取消选中时保留各个来源最近一次成功使用的模式，供重新进入本集时只读查找。
+  void select(String? path, {SubtitleOpenCcMode mode = SubtitleOpenCcMode.none}) {
+    _selected = path == null ? null : _key(path);
+    if (_selected case final key?) _modes[key] = mode;
   }
 }
 
@@ -84,6 +89,7 @@ class CloudSubsetCoordinator {
       return await cloudClient.requestSubset(
         endpointUri: endpointUri,
         originalAssContent: originalAssContent,
+        requireEmbeddedFonts: true,
         cancellation: handle,
         isTaskAlive: () => playbackEngine.isTaskAlive(token),
       );

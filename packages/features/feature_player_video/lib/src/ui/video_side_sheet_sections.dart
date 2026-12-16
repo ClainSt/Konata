@@ -165,7 +165,12 @@ class _SubtitlesSection extends StatelessWidget {
           onChanged: (mode) => unawaited(controller.setSubtitleOpenCcMode(mode)),
         ),
         const SizedBox(height: 8),
-        Text('适用于外挂文本字幕，保留原始文件。', style: TextStyle(color: p.textMuted, fontSize: 12)),
+        Text(
+          state.subtitles.any((s) => s.selected && s.isCloudSubset)
+              ? '切换简繁时，若无缓存，将向已授权的原服务发送转换后的字幕正文。'
+              : '适用于外挂文本字幕，保留原始文件。',
+          style: TextStyle(color: p.textMuted, fontSize: 12),
+        ),
         if (prefs.enableCloudSubset && prefs.fontInAssEndpoint.trim().isNotEmpty) ...[
           const SizedBox(height: 8),
           KonataPillButton.secondary(

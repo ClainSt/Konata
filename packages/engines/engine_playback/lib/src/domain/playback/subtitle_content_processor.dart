@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'opencc_dictionaries.dart';
 
 /// 字幕内嵌/外挂字体子集化三态分类。
@@ -55,6 +57,14 @@ enum _SegmentScript { japaneseKanaDominant, chineseHan, latinOrNeutral }
 class SubtitleContentProcessor {
   SubtitleContentProcessor._();
 
+  /// 子集字体缺少显示目标字幕所需的汉字。
+  static const missingGlyphs = 'subset_missing_glyphs';
+
+  static final _fontsHeader = RegExp(r'^\s*\[Fonts\]\s*$', multiLine: true, caseSensitive: false);
+
+  /// 只认独占一行的字体区段标题，避免将对白中的同名文本当成内嵌字体。
+  static bool hasEmbeddedFonts(String content) => _fontsHeader.hasMatch(content);
+
   static final RegExp _subsetAliasFontRegex = RegExp(
     r'(?:^|[,\\fn])([A-Za-z0-9]{6,12})\+|[_\-](?:subset|subfont)|subsetted',
     caseSensitive: false,
@@ -66,7 +76,7 @@ class SubtitleContentProcessor {
 
   /// 识别 ASS / SRT / VTT 文本的字体子集三态分类。
   static SubtitleSubsetState classifySubsetState(String content) {
-    final hasFontsSection = RegExp(r'^\s*\[Fonts\]\s*$', multiLine: true, caseSensitive: false).hasMatch(content);
+    final hasFontsSection = hasEmbeddedFonts(content);
     final hasSubsetFontHints = hasFontsSection || _subsetAliasFontRegex.hasMatch(content);
 
     var puaCount = 0;
@@ -75,7 +85,7 @@ class SubtitleContentProcessor {
     var inEvents = false;
     var textColIndex = 9;
 
-    for (final rawLine in content.split('\n')) {
+    for (final rawLine in const LineSplitter().convert(content)) {
       final line = rawLine.trimRight();
       final trimmed = line.trim();
       if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
@@ -158,38 +168,28 @@ class SubtitleContentProcessor {
   }
 
   static String _convertAssContent(String content, SubtitleOpenCcMode mode) {
-    final usesCrlf = content.contains('\r\n');
-    final lines = content.split(RegExp(r'\r?\n'));
-    final out = <String>[];
     var inEvents = false;
     var textColIndex = 9;
-    for (final line in lines) {
+    // 仅替换对白所在行，保留混合换行和附件原始字节。
+    return content.replaceAllMapped(RegExp(r'[^\r\n]+'), (match) {
+      final line = match[0]!;
       final trimmed = line.trim();
       if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
         inEvents = trimmed.toLowerCase() == '[events]';
-        out.add(line);
-        continue;
+        return line;
       }
       if (inEvents && trimmed.toLowerCase().startsWith('format:')) {
         final parsed = _parseEventsTextColumnIndex(trimmed);
         if (parsed != null) textColIndex = parsed;
-        out.add(line);
-        continue;
+        return line;
       }
-      if (!line.startsWith('Dialogue:')) {
-        out.add(line);
-        continue;
-      }
+      if (!line.startsWith('Dialogue:')) return line;
       final splitIdx = _findAssTextStartIndex(line, textColIndex: textColIndex);
-      if (splitIdx < 0) {
-        out.add(line);
-        continue;
-      }
+      if (splitIdx < 0) return line;
       final prefix = line.substring(0, splitIdx);
       final payload = line.substring(splitIdx);
-      out.add('$prefix${_convertAssDialoguePayload(payload, mode)}');
-    }
-    return out.join(usesCrlf ? '\r\n' : '\n');
+      return '$prefix${_convertAssDialoguePayload(payload, mode)}';
+    });
   }
 
   static String _convertAssDialoguePayload(String payload, SubtitleOpenCcMode mode) {

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 /// 从 ASS `[Fonts]` 段落提取出的单个内嵌字体二进制记录。
@@ -113,7 +114,8 @@ class AssUueFontDecoder {
 
   /// 从完整 ASS 字幕文本的 `[Fonts]` 段落中提取全部内嵌字体条目。
   static List<AssEmbeddedFontEntry> extractEmbeddedFonts(String assContent) {
-    final lines = assContent.split(RegExp(r'\r?\n'));
+    // 字体区段前可能只有回车，附件内部仍以换行分隔。
+    final lines = const LineSplitter().convert(assContent);
     var inFontsSection = false;
     String? currentFontName;
     final currentPayload = StringBuffer();
@@ -133,7 +135,10 @@ class AssUueFontDecoder {
     for (final rawLine in lines) {
       final trimmed = rawLine.trim();
       if (trimmed.isEmpty) continue;
-      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      // 附件的合法编码行也可能以方括号开头和结尾。
+      if (trimmed.startsWith('[') &&
+          trimmed.endsWith(']') &&
+          (!inFontsSection || sectionNames.contains(trimmed.toLowerCase()))) {
         if (inFontsSection) {
           flushCurrent();
         }
@@ -155,6 +160,19 @@ class AssUueFontDecoder {
     }
     return results;
   }
+
+  /// 可结束字体附件的字幕区段，提取与字形校验使用相同边界。
+  static const sectionNames = {
+    '[script info]',
+    '[v4 styles]',
+    '[v4+ styles]',
+    '[v4++ styles]',
+    '[events]',
+    '[fonts]',
+    '[graphics]',
+    '[aegisub project garbage]',
+    '[aegisub extradata]',
+  };
 
   /// 校验字体文件前 4 字节是否符合 TrueType / OpenType / TrueType Collection 合法 SFNT 魔数。
   static bool isValidFontMagic(List<int> bytes) {
@@ -212,8 +230,9 @@ class AssUueFontDecoder {
   }
 
   /// 校验 OpenType `cmap` 表（支持 Format 4 与 Format 12 子表）是否将目标 Unicode 码点映射至非零字形。
-  static bool cmapTableContainsCodePoint(Uint8List cmapBytes, int codePoint) {
-    if (cmapBytes.length < 4 || codePoint < 0) return false;
+  static bool cmapTableContainsCodePoint(Uint8List cmapBytes, int codePoint, {int? glyphCount}) {
+    if (cmapBytes.length < 4 || codePoint < 0 || codePoint > 0x10ffff) return false;
+    final limit = glyphCount ?? 65536;
     final bd = ByteData.sublistView(cmapBytes);
     final numSubtables = bd.getUint16(2, Endian.big);
     final maxSubtables = (cmapBytes.length - 4) ~/ 8;
@@ -221,16 +240,22 @@ class AssUueFontDecoder {
 
     for (var i = 0; i < count; i++) {
       final rec = 4 + i * 8;
+      final platform = bd.getUint16(rec);
+      final encoding = bd.getUint16(rec + 2);
+      // 符号表和本地代码页的数值可能恰好与汉字码点相同，只认可万国码映射。
+      if (platform != 0 && !(platform == 3 && (encoding == 1 || encoding == 10))) continue;
       final subOffset = bd.getUint32(rec + 4, Endian.big);
-      if (subOffset + 2 > cmapBytes.length) continue;
+      if (subOffset + 4 > cmapBytes.length) continue;
       final format = bd.getUint16(subOffset, Endian.big);
 
       if (format == 4 && codePoint <= 0xFFFF) {
-        if (_cmapFormat4HasGlyph(bd, cmapBytes.length, subOffset, codePoint)) {
+        final end = subOffset + bd.getUint16(subOffset + 2);
+        if (end <= cmapBytes.length && _cmapFormat4HasGlyph(bd, end, subOffset, codePoint, limit)) {
           return true;
         }
-      } else if (format == 12) {
-        if (_cmapFormat12HasGlyph(bd, cmapBytes.length, subOffset, codePoint)) {
+      } else if (format == 12 && subOffset + 8 <= cmapBytes.length) {
+        final end = subOffset + bd.getUint32(subOffset + 4);
+        if (end <= cmapBytes.length && _cmapFormat12HasGlyph(bd, end, subOffset, codePoint, limit)) {
           return true;
         }
       }
@@ -260,7 +285,7 @@ class AssUueFontDecoder {
     );
   }
 
-  static bool _cmapFormat4HasGlyph(ByteData bd, int totalLen, int subOffset, int codePoint) {
+  static bool _cmapFormat4HasGlyph(ByteData bd, int totalLen, int subOffset, int codePoint, int limit) {
     if (subOffset + 14 > totalLen) return false;
     final segCountX2 = bd.getUint16(subOffset + 6, Endian.big);
     if (segCountX2 < 2 || (segCountX2 & 1) != 0) return false;
@@ -271,37 +296,51 @@ class AssUueFontDecoder {
     final idRangeOffsetBase = idDeltaBase + segCountX2;
     if (idRangeOffsetBase + segCountX2 > totalLen) return false;
 
-    for (var s = 0; s < segCount; s++) {
+    // 终止码递增，逐字检查时只需定位第一个覆盖目标的区段。
+    var lo = 0;
+    var hi = segCount - 1;
+    while (lo <= hi) {
+      final s = (lo + hi) >> 1;
       final endCode = bd.getUint16(endCodeBase + s * 2, Endian.big);
       final startCode = bd.getUint16(startCodeBase + s * 2, Endian.big);
-      if (codePoint < startCode || codePoint > endCode) continue;
+      if (codePoint < startCode) {
+        hi = s - 1;
+        continue;
+      }
+      if (codePoint > endCode) {
+        lo = s + 1;
+        continue;
+      }
 
       final idDelta = bd.getInt16(idDeltaBase + s * 2, Endian.big);
       final idRangeOffsetPos = idRangeOffsetBase + s * 2;
       final idRangeOffset = bd.getUint16(idRangeOffsetPos, Endian.big);
       if (idRangeOffset == 0) {
-        return ((codePoint + idDelta) & 0xFFFF) != 0;
+        final glyph = (codePoint + idDelta) & 0xFFFF;
+        return glyph > 0 && glyph < limit;
       }
       final glyphIndexPos = idRangeOffsetPos + idRangeOffset + (codePoint - startCode) * 2;
-      if (glyphIndexPos + 2 > totalLen) return false;
+      if (idRangeOffset.isOdd || glyphIndexPos < idRangeOffsetBase + segCountX2 || glyphIndexPos + 2 > totalLen) {
+        return false;
+      }
       final rawGlyph = bd.getUint16(glyphIndexPos, Endian.big);
       if (rawGlyph == 0) return false;
-      return ((rawGlyph + idDelta) & 0xFFFF) != 0;
+      final glyph = (rawGlyph + idDelta) & 0xFFFF;
+      return glyph > 0 && glyph < limit;
     }
     return false;
   }
 
-  static bool _cmapFormat12HasGlyph(ByteData bd, int totalLen, int subOffset, int codePoint) {
+  static bool _cmapFormat12HasGlyph(ByteData bd, int totalLen, int subOffset, int codePoint, int limit) {
     if (subOffset + 16 > totalLen) return false;
     final numGroups = bd.getUint32(subOffset + 12, Endian.big);
     final groupsBase = subOffset + 16;
     final maxGroups = (totalLen - groupsBase) ~/ 12;
-    final count = numGroups < maxGroups ? numGroups : maxGroups;
-    if (count <= 0) return false;
+    if (numGroups > maxGroups || numGroups == 0) return false;
 
     // OpenType Format 12 分组按码点严格递增排列，使用二分查找在微秒级判定目标码点映射。
     var lo = 0;
-    var hi = count - 1;
+    var hi = numGroups - 1;
     while (lo <= hi) {
       final mid = (lo + hi) >> 1;
       final rec = groupsBase + mid * 12;
@@ -313,7 +352,8 @@ class AssUueFontDecoder {
         lo = mid + 1;
       } else {
         final startGlyph = bd.getUint32(rec + 8, Endian.big);
-        return (startGlyph + (codePoint - startChar)) != 0;
+        final glyph = startGlyph + (codePoint - startChar);
+        return glyph > 0 && glyph < limit;
       }
     }
     return false;

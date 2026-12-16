@@ -22,13 +22,48 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,本地测试
 ''';
 
-/// 仅模拟 MPV 执行 sub-add 后可读到的新轨道。选中哪一轨仍由播放器写入 sid。
+/// 仅构造测试所需的字体目录和格式 12 字符映射，不依赖宿主字库。
+String _withSubsetFont(String ass, {bool omitTraditional = false}) {
+  final characters = omitTraditional ? '本地测试' : ass.split(',,0,0,0,,').last.trim();
+  final codes = characters.runes.toSet().toList()..sort();
+  const start = 28;
+  final cmapLength = 28 + codes.length * 12;
+  final font = ByteData(start + cmapLength)
+    ..setUint32(0, 0x00010000)
+    ..setUint16(4, 1)
+    ..setUint16(6, 16)
+    ..setUint32(12, 0x636d6170)
+    ..setUint32(20, start)
+    ..setUint32(24, cmapLength)
+    ..setUint16(start + 2, 1)
+    ..setUint16(start + 4, 3)
+    ..setUint16(start + 6, 10)
+    ..setUint32(start + 8, 12)
+    ..setUint16(start + 12, 12)
+    ..setUint32(start + 16, cmapLength - 12)
+    ..setUint32(start + 24, codes.length);
+  for (var i = 0; i < codes.length; i++) {
+    final offset = start + 28 + i * 12;
+    font
+      ..setUint32(offset, codes[i])
+      ..setUint32(offset + 4, codes[i])
+      ..setUint32(offset + 8, i + 1);
+  }
+  final payload = AssUueFontDecoder.encode(font.buffer.asUint8List());
+  return ass.replaceFirst('[Events]', '[Fonts]\nfontname: TestFont.ttf\n$payload\n\n[Events]');
+}
+
+/// 模拟 MPV 增删轨道，选中哪一轨仍由播放器写入 sid。
 void _mountMemoryTrack(FakeLibMpvClient client, List<String> args) {
+  if (args.first == 'sub-remove') {
+    client.trackList = client.trackList.where((t) => t.id.toString() != args[1]).toList();
+    return;
+  }
   if (args.first != 'sub-add' || !args[1].startsWith('memory://')) return;
   client.trackList = [
     ...client.trackList,
     MpvTrackInfo(
-      id: 7 + client.trackList.length,
+      id: 7 + client.commands.where((c) => c.first == 'sub-add').length,
       type: MpvTrackType.subtitle,
       title: args[3],
       codec: 'ass',
@@ -65,6 +100,11 @@ void main() {
   late File subtitle;
   late Uri endpoint;
   late List<String> uploads;
+  late bool failUpload;
+  late bool omitTraditional;
+  late bool echoOnly;
+  Completer<void>? requestStarted;
+  Completer<void>? finishResponse;
 
   Future<VideoPlaybackController> openEpisode({required int tracks}) async {
     final controller = harness.createController(
@@ -102,15 +142,29 @@ void main() {
     request = VideoLaunchRequest(workId: fixture.seeded.work.id, episodeId: fixture.seeded.ep1.id);
     subtitle = File('${harness.tempDir.path}/01.chs.ass')..writeAsStringSync(_ass);
 
-    // 回环服务只返回合成字幕和用于校验格式的 SFNT 文件头，不读取系统字库。
-    final font = AssUueFontDecoder.encode(Uint8List(12)..[1] = 1);
-    final response = _ass.replaceFirst('[Events]', '[Fonts]\nfontname: TestFont.ttf\n$font\n\n[Events]');
+    // 回环服务只返回请求中的合成字幕和对应的测试字形映射。
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
     uploads = [];
+    failUpload = false;
+    omitTraditional = false;
+    echoOnly = false;
+    requestStarted = null;
+    finishResponse = null;
     server.listen((req) async {
-      uploads.add(await utf8.decoder.bind(req).join());
-      req.response.add(utf8.encode(response));
+      final text = await utf8.decoder.bind(req).join();
+      uploads.add(text);
+      if (requestStarted case final started? when !started.isCompleted) {
+        started.complete();
+        await finishResponse!.future;
+      }
+      if (failUpload) {
+        req.response.statusCode = HttpStatus.serviceUnavailable;
+      } else if (echoOnly) {
+        req.response.add(utf8.encode(text));
+      } else {
+        req.response.add(utf8.encode(_withSubsetFont(text, omitTraditional: omitTraditional)));
+      }
       await req.response.close();
     });
     endpoint = Uri.parse('http://127.0.0.1:${server.port}/subset');
@@ -162,6 +216,266 @@ void main() {
     expect(client.stringWrites.where((w) => w.$1 == 'sid'), isEmpty);
     expect(uploads, [_ass]);
     await controller.closeSession();
+  });
+
+  test('子集轨切到繁体只上传转换后正文，重进恢复繁体，原轨和子集轨各自显示正确模式', () async {
+    final traditional = _ass.replaceFirst('本地测试', '本地測試');
+    final controller = await openEpisode(tracks: 2);
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    await controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toTraditional);
+    expectTracks(controller, cached: true, selectedSubset: true);
+    expect(controller.state.subtitleOpenCcMode, SubtitleOpenCcMode.toTraditional);
+    expect(client.trackList.last.externalFilename, contains('本地測試'));
+    expect(client.trackList.first.externalFilename, contains('本地测试'));
+    expect(uploads, [_ass, traditional]);
+    expect(subtitle.readAsStringSync(), _ass);
+    await controller.closeSession();
+
+    final reopened = await openEpisode(tracks: 2);
+    expectTracks(reopened, cached: true, selectedSubset: true);
+    expect(reopened.state.subtitleOpenCcMode, SubtitleOpenCcMode.toTraditional);
+    final reopenedClient = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    expect(reopenedClient.trackList.last.externalFilename, contains('本地測試'));
+    await reopened.selectSubtitleChoice(reopened.state.subtitles.first);
+    expectTracks(reopened, cached: true, selectedSubset: false);
+    expect(reopened.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+    await reopened.selectSubtitleChoice(reopened.state.subtitles.last);
+    expectTracks(reopened, cached: true, selectedSubset: true);
+    expect(reopened.state.subtitleOpenCcMode, SubtitleOpenCcMode.toTraditional);
+    await reopened.setSubtitleOpenCcMode(SubtitleOpenCcMode.none);
+    expectTracks(reopened, cached: true, selectedSubset: true);
+    expect(reopened.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+    expect(reopenedClient.trackList.last.externalFilename, contains('本地测试'));
+    await reopened.closeSession();
+
+    final original = await openEpisode(tracks: 2);
+    expectTracks(original, cached: true, selectedSubset: true);
+    expect(original.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+    expect(uploads, [_ass, traditional]);
+    await original.closeSession();
+  });
+
+  test('转换后子集化失败保留原先子集轨和模式，不覆盖下次进入的选择', () async {
+    final controller = await openEpisode(tracks: 2);
+    final selected = controller.state.subtitles.last.mpvTrackId;
+    failUpload = true;
+    await controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toTraditional);
+    expectTracks(controller, cached: true, selectedSubset: true);
+    expect(controller.state.subtitles.last.mpvTrackId, selected);
+    expect(controller.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+    expect(controller.state.isApplyingCloudSubset, isFalse);
+    expect(controller.state.transientNotice?.isError, isTrue);
+    expect(uploads, [_ass, _ass.replaceFirst('本地测试', '本地測試')]);
+    await controller.closeSession();
+    final reopened = await openEpisode(tracks: 2);
+    expectTracks(reopened, cached: true, selectedSubset: true);
+    expect(reopened.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+    expect(uploads, hasLength(2));
+    await reopened.closeSession();
+  });
+
+  test('子集轨已选中时撤销授权，切换繁简不上传也不切回原轨', () async {
+    final controller = await openEpisode(tracks: 2);
+    coordinator.revokeOriginAndCancel(endpoint);
+    await controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toTraditional);
+    expectTracks(controller, cached: true, selectedSubset: true);
+    expect(controller.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+    expect(controller.state.transientNotice?.isError, isTrue);
+    expect(uploads, [_ass]);
+    await controller.closeSession();
+  });
+
+  test('服务返回的字库缺少繁体字时提示缺字并保留原先子集', () async {
+    final controller = await openEpisode(tracks: 2);
+    omitTraditional = true;
+    await controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toTraditional);
+    expectTracks(controller, cached: true, selectedSubset: true);
+    expect(controller.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+    expect(controller.state.transientNotice?.message, contains('缺少'));
+    expect(uploads, [_ass, _ass.replaceFirst('本地测试', '本地測試')]);
+    await controller.closeSession();
+  });
+
+  test('服务仅回显字幕时保留原有轨道和模式，不把无字库的正文当作子集轨', () async {
+    final controller = await openEpisode(tracks: 2);
+    echoOnly = true;
+    final before = controller.state.subtitles.last.mpvTrackId;
+    await controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toTraditional);
+    expectTracks(controller, cached: true, selectedSubset: true);
+    expect(controller.state.subtitles.last.mpvTrackId, before);
+    expect(controller.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+    expect(controller.state.transientNotice?.isError, isTrue);
+    await controller.closeSession();
+    final reopened = await openEpisode(tracks: 2);
+    expectTracks(reopened, cached: true, selectedSubset: true);
+    expect(reopened.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+    expect(uploads, hasLength(2));
+    await reopened.closeSession();
+  });
+
+  test('原轨连续点击转繁体和子集化，等待转换完成再上传', () async {
+    final controller = await openEpisode(tracks: 2);
+    await controller.selectSubtitleChoice(controller.state.subtitles.first);
+    final conversion = controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toTraditional);
+    final subset = controller.applyCloudSubsetToCurrentSubtitle();
+    await Future.wait([conversion, subset]);
+    expectTracks(controller, cached: true, selectedSubset: true);
+    expect(controller.state.subtitleOpenCcMode, SubtitleOpenCcMode.toTraditional);
+    expect(uploads, [_ass, _ass.replaceFirst('本地测试', '本地測試')]);
+    await controller.closeSession();
+  });
+
+  test('等待本地简繁转换时更换地址，不把旧请求发送给新服务', () async {
+    final controller = await openEpisode(tracks: 2);
+    await controller.selectSubtitleChoice(controller.state.subtitles.first);
+    final conversion = controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toTraditional);
+    final subset = controller.applyCloudSubsetToCurrentSubtitle();
+    harness.preferencesStore.updateCloudSubsetSettings(endpointUrl: endpoint.resolve('/another').toString());
+    await Future.wait([conversion, subset]);
+    expect(controller.state.subtitles.singleWhere((s) => s.selected).isCloudSubset, isFalse);
+    expect(controller.state.subtitleOpenCcMode, SubtitleOpenCcMode.toTraditional);
+    expect(controller.state.transientNotice?.isError, isTrue);
+    expect(uploads, [_ass]);
+    await controller.closeSession();
+  });
+
+  test('从繁体子集轨手动添加新字幕，先挂原文再处理，两个文件的模式各自恢复', () async {
+    final controller = await openEpisode(tracks: 2);
+    await controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toTraditional);
+    final additional = File('${harness.tempDir.path}/another.ass');
+    final text = _ass.replaceFirst('本地测试', '字幕测试');
+    additional.writeAsStringSync(text);
+    harness.filePicker.nextSubtitle = additional.path;
+    await controller.pickAndAddExternalSubtitle();
+    final added = controller.state.subtitles.singleWhere((s) => s.selected);
+    expect(added.externalPath, additional.path);
+    expect(added.isCloudSubset, isFalse);
+    expect(controller.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+    expect(uploads, hasLength(2));
+    await controller.applyCloudSubsetToCurrentSubtitle();
+    final pair = controller.state.subtitles.where((s) => s.externalPath == additional.path);
+    expect(pair.map((s) => s.isCloudSubset), [false, true]);
+    expect(pair.last.selected, isTrue);
+    expect(uploads.last, text);
+    await controller.closeSession();
+    final reopened = await openEpisode(tracks: 4);
+    expect(reopened.state.subtitles.singleWhere((s) => s.selected).title, 'another.ass');
+    expect(reopened.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+    final firstSubset = reopened.state.subtitles.firstWhere((s) => s.isCloudSubset && s.title == '01.chs.ass');
+    await reopened.selectSubtitleChoice(firstSubset);
+    expect(reopened.state.subtitleOpenCcMode, SubtitleOpenCcMode.toTraditional);
+    expect(uploads, hasLength(3));
+    await reopened.closeSession();
+  });
+
+  test('已挂载轨切换简繁时不向新配置的服务地址发送字幕', () async {
+    final controller = await openEpisode(tracks: 2);
+    harness.preferencesStore.updateCloudSubsetSettings(endpointUrl: endpoint.resolve('/changed').toString());
+    await controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toTraditional);
+    expectTracks(controller, cached: true, selectedSubset: true);
+    expect(controller.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+    expect(controller.state.transientNotice?.message, contains('服务地址'));
+    expect(uploads, [_ass]);
+    await controller.closeSession();
+  });
+
+  test('先在原轨转繁体不发请求，手动子集化后精确恢复最后选择和模式', () async {
+    final controller = await openEpisode(tracks: 2);
+    await controller.selectSubtitleChoice(controller.state.subtitles.first);
+    await controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toTraditional);
+    expect(controller.state.subtitleOpenCcMode, SubtitleOpenCcMode.toTraditional);
+    expect(controller.state.subtitles.singleWhere((s) => s.selected).isCloudSubset, isFalse);
+    expect(uploads, [_ass]);
+    await controller.applyCloudSubsetToCurrentSubtitle();
+    expectTracks(controller, cached: true, selectedSubset: true);
+    expect(controller.state.subtitleOpenCcMode, SubtitleOpenCcMode.toTraditional);
+    await controller.selectSubtitleChoice(controller.state.subtitles.first);
+    await controller.closeSession();
+
+    final reopened = await openEpisode(tracks: 2);
+    expectTracks(reopened, cached: true, selectedSubset: false);
+    expect(reopened.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+    await reopened.selectSubtitleChoice(reopened.state.subtitles.last);
+    expect(reopened.state.subtitleOpenCcMode, SubtitleOpenCcMode.toTraditional);
+    expect(uploads, [_ass, _ass.replaceFirst('本地测试', '本地測試')]);
+    await reopened.closeSession();
+  });
+
+  test('切换模式的请求尚未结束时切回原轨，迟到的响应不能重新选中子集轨', () async {
+    final controller = await openEpisode(tracks: 2);
+    final started = requestStarted = Completer<void>();
+    final finish = finishResponse = Completer<void>();
+    addTearDown(() {
+      if (!finish.isCompleted) finish.complete();
+    });
+    final converting = controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toTraditional);
+    await started.future.timeout(const Duration(seconds: 5));
+    await controller.selectSubtitleChoice(controller.state.subtitles.first);
+    finish.complete();
+    await converting;
+    expectTracks(controller, cached: true, selectedSubset: false);
+    expect(controller.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+    expect(controller.state.isApplyingCloudSubset, isFalse);
+    await controller.closeSession();
+    final reopened = await openEpisode(tracks: 2);
+    expectTracks(reopened, cached: true, selectedSubset: false);
+    expect(reopened.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+    await reopened.closeSession();
+  });
+
+  for (final revoke in [true, false]) {
+    test('切换模式期间${revoke ? '撤权' : '关闭云端子集化'}后不挂载迟到的字库', () async {
+      final controller = await openEpisode(tracks: 2);
+      final before = controller.state.subtitles.last.mpvTrackId;
+      final started = requestStarted = Completer<void>();
+      final finish = finishResponse = Completer<void>();
+      addTearDown(() {
+        if (!finish.isCompleted) finish.complete();
+      });
+      final converting = controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toTraditional);
+      await started.future.timeout(const Duration(seconds: 5));
+      if (revoke) {
+        coordinator.revokeOriginAndCancel(endpoint);
+      } else {
+        harness.preferencesStore.updateCloudSubsetSettings(enabled: false);
+      }
+      finish.complete();
+      await converting;
+      expectTracks(controller, cached: true, selectedSubset: true);
+      expect(controller.state.subtitles.last.mpvTrackId, before);
+      expect(controller.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+      expect(controller.state.isApplyingCloudSubset, isFalse);
+      expect(controller.state.transientNotice?.isError, isTrue);
+      await controller.closeSession();
+
+      final reopened = await openEpisode(tracks: 1);
+      expectTracks(reopened, cached: false, selectedSubset: false);
+      expect(uploads, hasLength(2));
+      await reopened.closeSession();
+    });
+  }
+
+  test('快速切换简繁时只保留最后的模式，相同正文可复用缓存且不丢失选项', () async {
+    final controller = await openEpisode(tracks: 2);
+    final started = requestStarted = Completer<void>();
+    final finish = finishResponse = Completer<void>();
+    addTearDown(() {
+      if (!finish.isCompleted) finish.complete();
+    });
+    final first = controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toTraditional);
+    await started.future.timeout(const Duration(seconds: 5));
+    await controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toSimplified);
+    finish.complete();
+    await first;
+    expectTracks(controller, cached: true, selectedSubset: true);
+    expect(controller.state.subtitleOpenCcMode, SubtitleOpenCcMode.toSimplified);
+    expect(controller.state.isApplyingCloudSubset, isFalse);
+    await controller.closeSession();
+    final reopened = await openEpisode(tracks: 2);
+    expectTracks(reopened, cached: true, selectedSubset: true);
+    expect(reopened.state.subtitleOpenCcMode, SubtitleOpenCcMode.toSimplified);
+    expect(uploads, hasLength(2));
+    await reopened.closeSession();
   });
 
   test('同一路径字幕正文改变后只挂载新原轨，不自动上传', () async {

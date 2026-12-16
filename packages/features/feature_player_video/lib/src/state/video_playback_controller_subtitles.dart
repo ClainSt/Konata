@@ -1,5 +1,14 @@
 part of 'video_playback_controller.dart';
 
+/// 每次处理独立保存授权目标和字库，防止快速切换模式时旧请求覆盖新轨道。
+final class _CloudSubtitleRequest {
+  _CloudSubtitleRequest(this.media, this.endpoint);
+
+  final _WatchMedia media;
+  final Uri endpoint;
+  String? fontsDir;
+}
+
 /// 视频控制器内存字幕引擎、音轨选择、着色器热更新与原画截图扩展。
 extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
   /// 计算底部播控胶囊显隐对应的常规字幕上抬百分比（隐藏或无效视口返回 `0.0`）。
@@ -55,60 +64,72 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     );
   }
 
-  Future<Uri?> _resolveAuthorizedCloudSubsetEndpoint() async {
+  bool _cloudSubtitleAuthorized(Uri uri) {
     final prefs = env.preferencesStore.read();
-    if (!prefs.enableCloudSubset) return null;
     final raw = prefs.fontInAssEndpoint.trim();
-    if (raw.isEmpty) return null;
-    final uri = Uri.tryParse(raw);
-    if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https') || uri.host.isEmpty) {
-      return null;
+    if (!prefs.enableCloudSubset ||
+        Uri.tryParse(raw) != uri ||
+        !(uri.scheme == 'http' || uri.scheme == 'https') ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      return false;
     }
     final origin = CloudSubsetOrigin.fromUri(uri);
+    return (prefs.authorizedCloudSubsetOrigins.contains(origin.key) ||
+            prefs.authorizedCloudSubsetOrigins.contains(raw)) &&
+        env.cloudSubsetCoordinator?.cloudClient.authorizationStore.isAuthorized(uri) == true;
+  }
+
+  Future<Uri?> _resolveAuthorizedCloudSubsetEndpoint() async {
+    final prefs = env.preferencesStore.read();
     final coordinator = env.cloudSubsetCoordinator;
-    if (coordinator == null || uri.userInfo.isNotEmpty) return null;
-    if (!prefs.authorizedCloudSubsetOrigins.contains(origin.key) && !prefs.authorizedCloudSubsetOrigins.contains(raw)) {
-      return null;
-    }
+    if (!prefs.enableCloudSubset || coordinator == null) return null;
+    final uri = Uri.tryParse(prefs.fontInAssEndpoint.trim());
+    if (uri == null) return null;
     await coordinator.cloudClient.authorizationStore.ensureHydrated();
-    final latest = env.preferencesStore.read();
-    if (!latest.enableCloudSubset ||
-        latest.fontInAssEndpoint.trim() != raw ||
-        (!latest.authorizedCloudSubsetOrigins.contains(origin.key) &&
-            !latest.authorizedCloudSubsetOrigins.contains(raw)) ||
-        !coordinator.cloudClient.authorizationStore.isAuthorized(uri)) {
-      return null;
+    return _cloudSubtitleAuthorized(uri) ? uri : null;
+  }
+
+  void _cancelCloudSubtitleRequest() {
+    final request = _pendingCloudSubtitle;
+    if (request == null) return;
+    _pendingCloudSubtitle = null;
+    if (env.playbackEngine.physicalMediaEpoch == request.media.physicalEpoch) {
+      _subtitleMemoryEngine?.invalidatePendingIntents();
+      env.cloudSubsetCoordinator?.cancelAllCloudSubsetTasks();
     }
-    return uri;
+    if (!_disposed && !_closing) _setState(_state.copyWith(isApplyingCloudSubset: false));
   }
 
   Future<String?> _tryCloudSubsetAssContent(String originalAssContent) async {
-    if (originalAssContent.contains('[Fonts]')) {
+    final request = _pendingCloudSubtitle;
+    if (request == null) return null;
+    final endpointUri = request.endpoint;
+    final coordinator = env.cloudSubsetCoordinator;
+    if (coordinator == null || !_cloudSubtitleAuthorized(endpointUri) || !_matchesWatchMedia(request.media)) {
       return null;
     }
-    final endpointUri = await _resolveAuthorizedCloudSubsetEndpoint();
-    final coordinator = env.cloudSubsetCoordinator;
-    if (endpointUri == null || coordinator == null) return null;
     try {
       final result = await coordinator.runCloudSubset(endpointUri: endpointUri, originalAssContent: originalAssContent);
+      if (result.verification.verifiedEmbeddedFontCount == 0) return null;
       PlaybackLogHelper.record(
         env.diagnosticLog,
         'mpv-cloud-subset',
         '云端字体子集化命中 ${result.origin.key}（缓存复用=${result.fromLocalCache}）',
       );
-      final latest = env.preferencesStore.read();
-      if (_disposed ||
-          _closing ||
-          !latest.enableCloudSubset ||
-          Uri.tryParse(latest.fontInAssEndpoint.trim()) != endpointUri ||
-          !coordinator.cloudClient.authorizationStore.isAuthorized(endpointUri)) {
+      if (!_cloudSubtitleAuthorized(endpointUri) ||
+          _pendingCloudSubtitle != request ||
+          !_matchesWatchMedia(request.media)) {
         return null;
       }
       return result.subsettedAssContent;
     } on CloudSubsetCancelledException {
       return null;
     } on Object catch (error) {
-      PlaybackLogHelper.record(env.diagnosticLog, 'mpv-cloud-subset', '云端字体子集化降级回退本地正文：$error');
+      if (error is CloudSubsetSemanticRejectedException && error.reason == SubtitleContentProcessor.missingGlyphs) {
+        rethrow;
+      }
+      PlaybackLogHelper.record(env.diagnosticLog, 'mpv-cloud-subset', '云端字体子集化失败，保留当前轨道：$error');
       return null;
     }
   }
@@ -126,20 +147,14 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     if (media == null || tracks == null || client == null || !tracks.contains(path)) return null;
     final uri = await _resolveAuthorizedCloudSubsetEndpoint();
     if (uri == null || !_matchesWatchMedia(media)) return null;
-    final origin = CloudSubsetOrigin.fromUri(uri);
-    bool valid() {
-      if (!_matchesWatchMedia(media) || !client.authorizationStore.isAuthorized(uri)) return false;
-      final prefs = env.preferencesStore.read();
-      final raw = prefs.fontInAssEndpoint.trim();
-      return prefs.enableCloudSubset &&
-          Uri.tryParse(raw) == uri &&
-          (prefs.authorizedCloudSubsetOrigins.contains(origin.key) || prefs.authorizedCloudSubsetOrigins.contains(raw));
-    }
+    bool valid() => _matchesWatchMedia(media) && _cloudSubtitleAuthorized(uri);
 
     final cached = await client.readCachedSubset(endpointUri: uri, originalAssContent: text);
-    if (cached == null || !valid()) return null;
+    if (cached == null || cached.verification.verifiedEmbeddedFontCount == 0 || !valid()) return null;
     final content = cached.subsettedAssContent;
     final dir = await _extractAssFonts(content);
+    if (!valid()) return null;
+    _subsetEndpoints[p.normalize(path)] = uri;
     return (content: content, fontsDir: dir, selected: tracks.selected(path), isValid: valid);
   }
 
@@ -164,11 +179,21 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
 
   Future<void> _ingestAssEmbeddedFontsIfPresent(String assContent) async {
     final media = _watchMedia;
-    final isSubset = _state.isApplyingCloudSubset;
+    final request = _pendingCloudSubtitle;
+    final engine = _subtitleMemoryEngine;
+    final intent = engine?.latestIntentVersion;
     final dir = await _extractAssFonts(assContent);
-    if (dir == null || media == null || !_matchesWatchMedia(media)) return;
-    if (isSubset) {
-      _lastIngestedCloudSubsetFontsDir = dir;
+    if (dir == null ||
+        media == null ||
+        !_matchesWatchMedia(media) ||
+        engine == null ||
+        engine != _subtitleMemoryEngine ||
+        engine.latestIntentVersion != intent ||
+        _pendingCloudSubtitle != request) {
+      return;
+    }
+    if (request != null) {
+      request.fontsDir = dir;
     } else {
       _session?.applySubFontsDir(dir, isCloudSubsetOverride: false);
     }
@@ -186,11 +211,13 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
   ) async {
     if (_disposed || _closing || textSubtitlePaths.isEmpty) return;
     final engine = _ensureSubtitleMemoryEngine();
+    final tracks = _subsetTracks();
     final res = await engine.mountDiscoveredExternalSubtitles(
       textSubtitlePaths: textSubtitlePaths,
       trackMemory: trackMemory,
       trackPreferences: trackPreferences,
-      readCachedSubset: _subsetTracks() == null ? null : _readCachedSubtitle,
+      readCachedSubset: tracks == null ? null : _readCachedSubtitle,
+      cachedSubsetMode: tracks?.modeFor,
       applyCachedFonts: (dir) => _session?.applySubFontsDir(dir, isCloudSubsetOverride: true),
     );
     if (_disposed || _closing || !res.applied || res.staleAborted) return;
@@ -205,6 +232,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
   /// 切换主字幕轨道或关闭主字幕显示。
   Future<void> selectSubtitleChoice(SubtitleChoice? choice) async {
     if (_disposed || _closing) return;
+    _cancelCloudSubtitleRequest();
     final engine = _ensureSubtitleMemoryEngine();
 
     if (choice == null) {
@@ -240,7 +268,6 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
                   localFilePath: choice.externalPath,
                   fileName: p.basename(choice.externalPath!),
                   displayTitle: choice.title,
-                  openCcMode: _state.subtitleOpenCcMode,
                 )
               : null);
     if (memoryTarget == null) return;
@@ -273,9 +300,10 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     );
     if (_disposed || _closing || !res.applied || res.staleAborted) return;
     final trackId = res.primaryTrackId;
-    _subsetTracks()?.select(
-      trackId != null && engine.isCloudSubsetTrackId(trackId) ? engine.lookupSourcePathForTrackId(trackId) : null,
-    );
+    final path = trackId != null && engine.isCloudSubsetTrackId(trackId)
+        ? engine.lookupSourcePathForTrackId(trackId)
+        : null;
+    _subsetTracks()?.select(path, mode: _state.subtitleOpenCcMode);
     _setState(
       _state.copyWith(
         trackMemory: nextMemory,
@@ -288,6 +316,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
   /// 切换当前主字幕的内存即时繁简转换模式。
   Future<void> setSubtitleOpenCcMode(SubtitleOpenCcMode mode) async {
     if (_disposed || _closing) return;
+    _cancelCloudSubtitleRequest();
     final currentPrimary = _state.subtitles.cast<SubtitleChoice?>().firstWhere(
       (s) => s?.selected ?? false,
       orElse: () => null,
@@ -307,7 +336,12 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     }
 
     final engine = _ensureSubtitleMemoryEngine();
-    final res = await engine.applyIntent(
+    if (currentPrimary.isCloudSubset) {
+      if (mode == _state.subtitleOpenCcMode) return;
+      await _applyCloudSubtitle(currentPrimary, rawSourcePath, mode);
+      return;
+    }
+    final pending = _pendingLocalOpenCc = engine.applyIntent(
       AuthoritativeSubtitleIntent(
         primary: SubtitleSlotRequest.memory(
           localFilePath: rawSourcePath,
@@ -315,25 +349,41 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
           displayTitle: currentPrimary.title,
           openCcMode: mode,
         ),
+        beforeSelectPrimary: (_) => _session?.restoreBaselineSubFontsDir(),
       ),
     );
-    if (_disposed || _closing || !res.applied || res.staleAborted) return;
+    final res = await pending;
+    if (_pendingLocalOpenCc != pending) return;
+    _pendingLocalOpenCc = null;
+    if (_disposed || _closing || res.staleAborted) return;
+    if (!res.applied) {
+      _showSubtitleFailure(res);
+      return;
+    }
     _subsetTracks()?.select(null);
     _setState(
       _state.copyWith(
-        subtitleOpenCcMode: mode,
+        subtitleOpenCcMode: res.primaryOpenCcSkipReason == null ? mode : SubtitleOpenCcMode.none,
         activeSubtitleSubsetState: res.primarySubsetState,
         clearActiveSubtitleSubsetState: res.primarySubsetState == null,
       ),
     );
-    if (res.primaryOpenCcSkipReason != null && res.primaryOpenCcSkipReason!.isNotEmpty) {
-      showTransientNotice(res.primaryOpenCcSkipReason!);
-    }
+    if (res.primaryOpenCcSkipReason != null) _showSubtitleFailure(res);
+  }
+
+  void _showSubtitleFailure(SubtitleMemoryApplyResult result, {bool cloud = false}) {
+    final message = switch (result.primaryOpenCcSkipReason) {
+      SubtitleContentProcessor.missingGlyphs => '子集字库缺少转换所需的字形，已保留当前字幕',
+      'opaque_obfuscated_subset_protected' => '字幕字形使用特殊编码，已跳过简繁转换',
+      _ => cloud ? '子集化未完成，已保留当前字幕。请检查服务和授权' : '简繁转换失败，已保留当前字幕',
+    };
+    showTransientNotice(message, isError: true);
   }
 
   /// 对当前外挂字幕应用离线分段线性时间轴重映射并归零瞬时延迟。
   Future<void> applySubtitleTimelineRemap(SubtitleTimelineTransform transform) async {
     if (_disposed || _closing) return;
+    _cancelCloudSubtitleRequest();
     final currentPrimary = _state.subtitles.cast<SubtitleChoice?>().firstWhere(
       (s) => s?.selected ?? false,
       orElse: () => null,
@@ -348,26 +398,58 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     }
 
     final engine = _ensureSubtitleMemoryEngine();
+    final mode = _state.subtitleOpenCcMode;
     final res = await engine.applyIntent(
       AuthoritativeSubtitleIntent(
         primary: SubtitleSlotRequest.memory(
           localFilePath: rawSourcePath,
           fileName: p.basename(rawSourcePath),
           displayTitle: currentPrimary.title,
-          openCcMode: _state.subtitleOpenCcMode,
+          openCcMode: mode,
           timelineTransform: transform,
         ),
+        beforeSelectPrimary: (_) => _session?.restoreBaselineSubFontsDir(),
       ),
     );
-    if (_disposed || _closing || !res.applied || res.staleAborted) return;
+    if (_disposed || _closing || res.staleAborted) return;
+    if (!res.applied) {
+      if (res.primaryOpenCcSkipReason != null) _showSubtitleFailure(res);
+      return;
+    }
     _subsetTracks()?.select(null);
-    _setState(_state.copyWith(subtitleDelaySeconds: res.zeroedInstantSubDelay ? 0.0 : _state.subtitleDelaySeconds));
+    _setState(
+      _state.copyWith(
+        subtitleOpenCcMode: res.primaryOpenCcSkipReason == null ? mode : SubtitleOpenCcMode.none,
+        subtitleDelaySeconds: res.zeroedInstantSubDelay ? 0.0 : _state.subtitleDelaySeconds,
+      ),
+    );
     showTransientNotice('已生成时间轴校准后的内存字幕');
   }
 
   /// 对当前选中的 ASS 外挂字幕主动触发按域云端字体子集化对比轨道挂载。
   Future<void> applyCloudSubsetToCurrentSubtitle() async {
     if (_disposed || _closing || _state.isApplyingCloudSubset) return;
+    // 连续点击转换和子集化时，先等待用户选定的转换完成，失败或切轨后不得上传旧正文。
+    final pending = _pendingLocalOpenCc;
+    if (pending != null) {
+      final media = _watchMedia;
+      final prefs = env.preferencesStore.read();
+      final result = await pending;
+      if (media == null ||
+          !_matchesWatchMedia(media) ||
+          _state.isApplyingCloudSubset ||
+          _pendingLocalOpenCc != null ||
+          !result.applied ||
+          result.staleAborted ||
+          result.primaryOpenCcSkipReason != null ||
+          !_state.subtitles.any((s) => s.selected && s.mpvTrackId == result.primaryTrackId)) {
+        return;
+      }
+      if (!prefs.enableCloudSubset || prefs.fontInAssEndpoint != env.preferencesStore.read().fontInAssEndpoint) {
+        showTransientNotice('子集化服务已变更，请重新操作', isError: true);
+        return;
+      }
+    }
     final currentPrimary = _state.subtitles.cast<SubtitleChoice?>().firstWhere(
       (s) => s?.selected ?? false,
       orElse: () => null,
@@ -381,40 +463,77 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
       return;
     }
 
-    _lastIngestedCloudSubsetFontsDir = null;
+    await _applyCloudSubtitle(currentPrimary, rawSourcePath, _state.subtitleOpenCcMode);
+  }
+
+  Future<void> _applyCloudSubtitle(SubtitleChoice source, String path, SubtitleOpenCcMode mode) async {
+    final media = _watchMedia;
+    if (media == null || !_matchesWatchMedia(media)) return;
+    final endpoint = Uri.tryParse(env.preferencesStore.read().fontInAssEndpoint.trim());
+    // 已挂载轨只可向原服务提交，地址变更后须从原轨重新明确发起。
+    if (endpoint == null || (source.isCloudSubset && _subsetEndpoints[p.normalize(path)] != endpoint)) {
+      showTransientNotice('子集化服务地址已变更，请切回原字幕轨重新操作', isError: true);
+      return;
+    }
+    final request = _pendingCloudSubtitle = _CloudSubtitleRequest(media, endpoint);
     _setState(_state.copyWith(isApplyingCloudSubset: true));
     try {
+      final authorized = await _resolveAuthorizedCloudSubsetEndpoint();
+      if (_pendingCloudSubtitle != request || !_matchesWatchMedia(media)) return;
+      if (authorized != endpoint) {
+        showTransientNotice('子集化服务未启用或未授权，已保留当前字幕', isError: true);
+        return;
+      }
       final engine = _ensureSubtitleMemoryEngine();
       final res = await engine.applyIntent(
         AuthoritativeSubtitleIntent(
           primary: SubtitleSlotRequest.memory(
-            localFilePath: rawSourcePath,
-            fileName: p.basename(rawSourcePath),
-            displayTitle: currentPrimary.title,
-            openCcMode: _state.subtitleOpenCcMode,
+            localFilePath: path,
+            fileName: p.basename(path),
+            displayTitle: source.title,
+            openCcMode: mode,
             enableCloudSubset: true,
+            requireCloudSubset: true,
           ),
           forceRebindPrimaryDecoder: true,
+          canCommit: () =>
+              _pendingCloudSubtitle == request && _matchesWatchMedia(media) && _cloudSubtitleAuthorized(endpoint),
           beforeSelectPrimary: (mountedTrackId) {
-            final fontsDir = _lastIngestedCloudSubsetFontsDir;
+            _subsetEndpoints[p.normalize(path)] = endpoint;
+            _subsetTracks(create: true)?.select(path, mode: mode);
+            final fontsDir = request.fontsDir;
             if (mountedTrackId != null && fontsDir != null) {
               engine.registerCloudSubsetFontsDir(mountedTrackId, fontsDir);
               _session?.applySubFontsDir(fontsDir, isCloudSubsetOverride: true);
+            } else {
+              _session?.restoreBaselineSubFontsDir();
             }
           },
         ),
       );
-      if (!_disposed && !_closing && res.applied && !res.staleAborted) {
-        if (res.cloudSubsetApplied) {
-          _subsetTracks(create: true)?.select(rawSourcePath);
-          showTransientNotice('云端字体子集化轨道已挂载并激活');
-        } else {
-          showTransientNotice('当前字幕未触发云端子集化或已保留原字库');
-        }
+      if (_pendingCloudSubtitle != request || !_matchesWatchMedia(media)) return;
+      if (res.staleAborted) {
+        if (!_cloudSubtitleAuthorized(endpoint)) showTransientNotice('服务或授权已变更，已保留当前字幕', isError: true);
+        return;
+      }
+      if (!res.applied || !res.cloudSubsetApplied) {
+        _showSubtitleFailure(res, cloud: true);
+        return;
+      }
+      _setState(
+        _state.copyWith(
+          subtitleOpenCcMode: mode,
+          activeSubtitleSubsetState: res.primarySubsetState,
+          clearActiveSubtitleSubsetState: res.primarySubsetState == null,
+        ),
+      );
+      if (!source.isCloudSubset) {
+        showTransientNotice('云端字体子集化轨道已挂载并激活');
       }
     } finally {
-      if (!_disposed) {
-        _setState(_state.copyWith(isApplyingCloudSubset: false));
+      if (_pendingCloudSubtitle == request) {
+        _pendingCloudSubtitle = null;
+        if (!_disposed && !_closing) _setState(_state.copyWith(isApplyingCloudSubset: false));
       }
     }
   }
@@ -428,15 +547,17 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     final pickedPath = await env.filePicker.pickSubtitleFile(dialogTitle: '选择外挂字幕文件');
     final trimmed = pickedPath?.trim();
     if (trimmed == null || trimmed.isEmpty || !stillCurrent()) return;
+    _cancelCloudSubtitleRequest();
     final engine = _ensureSubtitleMemoryEngine();
+    // 新导入文件必须先挂原轨，确保后续切换子集时仍有可选的原文对照。
     final res = await engine.applyIntent(
       AuthoritativeSubtitleIntent(
         primary: SubtitleSlotRequest.memory(
           localFilePath: trimmed,
           fileName: p.basename(trimmed),
           displayTitle: p.basename(trimmed),
-          openCcMode: _state.subtitleOpenCcMode,
         ),
+        beforeSelectPrimary: (_) => _session?.restoreBaselineSubFontsDir(),
       ),
     );
     // 切集或后续选轨会作废在途读取，按路径回退会绕过字幕引擎的取消判定。
@@ -445,6 +566,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
       _subsetTracks(create: true)
         ?..markManual(trimmed)
         ..select(null);
+      _setState(_state.copyWith(subtitleOpenCcMode: SubtitleOpenCcMode.none));
       showTransientNotice('已载入外挂字幕：${p.basename(trimmed)}');
     } else {
       media.session.addExternalSubtitleFile(trimmed);

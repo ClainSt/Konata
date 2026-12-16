@@ -188,7 +188,9 @@ class VideoPlaybackController extends ChangeNotifier {
   ChapterSkipPlan? _skipPlan;
   bool _autoSkippedOpeningForEpisode = false;
   bool _autoSkippedEndingForEpisode = false;
-  String? _lastIngestedCloudSubsetFontsDir;
+  final _subsetEndpoints = <String, Uri>{};
+  _CloudSubtitleRequest? _pendingCloudSubtitle;
+  Future<SubtitleMemoryApplyResult>? _pendingLocalOpenCc;
   final Set<String> _emittedCompletedEpisodes = <String>{};
 
   /// 当前由底部播控胶囊可见性触发的字幕上抬百分比（0.0 表示恢复原始基准位置）。
@@ -225,6 +227,11 @@ class VideoPlaybackController extends ChangeNotifier {
         if (uri != null && uri.host.isNotEmpty && (uri.scheme == 'http' || uri.scheme == 'https')) {
           cloud.revokeOriginAndCancel(uri);
         }
+      }
+      final request = _pendingCloudSubtitle;
+      if (request != null && !_cloudSubtitleAuthorized(request.endpoint)) {
+        _cancelCloudSubtitleRequest();
+        showTransientNotice('服务或授权已变更，已保留当前字幕', isError: true);
       }
     }
     _session?.applyLiveQualityConfig(
@@ -636,6 +643,9 @@ class VideoPlaybackController extends ChangeNotifier {
   }
 
   void _resetWatchMedia() {
+    _cancelCloudSubtitleRequest();
+    _pendingLocalOpenCc = null;
+    _subsetEndpoints.clear();
     _hiddenSampleSeconds = null;
     _invalidateRelay();
     _resetWatchTimeline();
@@ -1093,9 +1103,19 @@ class VideoPlaybackController extends ChangeNotifier {
       chaptersChanged =
           a.index != b.index || a.startSeconds != b.startSeconds || a.endSeconds != b.endSeconds || a.title != b.title;
     }
+    // 发布轨道快照时同步恢复对应模式，避免重进或切轨时先显示上一个轨道的模式。
+    final selection = subtitles.where((s) => s.selected).firstOrNull;
+    final path = selection?.externalPath;
+    final previous = _state.subtitles.where((s) => s.selected).firstOrNull;
+    final mode = selection?.isCloudSubset == true && path != null
+        ? _subsetTracks()?.modeFor(path) ?? SubtitleOpenCcMode.none
+        : selection?.mpvTrackId == previous?.mpvTrackId
+        ? _state.subtitleOpenCcMode
+        : SubtitleOpenCcMode.none;
     _setState(
       _state.copyWith(
         subtitles: subtitles,
+        subtitleOpenCcMode: mode,
         audioTracks: audioTracks,
         chapters: chapters,
         availableAudioDevices: audioDevices,
@@ -1197,6 +1217,8 @@ class VideoPlaybackController extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     _closing = true;
+    _cancelCloudSubtitleRequest();
+    _subtitleMemoryEngine?.dispose();
     if (_needsMobileScreenOn(_state)) {
       unawaited(env.hostWindow.setKeepScreenOn(false));
     }

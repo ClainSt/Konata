@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import '../../domain/playback/ass_subset_glyph_guard.dart';
 import '../../domain/playback/opencc_dictionaries.dart';
 import '../../domain/playback/subtitle_content_processor.dart';
 import '../../domain/playback/subtitle_timeline_remapper.dart';
@@ -15,6 +16,7 @@ import '../../domain/playback/track_preferences.dart';
 import '../../domain/text/legacy_codepage_tables.dart';
 import '../../domain/text/multibyte_text_decoder.dart';
 import '../../infrastructure/players/libmpv_ffi.dart';
+import '../../infrastructure/subtitles/fontinass_cloud_client.dart';
 import 'ass_bottom_anchor.dart';
 import 'unified_playback_engine.dart';
 
@@ -29,7 +31,8 @@ class SubtitleSlotRequest {
       openCcMode = SubtitleOpenCcMode.none,
       forceOverrideSubsetGuard = false,
       timelineTransform = SubtitleTimelineTransform.identity,
-      enableCloudSubset = false;
+      enableCloudSubset = false,
+      requireCloudSubset = false;
 
   /// 创建基于本地文件或异步原始字节加载器的内存直注字幕槽位请求。
   const SubtitleSlotRequest.memory({
@@ -41,6 +44,7 @@ class SubtitleSlotRequest {
     this.forceOverrideSubsetGuard = false,
     this.timelineTransform = SubtitleTimelineTransform.identity,
     this.enableCloudSubset = false,
+    this.requireCloudSubset = false,
   }) : existingTrackId = null;
 
   /// 已挂载在 `libmpv` 中的轨道 ID（若设置则直接选轨，不重复注入）。
@@ -70,6 +74,9 @@ class SubtitleSlotRequest {
   /// 是否允许在启用且已授权时对 ASS/SSA 字幕触发可选云端字体子集化。
   final bool enableCloudSubset;
 
+  /// 已选子集轨切换简繁时，只有新子集准备妥当才允许替换当前轨道。
+  final bool requireCloudSubset;
+
   /// 是否包含非恒等时间轴离线重映射。
   bool get hasTimelineRemap => !timelineTransform.isIdentity;
 }
@@ -81,12 +88,14 @@ class AuthoritativeSubtitleIntent {
     this.primary,
     this.instantSubDelaySeconds,
     this.beforeSelectPrimary,
+    this.canCommit,
     this.forceRebindPrimaryDecoder = false,
   });
 
   /// 关闭字幕意图。
   const AuthoritativeSubtitleIntent.disable({this.beforeSelectPrimary})
     : primary = null,
+      canCommit = null,
       instantSubDelaySeconds = null,
       forceRebindPrimaryDecoder = false;
 
@@ -98,6 +107,9 @@ class AuthoritativeSubtitleIntent {
 
   /// 在串行提交临界区内、正式写入主字幕 `sid` 之前同步执行的钩子（如原子切换 `sub-fonts-dir`）。
   final void Function(int? primaryTrackId)? beforeSelectPrimary;
+
+  /// 准备字体期间可能撤销授权，进入原生提交区前再次确认来源仍然有效。
+  final bool Function()? canCommit;
 
   /// 是否强制先写 `sid = no` 卸载当前字幕解码器再切换字体目录并绑定目标轨，用于确保 `libass` 即时刷新字库。
   final bool forceRebindPrimaryDecoder;
@@ -323,6 +335,7 @@ class SubtitleMemoryEngine {
     required TrackPreferences trackPreferences,
     bool enableCloudSubsetForSelected = false,
     Future<CachedSubtitleVariant?> Function(String path, String text)? readCachedSubset,
+    SubtitleOpenCcMode Function(String path)? cachedSubsetMode,
     void Function(String dir)? applyCachedFonts,
   }) async {
     final stopwatch = Stopwatch()..start();
@@ -351,14 +364,22 @@ class SubtitleMemoryEngine {
             enableCloudSubset: enableCloudSubsetForSelected,
           ),
           onDecoded: readCachedSubset == null ? null : (text) => original = text,
+          isStillCurrent: isStillCurrent,
         );
         preparedSlots.add(slot);
-        // 缓存键必须使用与上传一致的解码原文，不能使用为播放器换算过定位的正文。
+        // 与请求使用完全相同的简繁正文，定位与调轴只作用于最后挂载的副本。
         if (readCachedSubset != null && !slot.cloudSubsetApplied && original != null && isStillCurrent()) {
-          final cached = await readCachedSubset(trimmed, original!);
+          final mode = cachedSubsetMode?.call(trimmed) ?? SubtitleOpenCcMode.none;
+          final text = original!;
+          if (SubtitleContentProcessor.hasEmbeddedFonts(text)) continue;
+          final input = mode == SubtitleOpenCcMode.none
+              ? text
+              : await _convertSubsetInput(text, mode, false, await OpenCcDictionaries.prepare());
+          if (input == null || !isStillCurrent()) continue;
+          final cached = await readCachedSubset(trimmed, input);
           if (cached == null || !isStillCurrent() || !cached.isValid()) continue;
           final mounted = await _prepareCachedSubset(cached.content);
-          if (mounted.sha1Hex == slot.contentSha1) continue;
+          if (mounted == null || mounted.sha1Hex == slot.contentSha1) continue;
           cachedSlots.add((
             slot: _PreparedMemorySlot(
               sourceFilePath: trimmed,
@@ -463,19 +484,34 @@ class SubtitleMemoryEngine {
     final targetEpoch = _currentPhysicalEpoch();
     final taskToken = _playbackEngine?.acquireTaskToken(PlaybackTaskDomain.rawSubtitleFetch);
     bool isStillCurrent() =>
-        _isIntentAlive(targetVersion: targetVersion, targetEpoch: targetEpoch, taskToken: taskToken);
+        _isIntentAlive(targetVersion: targetVersion, targetEpoch: targetEpoch, taskToken: taskToken) &&
+        (intent.canCommit?.call() ?? true);
 
-    // 1. 异步阶段在串行提交锁外并发准备字节解码、云端子集化、OpenCC 片段转换与离线调轴，避免阻塞较新意图抢占代数。
+    // 1. 在提交锁外完成解码、简繁转换、子集化和调轴，过期请求不能改变当前轨。
     _PreparedMemorySlot? preparedPrimary;
     try {
       if (intent.primary != null) {
-        preparedPrimary = await _prepareSlot(intent.primary!);
+        preparedPrimary = await _prepareSlot(intent.primary!, isStillCurrent: isStillCurrent);
       }
       if (!isStillCurrent()) return _staleResult(stopwatch);
-    } on Object {
+      if (preparedPrimary != null &&
+          (preparedPrimary.openCcSkipReason == SubtitleContentProcessor.missingGlyphs ||
+              (intent.primary!.requireCloudSubset && !preparedPrimary.cloudSubsetApplied))) {
+        return SubtitleMemoryApplyResult(
+          applied: false,
+          staleAborted: false,
+          primaryOpenCcSkipReason: preparedPrimary.openCcSkipReason,
+          elapsedMicros: stopwatch.elapsedMicroseconds,
+        );
+      }
+    } on Object catch (error) {
       return SubtitleMemoryApplyResult(
         applied: false,
         staleAborted: !isStillCurrent(),
+        primaryOpenCcSkipReason:
+            error is CloudSubsetSemanticRejectedException && error.reason == SubtitleContentProcessor.missingGlyphs
+            ? SubtitleContentProcessor.missingGlyphs
+            : null,
         elapsedMicros: stopwatch.elapsedMicroseconds,
       );
     }
@@ -646,8 +682,14 @@ class SubtitleMemoryEngine {
       mode: openCcMode,
       forceOverrideSubsetGuard: forceOverrideSubsetGuard,
     );
+    // 自带字库的外挂不会送往云端。转换新增的字形无法显示时，保留原来的整条轨道。
+    final missingGlyphs =
+        processed.converted &&
+        detectedFormat == SubtitleTextFormat.ass &&
+        SubtitleContentProcessor.hasEmbeddedFonts(workingText) &&
+        AssSubsetGlyphGuard.missingCodePoints(processed.content).isNotEmpty;
     final remapped = SubtitleTimelineRemapper.remap(
-      content: processed.content,
+      content: missingGlyphs ? workingText : processed.content,
       transform: timelineTransform,
       format: detectedFormat,
       fileName: fileName,
@@ -657,7 +699,7 @@ class SubtitleMemoryEngine {
       content: mounted.content,
       sha1Hex: mounted.sha1Hex,
       subsetState: processed.subsetState,
-      openCcSkipReason: processed.skipReason,
+      openCcSkipReason: missingGlyphs ? SubtitleContentProcessor.missingGlyphs : processed.skipReason,
     );
   }
 
@@ -667,10 +709,35 @@ class SubtitleMemoryEngine {
     return (content: mounted, sha1Hex: sha1.convert(utf8.encode(mounted)).toString());
   }
 
-  static Future<({String content, String sha1Hex})> _prepareCachedSubset(String content) =>
-      Isolate.run(() => _prepareMountText(content, SubtitleTextFormat.ass));
+  static Future<({String content, String sha1Hex})?> _prepareCachedSubset(String content) => Isolate.run(() {
+    if (AssSubsetGlyphGuard.missingCodePoints(content).isNotEmpty) return null;
+    return _prepareMountText(content, SubtitleTextFormat.ass);
+  });
 
-  Future<_PreparedMemorySlot> _prepareSlot(SubtitleSlotRequest request, {void Function(String)? onDecoded}) async {
+  // 缓存回放和首次请求共享同一转换步骤。保持覆写标签、日文和原始时间轴不变。
+  static Future<String?> _convertSubsetInput(
+    String text,
+    SubtitleOpenCcMode mode,
+    bool forceOverride,
+    Uint8List archive,
+  ) => Isolate.run(() {
+    OpenCcDictionaries.usePrepared(archive);
+    final processed = SubtitleContentProcessor.process(
+      content: text,
+      mode: mode,
+      forceOverrideSubsetGuard: forceOverride,
+    );
+    return processed.skipReason == null ? processed.content : null;
+  });
+
+  static Future<bool> _hasMissingGlyphs(String text) =>
+      Isolate.run(() => AssSubsetGlyphGuard.missingCodePoints(text).isNotEmpty);
+
+  Future<_PreparedMemorySlot> _prepareSlot(
+    SubtitleSlotRequest request, {
+    required bool Function() isStillCurrent,
+    void Function(String)? onDecoded,
+  }) async {
     if (request.existingTrackId != null) {
       return _PreparedMemorySlot(existingTrackId: request.existingTrackId, displayTitle: request.displayTitle);
     }
@@ -764,22 +831,33 @@ class SubtitleMemoryEngine {
 
     final detectedFormat = SubtitleTimelineRemapper.detectFormat(workingText, fileName: fileNameHint);
 
-    // 若启用云端子集化且目标源已授权，仅对未含 [Fonts] 的 ASS/SSA 正文发起按域云端子集化。
-    if (request.enableCloudSubset && detectedFormat == SubtitleTextFormat.ass && cloudSubsetTransform != null) {
-      final subsetted = await cloudSubsetTransform!(workingText);
-      if (subsetted != null && subsetted.isNotEmpty) {
-        workingText = subsetted;
-        cloudApplied = true;
+    // 先确定整集实际需要的文字，再请求字库。回包已经按目标正文提取字体，禁止二次转换。
+    var remainingMode = request.openCcMode;
+    if (request.enableCloudSubset &&
+        detectedFormat == SubtitleTextFormat.ass &&
+        cloudSubsetTransform != null &&
+        !SubtitleContentProcessor.hasEmbeddedFonts(workingText) &&
+        isStillCurrent()) {
+      final input = remainingMode == SubtitleOpenCcMode.none
+          ? workingText
+          : await _convertSubsetInput(workingText, remainingMode, request.forceOverrideSubsetGuard, openCcArchive!);
+      if (input != null && isStillCurrent()) {
+        remainingMode = SubtitleOpenCcMode.none;
+        workingText = input;
+        final subsetted = await cloudSubsetTransform!(input);
+        if (subsetted != null && subsetted.isNotEmpty && isStillCurrent()) {
+          if (await _hasMissingGlyphs(subsetted)) {
+            return const _PreparedMemorySlot(openCcSkipReason: SubtitleContentProcessor.missingGlyphs);
+          }
+          workingText = subsetted;
+          cloudApplied = true;
+        }
       }
     }
 
-    // 检测到 ASS 内嵌 `[Fonts]` UUE 块时，自动提取校验并入单级哈希池刷新 `sub-fonts-dir`。
-    if (detectedFormat == SubtitleTextFormat.ass && onAssContentPrepared != null && workingText.contains('[Fonts]')) {
-      await onAssContentPrepared!(workingText);
-    }
-
     final textForWorker = workingText;
-    final openCcMode = request.openCcMode;
+    final openCcMode = remainingMode;
+    final remainingArchive = openCcMode == SubtitleOpenCcMode.none ? null : openCcArchive;
     final forceOverride = request.forceOverrideSubsetGuard;
     final transform = request.timelineTransform;
     // 小字幕经云端补入嵌入字体后可能扩展到数十 MiB。
@@ -791,7 +869,7 @@ class SubtitleMemoryEngine {
               forceOverrideSubsetGuard: forceOverride,
               timelineTransform: transform,
               detectedFormat: detectedFormat,
-              openCcArchive: openCcArchive,
+              openCcArchive: remainingArchive,
               fileName: fileNameHint,
             ),
           )
@@ -801,9 +879,18 @@ class SubtitleMemoryEngine {
             forceOverrideSubsetGuard: forceOverride,
             timelineTransform: transform,
             detectedFormat: detectedFormat,
-            openCcArchive: openCcArchive,
+            openCcArchive: remainingArchive,
             fileName: fileNameHint,
           );
+
+    // 过期或缺字的结果不参与字库切换，也不覆盖当前轨道的字体目录。
+    if (detectedFormat == SubtitleTextFormat.ass &&
+        onAssContentPrepared != null &&
+        out.openCcSkipReason != SubtitleContentProcessor.missingGlyphs &&
+        SubtitleContentProcessor.hasEmbeddedFonts(workingText) &&
+        isStillCurrent()) {
+      await onAssContentPrepared!(workingText);
+    }
 
     return _PreparedMemorySlot(
       sourceFilePath: trimmedLocalPath,

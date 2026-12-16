@@ -241,7 +241,7 @@ Style: Default,Noto Sans CJK SC,48,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\\an8\\pos(640,120)}第一行字幕
 ''';
-      final validTtf = PlaybackTestFixtures.generateMinimalDualGlyphTtf(familyName: 'SubsetAlias');
+      final validTtf = PlaybackTestFixtures.generateMinimalDualGlyphTtf(familyName: 'SubsetAlias', extraHan: '第一行字幕');
       final validSubsetAss =
           '''
 [Script Info]
@@ -380,6 +380,22 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\\an8\\pos(640,120)}第一行
       });
       return Uri.parse('http://127.0.0.1:${server.port}/subset?a=1');
     }
+
+    test('播放请求拒绝无字体回显，重试仍能请求服务', () async {
+      var count = 0;
+      final endpoint = await serve(() {
+        count++;
+      });
+      final client = newClient(endpoint);
+      for (var i = 0; i < 2; i++) {
+        await expectLater(
+          client.requestSubset(endpointUri: endpoint, originalAssContent: subtitle, requireEmbeddedFonts: true),
+          throwsA(isA<CloudSubsetSemanticRejectedException>()),
+        );
+        expect(await client.readCachedSubset(endpointUri: endpoint, originalAssContent: subtitle), isNull);
+      }
+      expect(count, 2);
+    });
 
     test('只读命中不联网，端点路径、查询参数、原文和授权必须匹配，损坏后可重新生成', () async {
       var requests = 0;

@@ -1,21 +1,24 @@
 <div align="center">
 
+<img src="apps/konata/assets/brand/icons/android-round.png" alt="Konata 应用图标" width="104">
+
 <h1>Konata</h1>
 
-<img src="apps/konata/assets/brand/icons/android-round.png" alt="Konata · 泉此方" width="200">
+<p><strong>把收藏的动画，整理成自己的海报墙。</strong></p>
 
-<p>把收藏的动画，整理成自己的海报墙。</p>
+<p>Konata 是用 Flutter 开发的动画媒体库和播放器，支持 Windows 和 Android。<br>把本地、WebDAV 和 SMB 里的收藏放在一起，点开海报就能看正片、找特典、听 CD、翻画册。</p>
 
 <p>
-  <img src="https://img.shields.io/badge/Flutter-02569B?style=for-the-badge&logo=flutter&logoColor=white" alt="Flutter">
-  <img src="https://img.shields.io/badge/Dart-0175C2?style=for-the-badge&logo=dart&logoColor=white" alt="Dart">
-  <img src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue?style=for-the-badge" alt="License: GPL-3.0-or-later">
+  <img src="https://img.shields.io/badge/Flutter-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter">
+  <img src="https://img.shields.io/badge/Dart-0175C2?style=flat-square&logo=dart&logoColor=white" alt="Dart">
+  <img src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue?style=flat-square" alt="GPL-3.0-or-later">
 </p>
 
-<p>使用 Flutter 开发的个人二次元动画媒体库与一体化音视频播放器。只读接入本地文件夹、WebDAV 与 SMB，共用一座海报墙，浏览作品资料、特典、CD 专辑与扫图画册，并在内置 <code>libmpv</code> 播放器与桌面外部播放器间无缝接力续播。</p>
-
 <p>
-  <a href="#功能">功能</a> ·
+  <a href="#功能">功能图览</a> ·
+  <a href="#字幕字体子集化">字幕子集化</a> ·
+  <a href="#字幕简繁转换">简繁转换</a> ·
+  <a href="#平板与手机">平板与手机</a> ·
   <a href="#开始使用">开始使用</a> ·
   <a href="#从源码运行">从源码运行</a> ·
   <a href="#许可证与版权说明">许可证</a> ·
@@ -25,61 +28,150 @@
 
 </div>
 
-## 平台
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/library-light.webp">
+  <img src="docs/screenshots/library-dark.webp" alt="Windows 媒体库，按海报浏览作品、年份、话数和多版本标记" width="100%">
+</picture>
 
-- **Windows x64**（优先支持，纯绿色便携模式，基于独立桌面入口 `apps/konata/lib/main.dart`）
-- **Android ARM64**（同源跨端设计语言与自适应外壳，应用专属存储 + SAF 只读访问，独立裁剪入口 `apps/konata/lib/main_android.dart`）
-
-## 产品定位
-
-Konata 聚焦简洁高颜值的二次元动画收藏、BDRip 资料库管理与高保真观影体验（简体中文）：
-
-- **严格只读媒体源**：对本地磁盘、WebDAV（Basic / Digest）与 SMB 媒体源保持只读；删改作品仅作用于本地数据库与图片缓存，绝不删改用户物理文件。
-- **单一 `libmpv` 内核双舞台 + 桌面外部热接力**：
-  - 默认由内置 `libmpv` 统一驱动「原画视频舞台」、「流光音乐舞台」与三端可拖拽悬浮小窗，收起/展开不重建解码会话、不断音黑屏；
-  - Windows 桌面端适配 **MPV（JSON IPC）/ PotPlayer（Win32 消息）/ foobar2000（`foo_beefweb` 分轨双向同步）** 作为全局备选或单次快捷唤起，支持携带时间戳热接力；Android 端自动裁剪全部桌面外部调用入口；
-  - 远程 WebDAV / SMB 媒体经由本地 `127.0.0.1` `LocalStreamBridge`（支持强验证器 HTTP `206 Range` 续传与断连即时取消）零落盘流式透传。
-- **全端内置 Scan 画册灯箱**：按源分级限流（本地并发 4、SMB 并发 2、WebDAV 严格单连接串行 + LIFO）仅落盘轻量 `360px` WebP 微缩图，高清浏览统一由内置 `ScanLightboxDialog` 流式解码且原图零落盘（Windows 保留对本地原图调用系统看图的轻量入口）。
-
-## 功能
-
-### 媒体库与合集
-
-- 本地文件夹、WebDAV 与 SMB 媒体源统一管理，支持文件名/路径搜索、文件树勾选、忽略目录与增量扫描。
-- 15 级集号提取（含多集合并区间如 `01-02`）、`MultiWorkSplitter` 合集拆分与 `WorkMatcher` 多信号加权匹配；歧义条目支持在「待复核」列表或抽屉中手动校准、拆并绑定或锁定归属。
-- 自动区分 **正片 / 特典 / CD / Scan** 四大类别及二级子分类（无字幕 OP/ED、预告宣传、光盘菜单、音乐映像、OVA/OAD、特别篇与花絮等），支持「系列」成员切换以及共享/季独占附属资产归属。
-- 同作品、同季、同集的多个 BDRip 版本自动归组，支持音轨/字幕偏好记忆与多版本点选切换。
-
-### 作品资料与艺术图
-
-- **TMDB + Bangumi + Fanart.tv** 多源协同刮削（内置离线 Bangumi↔TMDB/TVDB 二进制映射索引与静默热更新、DoH、代理、备用镜像自动冷却容灾以及无状态 Fanart 中继），支持切换展示 TMDB / Bangumi 评分与透明标题徽标（Logo）。
-- 支持手动搜索绑定、逐字段人工锁定、编辑元数据以及切换封面/背景/徽标原画（实时读取原图真实像素分辨率）。
-- 作品图片统一归档至 `photos/<作品名> [<workId>]/` 下的 `posters/`、`backdrops/`、`logos/`、`thumbnails/`、`scans/` 五类按需目录。
-
-### 播放、字幕与音乐
-
-- **高精画质与章节跳过**：支持 Windows D3D11 10-bit/HDR 渲染管线与 `vo=gpu-next`、Android 底层 Underlay `SurfaceView` 与画中画（PiP）、自动热同步 `mpv.conf` / `input.conf` 与 GLSL 着色器；内置两级防误判 **OP/ED 章节识别与跳过**（显式章节支持自动跳过，启发式候选仅提示手动跳过并区分 C-Part）。
-- **无副作用字幕与字体包**：自动发现并挂载同目录同名外挂字幕；支持本地 `Fonts/` 原位只读直挂、本地/远程 `Fonts.zip` 与 `Fonts/` 单级哈希池解压、ASS `[Fonts]` 内嵌字体提取及可选逐 Origin 授权的 FontInAss 云端字体子集化；支持内存直注编码归一、OpenCC 繁简转换与时间轴调整。
-- **无损音频与流光舞台**：支持整轨 + `.cue` 虚拟分轨、`gapless` 播放、WASAPI 共享/独占与 Android 14+ Bit-Perfect 音频安全链、内嵌/目录专辑封面提取与多源同步/逐字歌词展示。
-- **观看进度追踪**：基于单调时钟并集时间线的有效完播率判定（`WatchedTracker`）与全站播放记录断点续播。
-
-### 同步与备份
-
-- **本地 `.konata` 备份与还原**：按需勾选设置、播放记录与媒体库目录等切片导出为带 SHA-256 校验的归档；恢复前先干跑预览新增/更新/删除计数，确认后写入媒体库和用户状态库。应用切片时发生 SQL 错误会回滚两库。两库各自提交，提交期间进程中断或断电可能导致部分写入。
-- **WebDAV 多设备同步**：远端按「切片 × 设备」分片存放，未变化的分片零上传、零下载；WebDAV 密码仅存本机安全存储，凭据与本机绝对路径不参与同步。
-- **Bangumi 追番进度同步**：使用个人访问令牌（PAT）直连官方 `api.bgm.tv`，单集完播后自动排队上报，网络异常时指数退避重试，令牌失效时提示重新绑定。
-
-### 外观与跨端适配
-
-- Windows 11 原生 DWM 亚克力（Acrylic）/ 云母（Mica）透光材质与深色/亮色/跟随系统主题切换。
-- Android 平板与手机完全复用同源玻璃拟态设计系统与自适应悬浮胶囊导航，无框沉浸式作品详情页、可拖拽滚动条与可拖拽音视频悬浮小窗。
+<p align="center">
+  <a href="docs/screenshots/library-dark.webp">深色海报墙</a> ·
+  <a href="docs/screenshots/library-light.webp">浅色海报墙</a>
+</p>
 
 ## 开始使用
 
-1. 打开「媒体源」，添加本地文件夹、WebDAV 或 SMB 地址（如 `smb://主机/共享名`）及凭据。
-2. 浏览目录勾选需要扫描的动画文件夹，执行扫描入库。
-3. 若遇到合集或歧义条目，可在「媒体库」待复核筛选或详情页菜单中手动搜索绑定、锁定或拆分源文件。
-4. 进入详情页选择剧集、特典、CD 或 Scan 开始播放与浏览。
+1. 在「媒体源」添加本地文件夹、WebDAV 或 SMB 共享（如 `smb://主机/共享名`），在目录树中勾选要扫描的文件夹。
+2. 扫描完成后，到「媒体库」按片名搜索或按年份筛选。遇到同名作品或多季合集，在「待复核」中确认作品和季度。
+3. 打开海报，选择正片、特典、CD 或 Scan。下次可以从「播放记录」接着看。
+
+Konata **只读访问媒体源**。在库内移除或合并作品不会删除源目录里的文件。
+
+## 功能
+
+### 正片、特典、CD 和扫图
+
+打开一部 BDRip，既能按剧照选集，也能找到无字幕 OP、随碟原声和设定集。详情页按实际收录的文件显示各类资源的数量。
+
+| 正片 · 《葬送的芙莉莲》 | 特典 · 《药屋少女的呢喃》 |
+| :--- | :--- |
+| ![展开正片列表，按剧照和集名选集](docs/screenshots/episodes.webp) | ![按类别浏览无字幕片头片尾、预告和花絮](docs/screenshots/extras.webp) |
+| **CD · 《孤独摇滚！》** | **Scan · 《86-不存在的战区-》** |
+| ![按专辑封面挑选随碟 CD](docs/screenshots/cd.webp) | ![按卷浏览封套、插画和设定资料](docs/screenshots/scans.webp) |
+
+### 字幕字体子集化
+
+外挂 ASS 指定的字体如果没有安装，播放器可能会用系统字体代替。Konata 可以通过 **FontInAss** 把字幕用到的字形嵌入一条新字幕轨，原始文件保持不变。
+
+下图是《葬送的芙莉莲》第 1 话同一帧的中日双语字幕。上方两行使用系统回退字体，下方两行使用子集化后嵌入的字体。
+
+![同一帧字幕对照，中文和日文从系统回退字体恢复到字幕指定的字形](docs/screenshots/subset-comparison.webp)
+
+1. 在「设置 → 播放与解码」开启「启用外挂字幕云端字体子集化」，确认服务地址后点击「本机授权」。
+2. 在播放器的「字幕」面板选中外挂 ASS，点击「云端字库子集化」。
+3. 处理成功后，播放器自动选中新轨。点击原来的字幕轨即可切回。
+
+**云端处理默认关闭。** 每个服务地址需要单独授权。发起处理时，Konata 会将字幕正文发送给所选服务。也可以直接加载 `Fonts/`、`Fonts.zip` 或 ASS 自带的字体。
+
+| 选中外挂 ASS | 自动选中子集化轨 |
+| :--- | :--- |
+| ![简日双语原轨与云端字库子集化按钮](docs/screenshots/subtitles.webp) | ![子集化轨和原轨同时保留，可切换对照](docs/screenshots/subset-track.webp) |
+
+### 字幕简繁转换
+
+在播放器的「字幕」面板选中外挂文本字幕，找到 **内存字幕增强（OpenCC）**，即可在「原文」「转简体」「转繁体」之间切换。转换在本机内存中完成，随时可以切回原文，原字幕文件保持不变。
+
+下图使用《葬送的芙莉莲》第 1 话 08:47 的同一条繁日双语 ASS。选「转简体」时，「我這裡沒有這種東西」变为「我这里没有这种东西」。再选「转繁体」，中文恢复为繁体，下一行日文始终保持原样。
+
+![同一帧的原文、转简体和转繁体对照，左侧显示所选模式，右侧显示中日双语字幕](docs/screenshots/opencc-comparison.webp)
+
+OpenCC 会跳过含日文假名的文本片段，保留 ASS 样式标签和绘图指令。纯汉字片段可能随中文一起转换。PGS 等图形字幕不支持简繁转换。
+
+### 媒体源与合集整理
+
+本地硬盘、WebDAV 和 SMB 共享可以放在同一个库里。按文件名或路径查找目录，勾选要导入的内容，忽略不需要的目录，后续通过增量扫描更新。
+
+| 管理不同来源 | 一次勾选多个目录 |
+| :--- | :--- |
+| ![媒体源管理，列出 WebDAV、SMB 和本地收藏示例](docs/screenshots/sources.webp) | ![在远程目录树内选择多个文件夹进行扫描](docs/screenshots/folders.webp) |
+
+Konata 会识别合集、跨集文件（如 `01-02`）和同集多版本。同一集可以选播不同版本，播放器会记住音轨和字幕偏好。多季作品可从详情页切换季或剧场版。遇到匹配偏差，可以手动绑定条目、拆分或合并文件归属，再锁定结果。
+
+<details>
+<summary>查看系列切换、手动匹配和艺术图选择</summary>
+
+作品资料来自 TMDB、Bangumi 和 Fanart.tv。可以切换评分来源，逐项修改并锁定资料，分别选择海报、无字背景和透明标题徽标。
+
+| 切换系列成员 | 手动匹配作品与季度 |
+| :--- | :--- |
+| ![在系列列表中切换《葬送的芙莉莲》的季度](docs/screenshots/series.webp) | ![确认作品条目与季号](docs/screenshots/match.webp) |
+| **选择无字横图** | **选择标题徽标** |
+| ![对照多张背景图的构图和分辨率](docs/screenshots/backdrops.webp) | ![选择不同语言的透明标题徽标](docs/screenshots/logos.webp) |
+
+</details>
+
+### 视频播放与续播
+
+内置 `libmpv` 播放器支持选集、章节跳转、音轨切换和字幕延迟调整。播放器会自动加载同目录的同名外挂字幕。收起播放器后，可以拖动悬浮小窗，边看边浏览媒体库。
+
+![内置播放器，顶部显示集名和片源信息，底部为进度条和播放控制](docs/screenshots/player.webp)
+
+| 跳过片头或片尾 | 从播放记录续看 |
+| :--- | :--- |
+| ![片头章节出现跳过 OP 按钮](docs/screenshots/skip-opening.webp) | ![按日期查看播放记录，展开作品选择续播位置](docs/screenshots/history.webp) |
+
+开启自动跳过后，只有明确标明 OP、ED 的章节会自动跳过。根据时长推测的片段只显示手动跳过按钮，避免错过片尾之后的剧情。
+
+Windows 用户还可以在「设置 → 外部调用」配置 **MPV 或 PotPlayer**，从内置播放器顶栏将当前播放进度交给外部播放器。
+
+### 听原声与翻画册
+
+| CD 播放与同步歌词 | Scan 画册与缩略图导航 |
+| :--- | :--- |
+| ![播放 YOASOBI 的勇者，显示专辑封面与逐字歌词](docs/screenshots/music.webp) | ![在画册中查看角色设定图，底部胶片栏用于切换页面](docs/screenshots/scan-viewer.webp) |
+
+- **音乐**支持整轨音频配合 `.cue` 分轨、无缝播放、内嵌或同目录封面、同步歌词和逐字歌词。Windows 可调用 foobar2000，配合 `foo_beefweb` 实现 WebDAV 分轨播放与进度回写。
+- **画册**可按卷挑选图片、放大查看细节。浏览远程扫图时只缓存缩略图，按需读取原图。Windows 还可用系统看图工具打开本地原图。
+
+### 平板与手机
+
+Android 平板使用左侧导航，手机将导航放在底部。以《葬送的芙莉莲》为例，平板详情页展示横图，手机竖屏展示海报，两端都能进入同一部作品选集。
+
+| 平板 · 海报墙 | 平板 · 作品详情 |
+| :--- | :--- |
+| ![Android 平板横屏海报墙和左侧导航](docs/screenshots/tablet-library.webp) | ![平板横屏的葬送的芙莉莲详情页](docs/screenshots/tablet-detail.webp) |
+
+| 手机 · 海报墙 | 手机 · 作品详情 | 手机 · 选集 |
+| :---: | :---: | :---: |
+| ![手机竖屏海报墙和底部导航](docs/screenshots/phone-library.webp) | ![手机竖屏的葬送的芙莉莲详情页](docs/screenshots/phone-detail.webp) | ![展开手机正片列表选集](docs/screenshots/phone-episodes.webp) |
+
+### 同步与备份
+
+| WebDAV 按项同步 | Bangumi 追番进度 |
+| :--- | :--- |
+| ![选择同步偏好设置、媒体库和播放记录](docs/screenshots/sync.webp) | ![Bangumi 令牌绑定入口和进度同步选项](docs/screenshots/bangumi.webp) |
+
+- **WebDAV** 按设备和数据类别同步，只传输变化的部分。凭据与本机绝对路径不参与同步。
+- **Bangumi** 使用个人访问令牌（PAT）绑定账号，单集看完后排队上报进度。网络异常时会重试，令牌失效后可重新绑定。
+- **本地备份** 可将选定的数据导出为带 SHA-256 校验的 `.konata` 文件。恢复前可预览新增、更新和删除数量。应用备份时发生 SQL 错误会回滚。两个数据库分别提交，提交期间若断电或进程中断，可能只写入一部分数据。
+
+> 配图使用 Konata 的界面组件和示例媒体库，海报与作品美术取自实际刮削结果。Android 截图来自平板和手机布局测试。字体对照取自同一帧的两条字幕轨，简繁对照使用 Konata 的 OpenCC 转换结果。字幕面板、媒体源地址和同步歌词均用于演示。
+
+## 平台
+
+- **Windows x64** 支持便携运行，Windows 11 可使用亚克力或云母材质。主题可选深色、浅色或跟随系统。
+- **Android ARM64** 使用应用专属存储和 SAF 目录授权，支持系统画中画（PiP）。
+
+<details>
+<summary>查看播放内核、音频输出和媒体库的技术细节</summary>
+
+- **应用入口**分别为 Windows 的 `apps/konata/lib/main.dart` 和 Android 的 `apps/konata/lib/main_android.dart`。
+- **播放**支持 Windows D3D11 10-bit / HDR、`vo=gpu-next`、Android `SurfaceView`、`mpv.conf`、`input.conf` 与 GLSL 着色器。WebDAV 支持 Basic 和 Digest 认证。远程媒体可通过本地 `LocalStreamBridge` 流式读取，支持 HTTP Range 请求。
+- **音频**支持 WASAPI 共享或独占模式。Android 14 及以上可向兼容的 USB DAC 请求逐位直通，实际输出取决于设备和系统。
+- **进度**通过 `WatchedTracker` 合并实际观看的时间区间，减少拖动进度条或反复播放同一段对完播判断的影响。
+- **刮削**结合 15 级集号提取、`MultiWorkSplitter` 合集拆分、`WorkMatcher` 多信号匹配和离线 Bangumi ↔ TMDB / TVDB 映射。支持代理、DoH、备用镜像和 Fanart 中继。
+- **缓存**将作品图片分目录保存在 `photos/<作品名> [<workId>]/` 下。Scan 使用 360px WebP 缩略图，读取并发上限为本地 4、SMB 2、WebDAV 1。
+
+</details>
 
 ## 从源码运行
 
@@ -142,6 +234,7 @@ pwsh -NoProfile -File tool/build_dual_release.ps1
 
 - 本项目原创源代码遵循 **GNU General Public License v3.0 or later（GPL-3.0-or-later）** 开源，协议全文见 [`LICENSE`](LICENSE)。
 - **角色头像与品牌图标版权排除声明**：仓库内基于《幸运星》泉此方创作的二次创作头像与各平台应用图标（位于 `apps/konata/assets/brand/icons/`、`apps/konata/assets/icons/konata_icon.png`、`apps/konata/windows/runner/resources/app_icon.ico` 及 `apps/konata/android/app/src/main/res/mipmap-*`）**明确排除在 GPL-3.0-or-later 授权范围之外**，原角色著作权及相关权利归原权利方所有；任何衍生分发或分支项目均须自行移除或替换相关角色美术资产。
+- **界面截图**中的动画画面、海报、标题徽标、唱片封面和歌词等素材归各自权利人所有，项目源码许可证不涵盖这些素材。
 - 第三方源码、原生运行时（mpv / FFmpeg）、内置字体（Inter Variable / Noto Sans CJK SC）与开源数据集的完整授权及对应源码说明见 [`THIRD_PARTY_NOTICES`](THIRD_PARTY_NOTICES)。
 
 ## 致谢

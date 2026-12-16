@@ -53,7 +53,11 @@ bool validBangumiProgress(TrackerSyncQueueItem item, Map<String, Object?> meta) 
 }
 
 /// 批量标记只提交一次。标准单集可直接按唯一键替换，有合并集时逐条保留尚未覆盖的范围。
-void enqueueTrackerProgressBatch(KonataDatabaseBundle databases, List<(TrackerSyncQueueItem, int?)> items) {
+void enqueueTrackerProgressBatch(
+  KonataDatabaseBundle databases,
+  List<(TrackerSyncQueueItem, int?)> items, {
+  bool discardOppositeOnly = false,
+}) {
   final user = databases.userState;
   final queue = user.trackerSyncQueue;
   final groups = <(String, String, int), List<(TrackerSyncQueueItem, int?)>>{};
@@ -64,21 +68,33 @@ void enqueueTrackerProgressBatch(KonataDatabaseBundle databases, List<(TrackerSy
   user.engine.runTransaction((tx) {
     for (final group in groups.entries) {
       final (tracker, subject, season) = group.key;
+      final singles = group.value.every((pair) => pair.$2 != null && pair.$1.episodeNumber == pair.$2);
+      final previous = singles ? queue.listForSubject(tracker, subject, season) : const <TrackerSyncQueueItem>[];
       final direct =
-          group.value.every((pair) => pair.$2 == null) ||
-          (group.value.every((pair) => pair.$1.episodeNumber == pair.$2) &&
-              queue
-                  .listForSubject(tracker, subject, season)
-                  .every(
-                    (old) =>
-                        old.queueKey == '$tracker:$subject:s$season:e${old.episodeNumber}' &&
-                        decodeQueueMetadata(old.payloadJson)?['episodeNumberEnd'] == null,
-                  ));
+          singles &&
+          previous.every((old) {
+            final meta = decodeQueueMetadata(old.payloadJson);
+            return old.queueKey == '$tracker:$subject:s$season:e${old.episodeNumber}' &&
+                meta != null &&
+                !meta.containsKey('episodeNumberEnd') &&
+                !meta.containsKey('pendingFirst') &&
+                !meta.containsKey('pendingLast');
+          });
+      if (discardOppositeOnly && direct) {
+        final pending = {for (final old in previous) old.queueKey: old.targetStatus};
+        for (final (item, _) in group.value) {
+          final status = pending[item.queueKey];
+          if (status == null || status == item.targetStatus) continue;
+          queue.removeInTx(tx, item.queueKey);
+          pending.remove(item.queueKey);
+        }
+        continue;
+      }
       for (final (item, last) in group.value) {
         if (direct || last == null) {
-          queue.enqueueInTx(tx, item);
+          if (!discardOppositeOnly) queue.enqueueInTx(tx, item);
         } else {
-          _replaceOverlappingProgress(queue, tx, item, last);
+          _replaceOverlappingProgress(queue, tx, item, last, discardOppositeOnly: discardOppositeOnly);
         }
       }
     }
@@ -86,9 +102,16 @@ void enqueueTrackerProgressBatch(KonataDatabaseBundle databases, List<(TrackerSy
 }
 
 /// 同一季内按集覆盖待推状态。旧包可能正在退避，必须在加入新操作的同一事务内保留其余集。
-void _replaceOverlappingProgress(TrackerSyncQueueDao queue, SqliteTransaction tx, TrackerSyncQueueItem item, int last) {
+void _replaceOverlappingProgress(
+  TrackerSyncQueueDao queue,
+  SqliteTransaction tx,
+  TrackerSyncQueueItem item,
+  int last, {
+  required bool discardOppositeOnly,
+}) {
   final first = item.episodeNumber!;
   for (final old in queue.listForSubject(item.trackerId, item.externalSubjectId, item.seasonNumber)) {
+    if (discardOppositeOnly && old.targetStatus == item.targetStatus) continue;
     final start = old.episodeNumber;
     if (start == null || start > last) continue;
     final meta = decodeQueueMetadata(old.payloadJson);
@@ -119,7 +142,7 @@ void _replaceOverlappingProgress(TrackerSyncQueueDao queue, SqliteTransaction tx
     if (range.$1 < first) retain(range.$1, first - 1);
     if (range.$2 > last) retain(last + 1, range.$2);
   }
-  queue.enqueueInTx(tx, item);
+  if (!discardOppositeOnly) queue.enqueueInTx(tx, item);
 }
 
 /// 本轮补推可能刚成功，读取到的远端快照仍可能是旧值。只保护同一绑定下尚在本轮的撤销范围。

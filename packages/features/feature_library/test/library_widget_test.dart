@@ -1057,27 +1057,46 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
 
+    final hostQuery = ValueNotifier('无匹配的作品');
+    addTearDown(hostQuery.dispose);
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [featureLibraryDependenciesProvider.overrideWithValue(deps)],
         child: MaterialApp(
           theme: KonataTheme.darkTheme(),
           home: Scaffold(
-            body: LibraryPage(
-              slotContext: const ViewSlotContext(arguments: <String, Object?>{'searchQuery': 'CLANNAD'}),
-              imageLoaderOverride:
-                  (
-                    _, {
-                    int targetWidth = 384,
-                    TmdbImageSize imageSize = TmdbImageSize.w500,
-                    String? ownerWorkId,
-                    PhotoSubfolder? subfolder,
-                  }) async => _samplePng,
+            body: ValueListenableBuilder(
+              valueListenable: active,
+              builder: (_, enabled, child) => TickerMode(enabled: enabled, child: child!),
+              child: ValueListenableBuilder(
+                valueListenable: hostQuery,
+                builder: (_, query, _) => LibraryPage(
+                  slotContext: ViewSlotContext(
+                    arguments: <String, Object?>{'searchQuery': query, 'onClearSearch': () => hostQuery.value = ''},
+                  ),
+                  imageLoaderOverride:
+                      (
+                        _, {
+                        int targetWidth = 384,
+                        TmdbImageSize imageSize = TmdbImageSize.w500,
+                        String? ownerWorkId,
+                        PhotoSubfolder? subfolder,
+                      }) async => _samplePng,
+                ),
+              ),
             ),
           ),
         ),
       ),
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重置搜索与筛选'));
+    await tester.pumpAndSettle();
+    expect(hostQuery.value, isEmpty);
+    expect(find.byKey(const ValueKey<String>('w_k1')), findsOneWidget);
+    hostQuery.value = 'CLANNAD';
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey<String>('w_k2')), findsOneWidget);
@@ -1115,6 +1134,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
     await tester.pumpAndSettle();
     expect(searchController.searchQuery, '轻音');
+    active.value = false;
+    await tester.pump();
+    expect(await Navigator.of(tester.element(editable)).maybePop(), isFalse);
+    await tester.pump();
+    expect(searchController.searchQuery, '轻音');
+    active.value = true;
+    await tester.pump();
     expect(find.byKey(const ValueKey<String>('w_k1')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('w_k2')), findsNothing);
     await tester.enterText(editable, '');

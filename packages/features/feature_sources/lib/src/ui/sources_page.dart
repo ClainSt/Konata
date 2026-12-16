@@ -85,7 +85,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
   }) async {
     final scrapeController = ref.read(sourceScrapeControllerProvider);
     if (scrapeController.isBusy) {
-      await showScanProgressDialog(context, focusSourceId: source.id);
+      await showScanProgressDialog(context);
       return;
     }
 

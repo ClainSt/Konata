@@ -117,6 +117,60 @@ void main() {
       await db.close();
     });
 
+    for (final mode in ['合并', '覆盖', '空备份还原']) {
+      test('Bangumi 偏好$mode只传开关和策略，保留落盘时本机绑定', () async {
+        const config = TypedPrefsSlice<Map<String, Object?>>(
+          namespace: 'feature_tracker_sync.bangumi',
+          schemaVersion: 1,
+          syncPolicy: SyncPolicy.portable,
+          defaultValue: {},
+          encode: _identityEncode,
+          decode: _identityDecode,
+        );
+        Map<String, Object?> binding(int id) => {
+          'verifiedProfile': {'id': id, 'username': 'account$id'},
+          'lastFullSyncAtMs': id * 100,
+        };
+        prefs.write(config, {'enabled': true, ...binding(1)});
+        final local = await slice.exportSlice(localDeviceId: 'local');
+        final remote = SyncSlicePayload(
+          sliceId: PrefsSyncSlice.id,
+          schemaVersion: 1,
+          exportedAtMs: 9999999999999,
+          sourceDeviceId: 'remote',
+          data: {
+            'entries': [
+              if (mode != '空备份还原')
+                {
+                  'namespace': config.namespace,
+                  'schemaVersion': 1,
+                  'payload': {'enabled': false, 'syncMode': 'push_only', ...binding(2)},
+                  'updatedAtMs': 9999999999999,
+                  'sourceDeviceId': 'remote',
+                },
+            ],
+          },
+        );
+        final plan = mode == '合并'
+            ? slice.planMerge(local: local, remote: remote)
+            : slice.planOverwrite(local: local, remote: remote, localDeviceId: 'local');
+        prefs.write(config, {'enabled': true, ...binding(3)});
+        db.userState.engine.runTransaction((tx) {
+          slice.applyMergePlan(
+            DatabaseBundleSyncTransactionContext(localDeviceId: 'local', appliedAtMs: 6000, userStateTx: tx),
+            plan,
+          );
+        });
+        expect(prefs.read(config), {
+          if (mode != '空备份还原') ...{'enabled': false, 'syncMode': 'push_only'},
+          ...binding(3),
+        });
+        expect(jsonEncode(local.toJson()), isNot(contains('verifiedProfile')));
+        expect(jsonEncode(local.toJson()), isNot(contains('lastFullSyncAtMs')));
+        expect(jsonEncode(local.toJson()), contains('enabled'));
+      });
+    }
+
     test('严格剔除 deviceLocal 命名空间、WebDAV 密码及本机绝对路径键值', () async {
       const appearanceSlice = TypedPrefsSlice<Map<String, Object?>>(
         namespace: 'appearance',

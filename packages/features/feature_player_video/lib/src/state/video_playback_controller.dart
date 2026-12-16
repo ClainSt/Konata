@@ -874,6 +874,11 @@ class VideoPlaybackController extends ChangeNotifier {
       );
     };
     session.onPositionChanged = handlePositionUpdate;
+    session.onSeekPositionRecovered = (position) {
+      if (_disposed || _closing || !identical(session, _session)) return;
+      handlePositionUpdate(position);
+      unawaited(persistProgressNow(positionSeconds: position));
+    };
     session.onDurationChanged = handleDurationUpdate;
     session.onPlayingChanged = _handlePlayingChanged;
     session.onBufferingChanged = (buffering) {

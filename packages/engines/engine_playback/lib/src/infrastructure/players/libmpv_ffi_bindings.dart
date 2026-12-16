@@ -145,6 +145,13 @@ class MpvAudioReconfigEvent extends MpvClientEvent {
   const MpvAudioReconfigEvent();
 }
 
+/// 已入队的异步命令执行失败，调用方按请求号识别仍有效的操作。
+class MpvCommandFailedEvent extends MpvClientEvent {
+  const MpvCommandFailedEvent(this.requestId);
+
+  final int requestId;
+}
+
 /// Seek 开始事件（`MPV_EVENT_SEEK`）。
 class MpvSeekEvent extends MpvClientEvent {
   const MpvSeekEvent();

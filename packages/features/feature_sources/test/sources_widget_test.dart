@@ -660,6 +660,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('查看另一来源的复核列表时不能取消当前扫描', (tester) async {
+    final deps = _scanDependencies();
+    final controller = _ReviewProgressController(deps)..progress('a', count: 7);
+    addTearDown(controller.dispose);
+    final toast = KonataToastController();
+    addTearDown(toast.dispose);
+    await tester.pumpWidget(
+      await _wrapTestApp(
+        deps: deps,
+        toastCtrl: toast,
+        scrapeControllerOverride: controller,
+        child: Builder(
+          builder: (context) => KonataPillButton.secondary(
+            label: '查看乙',
+            onPressed: () => showScanProgressDialog(context, focusSourceId: 'b', initialTabIndex: 1),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('查看乙'));
+    await _pumpFrames(tester);
+    expect(controller.requests.single.id, 'b');
+    expect(find.text('取消扫描'), findsNothing);
+    expect(find.text('扫描与刮削进度 · a'), findsNothing);
+    controller.progress('b');
+    await _pumpFrames(tester);
+    expect(find.text('取消扫描'), findsOneWidget);
+    expect(find.text('扫描与刮削进度 · b'), findsOneWidget);
+    controller.finish('a');
+    await _pumpFrames(tester);
+    expect(find.text('扫描与刮削进度 · a'), findsNothing);
+    expect(controller.requests, hasLength(1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('扫描进度复用订阅，切换来源立即清除旧结果，空闲与退出均退订', (tester) async {
     final deps = _scanDependencies();
     final controller = _ReviewProgressController(deps);

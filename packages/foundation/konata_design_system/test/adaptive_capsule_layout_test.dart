@@ -362,6 +362,18 @@ void main() {
       await tester.pump(const Duration(milliseconds: 220));
       expect(dispatched, '冰菓');
 
+      final field = find.byKey(const ValueKey('top_nav_search_text_field'));
+      await tester.enterText(field, '轻');
+      await tester.pump(const Duration(milliseconds: 50));
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(text: '轻音', composing: TextRange(start: 1, end: 2)),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(dispatched, '冰菓');
+      tester.testTextInput.updateEditingValue(const TextEditingValue(text: '轻音'));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(dispatched, '轻音');
+
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(expanded, isFalse);

@@ -9,7 +9,7 @@ import '../support/test_helpers.dart';
 
 void main() {
   for (final limited in [false, true]) {
-    for (final change in ['正常', '作品新建', '切换媒体源', '移除文件', '锁定映射', '移动归属', '写分集失败', '写文件失败']) {
+    for (final change in ['正常', '作品新建', '切换媒体源', '移除文件', '锁定映射', '移动归属', '写分集失败', '写文件失败', '事务中取消']) {
       test('批量匹配等待详情时$change，限流 $limited，不写入不完整的作品', () async {
         final db = openTestScrapeDatabase();
         final repo = db.repository;
@@ -108,12 +108,19 @@ void main() {
           computeWorker: const ScrapeComputeWorker(useIsolate: false),
         );
         final persisted = <String>[];
+        var cancelled = false;
         Object? error;
         ScrapeProgress? result;
         try {
           result = await pipeline.scanAndScrapeSource(
             source,
             onWorkPersisted: (id, status, title) => persisted.add(id),
+            isCancelled: () {
+              if (change == '事务中取消' && !cancelled) {
+                cancelled = db.bundle.library.engine.select('SELECT id FROM episodes LIMIT 1').isNotEmpty;
+              }
+              return cancelled;
+            },
           );
         } catch (e) {
           error = e;
@@ -155,6 +162,13 @@ void main() {
           }
           if (change == '移动归属') {
             expect((await repo.getVariantsByWork('other')).single.workLocked, isTrue);
+          }
+          if (change == '事务中取消') {
+            expect(error, isNull);
+            expect(cancelled, isTrue);
+            expect(result?.phase, ScrapePhase.cancelled);
+            expect(result?.processedWorks, 0);
+            expect(result?.performance?.skipped, 0);
           }
           if (change.startsWith('写')) {
             expect(error.toString(), contains(change));

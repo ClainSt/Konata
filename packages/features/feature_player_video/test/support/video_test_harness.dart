@@ -471,6 +471,8 @@ final class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
   final Map<String, Object?> properties = <String, Object?>{};
   final List<(String, String)> stringWrites = [];
   final List<List<String>> commands = <List<String>>[];
+  int seekResult = 0;
+  int lastSeekId = 0;
   final Set<int> observedProperties = <int>{};
   List<MpvTrackInfo> trackList = const <MpvTrackInfo>[];
   List<PlaybackChapter> chapterList = const <PlaybackChapter>[];
@@ -580,6 +582,10 @@ final class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
   @override
   int commandAsync(int replyUserdata, List<String> args) {
     commands.add(args);
+    if (args.first == 'seek') {
+      lastSeekId = replyUserdata;
+      return seekResult;
+    }
     return 0;
   }
 

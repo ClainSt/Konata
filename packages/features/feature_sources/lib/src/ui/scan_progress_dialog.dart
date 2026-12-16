@@ -50,8 +50,10 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
     return ListenableBuilder(
       listenable: scrapeController,
       builder: (context, _) {
-        final phase = scrapeController.phase;
-        final activeSourceId = widget.focusSourceId ?? phase.sourceId ?? '';
+        final task = scrapeController.phase;
+        final activeSourceId = widget.focusSourceId ?? task.sourceId ?? '';
+        // 指定来源的复核弹窗只能展示和取消该来源的任务。
+        final phase = activeSourceId == task.sourceId ? task : const ScrapeIdlePhase();
         var displayLabel = phase.sourceLabel;
         if (displayLabel.isEmpty && activeSourceId.isNotEmpty && sources != null) {
           for (final item in sources) {
@@ -129,7 +131,11 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
             label: phase.cancelRequested ? '正在取消...' : '取消扫描',
             icon: Icons.stop_circle_outlined,
             compact: true,
-            onPressed: phase.cancelRequested ? null : scrapeController.cancelActiveScan,
+            onPressed: phase.cancelRequested
+                ? null
+                : () {
+                    if (scrapeController.phase.sourceId == phase.sourceId) scrapeController.cancelActiveScan();
+                  },
           ),
         KonataPillButton.secondary(label: '关闭', compact: true, onPressed: () => Navigator.of(context).pop()),
       ],

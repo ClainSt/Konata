@@ -673,19 +673,31 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
 
   Future<void> _handleCompletionBatch(List<TrackerCompletion> events) async {
     _config = _configStore.readConfig();
-    if (!_automaticSyncEnabled) return;
+    final discardOnly = !_automaticSyncEnabled;
     final configured = <ProgressTrackerProvider>[];
-    for (final provider in _providers.values.toList()) {
-      if (await _checkProviderConfigured(provider, retainOfflineIntent: true)) {
-        configured.add(provider);
+    if (discardOnly) {
+      // 关闭自动同步后不发起请求，但不能让旧队列在恢复同步时推翻用户的新操作。
+      final provider = _providers[BangumiTrackerProvider.trackerKey];
+      if (_disposed || provider is! BangumiTrackerProvider || !_hasQueuedBangumiItems()) return;
+      configured.add(provider);
+    } else {
+      for (final provider in _providers.values.toList()) {
+        if (await _checkProviderConfigured(provider, retainOfflineIntent: true)) {
+          configured.add(provider);
+        }
       }
     }
-    // 详情页逐集落盘并发送事件，连续标记时收齐本轮微任务。单集无需额外等待。
-    if (events.length > 1 && identical(_openCompletions, events)) {
+    // 详情页逐集落盘并发送事件。关闭自动同步时不会等待凭据读取，也要先收齐本轮微任务。
+    if ((discardOnly || events.length > 1) && identical(_openCompletions, events)) {
       await Future<void>.delayed(Duration.zero);
     }
     _sealCompletions(events);
-    if (!_automaticSyncEnabled || configured.isEmpty) return;
+    if (_disposed || configured.isEmpty) return;
+    final removeObsolete = discardOnly || !_automaticSyncEnabled;
+    if (removeObsolete) {
+      final owner = _configStore.readQueueAccountId();
+      if (owner == null ? !_hasToken : owner <= 0 || owner != _config.verifiedProfile?.id) return;
+    }
     final nowMs = _clock().toUtc().millisecondsSinceEpoch;
     final items = prepareTrackerCompletions(
       databases: _databases,
@@ -698,7 +710,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       authError: (id) => _authMessageByTracker[id],
     );
     if (items.isEmpty) return;
-    enqueueTrackerProgressBatch(_databases, items);
+    enqueueTrackerProgressBatch(_databases, items, discardOppositeOnly: removeObsolete);
 
     _pendingBangumiItems = _databases.userState.trackerSyncQueue.listDueForTracker(
       BangumiTrackerProvider.trackerKey,
@@ -707,7 +719,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     );
     _safeNotify();
 
-    if (_autoFlushOnEvent) {
+    if (_autoFlushOnEvent && !removeObsolete) {
       await _flushDueQueueInternal(
         automatic: true,
         nowOverride: DateTime.fromMillisecondsSinceEpoch(nowMs, isUtc: true),

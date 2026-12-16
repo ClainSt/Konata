@@ -95,6 +95,10 @@ class _KonataTopNavBarState extends State<KonataTopNavBar> {
   @override
   void didUpdateWidget(covariant KonataTopNavBar oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.searchFocusNode != widget.searchFocusNode) {
+      oldWidget.searchFocusNode.removeListener(_handleFocusChange);
+      widget.searchFocusNode.addListener(_handleFocusChange);
+    }
     if (oldWidget.searchQuery != widget.searchQuery && widget.searchQuery != _lastDispatchedQuery) {
       _searchDebounce?.cancel();
       _searchDebounce = null;
@@ -121,21 +125,21 @@ class _KonataTopNavBarState extends State<KonataTopNavBar> {
 
   void _handleControllerValueChanged() {
     final value = _controller.value;
+    _searchDebounce?.cancel();
+    _searchDebounce = null;
     if (value.text == _lastDispatchedQuery) return;
     // 输入法拼音组合尚未上屏前跳过过滤，避免未定稿字符频繁重绘海报墙。
     if (value.composing.isValid && !value.composing.isCollapsed && value.text.isNotEmpty) {
       return;
     }
-    _searchDebounce?.cancel();
     if (value.text.isEmpty) {
-      _searchDebounce = null;
       _dispatchSearchQuery('');
       return;
     }
     _searchDebounce = Timer(KonataTheme.searchInputDebounce, () {
       _searchDebounce = null;
       if (!mounted) return;
-      _dispatchSearchQuery(_controller.text);
+      _dispatchSearchQuery(value.text);
     });
   }
 

@@ -250,6 +250,7 @@ class EmbeddedMpvSession {
 
   /// 事件回调钩子（由上层 `VideoPlaybackController` 绑定）。
   void Function(double posSeconds)? onPositionChanged;
+  void Function(double posSeconds)? onSeekPositionRecovered;
   void Function(double durationSeconds)? onDurationChanged;
   void Function(bool isPlaying)? onPlayingChanged;
   void Function(bool isBuffering)? onBufferingChanged;
@@ -344,6 +345,8 @@ class EmbeddedMpvSession {
   bool _loadFailed = false;
   bool _fileLoadedForCurrentGen = false;
   bool _seekAwaitingRestart = false;
+  int _seekRequestId = 0;
+  double _positionBeforeSeek = 0;
   bool _seekStarted = false;
   bool _hasRestartedFirstFrame = false;
   bool _hwdecWasEnabled = true;
@@ -871,16 +874,43 @@ class EmbeddedMpvSession {
         _inspectLogForHwdecFailure(event);
       case MpvEndFileEvent():
         _handleEndFile(event);
+      case MpvCommandFailedEvent():
+        if (_seekAwaitingRestart && event.requestId == _seekRequestId) {
+          _recoverSeekPosition(fallback: _positionBeforeSeek);
+          onNotice?.call('跳转失败，已恢复播放位置');
+        }
       case MpvSeekEvent():
         if (_seekAwaitingRestart &&
             _fileLoadedForCurrentGen &&
             (onValidatePhysicalEvent?.call(playlistEntryId: _activePlaylistEntryId) ?? true)) {
           _seekStarted = true;
         }
-      case MpvShutdownEvent():
       case MpvQueueOverflowEvent():
+        if (!_seekAwaitingRestart ||
+            !canSeek ||
+            !(onValidatePhysicalEvent?.call(playlistEntryId: _activePlaylistEntryId) ?? true)) {
+          return;
+        }
+        // 队列溢出可能丢掉跳转开始或重启事件。仍在定位时不能用旧时钟覆盖目标。
+        if (_client?.getPropertyFlag('seeking') == true) {
+          _seekStarted = true;
+        } else {
+          _recoverSeekPosition();
+        }
+      case MpvShutdownEvent():
         break;
     }
+  }
+
+  void _recoverSeekPosition({double? fallback}) {
+    _seekAwaitingRestart = false;
+    _seekStarted = false;
+    _suppressBufferingUntil = null;
+    final pos = _client?.getPropertyDouble('time-pos');
+    final restored = pos != null && pos.isFinite && pos >= 0 ? pos : fallback;
+    if (restored == null) return;
+    _lastPositionSeconds = restored;
+    onSeekPositionRecovered?.call(restored);
   }
 
   void _syncHwdecCurrent() {
@@ -1169,12 +1199,13 @@ class EmbeddedMpvSession {
     client.setPropertyFlag('pause', !playing);
   }
 
-  /// 绝对时间点 Seek（命中 `demuxer-cache-state/seekable-ranges` 内存环形缓冲时返回 `true` 并抑制缓冲遮罩）。
+  /// 返回跳转是否成功入队。命中内存缓存时同时抑制缓冲遮罩。
   bool seekAbsolute(double seconds) {
     final client = activeClient;
-    if (!canSeek || client == null) return false;
+    if (!canSeek || client == null || !seconds.isFinite) return false;
     final target = seconds < 0 ? 0.0 : seconds;
     final ranges = client.readDemuxerSeekableRanges();
+    if (!_queueSeek(['seek', target.toStringAsFixed(3), 'absolute', 'exact'], targetForReload: target)) return false;
     final cachedHit = MpvSeekableRange.isPositionCached(target, ranges);
     if (cachedHit) {
       _suppressBufferingUntil = DateTime.now().add(const Duration(milliseconds: 900));
@@ -1182,27 +1213,32 @@ class EmbeddedMpvSession {
     } else {
       _suppressBufferingUntil = null;
     }
-    _queueSeek(['seek', target.toStringAsFixed(3), 'absolute', 'exact'], targetForReload: target);
     if (!(client.getPropertyFlag('pause') ?? false)) {
       onTriggerMicroFadeIn?.call(client, targetVolume: _desiredVolume, isMuted: _isMuted);
     }
-    return cachedHit;
+    return true;
   }
 
-  void _queueSeek(List<String> command, {required double targetForReload}) {
+  bool _queueSeek(List<String> command, {required double targetForReload}) {
     final client = activeClient;
-    if (!canSeek || client == null) return;
-    if (client.commandAsync(0, command) >= 0) {
-      // 跳转后即使先收到重启事件，旧位置也不能再用于唤醒或断点。目标仅用于软解重载。
-      _lastPositionSeconds = null;
-      _seekTargetForReload = targetForReload;
-      _seekAwaitingRestart = true;
-      _seekStarted = false;
+    if (!canSeek || client == null || !targetForReload.isFinite) return false;
+    final id = _seekRequestId + 1;
+    if (client.commandAsync(id, command) < 0) {
+      onNotice?.call('跳转失败，未更改播放位置');
+      return false;
     }
+    // 连续跳转只接受最新一次的失败回执。未确认的目标不能当成回退时钟。
+    _seekRequestId = id;
+    if (!_seekAwaitingRestart) _positionBeforeSeek = _lastPositionSeconds ?? _seekTargetForReload;
+    _lastPositionSeconds = null;
+    _seekTargetForReload = targetForReload < 0 ? 0 : targetForReload;
+    _seekAwaitingRestart = true;
+    _seekStarted = false;
+    return true;
   }
 
-  void seekRelative(double deltaSeconds) {
-    _queueSeek([
+  bool seekRelative(double deltaSeconds) {
+    return _queueSeek([
       'seek',
       deltaSeconds.toStringAsFixed(3),
       'relative',

@@ -534,7 +534,12 @@ final class _KonataBootstrapRootState extends ConsumerState<_KonataBootstrapRoot
                                       ViewSlotContext(
                                         platformContext: slotBuildContext,
                                         arguments: <String, Object?>{
-                                          if (entry.contribution!.supportsSearch) 'searchQuery': _searchQuery,
+                                          if (entry.contribution!.supportsSearch) ...{
+                                            'searchQuery': _searchQuery,
+                                            'onClearSearch': () {
+                                              if (_searchQuery.isNotEmpty) setState(() => _searchQuery = '');
+                                            },
+                                          },
                                           if (entry.id == 'settings') ...<String, Object?>{
                                             'initialSectionId': widget.requestedSettingsSectionId.value,
                                             'deepLinkPulse': widget.settingsDeepLinkPulse.value,

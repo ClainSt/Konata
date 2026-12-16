@@ -81,7 +81,16 @@ final class BangumiSyncConfigStore {
   final SyncMetaDao _syncMetaDao;
 
   /// 读取当前非敏感同步配置。
-  BangumiSyncConfig readConfig() => _scopedPrefs.read(configSlice);
+  BangumiSyncConfig readConfig() => _localConfig(_scopedPrefs.read(configSlice));
+
+  BangumiSyncConfig _localConfig(BangumiSyncConfig config) {
+    final profile = config.verifiedProfile;
+    if (profile == null) return config;
+    final owner = readQueueAccountId();
+    if (owner == null || (owner > 0 && owner == profile.id)) return config;
+    // 旧备份可能覆盖账号资料，不能按其他账号的用户名查询当前凭据的收藏。
+    return config.copyWith(clearVerifiedProfile: true, clearLastFullSyncAt: true);
+  }
 
   /// 持久化非敏感同步配置。
   Future<void> saveConfig(BangumiSyncConfig config) async {
@@ -89,7 +98,7 @@ final class BangumiSyncConfigStore {
   }
 
   /// 响应式监听非敏感同步配置变化。
-  Stream<BangumiSyncConfig> watchConfig() => _scopedPrefs.watch(configSlice);
+  Stream<BangumiSyncConfig> watchConfig() => _scopedPrefs.watch(configSlice).map(_localConfig);
 
   /// 已生效的网页授权优先；仅在不存在网页会话时兼容旧 PAT。
   Future<String?> readToken() async {

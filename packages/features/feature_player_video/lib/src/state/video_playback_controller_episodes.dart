@@ -207,12 +207,10 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     switch (window.kind) {
       case SkipActionKind.skipOp:
         _autoSkippedOpeningForEpisode = true;
-        await seekToSeconds(window.endSeconds);
-        showTransientNotice('已跳过片头');
+        if (await seekToSeconds(window.endSeconds)) showTransientNotice('已跳过片头');
       case SkipActionKind.skipEdToCPart:
         _autoSkippedEndingForEpisode = true;
-        await seekToSeconds(window.endSeconds);
-        showTransientNotice('已跳过片尾曲，继续正片彩蛋');
+        if (await seekToSeconds(window.endSeconds)) showTransientNotice('已跳过片尾曲，继续正片彩蛋');
       case SkipActionKind.skipEdToNextEpisode:
         _autoSkippedEndingForEpisode = true;
         if (hasNextEpisode) {
@@ -283,26 +281,27 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     }
     if (playing) {
       final relayPosition = _relayPosition;
+      if (relayPosition != null && _session?.seekAbsolute(relayPosition) == false) return;
       _invalidateRelay();
-      if (relayPosition != null) _session?.seekAbsolute(relayPosition);
     }
     _session?.setPlaying(playing);
     _handlePlayingChanged(playing);
   }
 
   /// 跳转至指定绝对时间点（秒）。
-  Future<void> seekToSeconds(double targetSeconds) async {
+  Future<bool> seekToSeconds(double targetSeconds) async {
     if (_disposed || _closing || !targetSeconds.isFinite || _session?.canSeek == false) {
-      return;
+      return false;
     }
-    _cancelAutoNext();
-    _invalidateRelay();
     final dur = _state.durationSeconds;
     final clamped = dur > 0 ? targetSeconds.clamp(0.0, dur).toDouble() : (targetSeconds < 0 ? 0.0 : targetSeconds);
+    if (_session?.seekAbsolute(clamped) == false) return false;
+    _cancelAutoNext();
+    _invalidateRelay();
     _watchedTracker?.notifySeek();
-    _session?.seekAbsolute(clamped);
     handlePositionUpdate(clamped);
     await persistProgressNow(positionSeconds: clamped);
+    return true;
   }
 
   /// 按相对偏移秒数快进或快退。
@@ -314,11 +313,11 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
       await seekToSeconds(_relayPosition! + deltaSeconds);
       return;
     }
+    final currentSec = _positionForPersistence();
+    if (_session?.seekRelative(deltaSeconds) == false) return;
     _cancelAutoNext();
     _invalidateRelay();
     _watchedTracker?.notifySeek();
-    final currentSec = _positionForPersistence();
-    _session?.seekRelative(deltaSeconds);
     final dur = _state.durationSeconds;
     final nextSec = dur > 0
         ? (currentSec + deltaSeconds).clamp(0.0, dur).toDouble()

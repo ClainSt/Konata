@@ -156,11 +156,15 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     });
   }
 
-  void _closeSearch({bool clearQuery = false}) {
-    if (clearQuery) {
-      _replaceSearchText('');
-      ref.read(libraryControllerProvider).setSearchQuery('');
-    }
+  void _clearSearchText() {
+    _replaceSearchText('');
+    final clear = widget.slotContext?.arguments['onClearSearch'];
+    if (clear is VoidCallback) clear();
+  }
+
+  void _closeSearch() {
+    _clearSearchText();
+    ref.read(libraryControllerProvider).setSearchQuery('');
     _searchFocusNode.unfocus();
     setState(() => _searchExpanded = false);
   }
@@ -321,7 +325,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   searchController: _searchController,
                   searchFocusNode: _searchFocusNode,
                   onOpenSearch: _openSearch,
-                  onCloseSearch: () => _closeSearch(clearQuery: true),
+                  onCloseSearch: _closeSearch,
                   onToggleFilters: () {
                     setState(() => _filtersExpanded = !_filtersExpanded);
                   },
@@ -338,7 +342,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                             controller: controller,
                             compact: compact,
                             onClearAll: () {
-                              _replaceSearchText('');
+                              _clearSearchText();
                               controller.resetFilters(clearSearch: true);
                               setState(() => _filtersExpanded = false);
                             },
@@ -426,7 +430,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               label: '重置搜索与筛选',
               icon: Icons.refresh_rounded,
               onPressed: () {
-                _replaceSearchText('');
+                _clearSearchText();
                 controller.resetFilters(clearSearch: true);
               },
             )

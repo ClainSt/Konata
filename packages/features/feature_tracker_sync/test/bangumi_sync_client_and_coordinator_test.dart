@@ -1136,7 +1136,126 @@ void main() {
     });
   }
 
-  for (final mode in ['同起点', '取消首集', '中间取消', '末集重叠', '大包覆盖', '首包退避', '短包覆盖', '旧版键']) {
+  test('旧备份带来的异账号资料不会用于查询本机收藏', () async {
+    final store = BangumiSyncConfigStore(
+      scopedPrefs: scopedPrefs,
+      secureStorage: secureStorage,
+      syncMetaDao: db.userState.syncMeta,
+    );
+    store.writeQueueAccountId(10, updatedAtMs: 1);
+    await store.saveConfig(
+      const BangumiSyncConfig(
+        verifiedProfile: BangumiUserProfile(id: 20, username: 'other', nickname: '其他账号'),
+        lastFullSyncAtMs: 123,
+      ),
+    );
+    final paths = <String>[];
+    final c = await createSync(
+      MockClient((req) async {
+        paths.add(req.url.path);
+        if (req.url.path.endsWith('/episodes')) return watchedEpisode();
+        return _jsonResponse({'type': 3});
+      }),
+      autoFlushOnEvent: false,
+    );
+    expect(c.config.verifiedProfile, isNull);
+    expect(c.config.lastFullSyncAtMs, isNull);
+    await c.syncWork(const WorkId.trusted('work_1'));
+    expect(paths, contains('/v0/users/-/collections/400602'));
+    expect(paths.any((p) => p.contains('/other/')), isFalse);
+  });
+
+  test('解绑后关闭自动同步并撤销已看，保留原账号的积压', () async {
+    final c = await createSync(MockClient((req) async => fail('不应请求网络')), autoFlushOnEvent: false);
+    eventBus.publish(completion);
+    await c.waitForIdle();
+    expect(c.pendingCount, 1);
+    await c.unbindToken();
+    await c.updateConfig(c.config.copyWith(autoSyncOnEpisodeComplete: false));
+    eventBus.publish(
+      const EpisodeCompletionChangedEvent(
+        workId: WorkId.trusted('work_1'),
+        episodeId: EpisodeId.trusted('ep_1'),
+        completed: false,
+        occurredAtMs: 2,
+      ),
+    );
+    await c.waitForIdle();
+    expect(c.pendingCount, 1);
+  });
+
+  test('关闭自动同步后批量撤销只写一次队列，未撤销的集保留原退避', () async {
+    const work = WorkId.trusted('work_1');
+    var requests = 0;
+    final c = await createSync(
+      MockClient((req) async {
+        requests++;
+        throw const SocketException('模拟离线');
+      }),
+    );
+    for (var i = 1; i <= 24; i++) {
+      final ep = EpisodeId('ep_$i');
+      if (i > 2) db.library.episodes.upsert(EpisodeRecord(id: ep, workId: work, seasonNumber: 1, episodeNumber: i));
+      eventBus.publish(EpisodeCompletionChangedEvent(workId: work, episodeId: ep, completed: true, occurredAtMs: i));
+    }
+    await c.waitForIdle();
+    expect(c.pendingCount, 24);
+    expect(requests, 1);
+    final retryAt = c.pendingBangumiItems.first.nextRetryAtMs;
+    await c.updateConfig(c.config.copyWith(enabled: false));
+    final sizes = <int>[];
+    final sub = db.userState.trackerSyncQueue.watchForTracker('bangumi').skip(1).listen((v) => sizes.add(v.length));
+    addTearDown(sub.cancel);
+    for (var i = 1; i <= 24; i++) {
+      await Future<void>.value();
+      eventBus.publish(
+        EpisodeCompletionChangedEvent(
+          workId: work,
+          episodeId: EpisodeId('ep_$i'),
+          completed: i.isEven,
+          occurredAtMs: 24 + i,
+        ),
+      );
+    }
+    await c.waitForIdle();
+    expect(sizes, [12]);
+    expect(c.pendingBangumiItems.map((e) => e.episodeNumber), unorderedEquals([for (var i = 2; i <= 24; i += 2) i]));
+    expect(c.pendingBangumiItems.map((e) => e.retryCount), everyElement(1));
+    expect(c.pendingBangumiItems.map((e) => e.nextRetryAtMs), everyElement(retryAt));
+    expect(requests, 1);
+  });
+
+  test('关闭自动同步时撤销已看只移除旧任务，不产生反向补推', () async {
+    final requests = <String>[];
+    final c = await createSync(
+      MockClient((req) async {
+        requests.add(req.method);
+        return watchedEpisode();
+      }),
+      autoFlushOnEvent: false,
+    );
+    eventBus.publish(completion);
+    await c.waitForIdle();
+    expect(c.pendingCount, 1);
+    await c.updateConfig(c.config.copyWith(autoSyncOnEpisodeComplete: false));
+    eventBus.publish(completion);
+    await c.waitForIdle();
+    expect(c.pendingCount, 1);
+    eventBus.publish(
+      const EpisodeCompletionChangedEvent(
+        workId: WorkId.trusted('work_1'),
+        episodeId: EpisodeId.trusted('ep_1'),
+        completed: false,
+        occurredAtMs: 2,
+      ),
+    );
+    await c.waitForIdle();
+    expect(c.pendingCount, 0);
+    expect(await c.flushDueQueue(), 0);
+    expect(requests, isEmpty);
+  });
+
+  for (final mode in ['同起点', '取消首集', '中间取消', '末集重叠', '大包覆盖', '首包退避', '短包覆盖', '旧版键', '关闭后撤销']) {
     test('合并集离线补推以各集最后一次操作为准 · $mode', () async {
       const workId = WorkId.trusted('work_1');
       void add(String key, int first, int last) {
@@ -1154,7 +1273,7 @@ void main() {
       add('pack', 1, 3);
       add('end', 3, 4);
       add('short', 1, 2);
-      var offline = mode == '首包退避';
+      var offline = mode == '首包退避' || mode == '关闭后撤销';
       final watched = <int>{};
       final writes = <int>[];
       final c = await createSync(
@@ -1237,6 +1356,7 @@ void main() {
         '短包覆盖' => {3},
         _ => {1, 3},
       };
+      if (mode == '关闭后撤销') await c.updateConfig(c.config.copyWith(enabled: false));
       await set(switch (mode) {
         '同起点' || '取消首集' || '旧版键' => 'ep_1',
         '末集重叠' => 'end',
@@ -1244,6 +1364,9 @@ void main() {
         _ => 'ep_2',
       }, mode == '同起点');
       if (mode == '大包覆盖') await set('pack', true);
+      if (mode == '关闭后撤销') {
+        expect(c.pendingBangumiItems.map((item) => item.retryCount), [1, 1]);
+      }
       await c.flushDueQueue();
       await c.flushDueQueue(includeBackoffScheduled: true);
       expect(c.pendingCount, 0);

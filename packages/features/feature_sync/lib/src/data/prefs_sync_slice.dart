@@ -163,6 +163,19 @@ final class PrefsSyncSlice implements SyncSliceContributor<List<PortablePrefEntr
     'fanartBackupImageBase',
   };
 
+  static const _bangumi = 'feature_tracker_sync.bangumi';
+
+  // 账号资料和上次同步时间只对本机凭据有效。旧备份也只接受可跨设备使用的开关和策略。
+  static Map<String, Object?> _portablePayload(PortablePrefEntry entry) {
+    final payload = sanitizePayloadMap(entry.payload);
+    if (entry.namespace != _bangumi) return payload;
+    return {
+      for (final key in const ['enabled', 'autoSyncOnEpisodeComplete', 'autoMarkCollectionCompleted'])
+        if (payload[key] is bool) key: payload[key],
+      if (payload['syncMode'] is String) 'syncMode': payload['syncMode'],
+    };
+  }
+
   /// 递归过滤偏好字典中的敏感凭据与本机绝对路径值，返回安全不可变副本。
   static Map<String, Object?> sanitizePayloadMap(Map<String, Object?> raw) {
     final result = <String, Object?>{};
@@ -229,7 +242,7 @@ final class PrefsSyncSlice implements SyncSliceContributor<List<PortablePrefEntr
     final safeEntries = <PortablePrefEntry>[];
     for (final entry in rawEntries) {
       if (!isNamespaceAllowed(entry.namespace)) continue;
-      final sanitized = sanitizePayloadMap(entry.payload);
+      final sanitized = _portablePayload(entry);
       if (entry.payload.isNotEmpty && sanitized.isEmpty) {
         continue;
       }
@@ -269,7 +282,7 @@ final class PrefsSyncSlice implements SyncSliceContributor<List<PortablePrefEntr
         skippedCount++;
         continue;
       }
-      final sanitizedPayload = sanitizePayloadMap(rawRemote.payload);
+      final sanitizedPayload = _portablePayload(rawRemote);
       if (rawRemote.payload.isNotEmpty && sanitizedPayload.isEmpty) {
         skippedCount++;
         continue;
@@ -344,7 +357,7 @@ final class PrefsSyncSlice implements SyncSliceContributor<List<PortablePrefEntr
         skippedCount++;
         continue;
       }
-      final sanitizedPayload = sanitizePayloadMap(rawRemote.payload);
+      final sanitizedPayload = _portablePayload(rawRemote);
       if (rawRemote.payload.isNotEmpty && sanitizedPayload.isEmpty) {
         skippedCount++;
         continue;
@@ -419,7 +432,7 @@ final class PrefsSyncSlice implements SyncSliceContributor<List<PortablePrefEntr
       if (existing != null && existing.syncPolicy == SyncPolicy.deviceLocal) {
         continue;
       }
-      var next = entry.withPayload(sanitizePayloadMap(entry.payload));
+      var next = entry.withPayload(_portablePayload(entry));
       if (existing != null) {
         Map<String, Object?> raw = const {};
         try {
@@ -434,7 +447,14 @@ final class PrefsSyncSlice implements SyncSliceContributor<List<PortablePrefEntr
           updatedAtMs: existing.updatedAtMs,
           sourceDeviceId: existing.sourceDeviceId,
         );
-        if (_tracksFields(current, next)) {
+        if (entry.namespace == _bangumi) {
+          // 规划后可能已切换账号或解绑，必须以事务内读到的本机记录为准。
+          next = next.withPayload({
+            ...next.payload,
+            for (final key in const ['verifiedProfile', 'lastFullSyncAtMs'])
+              if (raw.containsKey(key)) key: raw[key],
+          });
+        } else if (_tracksFields(current, next)) {
           // 规划至落盘之间的本机修改也进入同一次版本比较。
           next = FieldwisePortablePrefs.merge(FieldwisePortablePrefs.forDevice(current, localDeviceId), next);
         }

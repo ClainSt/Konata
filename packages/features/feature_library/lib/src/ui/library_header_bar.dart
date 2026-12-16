@@ -77,10 +77,11 @@ class LibraryHeaderBar extends StatelessWidget {
     final p = context.palette;
 
     if (searchExpanded) {
+      final active = TickerMode.valuesOf(context).enabled;
       return PopScope(
-        canPop: false,
+        canPop: !active,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) onCloseSearch();
+          if (active && !didPop) onCloseSearch();
         },
         child: Focus(
           onKeyEvent: (_, event) {

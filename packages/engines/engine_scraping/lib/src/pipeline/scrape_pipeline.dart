@@ -579,6 +579,7 @@ class ScrapePipeline {
       }
 
       final scanContext = _ScanBatchContext(
+        isCancelled: isCancelled,
         ignored: ignored,
         source: source,
         computeWorker: computeSession,
@@ -631,6 +632,10 @@ class ScrapePipeline {
               isCancelled: isCancelled,
             );
           } on ScrapeWorkConflict catch (conflict) {
+            if (isCancelled?.call() ?? false) {
+              cancelledDuringScrape = true;
+              return;
+            }
             // 旧匹配失效只跳过这一部，不让它进入后续归并与缺失文件清理。
             meter.skipped++;
             conflictedWorkIds.add(conflict.workId);
@@ -1735,19 +1740,23 @@ class ScrapePipeline {
     List<ScoredTmdbCandidate>? candidates,
     bool writeWork = true,
   }) async {
-    await _commitPreparedFolders([
-      _PreparedFolderWrite(
-        work: work,
-        expected: expected,
-        folder: folder,
-        tmdbEpisodes: tmdbEpisodes,
-        bangumiEpisodes: bangumiEpisodes,
-        remapPlan: remapPlan,
-        seasonName: seasonName,
-        writeWork: writeWork,
-        candidates: candidates == null ? null : ScrapeWorkPersister.topCandidates(work.id, candidates),
-      ),
-    ], scanContext: scanContext);
+    await _commitPreparedFolders(
+      [
+        _PreparedFolderWrite(
+          work: work,
+          expected: expected,
+          folder: folder,
+          tmdbEpisodes: tmdbEpisodes,
+          bangumiEpisodes: bangumiEpisodes,
+          remapPlan: remapPlan,
+          seasonName: seasonName,
+          writeWork: writeWork,
+          candidates: candidates == null ? null : ScrapeWorkPersister.topCandidates(work.id, candidates),
+        ),
+      ],
+      scanContext: scanContext,
+      isCancelled: scanContext.isCancelled,
+    );
   }
 
   // 写入前统一核对原始归属，避免第一部移走文件后第二部把自己的变更误判为外部编辑。
@@ -4024,6 +4033,7 @@ class _FolderProcessResult {
 /// 单次扫描会话内共享的预载索引与串行写库互斥锁（避免跨作品并发时的 SQLite 写锁竞争与重复查表）。
 class _ScanBatchContext {
   const _ScanBatchContext({
+    required this.isCancelled,
     required this.ignored,
     required this.source,
     required this.computeWorker,
@@ -4037,6 +4047,7 @@ class _ScanBatchContext {
     required this.persistMutex,
   });
 
+  final bool Function()? isCancelled;
   final MediaSource source;
   final ScrapeComputeWorker computeWorker;
   final Map<String, Work> worksById;

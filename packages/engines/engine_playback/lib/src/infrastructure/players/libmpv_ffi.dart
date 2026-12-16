@@ -381,7 +381,10 @@ class FfiLibMpvClient
       case MpvEventId.queueOverflow:
         _hasSeenPlaybackLifecycleEvent = true;
         _sourceAudioOwner?.invalidateCore();
+        _completePendingProperties();
         return const MpvQueueOverflowEvent();
+      case MpvEventId.commandReply:
+        return ev.error < 0 && ev.replyUserdata != 0 ? MpvCommandFailedEvent(ev.replyUserdata) : null;
       case MpvEventId.setPropertyReply:
         _pendingStringWrites.remove(ev.replyUserdata)?.complete(ev.error);
         return null;

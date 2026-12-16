@@ -238,7 +238,7 @@ class TmdbService {
             ? ArtworkRanker.selectBestTmdbBackdrop(candidateBackdrops, primaryDefaultPath: rawBackdropPath)
             : rawBackdropPath;
         final preferredPortraitBackdrop = includeImages
-            ? ArtworkRanker.selectBestTextlessPortraitBackdrop(candidatePosters)
+            ? ArtworkRanker.selectBestTextlessPortraitBackdrop(candidatePosters, primaryDefaultPath: rawPosterPath)
             : null;
         final rawCollection = json['belongs_to_collection'];
         int? collectionId;
@@ -260,6 +260,8 @@ class TmdbService {
           originalTitle: original,
           year: year,
           overview: json['overview']?.toString(),
+          defaultPosterPath: rawPosterPath,
+          defaultBackdropPath: rawBackdropPath,
           posterPath: preferredPoster,
           backdropPath: preferredBackdrop,
           portraitBackdropPath: preferredPortraitBackdrop,
@@ -330,13 +332,17 @@ class TmdbService {
           seasonPosters,
           primaryDefaultPath: rawSeasonPoster,
         );
-        final preferredSeasonPortraitBackdrop = ArtworkRanker.selectBestTextlessPortraitBackdrop(seasonPosters);
+        final preferredSeasonPortraitBackdrop = ArtworkRanker.selectBestTextlessPortraitBackdrop(
+          seasonPosters,
+          primaryDefaultPath: rawSeasonPoster,
+        );
 
         return TmdbSeasonDetail(
           seasonNumber: seasonNumber,
           name: (json['name'] ?? 'Season $seasonNumber').toString(),
           overview: json['overview']?.toString(),
           airDate: json['air_date']?.toString(),
+          defaultPosterPath: rawSeasonPoster,
           posterPath: preferredSeasonPoster,
           portraitBackdropPath: preferredSeasonPortraitBackdrop,
           candidatePosters: seasonPosters,

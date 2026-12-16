@@ -425,6 +425,103 @@ void main() {
   });
 
   group('Fanart 整包缓存、多源徽标/背景联合升级、跨源防合并与独立上墙全链路回归', () {
+    test('自动横图优先本季无语言图，通用纯图次之，保留高赞带字图和其他季供手选', () {
+      final entries = [
+        {'url': '/text.jpg', 'lang': ' JA ', 'season': '3', 'likes': '999'},
+        {'url': '/s1.jpg', 'lang': '00', 'season': 1, 'likes': 99},
+        {'url': '/sp.jpg', 'lang': '', 'season': '0', 'likes': 98},
+        {'url': '/untagged.jpg', 'likes': '97'},
+        {'url': '/general.jpg', 'lang': null, 'season': 'all', 'likes': 20},
+        {'url': '/s3-low.jpg', 'lang': '00', 'season': '03', 'likes': 1},
+        for (final path in ['/s3-b.jpg', '/s3-a.jpg']) {'url': path, 'lang': '00', 'season': '3', 'likes': 2},
+      ];
+      for (final rows in [entries, entries.reversed.toList()]) {
+        final images = FanartService.parseAndSortBackgrounds({'showbackground': rows}, mediaType: TmdbMediaType.tv);
+        expect(images, hasLength(entries.length));
+        final texted = images.singleWhere((image) => image.url == '/text.jpg');
+        expect((texted.lang, texted.season, texted.likes, texted.sourceLabel), ('ja', 3, 999, 'Fanart.tv·S3'));
+        final bundle = FanartArtworkResult(backgrounds: images);
+        expect(bundle.bestBackgroundUrlForSeason(3), '/s3-a.jpg');
+        expect(bundle.bestBackgroundUrlForSeason(0), '/sp.jpg');
+        expect(bundle.bestBackgroundUrlForSeason(2), '/general.jpg');
+        expect(bundle.bestBackgroundUrl, '/general.jpg');
+      }
+    });
+
+    test('只有通用背景确实省略语言字段时可以兜底，已有可靠主图时可以禁止兜底', () {
+      final restricted = [
+        {'url': '/text.jpg', 'lang': 'zh'},
+        {'url': '/unknown.jpg', 'lang': 'und'},
+        {'url': '/invalid.jpg', 'lang': '00', 'season': '无效'},
+        {'url': '/s3.jpg', 'season': 3},
+        {'url': '/s2.jpg', 'lang': '00', 'season': 2},
+      ];
+      final bundle = FanartArtworkResult(
+        backgrounds: FanartService.parseAndSortBackgrounds({'showbackground': restricted}, mediaType: TmdbMediaType.tv),
+      );
+      expect(bundle.bestBackgroundUrlForSeason(3), isNull);
+      expect(bundle.bestBackgroundUrl, isNull);
+      final movie = FanartArtworkResult(
+        backgrounds: FanartService.parseAndSortBackgrounds({
+          'moviebackground': [
+            {'url': '/untagged.jpg'},
+            {'url': '/text.jpg', 'lang': 'zh', 'likes': 99},
+          ],
+          'moviethumb': [
+            {'url': '/thumb.jpg', 'lang': '00'},
+          ],
+        }, mediaType: TmdbMediaType.movie),
+      );
+      expect(movie.backgrounds, hasLength(2));
+      expect(movie.bestBackgroundUrlForSeason(null, allowUntagged: false), isNull);
+      expect(movie.bestBackgroundUrl, '/untagged.jpg');
+    });
+
+    test('整包按季限制数量，通用图和第一季不能挤掉第三季的海报与横图', () {
+      final entries = [
+        for (var n = 0; n < 40; n++) {'url': '/s1-$n.jpg', 'lang': '00', 'season': 1, 'likes': n + 1},
+        {'url': '/s3.jpg', 'lang': '00', 'season': 3, 'likes': 0},
+      ];
+      final bundle = FanartArtworkResult(
+        posters: FanartService.parseAndSortPosters({
+          'tvposter': [
+            for (var n = 0; n < 40; n++) {'url': '/main-$n.jpg', 'lang': '00'},
+          ],
+          'seasonposter': entries,
+        }, mediaType: TmdbMediaType.tv),
+        backgrounds: FanartService.parseAndSortBackgrounds({'showbackground': entries}, mediaType: TmdbMediaType.tv),
+      );
+      expect(bundle.posters, hasLength(36 + 36 + 1));
+      expect(bundle.backgrounds, hasLength(24 + 1));
+      expect(bundle.bestPosterUrlForSeason(3), '/s3.jpg');
+      expect(bundle.bestBackgroundUrlForSeason(3), '/s3.jpg');
+      expect(bundle.bestBackgroundUrlForSeason(2), isNull);
+    });
+
+    test('无匹配季或季号损坏的专属海报不能自动替代通用海报', () {
+      final posters = FanartService.parseAndSortPosters({
+        'seasonposter': [
+          {'url': '/s1.jpg', 'lang': '00', 'season': '1'},
+          {'url': '/missing.jpg', 'lang': '00'},
+          {'url': '/broken.jpg', 'lang': '00', 'season': '损坏'},
+          {'url': '/s3.jpg', 'lang': 'zh', 'season': 3},
+        ],
+      }, mediaType: TmdbMediaType.tv);
+      final onlySeasons = FanartArtworkResult(posters: posters);
+      expect(onlySeasons.bestPosterUrlForSeason(null), isNull);
+      expect(onlySeasons.bestPosterUrlForSeason(2), isNull);
+      expect(onlySeasons.bestPosterUrlForSeason(3), '/s3.jpg');
+      final withMain = FanartArtworkResult(
+        posters: [
+          ...posters,
+          const FanartPosterCandidate(id: 'main', url: '/main.jpg', lang: '00'),
+        ],
+      );
+      expect(withMain.bestPosterUrlForSeason(3), '/s3.jpg');
+      expect(withMain.bestPosterUrlForSeason(2), '/main.jpg');
+      expect(withMain.bestPosterUrlForSeason(1), '/s1.jpg');
+    });
+
     test('单次 Fanart 整包缓存复用三次读取仅发 1 次请求，解析分季海报与 1080p 无字背景并严格剔除 tvthumb/moviethumb', () async {
       var httpCalls = 0;
       final mockClient = MockClient((request) async {
@@ -578,6 +675,7 @@ void main() {
                   {
                     'id': 'bg1080',
                     'url': 'https://assets.fanart.tv/fanart/tv/424536/showbackground/clean_1080.jpg',
+                    'lang': '00',
                     'likes': '18',
                   },
                 ],

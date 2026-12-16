@@ -1,6 +1,7 @@
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:path/path.dart' as p;
 
+import '../parsing/cloud_media_classifier.dart';
 import '../parsing/title_normalizer.dart';
 import 'cloud_media_asset_presentation.dart';
 import 'cloud_media_file_classifier.dart';
@@ -186,7 +187,12 @@ abstract final class DirectoryAnalyzer {
     r'(?:^|[^a-z])film(?:[ ._-]*\d)?(?:[^a-z]|$)',
     caseSensitive: false,
   );
-  static final _ovaMarker = RegExp(r'(?:^|[^a-z])(?:ova|oad|oav|oab|tvsp)(?:[^a-z]|$)', caseSensitive: false);
+  static final _ovaMarker = RegExp(r'(?:^|[^a-z])(?:ovas?|oads?|oav|oab|tvsp)(?:[^a-z]|$)', caseSensitive: false);
+  static final _ovaCollectionSuffix = RegExp(
+    r'^(.+?)(?:[\s._:：\-–—]+|\s*[\[(（【]\s*)(?:ovas?|oads?)(?:\s*[\])）】])?$',
+    caseSensitive: false,
+  );
+  static final _mixedOvaSuffix = RegExp(r'(?:[+＋&＆、]|(?:^|\s)tv)$', caseSensitive: false);
   static final _bracketedSpMarker = RegExp(r'[\[【(]\s*sp\d*\s*[\]】)]', caseSensitive: false);
 
   /// 语义明确的纯附属影像词汇：即便目录内单独存在，也不视作正片。
@@ -321,6 +327,7 @@ abstract final class DirectoryAnalyzer {
     final name = p.posix.basename(normalizedFolder);
     final supplementaryFolder = !anchoredRoot && CloudMediaFileClassifier.isSupplementaryDirectory(name);
     final rawCleanTitle = cleanTitle(name);
+    final ovaBase = _ovaCollectionBase(rawCleanTitle);
     final specialCollectionTitle = supplementaryFolder || anchoredRoot
         ? null
         : extractSpecialCollectionTitle(rawCleanTitle);
@@ -380,6 +387,18 @@ abstract final class DirectoryAnalyzer {
         }
       }
     }
+    bool confirmOvaCollection() {
+      final marked = soft.map((f) => p.posix.basename(f.path)).where(_ovaMarker.hasMatch);
+      // 有正片和 OAD 混放，或存在明确的 TV 季号时，不得将整组改成特别篇。
+      if (main.isNotEmpty && (marked.isNotEmpty || main.values.any((item) => (item.season ?? 0) > 0))) return false;
+      if (main.isEmpty && marked.isEmpty) return false;
+      // 缺少作品锚点时须有 OAD01 这类明确发行编号，避免误判片名自带 OVA 的独立剧集。
+      return anchoredRoot ||
+          PersonalFilenameParser.tmdbId(name) != null ||
+          marked.any((file) => CloudMediaClassifier.extractOvaEpisode(file) != null);
+    }
+
+    final ovaCollection = ovaBase != null && confirmOvaCollection();
     if (specialCollectionTitle != null) {
       // 纯特典合集目录（如 `<标题> Extras/Specials/SPs`）将非 OP/ED 的软特典项提升为候选正片，
       // 以便与 TMDB 第 0 季特别篇条目完成精确配对。
@@ -399,12 +418,17 @@ abstract final class DirectoryAnalyzer {
       // 才允许提升识别为主正片。
       if (main.isEmpty && !supplementaryFolder) {
         for (final item in soft) {
+          final file = p.posix.basename(item.path);
+          if (ovaCollection && (!_ovaMarker.hasMatch(file) || CloudMediaFileClassifier.isOpEdExtra(file))) {
+            extras.add(item.path);
+            continue;
+          }
           if (item.ambiguous && (item.size == null || item.size! < _minStandaloneFeatureBytes)) {
             extras.add(item.path);
             continue;
           }
           final directory = p.posix.dirname(item.path) == '.' ? '' : p.posix.dirname(item.path);
-          _add(main, directory, p.posix.basename(item.path), item.path, keywordOf: keywordOf, promoted: true);
+          _add(main, directory, file, item.path, keywordOf: keywordOf, promoted: true, ovaCollection: ovaCollection);
         }
       } else {
         for (final item in soft) {
@@ -748,7 +772,7 @@ abstract final class DirectoryAnalyzer {
 
     final effectiveTitle = useConsistentFileAsPrimary ? consistentFileStem : title;
     final multiSeasonFolder = !useConsistentFileAsPrimary && isMultiSeasonTitle(effectiveTitle);
-    int? inferredSeason = specialCollectionTitle != null
+    int? inferredSeason = specialCollectionTitle != null || ovaCollection
         ? 0
         : (useConsistentFileAsPrimary || multiSeasonFolder ? null : WorkSeason.explicit({'title': name}));
     final titleHints = <String>[];
@@ -757,6 +781,7 @@ abstract final class DirectoryAnalyzer {
     } else {
       hint(titleHints, effectiveTitle);
     }
+    if (ovaCollection) hint(titleHints, ovaBase);
     final folderSplit = splitSeasonSuffix(effectiveTitle, isSeries: isSeries);
     if (!multiSeasonFolder) inferredSeason ??= folderSplit.season;
     if (folderSplit.baseTitle != effectiveTitle) {
@@ -1003,6 +1028,17 @@ abstract final class DirectoryAnalyzer {
   /// 路径或文件名是否显式携带 OVA / OAD / OAV / TVSP / 括号 `[SP]` 标记。
   static bool isOvaText(String text) => _ovaMarker.hasMatch(text);
 
+  /// 仅接受带作品名的独立 OAD / OVA 目录，排除无片名的附属目录和 TV + OVA 合装。
+  static bool isOvaCollectionTitle(String title) =>
+      _ovaMarker.hasMatch(title) &&
+      _ovaCollectionBase(cleanTitle(p.posix.basename(title.replaceAll('\\', '/')))) != null;
+
+  static String? _ovaCollectionBase(String title) {
+    final base = _ovaCollectionSuffix.firstMatch(title)?.group(1)?.trim();
+    if (base == null || base.isEmpty || _mixedOvaSuffix.hasMatch(base)) return null;
+    return base;
+  }
+
   static bool isOva(DirectoryInventory inventory) =>
       _ovaMarker.hasMatch(inventory.folder) ||
       inventory.main.any((i) => i.files.any((f) => _ovaMarker.hasMatch(f) || _bracketedSpMarker.hasMatch(f)));
@@ -1114,7 +1150,9 @@ abstract final class DirectoryAnalyzer {
     'menus',
     'menue',
     'ova',
+    'ovas',
     'oad',
+    'oads',
     'oav',
   };
 
@@ -1453,6 +1491,7 @@ abstract final class DirectoryAnalyzer {
     String path, {
     required String Function(String) keywordOf,
     bool promoted = false,
+    bool ovaCollection = false,
     int? episodeOverride,
     String? preCleanFile,
   }) {
@@ -1462,7 +1501,7 @@ abstract final class DirectoryAnalyzer {
               ? CloudMediaFileClassifier.episodeSpanFromCleanNameInDirectory(directory, preCleanFile)
               : CloudMediaFileClassifier.episodeSpanFromNameInDirectory(directory, file));
     var episode = episodeOverride ?? span?.start;
-    var promotedSpecialSeason = false;
+    var promotedSpecialSeason = ovaCollection;
     if (promoted && episode == null) {
       final specialMatch = _promotedSpecialEpisodeMarker.firstMatch(file);
       final parsedSpecial = specialMatch == null ? null : int.tryParse(specialMatch.group(1)!);

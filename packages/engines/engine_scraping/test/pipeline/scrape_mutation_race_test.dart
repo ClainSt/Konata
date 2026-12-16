@@ -37,6 +37,7 @@ ScrapePipeline _pipeline(
   MockClientHandler handler, {
   bool scan = false,
   WorkArtworkStoragePort? photos,
+  Future<String?> Function(String, List<String>)? selectTextlessVariant,
 }) {
   final client = KonataHttpClient(
     config: const KonataNetworkConfig(credential: 'fixture', bangumiBackupApiBase: '', tmdbBackupApiBase: ''),
@@ -47,6 +48,7 @@ ScrapePipeline _pipeline(
   return ScrapePipeline(
     repository: repo,
     photosStorage: photos,
+    selectTextlessVariant: selectTextlessVariant,
     tmdbService: TmdbService(httpClient: client),
     gatewayBuilder: (source) async =>
         scan ? TestLocalSourceGateway(rootPath: source.location) : throw StateError('重新匹配不应访问媒体源'),
@@ -200,6 +202,192 @@ void main() {
         db.bundle.library.engine.select("SELECT canonical_key FROM works WHERE id='rebind'").single['canonical_key'],
         'tmdb:movie:73:s0',
       );
+    });
+  }
+
+  test('锁定空图时不回填主图、备用图及横竖背景，显式重置后可重新选图', () {
+    const existing = Work(
+      id: 'art',
+      title: '锁空',
+      posterLocked: true,
+      backdropLocked: true,
+      portraitBackdropLocked: true,
+      logoLocked: true,
+    );
+    const candidate = Work(
+      id: 'art',
+      title: '新候选',
+      posterPath: '/poster.jpg',
+      posterFallback: '/fallback.jpg',
+      backdropPath: '/landscape.jpg',
+      portraitBackdropPath: '/portrait.jpg',
+      logoPath: '/logo.png',
+    );
+    final merged = ScrapeWorkPersister.mergeWorkWithLocks(existing: existing, candidate: candidate);
+    expect(merged.posterPath, isNull);
+    expect(merged.posterFallback, isNull);
+    expect(merged.backdropPath, isNull);
+    expect(merged.portraitBackdropPath, isNull);
+    expect(merged.logoPath, isNull);
+    expect(merged.posterLocked && merged.backdropLocked && merged.portraitBackdropLocked && merged.logoLocked, isTrue);
+    expect(
+      ScrapeWorkPersister.mergeWorkWithLocks(existing: existing, candidate: candidate, resetManualLocks: true),
+      same(candidate),
+    );
+  });
+
+  test('同季普通重扫不让候选的系列备用图重新进入已保留的海报', () {
+    const existing = Work(
+      id: 'art',
+      title: '第二季',
+      tmdbId: 314,
+      tmdbMediaType: TmdbMediaType.tv,
+      matchedSeason: 2,
+      posterPath: '/s2.jpg',
+    );
+    final candidate = existing.copyWith(posterPath: '/new.jpg', posterFallback: '/series.jpg');
+    final merged = ScrapeWorkPersister.mergeWorkWithLocks(
+      existing: existing,
+      candidate: candidate,
+      preserveScanArtwork: true,
+    );
+    expect(merged.posterPath, existing.posterPath);
+    expect(merged.posterFallback, isNull);
+    expect(
+      ScrapeWorkPersister.mergeWorkWithLocks(existing: existing, candidate: candidate).posterFallback,
+      '/series.jpg',
+    );
+  });
+
+  test('重新自动选图使用本季海报，仅允许已知远程备用图更新为系列图', () async {
+    final repo = openTestScrapeDatabase().repository;
+    final pipeline = _pipeline(repo, (req) async {
+      if (req.url.path.endsWith('/tv/314')) {
+        return jsonResponse({
+          'id': 314,
+          'name': '测试作品',
+          'poster_path': '/series.jpg',
+          'seasons': [
+            {'season_number': 2, 'episode_count': 2, 'name': '第二季', 'poster_path': '/s2.jpg'},
+          ],
+        });
+      }
+      if (req.url.path.endsWith('/season/2')) {
+        return jsonResponse({'season_number': 2, 'poster_path': '/s2.jpg', 'episodes': <Object>[]});
+      }
+      return http.Response('{}', 404);
+    });
+    for (final old in ['cover://custom.png', 'https://old.example.org/custom.jpg', '/previous.jpg']) {
+      final work = Work(
+        id: 'art',
+        title: '第二季',
+        tmdbId: 314,
+        tmdbMediaType: TmdbMediaType.tv,
+        matchedSeason: 2,
+        posterPath: '/old.jpg',
+        posterFallback: old,
+      );
+      await repo.upsertWork(work);
+      await pipeline.resetWorkFieldsToAuto('art', {WorkResetField.poster}, expectedArtwork: work);
+      final saved = (await repo.findWorkById('art'))!;
+      expect(saved.posterPath, '/s2.jpg');
+      expect(saved.posterFallback, old == '/previous.jpg' ? '/series.jpg' : old);
+      expect(saved.posterLocked, isFalse);
+    }
+  });
+
+  for (final mode in ['命中同图', '无同图', '返回候选外地址', '比对异常']) {
+    test('重新自动选图只比对本季海报和原横图的合格无字候选，未命中保留主视觉 · $mode', () async {
+      final repo = openTestScrapeDatabase().repository;
+      const work = Work(
+        id: 'art',
+        title: '测试作品 第二季',
+        tmdbId: 314,
+        tmdbMediaType: TmdbMediaType.tv,
+        matchedSeason: 2,
+        posterPath: '/old.jpg',
+        posterLocked: true,
+        backdropPath: '/old-wide.jpg',
+        backdropLocked: true,
+        logoPath: '/manual.png',
+        logoLocked: true,
+      );
+      await repo.upsertWork(work);
+      Map<String, Object?> image(String path, {String? lang, bool wide = false, bool tiny = false}) => {
+        'file_path': path,
+        'iso_639_1': lang,
+        'width': tiny ? 200 : (wide ? 1920 : 1000),
+        'height': tiny ? 300 : (wide ? 1080 : 1500),
+      };
+      final calls = <(String, List<String>)>[];
+      final pipeline = _pipeline(
+        repo,
+        (req) async {
+          if (req.url.path.endsWith('/tv/314')) {
+            return jsonResponse({
+              'id': 314,
+              'name': '测试作品',
+              'poster_path': '/series.jpg',
+              'backdrop_path': '/wide.jpg',
+              'seasons': [
+                {'season_number': 1, 'poster_path': '/s1.jpg'},
+                {'season_number': 2, 'poster_path': '/s2.jpg'},
+              ],
+              'images': {
+                'posters': [image('/series.jpg', lang: 'ja'), image('/series-clean.jpg')],
+                'backdrops': [
+                  image('/wide.jpg', wide: true, lang: 'ja'),
+                  image('/wide-en.jpg', wide: true, lang: 'en'),
+                  image('/wide-clean.jpg', wide: true),
+                ],
+              },
+            });
+          }
+          if (req.url.path.endsWith('/season/2')) {
+            return jsonResponse({
+              'season_number': 2,
+              'poster_path': '/s2.jpg',
+              'episodes': <Object>[],
+              'images': {
+                'posters': [
+                  image('/s2.jpg', lang: 'ja'),
+                  image('/s2-en.jpg', lang: 'en'),
+                  image('/s2-tiny.jpg', tiny: true),
+                  image('/s2-clean.jpg'),
+                ],
+              },
+            });
+          }
+          return http.Response('{}', 404);
+        },
+        selectTextlessVariant: (primary, candidates) async {
+          calls.add((primary, candidates));
+          return switch (mode) {
+            '命中同图' => candidates.single,
+            '返回候选外地址' => '/series-clean.jpg',
+            '比对异常' => throw const SocketException('缩略图不可用'),
+            _ => null,
+          };
+        },
+      );
+      final result = await pipeline.resetWorkFieldsToAuto(work.id, {
+        WorkResetField.poster,
+        WorkResetField.backdrop,
+      }, expectedArtwork: work);
+      // 比对异常由引擎回退处理，调用参数须在回调外核验。
+      expect(calls, hasLength(2));
+      expect(Map.fromEntries(calls.map((call) => MapEntry(call.$1, call.$2))), {
+        '/s2.jpg': ['/s2-clean.jpg'],
+        '/wide.jpg': ['/wide-clean.jpg'],
+      });
+      for (final saved in [result!, (await repo.findWorkById(work.id))!]) {
+        expect(saved.matchedSeason, 2);
+        expect(saved.posterPath, mode == '命中同图' ? '/s2-clean.jpg' : '/s2.jpg');
+        expect(saved.backdropPath, mode == '命中同图' ? '/wide-clean.jpg' : '/wide.jpg');
+        expect(saved.posterLocked || saved.backdropLocked, isFalse);
+        expect(saved.logoPath, work.logoPath);
+        expect(saved.logoLocked, isTrue);
+      }
     });
   }
 

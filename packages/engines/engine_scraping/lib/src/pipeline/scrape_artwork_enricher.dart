@@ -296,10 +296,12 @@ class ScrapeArtworkEnricher {
     // 若 Bangumi 已提供官方封面，展示层会自动优先用 Bangumi 替代欠佳 TMDB 封面，无需为此额外消耗 Fanart 配额。
     final posterNeedsFanartUpgrade = posterSuboptimal && bgmPoster == null;
     final posterLowResOrMissing = effectivePoster.isLowResOrMissing;
-    final backdropSuboptimal = WorkWallEligibility.isTmdbBackdropSuboptimal(
-      selectedBackdropPath: detail.backdropPath,
-      candidateBackdrops: detail.candidateBackdrops,
-    );
+    final backdropSuboptimal =
+        !ArtworkRanker.keepDefaultBackdrop(detail) &&
+        WorkWallEligibility.isTmdbBackdropSuboptimal(
+          selectedBackdropPath: detail.backdropPath,
+          candidateBackdrops: detail.candidateBackdrops,
+        );
     final tmdbRankedLogos = ClearLogoResolver.toRankedTmdbLogos(
       detail.candidateLogos,
       tmdbId: detail.tmdbId,
@@ -387,15 +389,12 @@ class ScrapeArtworkEnricher {
             allowAnyLanguage: posterLowResOrMissing,
           )
         : null;
-    final backdropOverride = backdropSuboptimal ? bundle.bestBackgroundUrl : null;
-    final tmdbPortraitBackdrop =
-        _nonEmpty(seasonDetail?.portraitBackdropPath) ??
-        _nonEmpty(detail.portraitBackdropPath) ??
-        ArtworkRanker.selectBestTextlessPortraitBackdrop(
-          seasonDetail?.candidatePosters ?? const <TmdbArtworkImage>[],
-        ) ??
-        ArtworkRanker.selectBestTextlessPortraitBackdrop(detail.candidatePosters);
-    final portraitBackdropOverride = tmdbPortraitBackdrop == null
+    final backdropOverride = backdropSuboptimal
+        ? bundle.bestBackgroundUrlForSeason(matchedSeason, allowUntagged: _nonEmpty(detail.backdropPath) == null)
+        : null;
+    final tmdbPortraitBackdrop = ArtworkRanker.resolvePortrait(detail, seasonDetail, matchedSeason);
+    final portraitBackdropOverride =
+        tmdbPortraitBackdrop == null && !ArtworkRanker.hasSeasonPoster(detail, seasonDetail, matchedSeason)
         ? ArtworkRanker.selectFanartTextlessPortraitBackdrop(bundle, matchedSeason: matchedSeason)
         : null;
 
@@ -469,7 +468,7 @@ class ScrapeArtworkEnricher {
     }
 
     final fanartPoster = fanartBundle?.bestPosterUrlForSeason(folder.seasonHint);
-    final fanartBackdrop = fanartBundle?.bestBackgroundUrl;
+    final fanartBackdrop = fanartBundle?.bestBackgroundUrlForSeason(folder.seasonHint);
     final fanartPortraitBackdrop = fanartBundle == null
         ? null
         : ArtworkRanker.selectFanartTextlessPortraitBackdrop(fanartBundle, matchedSeason: folder.seasonHint);
@@ -573,7 +572,7 @@ class ScrapeArtworkEnricher {
       tvdbId: fallbackTvdbId,
       tvdbIdSource: tvdbSource,
       posterPath: fallbackCover,
-      backdropPath: fallbackFanart?.bestBackgroundUrl,
+      backdropPath: fallbackFanart?.bestBackgroundUrlForSeason(folder.seasonHint),
       portraitBackdropPath: fanartPortraitBackdrop,
       logoPath: rankedFanartLogos.isEmpty ? fallbackFanart?.bestLogoUrl : rankedFanartLogos.first.filePath,
       fanartTopLogo: rankedFanartLogos.isEmpty ? null : rankedFanartLogos.first,

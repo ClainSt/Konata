@@ -58,6 +58,22 @@ RemoteEntry _dir(String path, {String? etag, DateTime? modifiedAt}) =>
     RemoteEntry(name: path.split('/').last, relativePath: path, isDirectory: true, etag: etag, modifiedAt: modifiedAt);
 
 void main() {
+  test('扫描快照区分裸 OAD / OVA 附属目录和带片名的独立合集', () {
+    for (final tag in ['OAD', 'OVA', 'OADs', 'OVAs']) {
+      expect(DirectoryScanSnapshot.isStaticSupplementaryChildDir(tag, parentIsStaticSupplementary: false), isTrue);
+      expect(
+        DirectoryScanSnapshot.isStaticSupplementaryChildDir(
+          '进击的巨人 $tag (2013) {tmdb-1429}',
+          parentIsStaticSupplementary: false,
+        ),
+        isFalse,
+      );
+      final probe = SourcePathRules.parseLightweightEpisodeProbe('Show [${tag}01(3.5)].mkv');
+      expect(probe.category, EpisodeCategory.extra);
+      expect(probe.season, 0);
+    }
+  });
+
   for (final root in ['', '动画']) {
     test('直属扫描与整树快照互不污染，保留直属字幕 $root', () async {
       String path(String file) => root.isEmpty ? file : '$root/$file';

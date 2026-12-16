@@ -133,6 +133,15 @@ class FanartLogoCandidate {
   final int likes;
 }
 
+String _fanartSourceLabel(int? season) => switch (season) {
+  null => 'Fanart.tv',
+  < 0 => 'Fanart.tv·季号未知',
+  0 => 'Fanart.tv·SP',
+  _ => 'Fanart.tv·S$season',
+};
+
+bool _textless(String? lang) => lang == null || lang == '00' || lang == 'xx' || lang.isEmpty;
+
 /// Fanart.tv 单张竖版海报候选条目（`tvposter` / `movieposter` / `seasonposter`）。
 class FanartPosterCandidate {
   /// 创建 Fanart.tv 竖版海报候选。
@@ -150,7 +159,7 @@ class FanartPosterCandidate {
   /// 社区点赞数。
   final int likes;
 
-  /// 季号（`seasonposter` 时非空：`0` 表示特别篇、`>0` 表示第 N 季；主海报与电影海报为 `null`）。
+  /// 通用海报为 `null`，特别篇为 0，无法解析的季号为 -1，仅供手选。
   final int? season;
 
   /// 是否属于单季专属海报。
@@ -166,24 +175,44 @@ class FanartPosterCandidate {
   int get height => FanartUrlHelper.defaultPosterHeight;
 
   /// 对齐 `TMDB·S1` / `TMDB·SP` 样式的来源角标文案。
-  String get sourceLabel {
-    final s = season;
-    if (s == null) return 'Fanart.tv';
-    if (s == 0) return 'Fanart.tv·SP';
-    return 'Fanart.tv·S$s';
-  }
+  String get sourceLabel => _fanartSourceLabel(season);
 }
 
-/// Fanart.tv 单张无字横版背景图候选条目（仅 `showbackground` / `moviebackground`，严禁含文字缩略图）。
+/// Fanart.tv 横版背景候选。带语言的图只供手选，不混入缩略图。
 class FanartBackgroundCandidate {
-  /// 创建 Fanart.tv 无字背景图候选。
-  const FanartBackgroundCandidate({required this.id, required this.url, this.likes = 0});
+  /// 创建 Fanart.tv 背景图候选。
+  const FanartBackgroundCandidate({
+    required this.id,
+    required this.url,
+    this.lang,
+    this.season,
+    this.likes = 0,
+    this.languageMissing = false,
+  });
 
   /// Fanart.tv 资产唯一标识。
   final String id;
 
-  /// 原图 HTTPS 地址（`1920×1080` 无字横图）。
+  /// 原图 HTTPS 地址。
   final String url;
+
+  /// 显式无语言标记归一化为 `null`，未提供语言字段时为 `und`。
+  final String? lang;
+
+  /// 只有上游省略语言字段的通用背景才能用作最后兜底。
+  final bool languageMissing;
+
+  /// 通用背景为 `null`，特别篇为 0，无法解析的季号为 -1，仅供手选。
+  final int? season;
+
+  /// 语言明确的纯图排在缺字段的通用背景前，其他图仅供手选。
+  int get languageRank {
+    if (languageMissing) return season == null ? 1 : 2;
+    return _textless(lang) ? 0 : 2;
+  }
+
+  /// 手选网格中的来源角标。
+  String get sourceLabel => _fanartSourceLabel(season);
 
   /// 社区点赞数。
   final int likes;
@@ -215,7 +244,7 @@ class FanartArtworkResult {
   /// 已排序的竖版海报候选集（含主海报与分季海报）。
   final List<FanartPosterCandidate> posters;
 
-  /// 已按社区点赞数降序排列的无字 `1920×1080` 横版背景图候选集。
+  /// 按语言标记分档、档内按点赞数降序排列的横版背景图候选集。
   final List<FanartBackgroundCandidate> backgrounds;
 
   /// 上游明确返回 404（条目在 Fanart.tv 尚无建档）。
@@ -227,25 +256,44 @@ class FanartArtworkResult {
   /// 排序第一的最优透明徽标地址。
   String? get bestLogoUrl => logos.isEmpty ? null : logos.first.url;
 
-  /// 排序第一的最高赞无字 `1080p` 横版背景图地址。
-  String? get bestBackgroundUrl => backgrounds.isEmpty ? null : backgrounds.first.url;
+  /// 未指定季号时仅选通用背景。
+  String? get bestBackgroundUrl => bestBackgroundUrlForSeason(null);
 
-  /// 为指定季号挑选最优竖版封面（命中该季 `seasonposter` 优先，其次通用主海报）。
+  /// 依次选择本季纯图、通用纯图、缺语言字段的通用背景。已有可靠背景时关闭最后一档。
+  String? bestBackgroundUrlForSeason(int? matchedSeason, {bool allowUntagged = true}) {
+    String? general;
+    String? untagged;
+    for (final image in backgrounds) {
+      final season = image.season;
+      if (season != null && (season != matchedSeason || season < 0)) continue;
+      if (image.languageRank == 0) {
+        if (season != null) return image.url;
+        general ??= image.url;
+      } else if (allowUntagged && image.languageRank == 1) {
+        untagged ??= image.url;
+      }
+    }
+    return general ?? untagged;
+  }
+
+  /// 优先本季海报，同一季优先无字图。无本季候选才回退通用海报。
   String? bestPosterUrlForSeason(int? matchedSeason) {
-    if (posters.isEmpty) return null;
-    if (matchedSeason != null) {
-      for (final p in posters) {
-        if (p.season == matchedSeason) {
-          return p.url;
-        }
-      }
-    }
+    String? cleanGeneral;
+    String? seasonFallback;
+    String? generalFallback;
     for (final p in posters) {
-      if (!p.isSeasonPoster) {
-        return p.url;
+      final season = p.season;
+      if (season != null && (season != matchedSeason || season < 0)) continue;
+      if (_textless(p.lang)) {
+        if (season != null) return p.url;
+        cleanGeneral ??= p.url;
+      } else if (season != null) {
+        seasonFallback ??= p.url;
+      } else {
+        generalFallback ??= p.url;
       }
     }
-    return matchedSeason == null ? posters.first.url : null;
+    return seasonFallback ?? cleanGeneral ?? generalFallback;
   }
 }
 

@@ -5,7 +5,7 @@ abstract final class SourcePathRules {
   /// 特典/附加视频子目录（全称或去除尾部标签后的主名匹配）。
   static final RegExp _extraVideoDir = RegExp(
     r'^(?:'
-    r'sps?|specials?|ova|oad|oav|extras?|bonus(?:[ ._-]*disc)?|privilege[ ._-]*dis[ck]|pvs?|cms?|'
+    r'sps?|specials?|ovas?|oads?|oav|extras?|bonus(?:[ ._-]*disc)?|privilege[ ._-]*dis[ck]|pvs?|cms?|'
     r'menus?(?:[ ._-]*ex)?\d*|nc|ncop(?:ed)?|nced|trailers?|teasers?|previews?|'
     r'promos?|promotion|making|interviews?|events?|commentary|creditless|textless|'
     r'tv[ ._-]*spots?|tvcm|bdcm|fan[ ._-]*disc|fandisc|'
@@ -16,7 +16,7 @@ abstract final class SourcePathRules {
   );
 
   static final RegExp _supplementaryDirectory = RegExp(
-    r'^(?:sp|sps|special|specials|extra|extras|bonus|nc|ncop|nced|pv|cm|'
+    r'^(?:sp|sps|special|specials|ovas?|oads?|extra|extras|bonus|nc|ncop|nced|pv|cm|'
     r'menu|menus|music|music[\s._-]*videos?|mvs?|samples?|(?:eizou[\s._-]+)?tokuten|creditless|textless|interviews?|events?|making|'
     r'trailers?|previews?|promos?|promotion|tv[\s._-]*spots?|tvcm|bdcm|'
     r'effects?|fan[\s._-]*disc|fandisc|privilege[\s._-]*dis[ck]|.*pvd.*|reviews?|'
@@ -310,7 +310,7 @@ abstract final class SourcePathRules {
 
   static bool _isLikelyExtra(String fileName, String parentDir) {
     final extraToken = RegExp(
-      r'(?<![a-z0-9])(?:ncop|nced|nc|pv|cm|ova|oad|oav|sp|special|menu|trailer|teaser|preview|making|interview|bonus|tokuten|omake)(?:\d+)?(?![a-z0-9])|特典|映像特典|予告|預告|预告',
+      r'(?<![a-z0-9])(?:ncop|nced|nc|pv|cm|ovas?|oads?|oav|sp|special|menu|trailer|teaser|preview|making|interview|bonus|tokuten|omake)(?:\d+)?(?![a-z0-9])|特典|映像特典|予告|預告|预告',
       caseSensitive: false,
     );
     if (extraToken.hasMatch(fileName)) return true;

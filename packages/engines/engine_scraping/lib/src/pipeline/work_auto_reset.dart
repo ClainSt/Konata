@@ -1,6 +1,7 @@
 import 'package:konata_contracts/konata_contracts.dart';
 
 import '../matching/directory_grouper.dart';
+import '../models/artwork_ref_codec.dart';
 import '../models/tmdb_models.dart';
 import '../models/work.dart';
 import '../scraping/artwork_ranker.dart';
@@ -11,6 +12,9 @@ import 'library_repository.dart';
 import 'manual_work_binding.dart';
 import 'scrape_artwork_enricher.dart';
 import 'scrape_work_persister.dart';
+
+/// 仅在手动恢复图片时，比对同一来源的主视觉与无字缩略图。
+typedef TextlessVariantSelector = Future<String?> Function(String primary, List<String> candidates);
 
 /// 详情页可单独恢复自动抓取的项目。作品绑定与系列归属由独立操作管理。
 enum WorkResetField {
@@ -37,11 +41,14 @@ enum WorkResetField {
     if (now == null ||
         before.id != now.id ||
         before.tmdbId != now.tmdbId ||
+        before.tvdbId != now.tvdbId ||
         before.tmdbMediaType != now.tmdbMediaType ||
         before.bangumiId != now.bangumiId ||
         before.matchedSeason != now.matchedSeason ||
         (fields.contains(WorkResetField.poster) &&
-            (before.posterPath != now.posterPath || before.posterLocked != now.posterLocked)) ||
+            (before.posterPath != now.posterPath ||
+                before.posterFallback != now.posterFallback ||
+                before.posterLocked != now.posterLocked)) ||
         (fields.contains(WorkResetField.backdrop) &&
             (before.backdropPath != now.backdropPath || before.backdropLocked != now.backdropLocked)) ||
         (fields.contains(WorkResetField.portraitBackdrop) &&
@@ -82,6 +89,7 @@ final class WorkAutoReset {
   /// 仅复用已明确绑定的条目，恢复图片不能顺带更换作品或季。
   Future<Work> prepare({
     required ScrapeArtworkEnricher enricher,
+    TextlessVariantSelector? selectTextlessVariant,
     required BangumiTmdbIndex? mappingIndex,
     required TmdbWorkDetail? detail,
     required TmdbSeasonDetail? season,
@@ -138,7 +146,30 @@ final class WorkAutoReset {
         fanartLogoOverride: images?.logoOverride,
         isManualLocked: next.isManualLocked,
       );
-      return _apply(next, auto);
+      if (selectTextlessVariant == null || (!_poster && !_backdrop)) return _apply(next, auto);
+      final summary = detail.seasons.where((s) => s.seasonNumber == old.matchedSeason).firstOrNull;
+      final bySeason = ArtworkRanker.hasSeasonPoster(detail, season, old.matchedSeason);
+      final sourcePoster = bySeason ? season?.posterPath ?? summary?.posterPath : detail.posterPath;
+      // 跨来源决选出的特别篇封面不能用母剧缩略图覆盖。
+      final poster = _poster && auto.posterPath == sourcePoster
+          ? await _variant(
+              selectTextlessVariant,
+              bySeason ? season?.defaultPosterPath ?? summary?.posterPath : detail.defaultPosterPath,
+              bySeason ? season?.candidatePosters ?? const [] : detail.candidatePosters,
+              poster: true,
+            )
+          : null;
+      final backdrop = _backdrop && auto.backdropPath == detail.backdropPath
+          ? await _variant(selectTextlessVariant, detail.defaultBackdropPath, detail.candidateBackdrops, poster: false)
+          : null;
+      return _apply(
+        next,
+        auto.copyWith(
+          posterPath: poster,
+          backdropPath: backdrop,
+          clearPosterFallback: poster != null && poster == auto.posterFallback,
+        ),
+      );
     }
 
     // 没有 TMDB 绑定时，沿用已知番组和 TVDB 来源，不按标题搜索其他条目。
@@ -172,13 +203,52 @@ final class WorkAutoReset {
         year: subject?.year,
         posterPath: subject?.posterUrl ?? fanart?.bestPosterUrlForSeason(old.matchedSeason),
         bangumiPosterPath: subject?.posterUrl,
-        backdropPath: fanart?.bestBackgroundUrl,
+        backdropPath: fanart?.bestBackgroundUrlForSeason(old.matchedSeason),
         portraitBackdropPath: fanart == null
             ? null
             : ArtworkRanker.selectFanartTextlessPortraitBackdrop(fanart, matchedSeason: old.matchedSeason),
         logoPath: logos.firstOrNull?.filePath,
       ),
     );
+  }
+
+  // 比对失败时保留主视觉。无主图、主图尺寸错误时沿用刮削器的回退结果。
+  static Future<String?> _variant(
+    TextlessVariantSelector select,
+    String? reference,
+    List<TmdbArtworkImage> images, {
+    required bool poster,
+  }) async {
+    bool valid(String path) => path.startsWith('/') && ArtworkRefCodec.isKnownRemotePath(path);
+    final primary = reference?.trim() ?? '';
+    if (!valid(primary)) return null;
+    final original = images.where((item) => item.filePath.trim() == primary).firstOrNull;
+    bool usable(TmdbArtworkImage image) => poster
+        ? !ArtworkRanker.isTmdbPosterLowResOrMissing(selectedPosterPath: image.filePath, candidatePosters: [image])
+        : ArtworkRanker.backdropQualityTier(image) != BackdropQualityTier.lowResOrMalformed;
+    if (original != null && !usable(original)) return null;
+    if (original != null && ArtworkRanker.isTextlessLanguage(original.isoLanguage)) return primary;
+    final paths = images
+        .where(
+          (item) =>
+              ArtworkRanker.isTextlessLanguage(item.isoLanguage) &&
+              item.width != null &&
+              item.height != null &&
+              usable(item),
+        )
+        .map((item) => item.filePath.trim())
+        .where((path) => path != primary && valid(path))
+        .toSet()
+        .take(4)
+        .toList();
+    if (paths.isEmpty) return primary;
+    try {
+      final path = await select(primary, paths).timeout(const Duration(seconds: 4));
+      if (path != null && paths.contains(path)) return path;
+    } catch (_) {
+      // 缩略图比对不可用时仍能恢复默认图。
+    }
+    return primary;
   }
 
   Work _apply(Work next, Work auto) {
@@ -189,13 +259,16 @@ final class WorkAutoReset {
         (_logo && _empty(auto.logoPath))) {
       throw StateError('未取得可用的自动图片，已保留手动设置');
     }
+    final replaceFallback =
+        _poster && (_empty(next.posterFallback) || ArtworkRefCodec.isKnownRemotePath(next.posterFallback));
     return next.copyWith(
       title: metadata && !_empty(auto.title) ? auto.title : null,
       originalTitle: metadata ? auto.originalTitle : null,
       year: metadata ? auto.year : null,
       overview: metadata ? auto.overview : null,
       posterPath: _poster ? auto.posterPath : null,
-      posterFallback: _poster ? auto.posterFallback : null,
+      posterFallback: replaceFallback ? auto.posterFallback : null,
+      clearPosterFallback: replaceFallback && auto.posterFallback == null,
       bangumiPosterPath: _poster ? auto.bangumiPosterPath : null,
       backdropPath: _backdrop ? auto.backdropPath : null,
       portraitBackdropPath: _portrait ? auto.portraitBackdropPath : null,

@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_detail/feature_detail.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
+import 'package:konata_design_system/konata_design_system.dart';
 
 import 'support/detail_test_fixtures.dart';
 
@@ -119,6 +122,79 @@ KonataHttpResponse _movie() => KonataHttpResponse.text(
 );
 
 void main() {
+  group('重新自动选图', () {
+    late DetailTestHarness h;
+    late WorkDetailController ctrl;
+    late Work current;
+
+    setUp(() async {
+      h = await DetailTestHarness.create(
+        httpHandler: (_, uri) async => uri.path.endsWith('/movie/77') ? _movie() : _missing(),
+      );
+      ctrl = await _seed(h);
+      current = (await h.repository.findWorkById('item'))!.copyWith(
+        posterLocked: false,
+        backdropLocked: false,
+        posterPath: '/old-poster.jpg',
+        backdropPath: 'https://assets.fanart.tv/fanart/movies/77/moviebackground/old.jpg',
+      );
+      await h.repository.upsertWork(current);
+      await ctrl.load();
+    });
+
+    Future<void> open(WidgetTester tester, Work work, WorkArtworkKind kind) async {
+      const home = SizedBox(key: ValueKey('home'));
+      await tester.pumpWidget(wrapDetailTestApp(child: home));
+      unawaited(
+        showKonataGlassDialog<bool>(
+          context: tester.element(find.byWidget(home)),
+          builder: (_) =>
+              WorkArtworkPickerDialog(controller: ctrl, work: work, kind: kind, imageLoader: createStubImageLoader()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('应用选中图片'), findsOneWidget);
+    }
+
+    for (final kind in [WorkArtworkKind.poster, WorkArtworkKind.backdrop]) {
+      testWidgets('重选 ${kind.name} 只更新所选远程图，保留绑定和其他锁', (tester) async {
+        await open(tester, current, kind);
+        expect(find.text('恢复自动抓取默认'), findsNothing);
+        await tester.tap(find.text('重新自动选图'));
+        await tester.pumpAndSettle();
+        expect(find.byType(WorkArtworkPickerDialog), findsNothing);
+        final next = (await h.repository.findWorkById('item'))!;
+        expect(next.posterPath, kind == WorkArtworkKind.poster ? '/portrait.jpg' : current.posterPath);
+        expect(next.backdropPath, kind == WorkArtworkKind.backdrop ? '/backdrop.jpg' : current.backdropPath);
+        expect(next.posterLocked || next.backdropLocked, isFalse);
+        expect(next.tmdbId, current.tmdbId);
+        expect(next.title, current.title);
+        expect(next.metadataLocked && next.logoLocked && next.portraitBackdropLocked, isTrue);
+      });
+    }
+
+    testWidgets('跳过本地、未知、未绑定和其他槽位，手动锁定保留原恢复入口', (tester) async {
+      for (final (work, kind) in [
+        (current.copyWith(posterPath: 'cover://local.jpg'), WorkArtworkKind.poster),
+        (current.copyWith(backdropPath: '/storage/emulated/0/bg.jpg'), WorkArtworkKind.backdrop),
+        (current.copyWith(posterPath: 'https://cdn.example.org/poster.jpg'), WorkArtworkKind.poster),
+        (const Work(id: 'item', title: '未绑定', posterPath: '/old.jpg'), WorkArtworkKind.poster),
+        (
+          current.copyWith(portraitBackdropLocked: false, portraitBackdropPath: '/old.jpg'),
+          WorkArtworkKind.portraitBackdrop,
+        ),
+        (current.copyWith(logoLocked: false, logoPath: '/old.png'), WorkArtworkKind.logo),
+        (current.copyWith(backdropLocked: true), WorkArtworkKind.backdrop),
+      ]) {
+        await open(tester, work, kind);
+        expect(find.text('重新自动选图'), findsNothing);
+        expect(find.text('恢复自动抓取默认'), work.backdropLocked ? findsOneWidget : findsNothing);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+      }
+    });
+  });
+
   for (final kind in ['元数据', '封面', '背景', '竖图', '徽标', '映射']) {
     test('成功恢复$kind只修改所选内容，不改系列、文件归属、作品绑定', () async {
       final requests = <String>[];

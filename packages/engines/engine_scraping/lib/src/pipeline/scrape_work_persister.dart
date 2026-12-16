@@ -173,13 +173,7 @@ class ScrapeWorkPersister {
     }
 
     final effectiveMatchedSeason = detail.mediaType == TmdbMediaType.movie ? null : matchedSeason;
-    final tmdbPortraitBackdrop =
-        _nonEmpty(seasonDetail?.portraitBackdropPath) ??
-        _nonEmpty(detail.portraitBackdropPath) ??
-        ArtworkRanker.selectBestTextlessPortraitBackdrop(
-          seasonDetail?.candidatePosters ?? const <TmdbArtworkImage>[],
-        ) ??
-        ArtworkRanker.selectBestTextlessPortraitBackdrop(detail.candidatePosters);
+    final tmdbPortraitBackdrop = ArtworkRanker.resolvePortrait(detail, seasonDetail, matchedSeason);
     final effectivePortraitBackdrop = tmdbPortraitBackdrop ?? _nonEmpty(fanartPortraitBackdropOverride);
 
     return Work(
@@ -271,15 +265,20 @@ class ScrapeWorkPersister {
       originalTitle: existing.metadataLocked ? existing.originalTitle : candidate.originalTitle,
       year: existing.metadataLocked ? existing.year : candidate.year,
       overview: existing.metadataLocked ? existing.overview : candidate.overview,
+      // 锁定的空槽位及同季已清空的备用图不能回退到本轮候选。
       posterPath: keepPoster ? existing.posterPath : (candidate.posterPath ?? fallback?.posterPath),
+      clearPosterPath: existing.posterLocked && existing.posterPath == null,
       posterFallback: keepPoster ? existing.posterFallback : (candidate.posterFallback ?? fallback?.posterFallback),
+      clearPosterFallback: keepPoster && existing.posterFallback == null,
       backdropPath: existing.backdropLocked || (sameArtworkIdentity && _nonEmpty(existing.backdropPath) != null)
           ? existing.backdropPath
           : (candidate.backdropPath ?? fallback?.backdropPath),
+      clearBackdropPath: existing.backdropLocked && existing.backdropPath == null,
       portraitBackdropPath:
           existing.portraitBackdropLocked || (sameArtworkIdentity && _nonEmpty(existing.portraitBackdropPath) != null)
           ? existing.portraitBackdropPath
           : (candidate.portraitBackdropPath ?? fallback?.portraitBackdropPath),
+      clearPortraitBackdropPath: existing.portraitBackdropLocked && existing.portraitBackdropPath == null,
       logoPath: nextLogoPath,
       clearLogoPath: !hasResolvedLogo,
       clearLogoNegative: hasResolvedLogo && nextLogoNegativeMask == 0,

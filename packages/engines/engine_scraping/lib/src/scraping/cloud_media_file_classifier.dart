@@ -1,6 +1,8 @@
 import 'package:engine_sources/engine_sources.dart' show SourcePathRules;
 import 'package:konata_contracts/konata_contracts.dart';
 
+import '../parsing/cloud_media_classifier.dart';
+
 /// 扫描器与重整校准共用的保守文件名/目录分类器；
 /// 外部刮削源 ID 为可选项，始终以本地媒体语义判定为先。
 abstract final class CloudMediaFileClassifier {
@@ -40,7 +42,7 @@ abstract final class CloudMediaFileClassifier {
   /// 相邻括号特典标识后紧跟类集号括号，例如 `[SP][01]`、`[OVA][01]`、`[OAD][01]`、`[NCOP][01]`。
   /// 用于识别双括号拆分的特典序号。
   static final adjacentBracketExtra = RegExp(
-    r'[\[【]\s*(?:sp|special|ova|oad|pv|cm|ncop(?:ed)?|nced)\s*[\]】]\s*'
+    r'[\[【]\s*(?:sp|special|ovas?|oads?|pv|cm|ncop(?:ed)?|nced)\s*[\]】]\s*'
     r'[\[【]\s*\d{1,3}(?:v\d+)?\s*[\]】]',
     caseSensitive: false,
   );
@@ -194,7 +196,7 @@ abstract final class CloudMediaFileClassifier {
 
   static final _supplementaryName = RegExp(
     r'(?<![a-z0-9])(?:'
-    r'ncoped|ncop|nced|menus?(?:[ ._-]*ex)?\d*|pv|pvcm|cm|mv|ova(?:v\d+)?|oad|sp|'
+    r'ncoped|ncop|nced|menus?(?:[ ._-]*ex)?\d*|pv|pvcm|cm|mv|ovas?(?:v\d+)?|oads?|sp|'
     r'logo|rl|info|websp|extras?\d*|'
     r'interview|making|'
     r"supporters?(?:['’]s?)?[\s._-]+gathering(?:[\s._-]*(?:19|20)\d{2})?|"
@@ -260,7 +262,7 @@ abstract final class CloudMediaFileClassifier {
     r'music[\s._-]*(?:video|clip)|mv[\s._-]*making|'
     r'trailers?|teasers?|previews?|promos?|promotion|samples?|'
     r'drama[\s._-]*cd|picture[\s._-]*collection|artwork|gallery|'
-    r'creditless|textless'
+    r'creditless|textless|(?:ovas?|oads?)\d+(?:v\d+)?'
     r')(?![a-z0-9])|'
     r'[\[(（【]\s*mv\s*[\])）】]|'
     r'予告|預告|预告|特報|メニュ[ー一]?|メイキング|映像特典|ノンクレ|'
@@ -660,6 +662,8 @@ abstract final class CloudMediaFileClassifier {
 
   /// 解析起始集号及紧邻其后的区间结束集号；起始集号的判定顺序与历史行为完全一致。
   static ({int start, int? end})? _parseEpisode(String name, {bool alreadyClean = false}) {
+    final ova = CloudMediaClassifier.extractOvaEpisode(name);
+    if (ova != null) return (start: ova.number, end: null);
     final normalized = _normalizeName(alreadyClean ? name : stripTechnicalNoise(name));
     final normalizedStem = normalized.replaceFirst(KonataMediaExtensions.trailingVideoExtensionRegex, '');
     if (_reHot15.hasMatch(normalizedStem)) {

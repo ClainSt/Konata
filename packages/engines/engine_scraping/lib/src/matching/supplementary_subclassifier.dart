@@ -195,7 +195,7 @@ abstract final class SupplementarySubclassifier {
   );
 
   static final RegExp _explicitOvaFileRegex = RegExp(
-    r'(?:^|[\s._\-\[\(【])(?:ova|oad)[\s._-]*\d*(?=$|[\s._\-\]\)】])',
+    r'(?:^|[\s._\-\[(（【])(?:ovas?|oads?)[\s._-]*\d*(?:v\d+)?(?=$|[\s._\-\])）】(（])',
     caseSensitive: false,
   );
 

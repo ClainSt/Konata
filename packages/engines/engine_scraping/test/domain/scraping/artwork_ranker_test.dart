@@ -6,6 +6,62 @@ import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('无职转生各季主视觉优先于无投票、单票高分无字大图，不借用系列竖图', () {
+    const detail = TmdbWorkDetail(
+      tmdbId: 123,
+      mediaType: TmdbMediaType.tv,
+      title: '无职转生',
+      posterPath: '/series.jpg',
+      portraitBackdropPath: '/other-season.jpg',
+    );
+    for (final n in [1, 3]) {
+      final path = '/season$n.jpg';
+      for (final votes in [null, 0, 1]) {
+        final images = ArtworkRanker.rankTmdbPosters([
+          TmdbArtworkImage(filePath: path, isoLanguage: n == 1 ? 'ja' : 'en', width: 1000, height: 1500),
+          TmdbArtworkImage(
+            filePath: '/fan.jpg',
+            isoLanguage: null,
+            width: 2000,
+            height: 3000,
+            voteAverage: 10,
+            voteCount: votes,
+          ),
+        ], primaryDefaultPath: path);
+        final poster = ArtworkRanker.selectBestTmdbPoster(images, primaryDefaultPath: path);
+        expect(poster, path);
+        final season = TmdbSeasonDetail(
+          seasonNumber: n,
+          name: '第$n季',
+          posterPath: poster,
+          defaultPosterPath: path,
+          candidatePosters: images,
+        );
+        final choice = ArtworkRanker.resolveEffectiveTmdbPoster(detail: detail, seasonDetail: season, matchedSeason: n);
+        expect(choice.posterPath, path);
+        expect(choice.isSuboptimal, isFalse);
+        expect(ArtworkRanker.resolvePortrait(detail, season, n), isNull);
+      }
+    }
+  });
+
+  test('零票 4K 不覆盖有字主背景或公认清晰横图', () {
+    const fan = TmdbArtworkImage(filePath: '/fan.jpg', isoLanguage: null, width: 3840, height: 2160, voteCount: 0);
+    for (final lang in [null, 'zh']) {
+      final raw = TmdbArtworkImage(
+        filePath: '/main.jpg',
+        isoLanguage: lang,
+        width: 1920,
+        height: 1080,
+        voteCount: 12,
+        voteAverage: 7,
+      );
+      final ranked = ArtworkRanker.rankTmdbBackdrops([fan, raw], primaryDefaultPath: raw.filePath);
+      expect(ArtworkRanker.selectBestTmdbBackdrop(ranked, primaryDefaultPath: raw.filePath), raw.filePath);
+    }
+    expect(ArtworkRanker.isHighConfidenceCleanTmdbBackdrop(fan), isFalse);
+  });
+
   test('候选顺序反转时，合格无字封面和背景仍按路径稳定决胜', () {
     for (final portrait in [true, false]) {
       final candidates = [
@@ -442,7 +498,14 @@ void main() {
                 'images': {
                   'posters': [
                     {'file_path': '/unknown.jpg', 'width': 2000, 'height': 3000},
-                    {'file_path': '/clean.jpg', 'iso_639_1': null, 'width': 1000, 'height': 1500},
+                    {
+                      'file_path': '/clean.jpg',
+                      'iso_639_1': null,
+                      'width': 1000,
+                      'height': 1500,
+                      'vote_count': 5,
+                      'vote_average': 7.5,
+                    },
                     {
                       'iso_639_1': 'en',
                       'file_path': '/raw_en_poster.jpg',
@@ -534,13 +597,16 @@ void main() {
 
       final detail = await tmdb.getWorkDetail(4242, TmdbMediaType.tv);
       expect(detail, isNotNull);
-      expect(detail!.backdropPath, '/official_4k_kv.jpg');
+      expect(detail!.defaultPosterPath, '/raw_en_poster.jpg');
+      expect(detail.defaultBackdropPath, '/7dE2I1Z22kndVgUliYQL7AhaLHs.jpg');
+      expect(detail.backdropPath, '/official_4k_kv.jpg');
       expect(detail.posterPath, '/clean.jpg');
       expect(detail.candidatePosters.last.filePath, '/unknown.jpg');
 
       final season = await tmdb.getSeasonDetail(4242, 2);
       expect(season, isNotNull);
-      expect(season!.posterPath, '/s2_crisp_ja.jpg');
+      expect(season!.defaultPosterPath, '/s2_blurry.jpg');
+      expect(season.posterPath, '/s2_crisp_ja.jpg');
       expect(season.candidatePosters.length, 2);
       expect(season.candidatePosters.first.filePath, '/s2_crisp_ja.jpg');
     });

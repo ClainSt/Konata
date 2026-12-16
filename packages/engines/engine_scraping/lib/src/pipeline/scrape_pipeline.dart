@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../matching/directory_grouper.dart';
 import '../matching/episode_remapper.dart';
 import '../matching/work_matcher.dart';
+import '../models/artwork_ref_codec.dart';
 import '../models/episode.dart';
 import '../models/fanart_models.dart';
 import '../models/media_source.dart';
@@ -20,6 +21,7 @@ import '../network/tmdb_service.dart';
 import '../parsing/release_groups.dart';
 import '../scraping/bangumi_models.dart';
 import '../scraping/bangumi_tmdb_index.dart';
+import '../scraping/directory_analyzer.dart';
 import '../scraping/match_difficulty_classifier.dart';
 import '../scraping/scrape_rules.dart' as rules;
 import '../scraping/work_wall_eligibility.dart';
@@ -118,6 +120,7 @@ class ScrapePipeline {
     required TmdbService tmdbService,
     BangumiService? bangumiService,
     this._fanartService,
+    this._selectTextlessVariant,
     this._clearLogoResolver,
     required this._gatewayBuilder,
     this._scanner = const ScrapeDirectoryScanner(),
@@ -171,6 +174,7 @@ class ScrapePipeline {
   final TmdbService _tmdbService;
   final BangumiService? _bangumiService;
   final FanartService? _fanartService;
+  final TextlessVariantSelector? _selectTextlessVariant;
   final ClearLogoResolver? _clearLogoResolver;
   final WorkArtworkStoragePort? _photosStorage;
   final BangumiTmdbIndex? _mappingIndex;
@@ -974,6 +978,9 @@ class ScrapePipeline {
       if (split.isSplit) {
         return _keepSeasonZeroOwners(split, scanContext, isCancelled);
       }
+      // 旧库纠错需要有效的新归属，网络错误时保留原进度，避免在降级分支重新绑定到正片。
+      final prior = scanContext.regularOwnerOfOva(folder);
+      if (prior != null) return _keepOwner(prior);
       return scanContext.persistMutex.synchronized(() async {
         _logDecision(
           code: 'scraper.folder.transient_error',
@@ -1036,6 +1043,23 @@ class ScrapePipeline {
     }
   }
 
+  // 旧库中同卡的其他来源或锁定正片不一定在本轮扫描范围内。
+  Future<bool> _sharesOtherVideos(Work owner, GroupedWorkFolder folder, String sourceId) async {
+    final paths = {for (final file in folder.variants) file.relativePath};
+    return (await _repository.getVariantsByWork(
+      owner.id,
+    )).any((v) => v.assetKind == AssetKind.video && (v.sourceId != sourceId || !paths.contains(v.relativePath)));
+  }
+
+  static _FolderProcessResult _keepOwner(Work work) =>
+      _FolderProcessResult(status: work.scrapeStatus, workId: work.id, displayTitle: work.title, didPersist: false);
+
+  static bool _isParentSpecial(GroupedWorkFolder folder, TmdbWorkDetail detail) =>
+      folder.isOvaCollection &&
+      detail.mediaType == TmdbMediaType.tv &&
+      !DirectoryAnalyzer.isOvaText(detail.title) &&
+      (detail.seasons.any((s) => s.seasonNumber == 0) || folder.explicitTmdbId == detail.tmdbId);
+
   Future<_FolderProcessResult> _processSingleFolder(
     String sourceId,
     GroupedWorkFolder folder, {
@@ -1059,14 +1083,26 @@ class ScrapePipeline {
       }
     }
 
-    final existing = await _persister.findExistingWorkForFolder(
+    final regularOwner = scanContext.regularOwnerOfOva(folder);
+    if (regularOwner != null && scanContext.protectedOvaOwner(regularOwner, folder)) {
+      return _keepOwner(regularOwner);
+    }
+    final original = await _persister.findExistingWorkForFolder(
       sourceId,
       folder,
       workIdByRelPath: scanContext.workIdByRelPath,
       worksById: scanContext.worksById,
       excludedSplitWorkIds: scanContext.conflictingSplitWorkIdsFor(folder),
     );
-    final workId = existing?.id ?? ScrapeWorkPersister.deterministicId('$sourceId::${folder.folderRelativePath}');
+    final stableId = ScrapeWorkPersister.deterministicId('$sourceId::${folder.folderRelativePath}');
+    final separateId = folder.isOvaCollection
+        ? ScrapeWorkPersister.deterministicId('$sourceId::ova::${folder.folderRelativePath}')
+        : null;
+    // 旧合并卡的主键也可能来自 OAD 目录。先找回已拆出的卡，避免第二次扫描再写入母剧。
+    final separate = separateId == null ? null : scanContext.worksById[separateId];
+    final splitFromParent = regularOwner != null && await _sharesOtherVideos(regularOwner, folder, sourceId);
+    final existing = separate ?? (splitFromParent && original?.id == regularOwner.id ? null : original);
+    final workId = existing?.id ?? (splitFromParent && stableId == regularOwner.id ? separateId! : stableId);
 
     // 增量重扫零请求快跳：已成功入库（TMDB / Bangumi 独立条目 / Fanart / 本地封面 / 人工锁定）且物理文件集与字幕未变化、
     // 且未出现新的显式 ID/季提示时，直接沿用既有入库结果并跳过全部在线 API 与重复写库；详情页始终保留手动重抓与补绑入口。
@@ -1078,6 +1114,7 @@ class ScrapePipeline {
             existing.isManualLocked ||
             (existing.posterPath != null && existing.posterPath!.trim().isNotEmpty));
     if (!splitSeasonZeroOwners.isSplit &&
+        regularOwner == null &&
         existing != null &&
         existing.scrapeStatus == ScrapeStatus.matched &&
         hasMatchedIdentityOrCover &&
@@ -1100,6 +1137,7 @@ class ScrapePipeline {
     // 阶段 1A：已自动匹配作品的增量加集 / 删集快通道：
     // 追番目录新增一集、删集或换字幕时跳过全部 TMDB/Bangumi 搜索与艺术图重抓，仅按需同步目标季剧集与文件。
     if (!splitSeasonZeroOwners.isSplit &&
+        regularOwner == null &&
         existing != null &&
         !existing.isManualLocked &&
         existing.scrapeStatus == ScrapeStatus.matched &&
@@ -1321,6 +1359,8 @@ class ScrapePipeline {
       }
     }
 
+    if (regularOwner != null && tmdbNetworkError != null) return _keepOwner(regularOwner);
+
     // 阶段 3：Bangumi 在线优先匹配 -> 离线映射直连快通道 -> 交叉关键词救回 TMDB 搜索 -> 合集父系列兜底 -> 双向互保重评（未命中时自动触发困难目录第二套规则）。
     // 已有特别篇重新拆分时需要保留联网前的分集编排，包括单独改过标题或集号的记录。
     final splitBindings = <String, ManualWorkBinding>{};
@@ -1358,7 +1398,9 @@ class ScrapePipeline {
     final keepCandidates = requestError != null && decision.topCandidates.isEmpty;
 
     if (decision.level == MatchLevel.autoBind && decision.best != null) {
-      final resolvedSeason = decision.matchedSeason ?? decision.best!.matchedSeason;
+      final resolvedSeason = _isParentSpecial(effectiveFolder, decision.best!.detail)
+          ? 0
+          : decision.matchedSeason ?? decision.best!.matchedSeason;
       if (resolvedSeason == 0 &&
           decision.best!.detail.mediaType == TmdbMediaType.tv &&
           decision.bestBangumi != null &&
@@ -1807,6 +1849,21 @@ class ScrapePipeline {
       for (final plan in plans) {
         final expected = plan.expected;
         final id = plan.work.id;
+        final prior = scanContext?.regularOwnerOfOva(plan.folder);
+        if (prior != null) {
+          // 只迁移本轮识别到的原文件。联网期间改绑或加锁时整组保留，不能吞掉手动映射。
+          final current = await _repository.findWorkById(prior.id);
+          if (current == null || !prior.hasSameScrapeState(current)) throw ScrapeWorkConflict(prior.id);
+          final oldFiles = <String, MediaVariant>{};
+          for (final file in plan.folder.variants) {
+            final old = scanContext!.sourceVariantByPath['${file.sourceId}::${file.relativePath}'];
+            if (old != null) oldFiles[old.id] = old;
+          }
+          final latest = await _repository.getVariantsByIds(oldFiles.keys.toList());
+          if (latest.length != oldFiles.length || latest.any((v) => !v.hasSameScanIdentity(oldFiles[v.id]))) {
+            throw ScrapeWorkConflict(prior.id);
+          }
+        }
         if (staleById.containsKey(id)) throw ScrapeWorkConflict(id);
         staleById[id] = <String>[];
         // upsertWork 会校验已有作品，新增或只同步文件时单独核对。
@@ -1950,6 +2007,18 @@ class ScrapePipeline {
     required Set<int> seasons,
     required bool isManualLocked,
   }) async {
+    if (_isParentSpecial(folder, detail)) {
+      matchedSeason = 0;
+      seasons = const {0};
+      // 同一个 TMDB 编号可对应多季，不能沿用第一季的番组进度。
+      final bgm = bangumiCandidate?.subject;
+      if (bgm != null &&
+          folder.explicitBangumiId == null &&
+          (bgm.platform?.toLowerCase() == 'tv' ||
+              DirectoryAnalyzer.normalize(bgm.displayTitle) == DirectoryAnalyzer.normalize(detail.title))) {
+        bangumiCandidate = null;
+      }
+    }
     final bundle = await _candidateFetcher.fetchBindingMetadata(
       folder: folder,
       detail: detail,
@@ -1963,7 +2032,9 @@ class ScrapePipeline {
     }
     final seasonDetail = matchedSeason != null ? bundle.seasonDetails[matchedSeason] : null;
 
-    final effectiveBgmId = bangumiCandidate?.subject.id ?? existing?.bangumiId;
+    final effectiveBgmId =
+        bangumiCandidate?.subject.id ??
+        (matchedSeason == 0 && existing?.matchedSeason != 0 ? null : existing?.bangumiId);
     final needBgmEpisodes =
         effectiveBgmId != null &&
         EpisodeRemapper.shouldFetchBangumiEpisodes(
@@ -2300,6 +2371,7 @@ class ScrapePipeline {
         : null;
     final seasonDetail = bundle?.seasonDetails[season];
     final next = await reset.prepare(
+      selectTextlessVariant: _selectTextlessVariant,
       enricher: _artworkEnricher,
       mappingIndex: _mappingIndex,
       detail: detail,
@@ -3141,6 +3213,7 @@ class ScrapePipeline {
             (missingBackdrop ||
                 (missingLogo &&
                     (existing.backdropPath?.startsWith('/') ?? false) &&
+                    ArtworkRefCodec.isKnownRemotePath(existing.backdropPath) &&
                     (detail?.backdropPath?.trim().isNotEmpty ?? false)));
         final nextBackdrop = existing.backdropLocked
             ? existing.backdropPath
@@ -3202,6 +3275,7 @@ class ScrapePipeline {
           (missingBackdrop ||
               (missingLogo &&
                   (existing.backdropPath?.startsWith('/') ?? false) &&
+                  ArtworkRefCodec.isKnownRemotePath(existing.backdropPath) &&
                   (detail.backdropPath?.trim().isNotEmpty ?? false)));
       final nextBackdrop = canUpgradeRemoteBackdrop
           ? (detail.backdropPath ?? existing.backdropPath)
@@ -3754,7 +3828,7 @@ class ScrapePipeline {
     }
 
     final fanartPoster = fanartBundle?.bestPosterUrlForSeason(existing.matchedSeason);
-    final fanartBackdrop = fanartBundle?.bestBackgroundUrl;
+    final fanartBackdrop = fanartBundle?.bestBackgroundUrlForSeason(existing.matchedSeason);
     final rankedFanartLogos = ClearLogoResolver.toRankedFanartLogos(
       fanartBundle?.logos ?? const [],
       tmdbId: existing.tmdbId,
@@ -4059,6 +4133,28 @@ class _ScanBatchContext {
   final Set<String> unmappedVideoIds;
   final Map<String, Set<String>> conflictingSplitWorkIdsByRoot;
   final _AsyncMutex persistMutex;
+
+  // 仅检查明确标注且内容一致的独立 OVA/OAD 目录，普通正片中的附带特典保持原归属。
+  Work? regularOwnerOfOva(GroupedWorkFolder folder) {
+    if (!folder.isOvaCollection) return null;
+    for (final file in folder.variants) {
+      if (file.assetKind != AssetKind.video) continue;
+      final owner = worksById[workIdByRelPath[file.relativePath]];
+      if (owner != null && owner.tmdbMediaType == TmdbMediaType.tv && owner.matchedSeason != 0) {
+        return owner;
+      }
+    }
+    return null;
+  }
+
+  bool protectedOvaOwner(Work owner, GroupedWorkFolder folder) =>
+      owner.isManualLocked ||
+      owner.hasFieldLock ||
+      owner.seriesLocked ||
+      folder.variants.any((v) {
+        final old = sourceVariantByPath['${v.sourceId}::${v.relativePath}'];
+        return old != null && (old.mappingLocked || old.workLocked || old.scopeLocked || old.workId != owner.id);
+      });
 
   Set<String>? conflictingSplitWorkIdsFor(GroupedWorkFolder folder) {
     if (!folder.isSplitCluster) return null;

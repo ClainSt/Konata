@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
+import 'data/artwork_visual_match.dart';
 import 'data/detail_cd_artwork.dart';
 import 'data/detail_display_preferences.dart';
 import 'data/detail_external_video.dart';
@@ -196,6 +197,8 @@ final detailScrapePipelineProvider = Provider<ScrapePipeline>((ref) {
     tmdbService: tmdb,
     bangumiService: bgm,
     fanartService: fanart,
+    selectTextlessVariant: (primary, candidates) =>
+        ArtworkVisualMatch.findVariant(primary, candidates, (path) => tmdb.fetchImageBytes(path, targetWidth: 342)),
     clearLogoResolver: clearLogo,
     gatewayBuilder: (source) => deps.gatewayFactory.create(projectMediaSourceView(source)),
     photosStorage: PhotosStorageArtworkPortAdapter(deps.photosStorage),

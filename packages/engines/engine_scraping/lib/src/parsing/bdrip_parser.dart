@@ -98,7 +98,7 @@ class BdripParser {
     r'^(?:nc\s*(?:op|ed)\d*|creditless\s*(?:op|ed|opening|ending)\d*|'
     r'menu\s*(?:ex)?\d*|character\s*pv\s*\d*|bd\s*pv\s*\d*|cm\s*spot\s*\d*|'
     r'spot\s*\d*|pv\s*\d*|cm\s*\d*|iv\s*\d+|sp\s*\d+|ex\s*\d+|extra\s*\d+|'
-    r'ova\s*\d*|oad\s*\d*|web\s*preview\s*\d*|true\s+end\s+pv|'
+    r'(?:ovas?|oads?)[\s._-]*\d*(?:v\d+)?(?:\s*[(（]\s*(?:\d+\.\d+[a-z]?|[?？]+)\s*[)）])?|web\s*preview\s*\d*|true\s+end\s+pv|'
     r'trailer\s*\d*|teaser\s*\d*|preview\s*\d*|making(?:\s+of)?\s*\d*|interview\s*\d*|'
     r'commentary\s*\d*|audio\s*commentary|special\s*\d*|tokuten|omake|bonus|'
     r'特典|映像特典|音声特典)$',
@@ -258,13 +258,15 @@ class BdripParser {
       final strippedForEp = _stripTechAndTrailingGroup(afterBlocks);
       final epExtracted = EpisodeNumberExtractor.extract(strippedForEp);
       final bundledOvaEp = CloudMediaClassifier.extractBundledOvaEpisode(base);
-      resolvedEp = bundledOvaEp ?? epExtracted.episodeNumber;
-      resolvedEpEnd = epExtracted.episodeEnd;
-      fractionalEpisode = epExtracted.fractionalEpisode;
+      final ova = CloudMediaClassifier.extractOvaEpisode(base);
+      resolvedEp = bundledOvaEp ?? ova?.number ?? epExtracted.episodeNumber;
+      resolvedEpEnd = ova == null ? epExtracted.episodeEnd : null;
+      fractionalEpisode = ova?.fractionalLabel ?? epExtracted.fractionalEpisode;
       extractedSeasonNumber = epExtracted.seasonNumber;
       titleWorkText = epExtracted.remainingText;
       // 若文件夹纯净标题末尾本来就带有数字（如 "Mob Psycho 100"）且文件名未包含其它分隔式集号，避免把标题固有数字误当作集号。
       if (bundledOvaEp == null &&
+          ova == null &&
           folderTitle != null &&
           resolvedEp != null &&
           !epExtracted.isExplicitSeasonEpisode &&

@@ -43,7 +43,7 @@ class CloudMediaClassifier {
 
   /// 强特典标识符（不会因同目录正片序列保护而回滚为正片）。
   static final RegExp _ovaStrongTag = RegExp(
-    r'(?:^|[\s._\-\[\(【])(?:ova\s*\d*|oad\s*\d*|\d+\(\s*ova\s*\d*\s*\))(?=$|[\s._\-\]\)】「『（《！!])',
+    r'(?:^|[\s._\-\[(（【])(?:(?:ovas?|oads?)[\s._-]*\d*(?:v\d+)?|\d+\(\s*ova\s*\d*\s*\))(?=$|[\s._\-\])）】「『(（《！!])',
     caseSensitive: false,
   );
 
@@ -77,9 +77,22 @@ class CloudMediaClassifier {
   /// 判定 `[12(OVA01)]` 类复合括注中的 OVA 编号。
   static final RegExp _bundledOvaPattern = RegExp(r'\[\s*\d+\s*\(\s*ova\s*0*(\d+)\s*\)\s*\]', caseSensitive: false);
 
+  static final RegExp _numberedOva = RegExp(
+    r'(?<![a-z0-9])(?:ovas?|oads?)(?:\s*#)?(\d{1,3})(?:v\d+)?'
+    r'(?:\s*[(（]\s*(\d{1,3}\.\d{1,3}[a-z]?)\s*[)）])?(?![a-z0-9])',
+    caseSensitive: false,
+  );
+
+  /// `[OAD01(3.5)]` 的 01 是发行顺序，括号内仅为正片时间线上的插入位置。
+  static ({int number, String? fractionalLabel})? extractOvaEpisode(String fileName) {
+    final match = _numberedOva.firstMatch(fileName);
+    if (match == null) return null;
+    return (number: int.parse(match[1]!), fractionalLabel: match[2]);
+  }
+
   /// 提取独立特典编号（如 `[OVA01]`、`SP02`、`MenuEX1`、`NCOP2` 等）中的序号。
   static final RegExp _explicitExtraNumberPattern = RegExp(
-    r'(?:^|[\s._\-\[\(【])(?:ova|oad|sp|ex|extra|ncop|nced|pv|cm|menu(?:\s*ex)?)[\s._-]*0*(\d{1,3})(?:v\d+)?(?=$|[\s._\-\]\)】])',
+    r'(?:^|[\s._\-\[(（【])(?:ovas?|oads?|sp|ex|extra|ncop|nced|pv|cm|menu(?:\s*ex)?)[\s._-]*0*(\d{1,3})(?:v\d+)?(?=$|[\s._\-\])）】(（])',
     caseSensitive: false,
   );
 

@@ -111,6 +111,9 @@ class GroupedWorkFolder {
   /// 目录或折叠季子目录提示的目标季号。
   final int? seasonHint;
 
+  /// 已确认以 OAD / OVA 为主体的独立作品，避免与共用 TMDB 编号的正片混合。
+  bool get isOvaCollection => seasonHint == 0 && DirectoryAnalyzer.isOvaCollectionTitle(folderName);
+
   /// 归属正片的已识别集号升序列表（用于 WorkMatcher 季级集数消歧）。
   final List<int> mainEpisodeNumbers;
 
@@ -410,9 +413,24 @@ class DirectoryGrouper {
         ).cleanTitle;
       }
 
-      final sortedMainEps = mainEpisodeSet.toList()..sort();
+      // 简版分组也遵从目录级判断，避免把混放特典提升为正片。
+      DirectoryInventory? ovaInventory;
+      if (DirectoryAnalyzer.isOvaCollectionTitle(folderName)) {
+        final depth = folderPath.split('/').length;
+        final inventory = DirectoryAnalyzer.analyze(folderPath, [
+          for (final f in videoFiles)
+            (
+              path: f.relativePath.replaceAll('\\', '/').split('/').where((s) => s.isNotEmpty).skip(depth).join('/'),
+              size: f.fileSize,
+            ),
+        ], anchoredRoot: explicitTmdbId != null || folderHint.year != null);
+        if (inventory.season == 0) ovaInventory = inventory;
+      }
+      final sortedMainEps = (ovaInventory?.episodes ?? mainEpisodeSet).toList()..sort();
       final resolvedSeasonHint =
-          folderHint.season ?? (mainSeasons.length == 1 && mainSeasons.first > 1 ? mainSeasons.first : null);
+          ovaInventory?.season ??
+          folderHint.season ??
+          (mainSeasons.length == 1 && mainSeasons.first > 1 ? mainSeasons.first : null);
 
       final isMovieHint =
           explicitType == TmdbMediaType.movie ||
@@ -431,6 +449,7 @@ class DirectoryGrouper {
           mainEpisodeNumbers: List.unmodifiable(sortedMainEps),
           isMovieHint: isMovieHint,
           variants: variants,
+          inventory: ovaInventory,
         ),
       );
     }

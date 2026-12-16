@@ -13,6 +13,35 @@ import '../support/test_helpers.dart';
 
 void main() {
   group('ArtworkRef 双向契约与三库持久化往返测试', () {
+    test('仅已知图片服务路径可自动替换，保留本地和未知来源', () {
+      for (final path in [
+        '/frieren_poster.jpg',
+        'https://image.tmdb.org/t/p/w780/frieren.jpg',
+        'https://assets.fanart.tv/fanart/tv/424536/showbackground/frieren.jpg',
+        'https://assets.fanart.tv/preview/tv/424536/showbackground/frieren.jpg',
+        'https://lain.bgm.tv/pic/cover/l/frieren.jpg',
+        'https://lain.bgm.tv/r/400/pic/cover/l/frieren.jpg',
+      ]) {
+        expect(ArtworkRefCodec.isKnownRemotePath(path), isTrue, reason: path);
+      }
+      for (final path in [
+        null,
+        '',
+        ArtworkRefCodec.lockedEmptySentinel,
+        'cover://local_custom/my.png',
+        'file:///D:/Music/poster.jpg',
+        r'D:\Music\poster.jpg',
+        '/storage/emulated/0/poster.jpg',
+        '//server/library/poster.jpg',
+        'https://cdn.example.org/t/p/w780/frieren.jpg',
+        'https://image.tmdb.org.other.org/t/p/w780/frieren.jpg',
+        'https://assets.fanart.tv/profile/avatar.jpg',
+        'https://lain.bgm.tv/pic/user/l/avatar.jpg',
+      ]) {
+        expect(ArtworkRefCodec.isKnownRemotePath(path), isFalse, reason: path);
+      }
+    });
+
     test('TMDB / Bangumi / Fanart 与本机自定义封面均无损落盘 ArtworkRef 与锁定态及负缓存', () async {
       final testDb = openTestScrapeDatabase();
       final repo = testDb.repository;

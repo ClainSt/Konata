@@ -430,7 +430,7 @@ class FanartService {
         final id = item['id']?.toString().trim() ?? normalizedUrl;
         final lang = item.containsKey('lang') ? _normalizeFanartLang(item['lang']?.toString()) : 'und';
         final likes = _parseInt(item['likes']);
-        final int? season = hasSeason ? _parseOptionalSeason(item['season']) : null;
+        final season = _parseOptionalSeason(item['season'], seasonPoster: hasSeason);
         parsed.add(FanartPosterCandidate(id: id, url: normalizedUrl, lang: lang, likes: likes, season: season));
       }
     }
@@ -451,10 +451,10 @@ class FanartService {
       final likesCmp = b.likes.compareTo(a.likes);
       return likesCmp != 0 ? likesCmp : a.url.compareTo(b.url);
     });
-    return List<FanartPosterCandidate>.unmodifiable(parsed.take(36));
+    return _limitPerSeason(parsed, (p) => p.season, 36);
   }
 
-  /// 解析并按点赞数降序排列 Fanart.tv 无字 `1920×1080` 横版背景图（严禁混入 `tvthumb`/`moviethumb`）。
+  /// 只解析横版背景，不混入 `tvthumb`/`moviethumb`。保留带字候选供手选。
   static List<FanartBackgroundCandidate> parseAndSortBackgrounds(
     Map<String, Object?> json, {
     required TmdbMediaType mediaType,
@@ -473,13 +473,40 @@ class FanartService {
       if (!seenUrls.add(normalizedUrl)) continue;
       final id = item['id']?.toString().trim() ?? normalizedUrl;
       final likes = _parseInt(item['likes']);
-      parsed.add(FanartBackgroundCandidate(id: id, url: normalizedUrl, likes: likes));
+      final hasLang = item.containsKey('lang');
+      parsed.add(
+        FanartBackgroundCandidate(
+          id: id,
+          url: normalizedUrl,
+          likes: likes,
+          season: _parseOptionalSeason(item['season']),
+          lang: hasLang ? _normalizeFanartLang(item['lang']?.toString()) : 'und',
+          languageMissing: !hasLang,
+        ),
+      );
     }
     parsed.sort((a, b) {
+      final languageCmp = a.languageRank.compareTo(b.languageRank);
+      if (languageCmp != 0) return languageCmp;
       final likesCmp = b.likes.compareTo(a.likes);
       return likesCmp != 0 ? likesCmp : a.url.compareTo(b.url);
     });
-    return List<FanartBackgroundCandidate>.unmodifiable(parsed.take(24));
+    return _limitPerSeason(parsed, (b) => b.season, 24);
+  }
+
+  // 同一份整包缓存服务各季，通用图和前几季不能挤掉后续季的候选。
+  static List<T> _limitPerSeason<T>(List<T> ranked, int? Function(T) seasonOf, int limit) {
+    if (ranked.length <= limit) return List<T>.unmodifiable(ranked);
+    final counts = <int?, int>{};
+    return List<T>.unmodifiable(
+      ranked.where((item) {
+        final season = seasonOf(item);
+        final count = counts[season] ?? 0;
+        if (count >= limit) return false;
+        counts[season] = count + 1;
+        return true;
+      }),
+    );
   }
 
   /// 语言排序与 TMDB 严格保持一致（0:中文, 2:日文, 3:英文, 4:无语言, 5:其他）。
@@ -595,11 +622,12 @@ class FanartService {
 
   static String _normalizeFanartUrl(String raw) => FanartUrlHelper.normalizeOriginalUrl(raw);
 
-  static int? _parseOptionalSeason(Object? raw) {
+  static int? _parseOptionalSeason(Object? raw, {bool seasonPoster = false}) {
     final text = (raw ?? '').toString().trim().toLowerCase();
-    if (text.isEmpty || text == 'all') return null;
+    if (text == 'all' || (text.isEmpty && !seasonPoster)) return null;
     final parsed = int.tryParse(text);
-    if (parsed == null || parsed < 0) return null;
+    // 季号损坏的专属图不能被降级为所有季都可选的通用图。
+    if (parsed == null || parsed < 0) return -1;
     return parsed;
   }
 

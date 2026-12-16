@@ -181,12 +181,8 @@ final class WorkArtworkOptionsService {
       final detail = await _tmdbService.getWorkDetail(id, TmdbMediaType.tv);
       if (detail == null) return const [];
       return [
-        for (final item in mergeBackdropOptions(tmdbDetail: detail))
-          if (item.langTag == null &&
-              (item.width ?? 0) >= 1280 &&
-              (item.height ?? 0) >= 720 &&
-              ArtworkRanker.isStandard16x9Aspect(item.width, item.height))
-            item.filePath,
+        for (final item in detail.candidateBackdrops)
+          if (ArtworkRanker.isHighConfidenceCleanTmdbBackdrop(item)) item.filePath,
       ];
     } catch (error) {
       developer.log('系列横图候选不可用，保留本作剧照', name: 'konata.work_artwork_options', error: error);
@@ -556,7 +552,8 @@ final class WorkArtworkOptionsService {
         WorkArtworkOption(
           filePath: item.url,
           previewPath: item.previewUrl,
-          sourceLabel: 'Fanart.tv',
+          sourceLabel: item.sourceLabel,
+          langTag: formatLanguageTag(item.lang, null),
           isFanart: true,
           width: item.width,
           height: item.height,

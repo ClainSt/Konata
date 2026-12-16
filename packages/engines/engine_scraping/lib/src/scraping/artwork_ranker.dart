@@ -3,7 +3,7 @@ import '../models/tmdb_models.dart';
 
 /// 背景图画质与规范分档（数值越小优先级越高）。
 enum BackdropQualityTier {
-  /// 无字超清官方原画（`>= 2560×1440` 标准 16:9，动漫领域基本排除 1080p 动画随手截帧）。
+  /// 无字超清候选图（`>= 2560×1440` 标准 16:9，动漫领域基本排除 1080p 动画随手截帧）。
   ultraHdTextless(0),
 
   /// 无字标准 1080p 原画（精确 `1920×1080` ± 2px 容差）。
@@ -39,7 +39,7 @@ abstract final class ArtworkRanker {
   /// 准高清背景图最小宽度阈值。
   static const int hdBackdropMinWidth = 1280;
 
-  /// 超清 2K/4K 官方背景原画最小宽度与高度阈值。
+  /// 超清 2K/4K 背景候选图最小宽度与高度阈值。
   static const int ultraHdBackdropMinWidth = 2560;
   static const int ultraHdBackdropMinHeight = 1440;
 
@@ -97,7 +97,7 @@ abstract final class ArtworkRanker {
     return ratio >= minBackdropAspectRatio && ratio <= maxBackdropAspectRatio;
   }
 
-  /// 判定是否为无字超清 2K/4K 官方背景原画（`>= 2560×1440` 且标准 16:9）。
+  /// 判定是否为无字超清 2K/4K 背景候选图（`>= 2560×1440` 且标准 16:9）。
   static bool isUltraHdBackdrop(int? width, int? height) {
     if (width == null || height == null) return false;
     return width >= ultraHdBackdropMinWidth &&
@@ -147,15 +147,21 @@ abstract final class ArtworkRanker {
     return BackdropQualityTier.hd720pTextless;
   }
 
-  /// 判断单张 TMDB 候选背景图是否属于方案 A 定义的「高共识无字标准 1080p 或 4K/2K」。
-  static bool isHighConfidenceCleanTmdbBackdrop(TmdbArtworkImage image) {
-    final tier = backdropQualityTier(image);
-    if (tier == BackdropQualityTier.ultraHdTextless) return true;
-    if (tier == BackdropQualityTier.standard1080pTextless) {
-      final votes = image.voteCount;
-      return votes != null && votes >= minTrustedStandard1080pVotes;
-    }
-    return false;
+  // 无语言标签只说明上游的分类。分辨率和少数高分都无法确认主视觉归属。
+  static bool _supported(TmdbArtworkImage image, {int votes = 3}) =>
+      (image.voteCount ?? 0) >= votes && (image.voteAverage ?? _bayesianPriorMean) >= _bayesianPriorMean;
+
+  /// 系列内自动分配横图只采用有多人支持的标准无字图。
+  static bool isHighConfidenceCleanTmdbBackdrop(TmdbArtworkImage image) => switch (backdropQualityTier(image)) {
+    BackdropQualityTier.ultraHdTextless => _supported(image, votes: 2),
+    BackdropQualityTier.standard1080pTextless => _supported(image, votes: minTrustedStandard1080pVotes),
+    _ => false,
+  };
+
+  static int _supportRank(TmdbArtworkImage item, String? primary, bool supported) {
+    final isDefault = item.filePath.trim() == primary?.trim();
+    if (supported) return isDefault ? 0 : 1;
+    return isDefault ? 2 : 3;
   }
 
   // 仅在各自的尺寸与语言门槛分出档位后比较票数和默认路径。
@@ -186,7 +192,15 @@ abstract final class ArtworkRanker {
 
   /// 比较两张 TMDB 候选背景图优劣（返回值 `< 0` 表示 [a] 更优）。
   static int compareTmdbBackdrops(TmdbArtworkImage a, TmdbArtworkImage b, {String? primaryDefaultPath}) {
-    final tierCmp = backdropQualityTier(a).rank.compareTo(backdropQualityTier(b).rank);
+    final aTier = backdropQualityTier(a);
+    final bTier = backdropQualityTier(b);
+    if (aTier.rank <= 1 && bTier.rank <= 1) {
+      int rank(TmdbArtworkImage item) =>
+          _supportRank(item, primaryDefaultPath, isHighConfidenceCleanTmdbBackdrop(item));
+      final support = rank(a).compareTo(rank(b));
+      if (support != 0) return support;
+    }
+    final tierCmp = aTier.rank.compareTo(bTier.rank);
     if (tierCmp != 0) return tierCmp;
 
     final langCmp = backdropLanguageRank(a.isoLanguage).compareTo(backdropLanguageRank(b.isoLanguage));
@@ -214,7 +228,15 @@ abstract final class ArtworkRanker {
     final bestCleanHd = rankedBackdrops
         .where((b) => backdropQualityTier(b).rank <= BackdropQualityTier.hd720pTextless.rank)
         .firstOrNull;
-    if (bestCleanHd != null) return bestCleanHd.filePath.trim();
+    if (bestCleanHd != null) {
+      final primary = rankedBackdrops.where((b) => b.filePath.trim() == cleanDefault).firstOrNull;
+      if (cleanDefault != null &&
+          !isHighConfidenceCleanTmdbBackdrop(bestCleanHd) &&
+          (primary == null || backdropQualityTier(primary) != BackdropQualityTier.lowResOrMalformed)) {
+        return cleanDefault;
+      }
+      return bestCleanHd.filePath.trim();
+    }
     if (cleanDefault != null) return cleanDefault;
     final bestAnyHd = rankedBackdrops.where((b) => (b.width ?? 0) >= hdBackdropMinWidth).firstOrNull;
     return bestAnyHd?.filePath.trim() ?? rankedBackdrops.firstOrNull?.filePath.trim();
@@ -246,6 +268,8 @@ abstract final class ArtworkRanker {
     if (matched == null) {
       return !candidateBackdrops.any(isHighConfidenceCleanTmdbBackdrop);
     }
+    // 仅有超清图时不再请求另一来源的低分辨率图。它仍不具备跨季自动分配资格。
+    if (backdropQualityTier(matched) == BackdropQualityTier.ultraHdTextless) return false;
     return !isHighConfidenceCleanTmdbBackdrop(matched);
   }
 
@@ -309,6 +333,11 @@ abstract final class ArtworkRanker {
     final bLang = posterLanguageRank(b.isoLanguage, b.isoCountry);
     if (aLang != bLang) return aLang.compareTo(bLang);
 
+    if (aLang == 0) {
+      int rank(TmdbArtworkImage item) => _supportRank(item, primaryDefaultPath, _supported(item));
+      final support = rank(a).compareTo(rank(b));
+      if (support != 0) return support;
+    }
     // 同语言档内优先清晰全高清封面（如 1000×1500 / 2000×3000 优于 680×1000）。
     final aFull = (a.width ?? 0) >= fullHdPosterWidth ? 0 : 1;
     final bFull = (b.width ?? 0) >= fullHdPosterWidth ? 0 : 1;
@@ -336,26 +365,38 @@ abstract final class ArtworkRanker {
 
   /// 从已排序的 TMDB 候选封面与接口默认路径中挑选最佳单源竖版封面。
   static String? selectBestTmdbPoster(List<TmdbArtworkImage> rankedPosters, {String? primaryDefaultPath}) {
-    if (rankedPosters.isNotEmpty) {
-      return rankedPosters.first.filePath.trim();
+    final primary = _nonEmpty(primaryDefaultPath);
+    if (rankedPosters.isEmpty) return primary;
+    final best = rankedPosters.first;
+    final original = rankedPosters.where((p) => p.filePath.trim() == primary).firstOrNull;
+    if (primary != null && (original == null || _posterResolutionGate(original) == 0)) {
+      if (original != null && isTextlessLanguage(original.isoLanguage)) return primary;
+      if (isTextlessLanguage(best.isoLanguage) && _posterResolutionGate(best) == 0 && _supported(best)) {
+        return best.filePath.trim();
+      }
+      return primary;
     }
-    return _nonEmpty(primaryDefaultPath);
+    return best.filePath.trim();
   }
 
   /// 从已拉取的 TMDB `posters` 数组中直接筛选最优无字竖版原画（`iso_639_1 == null` / 无语言）。
   ///
   /// 零额外网络请求：优先清晰标准竖版比例（`>= 680px`）、全高清宽度与贝叶斯热度最高者；
   /// 若候选集中不存在无字竖版海报，则返回 `null`（交由 Fanart `00` 兜底或前端溶底常规海报）。
-  static String? selectBestTextlessPortraitBackdrop(Iterable<TmdbArtworkImage> candidatePosters) {
+  static String? selectBestTextlessPortraitBackdrop(
+    Iterable<TmdbArtworkImage> candidatePosters, {
+    String? primaryDefaultPath,
+  }) {
     final textless = <TmdbArtworkImage>[];
     for (final item in candidatePosters) {
       final path = item.filePath.trim();
       if (path.isEmpty) continue;
-      if (!isTextlessLanguage(item.isoLanguage)) continue;
+      if (!isTextlessLanguage(item.isoLanguage) || _posterResolutionGate(item) > 0) continue;
+      if (_nonEmpty(primaryDefaultPath) != null && path != primaryDefaultPath?.trim() && !_supported(item)) continue;
       textless.add(item);
     }
     if (textless.isEmpty) return null;
-    textless.sort((a, b) => compareTmdbPosters(a, b));
+    textless.sort((a, b) => compareTmdbPosters(a, b, primaryDefaultPath: primaryDefaultPath));
     return textless.first.filePath.trim();
   }
 
@@ -420,7 +461,7 @@ abstract final class ArtworkRanker {
 
   /// 统一评估 TMDB 分季海报与系列主海报的生效优先级及画质状态（领域层与应用层唯一真源）。
   ///
-  /// 当第 1 季（或未分季）的分季海报欠佳（模糊小图或仅英文版）而系列主海报本身为清晰中日/无字图时，
+  /// 当第 1 季（或未分季）的分季海报欠佳（模糊小图或非主视觉英文版）而系列主海报本身为清晰中日/无字图时，
   /// 自动回退采用清晰主海报，避免低质分季图压过主海报或触发多余的跨源补图请求。
   static ({String? posterPath, String? fallbackPosterPath, bool isSuboptimal, bool isLowResOrMissing})
   resolveEffectiveTmdbPoster({required TmdbWorkDetail detail, TmdbSeasonDetail? seasonDetail, int? matchedSeason}) {
@@ -433,8 +474,14 @@ abstract final class ArtworkRanker {
         ? seasonDetail!.candidatePosters
         : detail.candidatePosters;
 
+    // 有足够清晰的本季主视觉时，不能只因有字就改用系列封面或其他来源。
+    final isSeasonPrimary =
+        seasonPoster != null &&
+        (seasonPoster == _nonEmpty(seasonDetail?.defaultPosterPath) || seasonPoster == _nonEmpty(summary?.posterPath));
     final seasonSuboptimal =
         seasonPoster != null &&
+        (!isSeasonPrimary ||
+            isTmdbPosterLowResOrMissing(selectedPosterPath: seasonPoster, candidatePosters: seasonCandidates)) &&
         isTmdbPosterSuboptimal(selectedPosterPath: seasonPoster, candidatePosters: seasonCandidates);
     final seriesSuboptimal = isTmdbPosterSuboptimal(
       selectedPosterPath: seriesPoster,
@@ -465,6 +512,35 @@ abstract final class ArtworkRanker {
     );
   }
 
+  /// 单季已有海报时，竖屏也只在同季候选中选原画，缺少可靠版本时由界面使用本季封面。
+  static String? resolvePortrait(TmdbWorkDetail detail, TmdbSeasonDetail? season, int? matchedSeason) {
+    final single =
+        _nonEmpty(season?.portraitBackdropPath) ??
+        selectBestTextlessPortraitBackdrop(
+          season?.candidatePosters ?? const [],
+          primaryDefaultPath: season?.defaultPosterPath,
+        );
+    if (single != null) return single;
+    if (hasSeasonPoster(detail, season, matchedSeason)) return null;
+    return _nonEmpty(detail.portraitBackdropPath) ??
+        selectBestTextlessPortraitBackdrop(detail.candidatePosters, primaryDefaultPath: detail.defaultPosterPath);
+  }
+
+  /// 判断本季是否单独提供了可回退的封面。
+  static bool hasSeasonPoster(TmdbWorkDetail detail, TmdbSeasonDetail? season, int? matchedSeason) =>
+      _nonEmpty(season?.posterPath) != null ||
+      detail.seasons.any((s) => s.seasonNumber == matchedSeason && _nonEmpty(s.posterPath) != null);
+
+  /// 已选中的主视觉不因语言标签或低票被其他来源的通用图覆盖。
+  static bool keepDefaultBackdrop(TmdbWorkDetail? detail) {
+    final primary = _nonEmpty(detail?.defaultBackdropPath);
+    if (primary == null || detail == null || primary != _nonEmpty(detail.backdropPath)) return false;
+    final image = detail.candidateBackdrops.where((item) => item.filePath.trim() == primary).firstOrNull;
+    return image == null ||
+        ((image.width ?? preferredBackdropMinWidth) >= preferredBackdropMinWidth &&
+            isStandard16x9Aspect(image.width, image.height));
+  }
+
   /// 从 Fanart.tv 整包海报中挑选用于升级欠佳 TMDB 封面的候选地址。
   ///
   /// - 当 TMDB 缺图或低清糊图（[allowAnyLanguage] 为真）时，允许任意语言的 Fanart `1000×1426` 高清竖图补位；
@@ -491,9 +567,6 @@ abstract final class ArtworkRanker {
       if (!item.isSeasonPoster && acceptable(item)) {
         return item.url;
       }
-    }
-    if (allowAnyLanguage && matchedSeason == null) {
-      return bundle.posters.first.url;
     }
     return null;
   }

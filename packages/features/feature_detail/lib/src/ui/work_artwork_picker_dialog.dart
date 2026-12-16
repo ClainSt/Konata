@@ -351,7 +351,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     }
   }
 
-  Future<void> _resetToAuto() async {
+  Future<void> _resetToAuto({required bool reselect}) async {
     if (_saving || _localPickerBusy) return;
     setState(() => _saving = true);
     try {
@@ -363,13 +363,13 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
         resetLogo: widget.kind == WorkArtworkKind.logo,
       );
       if (mounted) {
-        PaintingBinding.instance.imageCache.clear();
+        if (!reselect) PaintingBinding.instance.imageCache.clear();
         completeKonataDialog(context, true);
       }
     } catch (error) {
       if (mounted) {
         setState(() => _saving = false);
-        showKonataToast(context, '恢复自动默认失败：$error', isError: true);
+        showKonataToast(context, '${reselect ? '重新自动选图' : '恢复自动默认'}失败：$error', isError: true);
       }
     }
   }
@@ -426,14 +426,21 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     final p = context.palette;
     final isPoster = widget.kind == WorkArtworkKind.poster || widget.kind == WorkArtworkKind.portraitBackdrop;
     final isLogo = widget.kind == WorkArtworkKind.logo;
+    final work = widget.work;
     final isLocked = switch (widget.kind) {
-      WorkArtworkKind.poster => widget.work.posterLocked,
-      WorkArtworkKind.backdrop => widget.work.backdropLocked,
-      WorkArtworkKind.portraitBackdrop => widget.work.portraitBackdropLocked,
-      WorkArtworkKind.logo => widget.work.logoLocked,
+      WorkArtworkKind.poster => work.posterLocked,
+      WorkArtworkKind.backdrop => work.backdropLocked,
+      WorkArtworkKind.portraitBackdrop => work.portraitBackdropLocked,
+      WorkArtworkKind.logo => work.logoLocked,
     };
-    final canResetToAuto =
-        (widget.work.tmdbId != null || widget.work.bangumiId != null || widget.work.tvdbId != null) && isLocked;
+    final canResetToAuto = isLocked && (work.tmdbId != null || work.bangumiId != null || work.tvdbId != null);
+    final canReselect =
+        !isLocked &&
+        (widget.kind == WorkArtworkKind.poster || widget.kind == WorkArtworkKind.backdrop) &&
+        (((work.tmdbId ?? 0) > 0 && work.tmdbMediaType != null) ||
+            (work.bangumiId ?? 0) > 0 ||
+            (work.tvdbId ?? 0) > 0) &&
+        ArtworkRefCodec.isKnownRemotePath(_initialAppliedPath);
 
     final selectedIndex = _findMatchedCandidateIndex(_selectedPath, _candidates);
     final currentSavedIndex = _findMatchedCandidateIndex(_initialAppliedPath, _candidates);
@@ -465,11 +472,11 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
           : null,
       onClose: _saving ? null : () => Navigator.of(context).pop(false),
       actions: [
-        if (canResetToAuto)
+        if (canResetToAuto || canReselect)
           KonataPillButton.ghost(
-            label: '恢复自动抓取默认',
+            label: canReselect ? '重新自动选图' : '恢复自动抓取默认',
             compact: true,
-            onPressed: (_saving || _localPickerBusy) ? null : _resetToAuto,
+            onPressed: (_saving || _localPickerBusy) ? null : () => _resetToAuto(reselect: canReselect),
           ),
         KonataPillButton.ghost(
           label: '取消',

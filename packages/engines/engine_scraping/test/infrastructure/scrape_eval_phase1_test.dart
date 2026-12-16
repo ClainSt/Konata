@@ -136,67 +136,74 @@ void main() {
   });
 
   group('ScrapeArtworkEnricher 生产与评测同源 Fanart 整包富化与四通道上墙', () {
-    test('TMDB 英文徽标与 720p 背景经 Fanart 整包联合升级为日文高清徽标与 1080p 无字背景', () async {
-      final mockHttp = MockClient((req) async {
-        expect(req.url.toString(), 'https://webservice.fanart.tv/v3/tv/424536');
-        return http.Response(
-          jsonEncode({
-            'hdtvlogo': [
-              {
-                'id': '1',
-                'url': 'https://assets.fanart.tv/fanart/tv/424536/hdtvlogo/ja.png',
-                'lang': 'ja',
-                'likes': '10',
-              },
-            ],
-            'showbackground': [
-              {'id': '2', 'url': 'https://assets.fanart.tv/fanart/tv/424536/showbackground/clean.jpg', 'likes': '8'},
-            ],
-          }),
-          200,
+    for (final clean in [true, false]) {
+      test('TMDB 720p 背景仅接受明确无字的 Fanart 横图升级，明确无字 $clean', () async {
+        final mockHttp = MockClient((req) async {
+          expect(req.url.toString(), 'https://webservice.fanart.tv/v3/tv/424536');
+          return http.Response(
+            jsonEncode({
+              'hdtvlogo': [
+                {
+                  'id': '1',
+                  'url': 'https://assets.fanart.tv/fanart/tv/424536/hdtvlogo/ja.png',
+                  'lang': 'ja',
+                  'likes': '10',
+                },
+              ],
+              'showbackground': [
+                {
+                  'id': '2',
+                  if (clean) 'lang': '00',
+                  'url': 'https://assets.fanart.tv/fanart/tv/424536/showbackground/clean.jpg',
+                  'likes': '8',
+                },
+              ],
+            }),
+            200,
+          );
+        });
+        final tmdbHttp = TmdbHttpClient(
+          config: const TmdbNetworkConfig(fanartApiKeyOverride: 'custom_fanart_key_123456', fanartBackupApiBase: ''),
+          httpClient: mockHttp,
+          scheduler: PriorityHttpScheduler(maxRetries: 0),
         );
+        addTearDown(tmdbHttp.close);
+
+        final enricher = ScrapeArtworkEnricher(
+          fanartService: FanartService(httpClient: tmdbHttp, artworkCache: FanartArtworkCache()),
+        );
+
+        const detail = TmdbWorkDetail(
+          tmdbId: 209867,
+          mediaType: TmdbMediaType.tv,
+          title: '葬送的芙莉莲',
+          tvdbId: 424536,
+          posterPath: '/poster.jpg',
+          backdropPath: '/bg720.jpg',
+          logoPath: '/en_logo.png',
+          candidateBackdrops: [TmdbArtworkImage(filePath: '/bg720.jpg', width: 1280, height: 720, isoLanguage: null)],
+          candidateLogos: [TmdbArtworkImage(filePath: '/en_logo.png', isoLanguage: 'en', width: 800)],
+          imagesLoaded: true,
+        );
+
+        final outcome = await enricher.enrichTmdbDetail(
+          detail: detail,
+          seasonDetail: null,
+          matchedSeason: 1,
+          bangumiCandidate: null,
+          priority: RequestPriority.background,
+          upgradeNonZhCnLogo: true,
+        );
+
+        expect(outcome.tvdbId, 424536);
+        expect(outcome.tvdbIdSource, TvdbIdSource.tmdbExternalIds);
+        expect(outcome.logoUpgradedByFanart, isTrue);
+        expect(outcome.logoOverride, contains('/hdtvlogo/ja.png'));
+        expect(outcome.backdropSuboptimal, isTrue);
+        expect(outcome.backdropUpgradedByFanart, clean);
+        expect(outcome.backdropOverride, clean ? contains('/showbackground/clean.jpg') : isNull);
       });
-      final tmdbHttp = TmdbHttpClient(
-        config: const TmdbNetworkConfig(fanartApiKeyOverride: 'custom_fanart_key_123456', fanartBackupApiBase: ''),
-        httpClient: mockHttp,
-        scheduler: PriorityHttpScheduler(maxRetries: 0),
-      );
-      addTearDown(tmdbHttp.close);
-
-      final enricher = ScrapeArtworkEnricher(
-        fanartService: FanartService(httpClient: tmdbHttp, artworkCache: FanartArtworkCache()),
-      );
-
-      const detail = TmdbWorkDetail(
-        tmdbId: 209867,
-        mediaType: TmdbMediaType.tv,
-        title: '葬送的芙莉莲',
-        tvdbId: 424536,
-        posterPath: '/poster.jpg',
-        backdropPath: '/bg720.jpg',
-        logoPath: '/en_logo.png',
-        candidateBackdrops: [TmdbArtworkImage(filePath: '/bg720.jpg', width: 1280, height: 720, isoLanguage: null)],
-        candidateLogos: [TmdbArtworkImage(filePath: '/en_logo.png', isoLanguage: 'en', width: 800)],
-        imagesLoaded: true,
-      );
-
-      final outcome = await enricher.enrichTmdbDetail(
-        detail: detail,
-        seasonDetail: null,
-        matchedSeason: 1,
-        bangumiCandidate: null,
-        priority: RequestPriority.background,
-        upgradeNonZhCnLogo: true,
-      );
-
-      expect(outcome.tvdbId, 424536);
-      expect(outcome.tvdbIdSource, TvdbIdSource.tmdbExternalIds);
-      expect(outcome.logoUpgradedByFanart, isTrue);
-      expect(outcome.logoOverride, contains('/hdtvlogo/ja.png'));
-      expect(outcome.backdropSuboptimal, isTrue);
-      expect(outcome.backdropUpgradedByFanart, isTrue);
-      expect(outcome.backdropOverride, contains('/showbackground/clean.jpg'));
-    });
+    }
 
     test('通路 B 经 KTBM v2 离线映射反查 tvdbId 补全 Fanart 整包并拦截 0 正片纯特典目录', () async {
       final v2Bytes = BangumiTmdbIndex.encode(

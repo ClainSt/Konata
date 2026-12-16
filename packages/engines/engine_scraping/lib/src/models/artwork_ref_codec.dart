@@ -78,6 +78,31 @@ abstract final class ArtworkRefCodec {
     return raw;
   }
 
+  static final _tmdbImagePath = RegExp(r'^/[a-z0-9_-]+\.(?:jpe?g|png|webp)$', caseSensitive: false);
+  static final _imageExtension = RegExp(r'\.(?:jpe?g|png|webp)$', caseSensitive: false);
+  static final _bangumiCover = RegExp(r'^/(?:r/\d+(?:x\d+)?/)?pic/cover/');
+
+  /// 允许自动替换前，仅认图片服务已知路径。旧库读取时的宽松来源推断不能用作覆盖依据。
+  static bool isKnownRemotePath(String? path) {
+    final raw = path?.trim() ?? '';
+    if (raw.isEmpty || raw.contains(r'\')) return false;
+    if (raw.startsWith('/')) return _tmdbImagePath.hasMatch(raw);
+    final uri = Uri.tryParse(raw);
+    if (uri == null ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasPort ||
+        !_imageExtension.hasMatch(uri.path)) {
+      return false;
+    }
+    return switch (uri.host) {
+      'image.tmdb.org' => uri.path.startsWith('/t/p/') && uri.pathSegments.length == 4,
+      'assets.fanart.tv' => uri.path.startsWith('/fanart/') || uri.path.startsWith('/preview/'),
+      'lain.bgm.tv' || 'lain.bangumi.tv' => _bangumiCover.hasMatch(uri.path),
+      _ => false,
+    };
+  }
+
   /// 根据路径前缀或域名推断远程艺术图来源；非远端路径返回 `null`。
   static ArtworkSource? inferRemoteSource(String path) {
     final trimmed = path.trim();

@@ -2,6 +2,7 @@ import 'dart:developer' as developer;
 
 import 'package:konata_contracts/konata_contracts.dart';
 
+import '../models/artwork_ref_codec.dart';
 import '../models/fanart_models.dart';
 import '../models/tmdb_models.dart';
 import '../models/work.dart';
@@ -301,7 +302,8 @@ class ClearLogoResolver {
     final needsBackdrop =
         upgradeBackdropIfSuboptimal &&
         !work.backdropLocked &&
-        (existingBackdrop.isEmpty || existingBackdrop.startsWith('/'));
+        (existingBackdrop.isEmpty ||
+            (existingBackdrop.startsWith('/') && ArtworkRefCodec.isKnownRemotePath(existingBackdrop)));
     final needsPoster =
         fillPosterIfMissing && !work.posterLocked && (work.posterPath == null || work.posterPath!.trim().isEmpty);
 
@@ -405,6 +407,7 @@ class ClearLogoResolver {
       final bestTmdbBackdrop = tmdbDetail?.backdropPath ?? work.backdropPath;
       final tmdbBestBackdropSuboptimal =
           needsBackdrop &&
+          !ArtworkRanker.keepDefaultBackdrop(tmdbDetail) &&
           WorkWallEligibility.isTmdbBackdropSuboptimal(
             selectedBackdropPath: bestTmdbBackdrop,
             candidateBackdrops: tmdbDetail?.candidateBackdrops ?? const [],
@@ -483,8 +486,12 @@ class ClearLogoResolver {
 
       String? upgradedBackdropPath;
       if (needsBackdrop) {
-        if (tmdbBestBackdropSuboptimal && fanartRes?.bestBackgroundUrl != null) {
-          upgradedBackdropPath = fanartRes!.bestBackgroundUrl;
+        final alternative = fanartRes?.bestBackgroundUrlForSeason(
+          work.matchedSeason,
+          allowUntagged: (bestTmdbBackdrop?.trim().isEmpty ?? true),
+        );
+        if (tmdbBestBackdropSuboptimal && alternative != null) {
+          upgradedBackdropPath = alternative;
         } else if (!tmdbBestBackdropSuboptimal &&
             tmdbDetail != null &&
             tmdbDetail.backdropPath != null &&

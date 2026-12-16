@@ -114,6 +114,7 @@ class TmdbSeasonDetail {
     this.overview,
     this.airDate,
     this.posterPath,
+    this.defaultPosterPath,
     this.portraitBackdropPath,
     this.candidatePosters = const [],
     this.episodes = const [],
@@ -133,6 +134,9 @@ class TmdbSeasonDetail {
 
   /// 单季专属海报相对路径。
   final String? posterPath;
+
+  /// 接口原始分季主视觉，供重选时比对同构图版本。
+  final String? defaultPosterPath;
 
   /// 单季专属无字竖版原画路径（直接筛选自 `posters` 数组中 `iso_639_1 == null` 条目）。
   final String? portraitBackdropPath;
@@ -191,6 +195,8 @@ class TmdbWorkDetail {
     this.overview,
     this.posterPath,
     this.backdropPath,
+    this.defaultPosterPath,
+    this.defaultBackdropPath,
     this.portraitBackdropPath,
     this.logoPath,
     this.voteAverage,
@@ -230,6 +236,10 @@ class TmdbWorkDetail {
 
   /// 背景图路径。
   final String? backdropPath;
+
+  /// 接口默认图与自动选图独立保留，重选时只用前者作为主视觉参照。
+  final String? defaultPosterPath;
+  final String? defaultBackdropPath;
 
   /// 竖版无字原画路径（复用 `posters` 数组中 `iso_639_1 == null` 候选，零新增请求）。
   final String? portraitBackdropPath;

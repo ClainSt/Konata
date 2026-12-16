@@ -49,12 +49,12 @@ final RegExp _anchoredMovieSubdirPattern = RegExp(
 const int _maxAnchoredStandaloneMovieCount = 8;
 
 final RegExp _independentInstallmentMarker = RegExp(
-  r'(?:^|[\s._\-\[(])(?:ova|oad|movie|film|theatrical|剧场版|劇場版|外伝|外传|spin[._-]?off)(?=$|[\s._\-\])])',
+  r'(?:^|[\s._\-\[(])(?:ovas?|oads?|movie|film|theatrical|剧场版|劇場版|外伝|外传|spin[._-]?off)(?=$|[\s._\-\])])',
   caseSensitive: false,
 );
 
 final RegExp _ovaOrSpMarker = RegExp(
-  r'(?:^|[\s._\-\[(])(?:ova|oad|sp|special|ex\d{0,2})(?=$|[\s._\-\])])',
+  r'(?:^|[\s._\-\[(])(?:ovas?|oads?|sp|special|ex\d{0,2})(?=$|[\s._\-\])])',
   caseSensitive: false,
 );
 
@@ -309,7 +309,8 @@ List<GroupedWorkFolder> groupAndSplitFiles({
     }
 
     final anchorKind = _workRootAnchorKind(folderLeafName);
-    var inventory = DirectoryAnalyzer.analyze(analyzePath, relativeVideos, anchoredRoot: anchorKind > 0);
+    final ovaNfo = nfoHint.tmdbId != null && DirectoryAnalyzer.isOvaCollectionTitle(folderLeafName);
+    var inventory = DirectoryAnalyzer.analyze(analyzePath, relativeVideos, anchoredRoot: anchorKind > 0 || ovaNfo);
     if (nfoHint.tmdbId != null || nfoHint.mediaType != null) {
       inventory = inventory.withExplicitIds(
         tmdbId: inventory.tmdbId ?? nfoHint.tmdbId,
@@ -426,7 +427,7 @@ List<GroupedWorkFolder> groupAndSplitFiles({
                 relativePath: raw.relativePath,
                 folderTitle: cluster.inventory.title,
                 folderSeasonHint: cluster.inventory.season,
-                resolveEpisode: explicitSpecialNum == null || raw.fileName.contains('.5'),
+                resolveEpisode: explicitSpecialNum == null || _mayHaveFractionalEpisode(raw.fileName),
                 resolveExtraClassification:
                     (item.extraType == null && mappedLegacyKind == null) || explicitSpecialNum == null,
                 resolveTitleAndSeason: false,
@@ -451,7 +452,7 @@ List<GroupedWorkFolder> groupAndSplitFiles({
                 relativePath: raw.relativePath,
                 folderTitle: cluster.inventory.title,
                 folderSeasonHint: cluster.inventory.season,
-                resolveEpisode: raw.fileName.contains('.5'),
+                resolveEpisode: _mayHaveFractionalEpisode(raw.fileName),
                 resolveExtraClassification: false,
                 resolveTitleAndSeason: false,
               );
@@ -666,6 +667,9 @@ String? _resolveDedicatedClusterLocalCover({
   return localCoverByFolder[onlyDir];
 }
 
+bool _mayHaveFractionalEpisode(String name) =>
+    name.contains('.5') || (name.contains('(') || name.contains('（')) && DirectoryAnalyzer.isOvaText(name);
+
 Map<String, EpisodeSlotAssignment> _buildSlotAssignmentsForSingleFolder({
   required String folderPath,
   required List<ScannedFileInput> videoFiles,
@@ -679,16 +683,18 @@ Map<String, EpisodeSlotAssignment> _buildSlotAssignmentsForSingleFolder({
   };
   // 多季合辑目录（`S1+S2`、`X & X 第2期`）的路径季号只描述其中一季，不能套用到目录内全部正片。
   final multiSeasonFolder = DirectoryAnalyzer.isMultiSeasonTitle(inventory.title);
+  final ovaCollection = inventory.season == 0 && DirectoryAnalyzer.isOvaCollectionTitle(inventory.folder);
 
   for (final item in inventory.main) {
     for (final subRel in item.files) {
       final raw = relToRaw[subRel];
       if (raw == null) continue;
       final needsSeason =
+          !ovaCollection &&
           (item.season == null || item.season! <= 0) &&
           (inventory.season == null || inventory.season! <= 0) &&
           !multiSeasonFolder;
-      final needsEpisode = item.episode == null || needsSeason || raw.fileName.contains('.5');
+      final needsEpisode = item.episode == null || needsSeason || _mayHaveFractionalEpisode(raw.fileName);
       final parsed = BdripParser.parseFileName(
         raw.fileName,
         relativePath: raw.relativePath,
@@ -700,11 +706,13 @@ Map<String, EpisodeSlotAssignment> _buildSlotAssignmentsForSingleFolder({
       );
       if (parsedCache != null) parsedCache[raw.relativePath] = parsed;
       final epNum = item.episode ?? parsed.episode;
-      final seasonNum = (item.season != null && item.season! > 0)
-          ? item.season!
-          : ((inventory.season != null && inventory.season! > 0)
-                ? inventory.season!
-                : (!multiSeasonFolder && parsed.season > 0 ? parsed.season : 1));
+      final seasonNum = switch ((item.season, inventory.season)) {
+        _ when ovaCollection => 0,
+        (final int season, _) when season > 0 => season,
+        (_, final int season) when season > 0 => season,
+        _ when !multiSeasonFolder && parsed.season > 0 => parsed.season,
+        _ => 1,
+      };
       slotMap[raw.relativePath] = EpisodeSlotAssignment(
         category: EpisodeCategory.main,
         seasonNumber: seasonNum,
@@ -730,7 +738,7 @@ Map<String, EpisodeSlotAssignment> _buildSlotAssignmentsForSingleFolder({
       relativePath: raw.relativePath,
       folderTitle: cleanTitle,
       folderSeasonHint: inventory.season,
-      resolveEpisode: explicitSpecialNum == null || raw.fileName.contains('.5'),
+      resolveEpisode: explicitSpecialNum == null || _mayHaveFractionalEpisode(raw.fileName),
       resolveExtraClassification: mappedLegacyKind == null || explicitSpecialNum == null,
       resolveTitleAndSeason: false,
     );

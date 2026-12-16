@@ -250,4 +250,5 @@ pwsh -NoProfile -File tool/build_dual_release.ps1
 - **音视频内核**：[mpv](https://github.com/mpv-player/mpv)、[FFmpeg](https://ffmpeg.org/)、[libplacebo](https://code.videolan.org/videolan/libplacebo) 与 [Media Kit](https://github.com/media-kit/media-kit)。
 - **元数据与图集**：[Bangumi 番组计划](https://bgm.tv/)、[The Movie Database (TMDB)](https://www.themoviedb.org/)、[Fanart.tv](https://fanart.tv/) 与 [Wikidata](https://www.wikidata.org/)。
 - **离线映射与名录**：[open-ani/bangumi-tmdb](https://github.com/open-ani/bangumi-tmdb)（CC BY 4.0）与 [filebot/data](https://github.com/filebot/data)（CC0 1.0）。
+- **字幕简繁转换**的设计参考了 **waecy** 在 Anime 字幕论坛分享的 [ZSubTC 转换器](https://bbs.acgrip.com/thread-12882-1-1.html)。感谢作者分享字幕处理思路，也感谢 [OpenCC](https://github.com/BYVoid/OpenCC) 项目提供简繁字词映射表。
 - **字幕与歌词生态**：[FontInAss](https://github.com/fontinass/fontinass)（云端字体子集化）、[LRCLIB](https://lrclib.net/) 与 [AMLL](https://github.com/Steve-xmh/amll-ttml-db) 歌词库。

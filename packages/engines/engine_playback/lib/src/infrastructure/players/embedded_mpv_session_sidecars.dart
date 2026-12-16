@@ -477,18 +477,14 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
       mountedNames.add(base);
     }
 
-    for (final aud in _pendingExternalAudioPaths) {
-      final base = p.basename(aud.split('?').first).toLowerCase();
-      if (mountedNames.contains(base)) continue;
-      client.command(['audio-add', aud, 'auto']);
-      mountedNames.add(base);
-    }
-
-    // 基于 CrossEpisodeTrackMemory 或默认日语偏好锁定音轨。
     final refreshedTracks = client.readTrackList();
-    final chosenAudio = _trackMemory.resolveAudioTrack(refreshedTracks, fallback: _trackPreferences);
-    if (chosenAudio != null && !chosenAudio.selected) {
-      client.setPropertyInt64('aid', chosenAudio.id);
+    final pendingAudio = _pendingExternalAudioPaths
+        .where((path) => mountedNames.add(p.basename(path.split('?').first).toLowerCase()))
+        .toList();
+    if (pendingAudio.isNotEmpty) {
+      unawaited(_mountAudioTracks(client, pendingAudio));
+    } else if (_audioSelection == 0) {
+      _resolveAudioPreference(client, refreshedTracks);
     }
 
     // 若上层已挂载单一串行内存字幕引擎，全部文本外挂字幕与字幕选轨统一交由其原子提交；
@@ -649,18 +645,71 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     _emitMediaMetadataSnapshot();
   }
 
+  void _setAudioId(LibMpvClient client, int id) {
+    if (client.setPropertyInt64('aid', id) < 0) {
+      client.setPropertyString('aid', '$id');
+    }
+  }
+
+  void _resolveAudioPreference(LibMpvClient client, List<MpvTrackInfo> tracks) {
+    final chosen = _trackMemory.resolveAudioTrack(tracks, fallback: _trackPreferences);
+    if (chosen != null && !chosen.selected) _setAudioId(client, chosen.id);
+  }
+
+  // 回环 HTTP 和播放器共用 Dart 事件循环。同步 audio-add 会等待自身提供数据。
+  // 自动挂载和手动选择共用一次挂载，收到回执后再按最新选择设置 aid。
+  Future<int> _addAudio(LibMpvClient client, String path) async {
+    final args = ['audio-add', path, 'auto'];
+    if (client is LibMpvAwaitableCommands) {
+      return (client as LibMpvAwaitableCommands).commandAndWait(args);
+    }
+    return client.commandAsync(0, args);
+  }
+
+  Future<void> _mountAudioTracks(LibMpvClient client, List<String> paths, {bool manual = false}) async {
+    final generation = _loadGeneration;
+    final selection = _audioSelection;
+    bool current() => generation == _loadGeneration && identical(client, activeClient) && canSeek;
+    for (final path in paths) {
+      if (!current()) return;
+      final pending = _audioMounts.putIfAbsent(path, () => _addAudio(client, path));
+      try {
+        final rc = await pending;
+        if (!current()) return;
+        if (rc < 0 && manual && selection == _audioSelection) onNotice?.call('加载外挂音轨失败');
+      } on Object {
+        if (!current()) return;
+        PlaybackLogHelper.record(logStore, 'mpv-sidecar', '加载外挂音轨失败', isError: true);
+        if (manual && selection == _audioSelection) onNotice?.call('加载外挂音轨失败');
+      } finally {
+        if (identical(_audioMounts[path], pending)) unawaited(_audioMounts.remove(path));
+      }
+    }
+    if (!current() || selection != _audioSelection) return;
+    final tracks = client.readTrackList();
+    if (manual) {
+      for (final track in tracks) {
+        if (track.type == MpvTrackType.audio && track.externalFilename == paths.single) {
+          if (!track.selected) _setAudioId(client, track.id);
+          break;
+        }
+      }
+    } else if (selection == 0) {
+      _resolveAudioPreference(client, tracks);
+    }
+    _emitMediaMetadataSnapshot();
+  }
+
   /// 切换或挂载音轨。
   void selectAudioTrack(AudioTrackChoice choice) {
-    final client = _client;
-    if (client == null || client.isDisposed) return;
+    final client = activeClient;
+    if (client == null) return;
+    ++_audioSelection;
     if (choice.mpvTrackId != null) {
-      final trackId = choice.mpvTrackId!;
-      final rc = client.setPropertyInt64('aid', trackId);
-      if (rc < 0) {
-        client.setPropertyString('aid', '$trackId');
-      }
+      _setAudioId(client, choice.mpvTrackId!);
     } else if (choice.externalPath != null && choice.externalPath!.isNotEmpty) {
-      client.command(['audio-add', choice.externalPath!, 'select']);
+      unawaited(_mountAudioTracks(client, [choice.externalPath!], manual: true));
+      return;
     }
     _emitMediaMetadataSnapshot();
   }

@@ -24,6 +24,7 @@ class FfiLibMpvClient
         LibMpvSoftwareFrameSource,
         LibMpvUnobservable,
         LibMpvAsyncProperties,
+        LibMpvAwaitableCommands,
         LibMpvSourceAudioPrecision {
   FfiLibMpvClient._(this._library) {
     _terminateAddress = _library.lookup<NativeFunction<_MpvTerminateDestroyNative>>('mpv_terminate_destroy').address;
@@ -143,6 +144,10 @@ class FfiLibMpvClient
   bool _hasIssuedPlaybackCommand = false;
   bool _hasSeenPlaybackLifecycleEvent = false;
   SourceAudioPrecisionOwner? _sourceAudioOwner;
+  // 跳转等调用方自行分配回执编号。单独保留高位前缀，队列溢出后的迟到回执也不会误报跳转失败。
+  static const _commandPrefix = 0x4B43;
+  int _nextCommandId = _commandPrefix << 48;
+  final _pendingCommands = <int, Completer<int>>{};
   int _nextAsyncPropertyId = 0;
   final _pendingStringWrites = <int, Completer<int>>{};
   final _pendingStringReads = <int, Completer<String?>>{};
@@ -354,19 +359,28 @@ class FfiLibMpvClient
   void drainEvents() {
     if (_disposed || _handle == nullptr) return;
     while (!_disposed && _handle != nullptr) {
-      final evPtr = _mpvWaitEvent(_handle, 0.0);
-      if (evPtr == nullptr) break;
-      final ev = evPtr.ref;
-      if (ev.eventId == MpvEventId.none) {
-        _sourceAudioOwner?.onQueueEmpty();
-        break;
-      }
-      final parsed = _parseEvent(ev);
-      if (parsed != null && !_eventsController.isClosed) {
-        _eventsController.add(parsed);
-      }
-      if (ev.eventId == MpvEventId.shutdown) {
-        break;
+      var dequeued = false;
+      try {
+        final evPtr = _mpvWaitEvent(_handle, 0.0);
+        if (evPtr == nullptr) {
+          _failPendingRequests();
+          break;
+        }
+        final ev = evPtr.ref;
+        if (ev.eventId == MpvEventId.none) {
+          _sourceAudioOwner?.onQueueEmpty();
+          break;
+        }
+        dequeued = true;
+        final parsed = _parseEvent(ev);
+        if (parsed != null && !_eventsController.isClosed) {
+          _eventsController.add(parsed);
+        }
+        if (ev.eventId == MpvEventId.shutdown) break;
+      } catch (error, stack) {
+        _failPendingRequests();
+        developer.log('读取播放器事件失败', name: 'konata.libmpv_ffi', error: error, stackTrace: stack);
+        if (!dequeued) break;
       }
     }
   }
@@ -376,20 +390,24 @@ class FfiLibMpvClient
       case MpvEventId.shutdown:
         _nativeShutdown = true;
         _sourceAudioOwner?.invalidateCore();
-        _completePendingProperties();
+        _failPendingRequests();
         return const MpvShutdownEvent();
       case MpvEventId.queueOverflow:
         _hasSeenPlaybackLifecycleEvent = true;
         _sourceAudioOwner?.invalidateCore();
-        _completePendingProperties();
+        _failPendingRequests();
         return const MpvQueueOverflowEvent();
       case MpvEventId.commandReply:
+        if (ev.replyUserdata >>> 48 == _commandPrefix) {
+          _pendingCommands.remove(ev.replyUserdata)?.complete(ev.error);
+          return null;
+        }
         return ev.error < 0 && ev.replyUserdata != 0 ? MpvCommandFailedEvent(ev.replyUserdata) : null;
       case MpvEventId.setPropertyReply:
         _pendingStringWrites.remove(ev.replyUserdata)?.complete(ev.error);
         return null;
       case MpvEventId.getPropertyReply:
-        final pending = _pendingStringReads.remove(ev.replyUserdata);
+        final pending = _pendingStringReads[ev.replyUserdata];
         if (pending == null) return null;
         String? value;
         if (ev.error >= 0 && ev.data != nullptr) {
@@ -399,6 +417,7 @@ class FfiLibMpvClient
             if (ptr != nullptr) value = _safeReadUtf8(ptr);
           }
         }
+        _pendingStringReads.remove(ev.replyUserdata);
         pending.complete(value);
         return null;
       case MpvEventId.fileLoaded:
@@ -521,7 +540,11 @@ class FfiLibMpvClient
     return fields;
   }
 
-  void _completePendingProperties() {
+  void _failPendingRequests() {
+    for (final pending in _pendingCommands.values) {
+      pending.complete(-1);
+    }
+    _pendingCommands.clear();
     for (final pending in _pendingStringWrites.values) {
       pending.complete(-1);
     }
@@ -924,6 +947,27 @@ class FfiLibMpvClient
 
   @override
   int commandAsync(int replyUserdata, List<String> args) {
+    if (replyUserdata >>> 48 == _commandPrefix) return -1;
+    return _queueCommand(replyUserdata, args);
+  }
+
+  @override
+  Future<int> commandAndWait(List<String> args) async {
+    if (_disposed || !_initialized || _nativeShutdown || args.isEmpty) return -1;
+    final id = _nextCommandId++;
+    if (id >>> 48 != _commandPrefix) return -1;
+    final pending = Completer<int>();
+    _pendingCommands[id] = pending;
+    try {
+      final rc = _queueCommand(id, args);
+      if (rc < 0) return rc;
+      return await pending.future;
+    } finally {
+      _pendingCommands.remove(id);
+    }
+  }
+
+  int _queueCommand(int replyUserdata, List<String> args) {
     if (_disposed || args.isEmpty) return -1;
     if (_playbackLifecycleCommands.contains(args.first)) {
       _hasIssuedPlaybackCommand = true;
@@ -1113,7 +1157,7 @@ class FfiLibMpvClient
   Future<void> _disposeResources() async {
     _disposed = true;
     _sourceAudioOwner?.invalidateCore();
-    _completePendingProperties();
+    _failPendingRequests();
 
     // 必须先释放 mpv_render_context 再销毁 mpv_handle，遵循 render.h 生命周期约束
     releaseSoftwareRenderer();

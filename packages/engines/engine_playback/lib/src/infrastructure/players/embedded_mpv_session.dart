@@ -328,6 +328,8 @@ class EmbeddedMpvSession {
   final List<String> _activeStreamTokens = [];
   List<String> _pendingExternalSubtitles = const [];
   List<String> _pendingExternalAudioPaths = const [];
+  final _audioMounts = <String, Future<int>>{};
+  int _audioSelection = 0;
   CrossEpisodeTrackMemory _trackMemory = const CrossEpisodeTrackMemory();
   TrackPreferences _trackPreferences = const TrackPreferences();
   String _currentMediaTarget = '';
@@ -617,6 +619,8 @@ class EmbeddedMpvSession {
   }) async {
     // 先登记选择再等原生就绪，避免快速切集被首次装载覆盖。
     final generation = ++_loadGeneration;
+    _audioMounts.clear();
+    _audioSelection = 0;
     final startup = _nativeStartup;
     if (startup != null) await startup;
     final client = _client;

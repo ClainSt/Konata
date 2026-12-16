@@ -274,6 +274,66 @@ void main() {
       expect(client.commands.any((cmd) => cmd.length == 1 && cmd.first == 'video-reload'), isTrue);
     });
 
+    for (final action in ['自动', '手动', '切集', '切轨', '失败']) {
+      test('回环外挂音轨异步挂载，在回执前释放事件循环并隔离旧选择（$action）', () async {
+        final client = _GatedAudioClient();
+        final gateway = _AudioSidecarGateway();
+        final session = EmbeddedMpvSession(
+          storageRoot: PortableStorageRootService(overrideRootPath: tempRoot.path),
+          streamBridge: _SidecarPrivacyBridge(),
+          gatewayFactory: gateway,
+          logStore: _SidecarPrivacyLog(),
+          clientFactory: () => client,
+          isWindowsOverride: true,
+          isAndroidOverride: false,
+        );
+        addTearDown(session.dispose);
+        const request = EmbeddedVideoLoadRequest(
+          workId: 'synthetic-sidecar-work',
+          source: MediaSourceView(
+            id: SourceId.trusted('synthetic-source'),
+            kind: MediaSourceKind.webdav,
+            label: '合成只读源',
+            location: 'https://one.invalid',
+          ),
+          variant: MediaVariantRecord(
+            id: VariantId.trusted('synthetic-variant'),
+            workId: WorkId.trusted('synthetic-sidecar-work'),
+            sourceId: SourceId.trusted('synthetic-source'),
+            relativePath: 'synthetic-work/episode.mkv',
+            fileName: 'episode.mkv',
+            fileSize: 128,
+          ),
+        );
+        await session.initializeAndLoad(request: request, qualityConfig: const PlaybackQualityConfig());
+        client.emitEvent(const MpvFileLoadedEvent());
+        final command = await client.started.future.timeout(const Duration(seconds: 2));
+        expect(command[1], startsWith('http://127.0.0.1:'));
+        expect(command[1], endsWith('/episode.mka'));
+        expect(client.commands.where((args) => args.first == 'audio-add'), isEmpty);
+        expect(client.intProps['aid'], isNull);
+        if (action == '切集') await session.loadMediaVariant(request);
+        if (action == '切轨') session.selectAudioTrack(const AudioTrackChoice(mpvTrackId: 4, title: '内封'));
+        if (action == '手动') {
+          session.selectAudioTrack(AudioTrackChoice(title: '手动', externalPath: command[1], isExternal: true));
+        }
+        await Future<void>.delayed(Duration.zero);
+        expect(client.adds, 1);
+        if (action != '失败') {
+          client.tracks.add(
+            MpvTrackInfo(id: 2, type: MpvTrackType.audio, lang: 'jpn', isExternal: true, externalFilename: command[1]),
+          );
+        }
+        client.reply.complete(action == '失败' ? -12 : 0);
+        await Future<void>.delayed(Duration.zero);
+        expect(client.intProps['aid'], switch (action) {
+          '切轨' => 4,
+          '切集' || '失败' => null,
+          _ => 2,
+        });
+      });
+    }
+
     test('预读接续第五个字幕目录，连播复用补全清单并保留字体目录，换源后重读', () async {
       final gateway = _WarmGateway();
       final warmup = WorkDetailWarmupService(gatewayFactory: gateway, directoryIndex: SubtitleDirectoryIndex());
@@ -337,6 +397,76 @@ void main() {
       expect(bridge.resolvedScopes.join(), isNot(contains('invalid')));
       expect(gateway.visited.where((dir) => dir == parent), hasLength(2));
       expect(bridge.activeSessionCount, 1);
+    });
+
+    test('远端外挂经会话发现后只在挂载时换算定位，控制栏显隐不重挂也不改写缓存', () async {
+      const source = r'''[Script Info]
+PlayResX: 1280
+PlayResY: 720
+[V4+ Styles]
+Format: Name, Alignment, MarginL, MarginR
+Style: Default,2,10,10
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:01:00.00,Default,,0,0,0,,{\pos(640,688)}对白
+''';
+      final file = File(p.join(tempRoot.path, 'episode.sc.ass'))..writeAsStringSync(source);
+      final bridge = _SidecarPrivacyBridge()..localSubtitles[_WarmGateway.newPath] = file.path;
+      final client = FakeLibMpvClient();
+      final session = EmbeddedMpvSession(
+        storageRoot: PortableStorageRootService(overrideRootPath: tempRoot.path),
+        streamBridge: bridge,
+        gatewayFactory: _WarmGateway(),
+        clientFactory: () => client,
+        isWindowsOverride: true,
+        isAndroidOverride: false,
+      );
+      addTearDown(session.dispose);
+      final engine = SubtitleMemoryEngine(clientSupplier: () => session.activeClient);
+      addTearDown(engine.dispose);
+      final mounted = Completer<SubtitleMemoryApplyResult>();
+      session.onMountExternalTextSubtitles = (paths, memory, preferences) async {
+        mounted.complete(
+          engine.mountDiscoveredExternalSubtitles(
+            textSubtitlePaths: paths,
+            trackMemory: memory,
+            trackPreferences: preferences,
+          ),
+        );
+      };
+      await session.initializeAndLoad(
+        request: const EmbeddedVideoLoadRequest(
+          workId: 'synthetic-sidecar-work',
+          source: MediaSourceView(
+            id: SourceId.trusted('synthetic-source'),
+            kind: MediaSourceKind.webdav,
+            label: '合成只读源',
+            location: 'https://two.invalid',
+          ),
+          variant: MediaVariantRecord(
+            id: VariantId.trusted('synthetic-variant'),
+            workId: WorkId.trusted('synthetic-sidecar-work'),
+            sourceId: SourceId.trusted('synthetic-source'),
+            relativePath: 'synthetic-work/episode.mkv',
+            fileName: 'episode.mkv',
+            fileSize: 128,
+          ),
+        ),
+        qualityConfig: const PlaybackQualityConfig(),
+      );
+      client.emitEvent(const MpvFileLoadedEvent());
+      expect((await mounted.future.timeout(const Duration(seconds: 3))).applied, isTrue);
+      final command = client.commands.singleWhere((cmd) => cmd.first == 'sub-add');
+      expect(command[1], startsWith('memory://'));
+      expect(command[1], contains('Default,,0,0,32,,'));
+      expect(command[1], isNot(contains(r'\pos(640,688)')));
+      final commands = client.commands.length;
+      final writes = client.propWrites.length;
+      session.setSubtitleHudLiftPercent(14);
+      session.setSubtitleHudLiftPercent(0);
+      expect(client.commands, hasLength(commands));
+      expect(client.propWrites.skip(writes).map((w) => w.name), ['sub-pos', 'sub-pos']);
+      expect(file.readAsStringSync(), source);
     });
 
     for (final resume in [false, true]) {
@@ -936,6 +1066,29 @@ void main() {
   });
 }
 
+class _GatedAudioClient extends FakeLibMpvClient implements LibMpvAwaitableCommands {
+  final started = Completer<List<String>>();
+  final reply = Completer<int>();
+  int adds = 0;
+
+  @override
+  Future<int> commandAndWait(List<String> args) {
+    expect(args.first, 'audio-add');
+    adds++;
+    if (!started.isCompleted) started.complete(args);
+    return reply.future;
+  }
+}
+
+class _AudioSidecarGateway extends _SidecarPrivacyGateway {
+  _AudioSidecarGateway() : super(resume: true);
+
+  @override
+  Future<List<RemoteEntry>> listDirectory(String relativePath) async => const [
+    RemoteEntry(name: 'episode.mka', relativePath: 'synthetic-work/episode.mka', isDirectory: false),
+  ];
+}
+
 class _RejectSeekClient extends FakeLibMpvClient {
   @override
   int commandAsync(int replyUserdata, List<String> args) =>
@@ -1052,6 +1205,7 @@ final class _WarmGateway extends _SidecarPrivacyGateway {
 class _SidecarPrivacyBridge extends FakeLocalStreamBridge {
   final resolvedScopes = <String?>[];
   final materializedScopes = <String?>[];
+  final localSubtitles = <String, String>{};
 
   @override
   Future<List<String>> resolveExistingCachedSubtitles({
@@ -1083,7 +1237,7 @@ class _SidecarPrivacyBridge extends FakeLocalStreamBridge {
     materializedScopes.add(sourceId);
     _pending?.complete(subtitleRelativePaths);
     _pending = null;
-    return const [];
+    return [for (final path in subtitleRelativePaths) ?localSubtitles[path]];
   }
 }
 

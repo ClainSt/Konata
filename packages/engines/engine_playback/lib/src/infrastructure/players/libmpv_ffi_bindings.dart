@@ -260,7 +260,7 @@ abstract interface class LibMpvClient {
   /// 同步执行 mpv 命令。
   int command(List<String> args);
 
-  /// 异步执行 mpv 命令。
+  /// 异步执行 mpv 命令。回执编号的高 16 位为 0x4B43 时保留给内部等待队列。
   int commandAsync(int replyUserdata, List<String> args);
 
   /// 实时事件流。
@@ -268,6 +268,12 @@ abstract interface class LibMpvClient {
 
   /// 在后台 Isolate 异步销毁底层 `mpv_handle`，永不阻塞 UI 线程。
   Future<void> dispose();
+}
+
+/// 允许等待原生命令完成，等待期间仍可处理回环流的读取请求。
+abstract interface class LibMpvAwaitableCommands {
+  /// 返回命令执行结果或入队失败码。关闭或丢失回执时返回负值。
+  Future<int> commandAndWait(List<String> args);
 }
 
 /// 支持动态退订已监听属性的 `libmpv` 扩展接口（用于 OSD 隐藏稳态期挂起 `time-pos` 零唤醒）。

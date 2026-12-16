@@ -15,6 +15,7 @@ import '../../domain/playback/track_preferences.dart';
 import '../../domain/text/legacy_codepage_tables.dart';
 import '../../domain/text/multibyte_text_decoder.dart';
 import '../../infrastructure/players/libmpv_ffi.dart';
+import 'ass_bottom_anchor.dart';
 import 'unified_playback_engine.dart';
 
 /// 单字幕轨道的权威挂载目标描述。
@@ -335,12 +336,13 @@ class SubtitleMemoryEngine {
 
     // 1. 异步解码所有外挂文本字幕至 UTF-8（彻底杜绝 GBK/Big5/Shift-JIS 裸路径直传乱码）。
     final preparedSlots = <_PreparedMemorySlot>[];
-    final cachedSlots = <(_PreparedMemorySlot, CachedSubtitleVariant)>[];
+    final cachedSlots = <({_PreparedMemorySlot slot, String? fontsDir, bool selected, bool Function() isValid})>[];
     for (final rawPath in textSubtitlePaths) {
       if (!isStillCurrent()) return _staleResult(stopwatch);
       final trimmed = rawPath.trim();
       if (trimmed.isEmpty) continue;
       try {
+        String? original;
         final slot = await _prepareSlot(
           SubtitleSlotRequest.memory(
             localFilePath: trimmed,
@@ -348,24 +350,26 @@ class SubtitleMemoryEngine {
             displayTitle: p.basename(trimmed),
             enableCloudSubset: enableCloudSubsetForSelected,
           ),
+          onDecoded: readCachedSubset == null ? null : (text) => original = text,
         );
         preparedSlots.add(slot);
-        // 原轨始终可用。只在用户曾主动处理过的来源上读取缓存，不触发上传。
-        if (readCachedSubset != null && !slot.cloudSubsetApplied && slot.processedContent != null && isStillCurrent()) {
-          final cached = await readCachedSubset(trimmed, slot.processedContent!);
+        // 缓存键必须使用与上传一致的解码原文，不能使用为播放器换算过定位的正文。
+        if (readCachedSubset != null && !slot.cloudSubsetApplied && original != null && isStillCurrent()) {
+          final cached = await readCachedSubset(trimmed, original!);
           if (cached == null || !isStillCurrent() || !cached.isValid()) continue;
-          final content = cached.content;
-          final digest = await _subsetDigest(content);
-          if (digest == slot.contentSha1) continue;
+          final mounted = await _prepareCachedSubset(cached.content);
+          if (mounted.sha1Hex == slot.contentSha1) continue;
           cachedSlots.add((
-            _PreparedMemorySlot(
+            slot: _PreparedMemorySlot(
               sourceFilePath: trimmed,
               displayTitle: slot.displayTitle,
-              processedContent: content,
-              contentSha1: digest,
+              processedContent: mounted.content,
+              contentSha1: mounted.sha1Hex,
               cloudSubsetApplied: true,
             ),
-            cached,
+            fontsDir: cached.fontsDir,
+            selected: cached.selected,
+            isValid: cached.isValid,
           ));
         }
       } on Object catch (error) {
@@ -409,9 +413,9 @@ class SubtitleMemoryEngine {
               fallback: trackPreferences,
             );
       int? selectedTrackId;
-      for (final (slot, cached) in cachedSlots) {
+      for (final cached in cachedSlots) {
         if (!cached.isValid()) continue;
-        final id = _ensureMountedTrack(client, slot)?.trackId;
+        final id = _ensureMountedTrack(client, cached.slot)?.trackId;
         if (id == null) continue;
         if (cached.fontsDir case final dir?) registerCloudSubsetFontsDir(id, dir);
         if (cached.selected && !trackMemory.subtitleDisabled) selectedTrackId = id;
@@ -648,19 +652,25 @@ class SubtitleMemoryEngine {
       format: detectedFormat,
       fileName: fileName,
     );
-    final contentSha1 = sha1.convert(utf8.encode(remapped)).toString();
+    final mounted = _prepareMountText(remapped, detectedFormat);
     return (
-      content: remapped,
-      sha1Hex: contentSha1,
+      content: mounted.content,
+      sha1Hex: mounted.sha1Hex,
       subsetState: processed.subsetState,
       openCcSkipReason: processed.skipReason,
     );
   }
 
-  static Future<String> _subsetDigest(String content) =>
-      Isolate.run(() => sha1.convert(utf8.encode(content)).toString());
+  // 定位换算只作用于内存挂载副本。摘要与最终送给播放器的内容一致，控制栏显隐无需重新挂轨。
+  static ({String content, String sha1Hex}) _prepareMountText(String content, SubtitleTextFormat format) {
+    final mounted = format == SubtitleTextFormat.ass ? normalizeAssBottomAnchors(content) : content;
+    return (content: mounted, sha1Hex: sha1.convert(utf8.encode(mounted)).toString());
+  }
 
-  Future<_PreparedMemorySlot> _prepareSlot(SubtitleSlotRequest request) async {
+  static Future<({String content, String sha1Hex})> _prepareCachedSubset(String content) =>
+      Isolate.run(() => _prepareMountText(content, SubtitleTextFormat.ass));
+
+  Future<_PreparedMemorySlot> _prepareSlot(SubtitleSlotRequest request, {void Function(String)? onDecoded}) async {
     if (request.existingTrackId != null) {
       return _PreparedMemorySlot(existingTrackId: request.existingTrackId, displayTitle: request.displayTitle);
     }
@@ -678,17 +688,18 @@ class SubtitleMemoryEngine {
     final useIsolate = rawBytes.length >= _isolateOffloadBytes;
     final fileNameHint = request.fileName ?? trimmedLocalPath;
     final openCcArchive = request.openCcMode == SubtitleOpenCcMode.none ? null : await OpenCcDictionaries.prepare();
-    final needsCloudOrEmbeddedFontHook = cloudSubsetTransform != null || onAssContentPrepared != null;
+    final needsFontHook = (request.enableCloudSubset && cloudSubsetTransform != null) || onAssContentPrepared != null;
 
-    // 常规快速路径（大字幕且无云端子集/ASS 内嵌字体钩子，或非 ASS）：单次后台 Isolate 端到端完成
-    // 编码归一 + OpenCC + 离线调轴 + SHA-1，主 UI 线程零阻塞。
-    if (useIsolate && legacyCodePageDecoder == null && !needsCloudOrEmbeddedFontHook) {
+    // 无字体处理钩子时只启动一次后台任务。需要查询缓存时一并带回原文，避免二次解码。
+    if (useIsolate && legacyCodePageDecoder == null && !needsFontHook) {
+      final keepOriginal = onDecoded != null;
       final openCcMode = request.openCcMode;
       final forceOverride = request.forceOverrideSubsetGuard;
       final transform = request.timelineTransform;
       Future<
         ({
           DetectedTextCharset charset,
+          String? original,
           String content,
           String sha1Hex,
           SubtitleSubsetState subsetState,
@@ -717,6 +728,7 @@ class SubtitleMemoryEngine {
           );
           return (
             charset: decoded.charset,
+            original: keepOriginal ? decoded.text : null,
             content: out.content,
             sha1Hex: out.sha1Hex,
             subsetState: out.subsetState,
@@ -726,6 +738,7 @@ class SubtitleMemoryEngine {
       }
 
       final result = await processInWorker(null) ?? (await processInWorker(await LegacyCodePageTables.prepare()))!;
+      if (result.original case final original?) onDecoded?.call(original);
       return _PreparedMemorySlot(
         sourceFilePath: trimmedLocalPath,
         processedContent: result.content,
@@ -745,6 +758,7 @@ class SubtitleMemoryEngine {
       legacyDecoder: legacyCodePageDecoder,
       offload: useIsolate,
     );
+    onDecoded?.call(decoded.text);
     var workingText = decoded.text;
     var cloudApplied = false;
 

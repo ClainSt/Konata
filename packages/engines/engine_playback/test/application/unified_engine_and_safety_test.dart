@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:engine_playback/engine_playback.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -574,6 +575,25 @@ void main() {
 
   group('SubtitleMemoryEngine 并发零反写、SHA-1 去重与 OpenCC 回收', () {
     late Directory tempRoot;
+    const positionedAss = r'''[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+[V4+ Styles]
+Format: Name, Fontname, Alignment, MarginL, MarginR, MarginV
+Style: Default,Arial,2,10,10,20
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\pos(960,1032)}這個動畫真好看
+Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\pos(100,80)}看板
+''';
+
+    void verifyMounted(String command) {
+      expect(command, startsWith('memory://[Script Info]'));
+      expect(command, contains('Default,,0,0,48,,'));
+      expect(command, isNot(contains(r'\pos(960,1032)')));
+      expect(command, contains(r'{\pos(100,80)}看板'));
+    }
 
     setUp(() {
       tempRoot = Directory.systemTemp.createTempSync('konata_sub_mem_');
@@ -583,6 +603,123 @@ void main() {
       if (tempRoot.existsSync()) {
         tempRoot.deleteSync(recursive: true);
       }
+    });
+
+    test('大字幕经繁转简和离线调轴后才换算定位，摘要对应最终内存轨，反复选择不重挂', () async {
+      final client = FakeLibMpvClient()..initialize();
+      addTearDown(client.dispose);
+      final engine = SubtitleMemoryEngine(clientSupplier: () => client);
+      addTearDown(engine.dispose);
+      final source = utf8.encode('$positionedAss;${'x' * (65 * 1024)}\n');
+      final intent = AuthoritativeSubtitleIntent(
+        primary: SubtitleSlotRequest.memory(
+          loadBytes: () async => source,
+          fileName: 'episode.ass',
+          openCcMode: SubtitleOpenCcMode.toSimplified,
+          timelineTransform: const SubtitleTimelineTransform(offsetSeconds: 2),
+        ),
+      );
+      final result = await engine.applyIntent(intent);
+      expect(result.applied, isTrue);
+      final command = client.commands.singleWhere((cmd) => cmd.first == 'sub-add')[1];
+      verifyMounted(command);
+      expect(command, contains('这个动画真好看'));
+      expect(command, contains('0:00:03.00,0:00:05.00'));
+      expect(result.primaryContentSha1, sha1.convert(utf8.encode(command.substring('memory://'.length))).toString());
+      expect((await engine.applyIntent(intent)).usedCachedMemoryTrack, isTrue);
+      expect(client.commands.where((cmd) => cmd.first == 'sub-add'), hasLength(1));
+    });
+
+    test('原文和子集轨仅在内存换算定位，上传、字库提取、查缓存和原文件不受影响', () async {
+      final file = File(p.join(tempRoot.path, 'episode.ass'))..writeAsStringSync(positionedAss);
+      final subset = '$positionedAss[Fonts]\nfontname: font.ttf\n${'A' * (65 * 1024)}\n';
+      final client = FakeLibMpvClient()..initialize();
+      addTearDown(client.dispose);
+      String? uploaded;
+      String? ingested;
+      String? lookup;
+      final engine = SubtitleMemoryEngine(
+        clientSupplier: () => client,
+        cloudSubsetTransform: (text) async {
+          uploaded = text;
+          return subset;
+        },
+        onAssContentPrepared: (text) async => ingested = text,
+      );
+      addTearDown(engine.dispose);
+      final result = await engine.mountDiscoveredExternalSubtitles(
+        textSubtitlePaths: [file.path],
+        trackMemory: const CrossEpisodeTrackMemory(),
+        trackPreferences: const TrackPreferences(),
+        readCachedSubset: (path, text) async {
+          lookup = text;
+          return (content: subset, fontsDir: null, selected: true, isValid: () => true);
+        },
+      );
+      expect(result.applied, isTrue);
+      expect(lookup, positionedAss);
+      expect(uploaded, isNull);
+      expect(engine.isCloudSubsetTrackId(result.primaryTrackId!), isTrue);
+      final originalId = engine.lookupOriginalTrackIdForSourcePath(file.path);
+      expect(originalId, isNotNull);
+      expect(originalId, isNot(result.primaryTrackId));
+      final mounted = client.commands.where((cmd) => cmd.first == 'sub-add').toList();
+      expect(mounted, hasLength(2));
+      verifyMounted(mounted.first[1]);
+      verifyMounted(mounted.last[1]);
+      expect(mounted.last[1], endsWith(subset.substring(positionedAss.length)));
+
+      final online = await engine.applyIntent(
+        AuthoritativeSubtitleIntent(
+          primary: SubtitleSlotRequest.memory(localFilePath: file.path, enableCloudSubset: true),
+        ),
+      );
+      expect(uploaded, positionedAss);
+      expect(ingested, subset);
+      expect(online.cloudSubsetApplied, isTrue);
+      expect(online.usedCachedMemoryTrack, isTrue);
+      expect(online.primaryTrackId, result.primaryTrackId);
+      expect(client.commands.where((cmd) => cmd.first == 'sub-add'), hasLength(2));
+      expect(file.readAsStringSync(), positionedAss);
+    });
+
+    test('后台解码大外挂后仍用原文查缓存，期间切集不再挂载旧轨', () async {
+      final source = '$positionedAss;${'x' * (65 * 1024)}\n';
+      final file = File(p.join(tempRoot.path, 'large.ass'))..writeAsStringSync(source);
+      final client = FakeLibMpvClient()..initialize();
+      addTearDown(client.dispose);
+      final engine = SubtitleMemoryEngine(clientSupplier: () => client);
+      addTearDown(engine.dispose);
+      String? lookup;
+      final result = await engine.mountDiscoveredExternalSubtitles(
+        textSubtitlePaths: [file.path],
+        trackMemory: const CrossEpisodeTrackMemory(),
+        trackPreferences: const TrackPreferences(),
+        readCachedSubset: (path, text) async {
+          lookup = text;
+          engine.resetForPhysicalMediaEpoch();
+          return null;
+        },
+      );
+      expect(lookup, source);
+      expect(result.staleAborted, isTrue);
+      expect(client.commands, isEmpty);
+      expect(client.propWrites, isEmpty);
+    });
+
+    test('非 ASS 文本即使包含完整定位示例也保持原文', () async {
+      final client = FakeLibMpvClient()..initialize();
+      addTearDown(client.dispose);
+      final engine = SubtitleMemoryEngine(clientSupplier: () => client);
+      addTearDown(engine.dispose);
+      const text = 'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n$positionedAss';
+      final result = await engine.applyIntent(
+        AuthoritativeSubtitleIntent(
+          primary: SubtitleSlotRequest.memory(fileName: 'example.vtt', loadBytes: () async => utf8.encode(text)),
+        ),
+      );
+      expect(result.applied, isTrue);
+      expect(client.commands.singleWhere((cmd) => cmd.first == 'sub-add')[1], 'memory://$text');
     });
 
     test('换轨在途关字幕、改延迟或切集时 0 反写，正常注入零改 sub-codepage 并原子归零 sub-delay', () async {

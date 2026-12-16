@@ -676,7 +676,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('未注入自定义画面构建器时优雅展示占位舞台并在 3 秒播放无操作后隐藏控制层', (tester) async {
+    testWidgets('占位舞台暂停与播放均使用自定义的 3 秒空闲时间收起控制层', (tester) async {
       tester.view.physicalSize = const Size(1280, 720);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -703,11 +703,17 @@ void main() {
       expect(find.byKey(const ValueKey('embedded_video_top_bar')), findsOneWidget);
       expect(find.byKey(const ValueKey('video_capsule_progress_rail')), findsOneWidget);
 
-      // 暂停状态下经过 5 秒也不会自动隐藏控制条。
-      await tester.pump(const Duration(seconds: 5));
+      expect(controller.state.isPlaying, isFalse);
+      await tester.pump(const Duration(milliseconds: 2999));
       expect(find.byKey(const ValueKey('embedded_video_top_bar')), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(find.byKey(const ValueKey('embedded_video_top_bar')), findsNothing);
+      expect(find.byKey(const ValueKey('video_capsule_progress_rail')), findsNothing);
 
       // 开始播放后经过 3 秒无操作，控制层自动隐藏并卸载高频进度监听器。
+      await tester.tapAt(const Offset(640, 360));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('embedded_video_top_bar')), findsOneWidget);
       await controller.setPlaying(true);
       await tester.pump();
       await tester.pump(const Duration(seconds: 3, milliseconds: 100));

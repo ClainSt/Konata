@@ -3,15 +3,20 @@ import 'package:feature_player_video/feature_player_video.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 import 'support/video_test_harness.dart';
 
-Future<VideoPlaybackController> _playVideo(WidgetTester tester, {FakeLibMpvClient? client}) async {
+Future<VideoPlaybackController> _playVideo(
+  WidgetTester tester, {
+  FakeLibMpvClient? client,
+  KonataPlatform platform = KonataPlatform.windows,
+}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(1280, 720);
   addTearDown(tester.view.reset);
-  final (:harness, :seeded) = await seedVideoTest();
+  final (:harness, :seeded) = await seedVideoTest(platform: platform);
   final controller = harness.createController(
     enablePeriodicTimers: false,
     libMpvClientFactory: client == null ? null : () => client,
@@ -66,15 +71,69 @@ void main() {
     ),
   );
 
-  testWidgets('桌面默认 1500 毫秒后隐藏上下胶囊，暂停时持续显示，恢复播放重新计时', (tester) async {
+  testWidgets('桌面暂停唤醒上下胶囊，静止 1500 毫秒后收起，移动鼠标可再次唤醒', (tester) async {
     final controller = await _playVideo(tester);
     await _expectIdleHide(tester);
     await controller.setPlaying(false);
-    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    _expectHud(true);
+    await _expectIdleHide(tester);
+    expect(controller.state.isPlaying, isFalse);
+    final mouse = await _mouseAt(tester, canvas);
+    _expectHud(true);
+    await tester.pump(const Duration(seconds: 1));
+    await mouse.moveBy(const Offset(8, 0));
+    await _expectIdleHide(tester);
+  });
+
+  testWidgets('播放和暂停切换时只要胶囊可见就重新计时', (tester) async {
+    final controller = await _playVideo(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await controller.setPlaying(false);
+    await tester.pump(const Duration(seconds: 1));
     _expectHud(true);
     await controller.setPlaying(true);
     await tester.pump();
     await _expectIdleHide(tester);
+  });
+
+  testWidgets('会话就绪前保留操作入口，就绪后即使没有开始播放也会自动收起', (tester) async {
+    final (:harness, :seeded) = await seedVideoTest();
+    final controller = harness.createController(enablePeriodicTimers: false);
+    final request = VideoLaunchRequest(workId: seeded.work.id, initialPlaying: false);
+    await tester.pumpWidget(
+      wrapVideoTestApp(
+        child: EmbeddedVideoPage(request: request, controller: controller),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    _expectHud(true);
+    await awaitPlaybackIo(tester, controller.initialize(request));
+    await tester.pump();
+    expect(controller.state.isPlaying, isFalse);
+    await _expectIdleHide(tester);
+  });
+
+  testWidgets('触屏暂停后胶囊和锁钮同步收起，单击可唤醒，锁屏保留独立的解锁倒计时', (tester) async {
+    final controller = await _playVideo(tester, platform: KonataPlatform.androidPhone);
+    final lock = find.byKey(const ValueKey('video_screen_lock_button'));
+    await controller.setPlaying(false);
+    await _expectIdleHide(tester);
+    expect(lock, findsNothing);
+    await tester.tapAt(canvas);
+    await tester.pump(const Duration(milliseconds: 350));
+    _expectHud(true);
+    expect(lock, findsOneWidget);
+    await tester.tap(lock);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    _expectHud(false);
+    expect(lock, findsOneWidget);
+    await tester.tap(lock);
+    await tester.pump();
+    _expectHud(true);
+    await _expectIdleHide(tester);
+    expect(controller.state.isPlaying, isFalse);
   });
 
   testWidgets('片头第 46 秒显示跳过按钮，播放进度持续更新时上下胶囊仍按时隐藏', (tester) async {

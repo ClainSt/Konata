@@ -15,7 +15,7 @@ import 'video_side_sheet.dart';
 
 /// 内置全屏视频播放舞台的顶底单层毛玻璃浮层、字幕底栏避让与快捷键、滚轮调音协调组件。
 ///
-/// 暂停时保留控制栏，播放中空闲时收起并卸除底部高频进度监听组件树，
+/// 暂停时唤醒控制栏，播放与暂停共用空闲倒计时，收起时卸除底部高频进度监听组件树，
 /// 同时同步恢复 `libmpv` 字幕原始定位，确保全屏稳态观看期间零后台定时器与零进度重绘开销。
 class EmbeddedVideoOverlays extends StatefulWidget {
   /// 创建视频舞台交互浮层。
@@ -79,10 +79,11 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
   final _pressedPointers = <int>{};
   Offset? _lastHoverPosition;
   bool _screenshotMenuOpen = false;
+  bool _routeCovered = false;
   bool _wheelOsdVisible = false;
   int _volumeRevealPulse = 0;
   VideoSideSheetTab? _activeSheetTab;
-  bool _lastIsPlaying = false;
+  bool? _lastIsPlaying;
   double _lastViewportHeight = 0.0;
   double _lastBottomOffset = 0.0;
   bool? _lastReportedHudVisible;
@@ -90,11 +91,19 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
 
   bool get _effectiveHudVisible => _hudVisible && !widget.screenLocked;
 
+  // 未就绪和播放失败时保留操作入口，不把这两种状态当作用户暂停。
+  bool? get _playingForAutoHide {
+    final state = widget.controller.state;
+    if (state.isPlaying) return true;
+    if (state.currentBundle == null || state.isInitializing || state.errorMessage != null) return null;
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerChanged);
-    _lastIsPlaying = widget.controller.state.isPlaying;
+    _lastIsPlaying = _playingForAutoHide;
     _scheduleHudVisibilitySync();
     _syncAutoHideTimer();
   }
@@ -102,6 +111,12 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // 查看完整统计等弹窗时保留原有胶囊布局，返回舞台再重新计时。
+    final covered = ModalRoute.isCurrentOf(context) == false;
+    if (_routeCovered != covered) {
+      _routeCovered = covered;
+      _syncAutoHideTimer();
+    }
     final mq = MediaQuery.maybeOf(context);
     if (mq != null && mq.size.height > 0) {
       _lastViewportHeight = mq.size.height;
@@ -118,7 +133,7 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
     if (changedController) {
       oldWidget.controller.removeListener(_onControllerChanged);
       widget.controller.addListener(_onControllerChanged);
-      _lastIsPlaying = widget.controller.state.isPlaying;
+      _lastIsPlaying = _playingForAutoHide;
     }
     if (changedController || changedLock) {
       _pressedPointers.clear();
@@ -211,10 +226,10 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
 
   void _onControllerChanged() {
     if (!mounted) return;
-    final nowPlaying = widget.controller.state.isPlaying;
+    final nowPlaying = _playingForAutoHide;
     if (nowPlaying != _lastIsPlaying) {
       _lastIsPlaying = nowPlaying;
-      if (!nowPlaying) {
+      if (nowPlaying != true) {
         _revealHud();
       } else {
         _syncAutoHideTimer();
@@ -224,7 +239,8 @@ class _EmbeddedVideoOverlaysState extends State<EmbeddedVideoOverlays> {
 
   bool get _canAutoHide =>
       _effectiveHudVisible &&
-      widget.controller.state.isPlaying &&
+      _lastIsPlaying != null &&
+      !_routeCovered &&
       _activeSheetTab == null &&
       _pressedPointers.isEmpty &&
       !_screenshotMenuOpen;

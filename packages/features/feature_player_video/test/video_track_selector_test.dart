@@ -44,6 +44,54 @@ Widget _host(Widget child, {bool dark = true}) => MaterialApp(
 );
 
 void main() {
+  for (final subtitles in [true, false]) {
+    testWidgets('七条轨道的工具栏、搜索、语言和结果间距一致，字幕模式 $subtitles', (tester) async {
+      tester.view.physicalSize = const Size(392, 530);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _host(
+          VideoTrackSelector(
+            label: subtitles ? '字幕轨' : '音轨',
+            tracks: [
+              for (var i = 1; i <= 7; i++)
+                if (subtitles)
+                  VideoTrackRowData.subtitle(
+                    SubtitleChoice(mpvTrackId: i, title: 'Test', language: 'chi', codec: 'ass', selected: i == 6),
+                    i,
+                    () {},
+                  )
+                else
+                  VideoTrackRowData.audio(
+                    AudioTrackChoice(mpvTrackId: i, title: 'Test', language: 'chi', codec: 'aac', selected: i == 6),
+                    i,
+                    () {},
+                  ),
+            ],
+            preferredLanguages: const ['zh'],
+            onDisable: subtitles ? () {} : null,
+            onAddExternal: subtitles ? () {} : null,
+            settings: const [],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final toggle = find.ancestor(of: find.text('收起列表'), matching: find.byType(KonataPillButton));
+      final search = find.byKey(const ValueKey('video_track_search_header'));
+      final languages = find.byKey(const ValueKey('video_track_languages'));
+      final list = find.byKey(const ValueKey('video_track_scroll'));
+      double gap(Finder above, Finder below) => tester.getRect(below).top - tester.getRect(above).bottom;
+      expect(gap(toggle, search), 8);
+      expect(gap(search, languages), 8);
+      expect(gap(languages, list), 8);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(search, findsNothing);
+      expect(languages, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   test('粤语可用原名、中文及语言代码识别，香港繁体标签保持独立', () {
     VideoTrackRowData row(String language) => VideoTrackRowData.subtitle(
       SubtitleChoice(mpvTrackId: language == 'yue' ? 66 : 65, title: 'Full', language: language, codec: 'subrip'),

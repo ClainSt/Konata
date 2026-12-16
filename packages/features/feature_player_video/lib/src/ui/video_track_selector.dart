@@ -269,9 +269,12 @@ class _VideoTrackSelectorState extends State<VideoTrackSelector> {
     final selected = widget.tracks.where((row) => row.selected).firstOrNull;
     final visibleRows = _expanded || !many ? rows : <VideoTrackRowData>[?selected];
     final anchorIndex = _anchorIdentity == null ? -1 : visibleRows.indexWhere((row) => row.identity == _anchorIdentity);
+    const sectionGap = 8.0;
     // 键盘挤压时把操作放到搜索同一行，结果仍有独立的可滚动触控区。
     final compactSearch =
-        many && _expanded && constraints.maxHeight < 150 * (MediaQuery.textScalerOf(context).scale(12) / 12);
+        many &&
+        _expanded &&
+        constraints.maxHeight < (150 + sectionGap * 3) * (MediaQuery.textScalerOf(context).scale(12) / 12);
     final filtered = query.isNotEmpty || language != null;
 
     Widget action({
@@ -318,6 +321,7 @@ class _VideoTrackSelectorState extends State<VideoTrackSelector> {
     };
 
     final header = Column(
+      spacing: sectionGap,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!compactSearch)
@@ -366,6 +370,7 @@ class _VideoTrackSelectorState extends State<VideoTrackSelector> {
           ),
         if (many && _expanded && !compactSearch && quickKeys.isNotEmpty)
           SingleChildScrollView(
+            key: const ValueKey('video_track_languages'),
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
@@ -397,6 +402,7 @@ class _VideoTrackSelectorState extends State<VideoTrackSelector> {
       onTap: row.onSelect,
     );
     return Column(
+      spacing: compactSearch ? 0 : sectionGap,
       children: [
         header,
         Expanded(
